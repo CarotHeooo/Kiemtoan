@@ -13,6 +13,7 @@
   <title>AuditPro — Quản lý Kiểm toán Nội bộ</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <style>
     :root {
       --navy-950: #091326;
@@ -1333,6 +1334,7 @@
         <button class="btn-secondary" onclick="openFindingModal()">+ Phát hiện mới</button>
       </div>
 
+      <div id="backupReminderBanner" class="hidden"></div>
       <div class="grid-kpi" id="kpiGrid"></div>
 
       <div class="card">
@@ -1431,6 +1433,7 @@
         <button class="seg-tab" data-scantab="docs" onclick="switchScanTab('docs')">🗂 Chứng từ đã lưu (<span id="docCountBadge">0</span>)</button>
         <button class="seg-tab" data-scantab="crosscheck" onclick="switchScanTab('crosscheck')">🔁 Đối chiếu chéo</button>
         <button class="seg-tab" data-scantab="anomaly" onclick="switchScanTab('anomaly')">⚠️ Bất thường</button>
+        <button class="seg-tab" data-scantab="analytics" onclick="switchScanTab('analytics')">📊 Phân tích DL</button>
         <button class="seg-tab" data-scantab="summarize" onclick="switchScanTab('summarize')">📑 Tóm tắt HĐ</button>
         <button class="seg-tab" data-scantab="assistant" onclick="switchScanTab('assistant')">💬 Trợ lý AI</button>
       </div>
@@ -1632,6 +1635,45 @@
       </div>
 
 
+
+      <!-- Sub-tab: Full-Population Data Analytics (CSV + Benford's Law) -->
+      <div id="scantab-analytics" class="hidden">
+        <div class="card">
+          <div class="card-title">Phân tích dữ liệu toàn tổng thể (CSV / Excel)</div>
+          <p class="text-sm text-muted" style="margin-top:0;">Tải file <code>.csv</code> (từ Excel → Lưu dưới dạng CSV UTF-8) hoặc dán bảng dữ liệu để quét trùng lặp, chia nhỏ nhiều ngày (3/7/30 ngày), số tiền tròn, cuối tuần và <strong>quy luật Benford</strong>. Xử lý hoàn toàn trên thiết bị, không gửi dữ liệu thô ra ngoài.</p>
+          <div class="flex-gap mb-0" style="margin-bottom:10px;">
+            <label class="btn-secondary btn-sm" style="cursor:pointer;">
+              <input type="file" accept=".xlsx,.xls,.csv,.tsv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" class="hidden" onchange="handleAnalyticsFile(this.files[0]); this.value='';" />
+              ↑ Tải Excel / CSV
+            </label>
+            <button class="btn-secondary btn-sm" onclick="loadSampleAnalyticsCsv()">Nạp bảng kê giả lập (mẫu test)</button>
+            <select id="anaWindowDays" style="width:auto; min-height:36px; padding:4px 8px;">
+              <option value="1">Cửa sổ chia nhỏ: 1 ngày</option>
+              <option value="3">Cửa sổ chia nhỏ: 3 ngày</option>
+              <option value="7" selected>Cửa sổ chia nhỏ: 7 ngày</option>
+              <option value="30">Cửa sổ chia nhỏ: 30 ngày</option>
+            </select>
+          </div>
+          <textarea id="anaCsvInput" style="min-height:110px;" class="mono text-xs" placeholder="ma_gd,ngay,doi_tac,so_tien,nguoi_duyet&#10;PC-01,2026-11-10,Cty A,18500000,Tran B&#10;..."></textarea>
+          <div class="flex-gap mt-2">
+            <button class="btn-primary" onclick="runFullPopulationAnalytics()">▶ Chạy phân tích toàn tổng thể</button>
+          </div>
+        </div>
+        <div id="anaSummaryCard" class="card hidden"></div>
+        <div id="anaBenfordCard" class="card hidden">
+          <div class="card-title">
+            <span>Phân tích quy luật Benford (chữ số đầu 1–9)</span>
+            <span id="anaBenfordBadge" class="badge badge-muted">—</span>
+          </div>
+          <div class="chart-box" style="height:220px;"><canvas id="chartBenford"></canvas></div>
+          <p id="anaBenfordNote" class="text-xs text-muted mt-2 mb-0"></p>
+        </div>
+        <div id="anaAnomaliesCard" class="card hidden">
+          <div class="card-title">Ngoại lệ phát hiện được</div>
+          <div id="anaAnomaliesList"></div>
+        </div>
+      </div>
+
       <!-- Sub-tab: Contract / Policy Summarizer -->
       <div id="scantab-summarize" class="hidden">
         <div class="card">
@@ -1796,8 +1838,12 @@
 
       <div class="card">
         <div class="card-title">Sao lưu & Dữ liệu (IndexedDB)</div>
+        <div id="storageQuotaBox" class="alert alert-info text-xs">Đang kiểm tra dung lượng lưu trữ trình duyệt...</div>
         <p class="text-sm text-muted" style="margin-top:0;">File xuất JSON chứa cuộc kiểm toán, phát hiện, chứng từ, ảnh và nhật ký — <strong>tuyệt đối không chứa API key</strong>.</p>
         <div class="flex-gap">
+          <div style="width:100%; display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <input type="password" id="backupEncPass" placeholder="Mật khẩu mã hóa AES-256 (tùy chọn — để trống nếu xuất thường)" style="flex:1; min-width:220px;" />
+          </div>
           <button class="btn-primary" onclick="exportBackupJson()">↓ Xuất JSON sao lưu</button>
           <label class="btn-secondary" style="cursor:pointer;">
             <input type="file" accept="application/json,.json" class="hidden" onchange="importBackupJson(this.files[0]); this.value='';" />
@@ -1986,6 +2032,86 @@
       <div id="reportPreview" class="report-sheet"></div>
     </section>
 
+
+    <!-- ==================== 10. MA TRẬN RỦI RO – KIỂM SOÁT (RCM) ==================== -->
+    <section id="view-rcm" class="view">
+      <div class="section-head">
+        <div>
+          <h1 class="section-title">Ma trận Rủi ro – Kiểm soát (RCM)</h1>
+          <p class="section-desc">Liên kết Rủi ro → Kiểm soát → Đánh giá Thiết kế (TOD) & Vận hành (TOE)</p>
+        </div>
+        <button class="btn-primary btn-sm" onclick="openRcmModal()">+ Thêm dòng RCM</button>
+      </div>
+      <div class="toolbar">
+        <input type="search" id="rcmSearch" placeholder="Tìm rủi ro, kiểm soát, quy trình..." oninput="renderRcmView()" />
+        <select id="rcmFilterToe" onchange="renderRcmView()">
+          <option value="">Tất cả TOE</option>
+          <option value="Hiệu quả">Hiệu quả</option>
+          <option value="Hiệu quả một phần">Hiệu quả một phần</option>
+          <option value="Không hiệu quả">Không hiệu quả</option>
+          <option value="Chưa đánh giá">Chưa đánh giá</option>
+        </select>
+        <select id="rcmFilterAudit" onchange="renderRcmView()"></select>
+      </div>
+      <div id="rcmList" class="list-stack"></div>
+    </section>
+
+
+    <!-- ==================== 11. THƯ VIỆN 18 CHUYÊN ĐỀ KIỂM TOÁN ==================== -->
+    <section id="view-programs" class="view">
+      <div class="section-head">
+        <div>
+          <h1 class="section-title">Thư viện 18 chuyên đề kiểm toán</h1>
+          <p class="section-desc">Mẫu chương trình kiểm toán tài chính tiêu dùng — bấm để áp dụng vào cuộc kiểm toán</p>
+        </div>
+      </div>
+      <div class="toolbar">
+        <input type="search" id="progLibSearch" placeholder="Tìm chuyên đề (tín dụng, giải ngân, thu hồi nợ, CNTT...)..." oninput="renderProgramLibrary()" />
+        <select id="progTargetAudit"></select>
+      </div>
+      <div id="programLibraryList" class="list-stack"></div>
+    </section>
+
+    <!-- ==================== 12. QUẢN LÝ NHÂN SỰ (MODULE 11) ==================== -->
+    <section id="view-staff" class="view">
+      <div class="section-head">
+        <div>
+          <h1 class="section-title">Nhân sự & Tải công việc</h1>
+          <p class="section-desc">Hồ sơ KTV, chuyên môn, xung đột lợi ích và khối lượng công việc thực tế</p>
+        </div>
+        <button class="btn-primary btn-sm" onclick="openStaffModal()">+ Thêm KTV</button>
+      </div>
+      <div id="staffList" class="list-stack"></div>
+    </section>
+
+    <!-- ==================== 13. ĐIỀU TRA GIAN LẬN (MODULE 13) ==================== -->
+    <section id="view-cases" class="view">
+      <div class="section-head">
+        <div>
+          <h1 class="section-title">Điều tra Gian lận</h1>
+          <p class="section-desc">Quản lý hồ sơ vụ việc, dấu hiệu và kế hoạch xác minh (chỉ kết luận khi đủ bằng chứng)</p>
+        </div>
+        <button class="btn-primary btn-sm" onclick="openCaseModal()">+ Tạo hồ sơ vụ việc</button>
+      </div>
+      <div class="alert alert-warn text-xs">
+        <strong>Nguyên tắc độc lập:</strong> Mọi dấu hiệu từ phân tích dữ liệu chỉ là giả thuyết cần xác minh. Tuyệt đối không kết luận cá nhân vi phạm hoặc gian lận khi chưa có đầy đủ bằng chứng xác thực và thẩm quyền kết luận.
+      </div>
+      <div id="caseList" class="list-stack"></div>
+    </section>
+
+    <!-- ==================== 14. THƯ VIỆN PHÁP LÝ & CHUẨN MỰC ==================== -->
+    <section id="view-library" class="view">
+      <div class="section-head">
+        <div>
+          <h1 class="section-title">Thư viện Pháp lý & Chuẩn mực</h1>
+          <p class="section-desc">Danh mục tham chiếu (người dùng cần tự xác minh hiệu lực hiện hành trước khi trích dẫn)</p>
+        </div>
+        <button class="btn-primary btn-sm" onclick="openLibModal()">+ Thêm văn bản</button>
+      </div>
+      <input type="search" id="libSearch" placeholder="Tìm văn bản, chuẩn mực, lĩnh vực..." oninput="renderLibraryView()" style="margin-bottom:12px;" />
+      <div id="libraryList" class="list-stack"></div>
+    </section>
+
     <!-- ==================== 9. MENU THÊM (Giai đoạn 2 + Cài đặt) ==================== -->
     <section id="view-more" class="view">
       <div class="section-head">
@@ -1995,6 +2121,13 @@
         </div>
       </div>
       <div class="menu-grid">
+        <button class="menu-tile" onclick="switchTab('rcm')">
+          <div class="menu-tile-icon">🛡️</div>
+          <div>
+            <strong>Ma trận Rủi ro – Kiểm soát (RCM)</strong>
+            <span>Đánh giá thiết kế (TOD) & vận hành (TOE) chuẩn IIA</span>
+          </div>
+        </button>
         <button class="menu-tile" onclick="switchTab('riskplan')">
           <div class="menu-tile-icon">🎯</div>
           <div>
@@ -2035,6 +2168,34 @@
           <div>
             <strong>Tóm tắt Hợp đồng / Quy chế</strong>
             <span>AI trích xuất điều khoản chính và nghĩa vụ cần kiểm tra</span>
+          </div>
+        </button>
+        <button class="menu-tile" onclick="switchTab('programs')">
+          <div class="menu-tile-icon">📚</div>
+          <div>
+            <strong>Thư viện 18 chuyên đề</strong>
+            <span>Chương trình kiểm toán tài chính tiêu dùng mẫu</span>
+          </div>
+        </button>
+        <button class="menu-tile" onclick="switchTab('staff')">
+          <div class="menu-tile-icon">👥</div>
+          <div>
+            <strong>Nhân sự & Tải công việc</strong>
+            <span>Hồ sơ KTV, chuyên môn, xung đột lợi ích</span>
+          </div>
+        </button>
+        <button class="menu-tile" onclick="switchTab('cases')">
+          <div class="menu-tile-icon">🕵️</div>
+          <div>
+            <strong>Điều tra Gian lận</strong>
+            <span>Hồ sơ vụ việc, dấu hiệu, bảo toàn bằng chứng</span>
+          </div>
+        </button>
+        <button class="menu-tile" onclick="switchTab('library')">
+          <div class="menu-tile-icon">⚖️</div>
+          <div>
+            <strong>Thư viện Pháp lý & Chuẩn mực</strong>
+            <span>NĐ 05/2019, Luật TCTD, IIA GIAS 2024, PDPL</span>
           </div>
         </button>
       </div>
@@ -2432,6 +2593,150 @@
     </div>
   </div>
 
+
+  <!-- ==================== MODAL: RCM ROW ==================== -->
+  <div class="modal-backdrop" id="rcmModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="rcmModalTitle">Dòng Ma trận Rủi ro – Kiểm soát</h3>
+        <button class="btn-ghost btn-sm" onclick="closeModal('rcmModal')">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="rcmId" />
+        <div class="form-grid form-grid-2">
+          <div class="field">
+            <label>Mã tham chiếu</label>
+            <input type="text" id="rcmCode" placeholder="RCM-01" />
+          </div>
+          <div class="field">
+            <label>Cuộc kiểm toán</label>
+            <select id="rcmAuditId"></select>
+          </div>
+          <div class="field" style="grid-column:1/-1;">
+            <label>Mô tả rủi ro *</label>
+            <textarea id="rcmRisk" placeholder="VD: Chi trả trùng lặp hóa đơn nhà cung cấp"></textarea>
+          </div>
+          <div class="field" style="grid-column:1/-1;">
+            <label>Hoạt động kiểm soát trọng yếu *</label>
+            <textarea id="rcmControl" placeholder="VD: Hệ thống ERP khóa trùng khóa (MST + Số HĐ) & Kế toán trưởng duyệt"></textarea>
+          </div>
+          <div class="field">
+            <label>Đánh giá Thiết kế (TOD)</label>
+            <select id="rcmTod">
+              <option value="Chưa đánh giá">Chưa đánh giá</option>
+              <option value="Đạt">Đạt</option>
+              <option value="Cần cải thiện">Cần cải thiện</option>
+              <option value="Không đạt">Không đạt</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Đánh giá Vận hành (TOE)</label>
+            <select id="rcmToe">
+              <option value="Chưa đánh giá">Chưa đánh giá</option>
+              <option value="Hiệu quả">Hiệu quả</option>
+              <option value="Hiệu quả một phần">Hiệu quả một phần</option>
+              <option value="Không hiệu quả">Không hiệu quả</option>
+            </select>
+          </div>
+          <div class="field" style="grid-column:1/-1;">
+            <label>Ghi chú / Tham chiếu bằng chứng</label>
+            <input type="text" id="rcmRef" placeholder="VD: WP-01, EV-002" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-danger-soft hidden" id="btnDelRcm" onclick="deleteCurrentRcm()">Xóa</button>
+        <button class="btn-secondary" onclick="closeModal('rcmModal')">Hủy</button>
+        <button class="btn-primary" onclick="saveRcmItem()">Lưu RCM</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: WALKTHROUGH INTERVIEW ==================== -->
+  <div class="modal-backdrop" id="walkthroughModal">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Câu hỏi phỏng vấn (Walkthrough)</h3>
+        <button class="btn-ghost btn-sm" onclick="closeModal('walkthroughModal')">✕</button>
+      </div>
+      <div class="modal-body" id="walkthroughBody"></div>
+      <div class="modal-foot">
+        <button class="btn-secondary" onclick="closeModal('walkthroughModal')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ==================== MODAL: STAFF ==================== -->
+  <div class="modal-backdrop" id="staffModal">
+    <div class="modal">
+      <div class="modal-head"><h3 id="staffModalTitle">Hồ sơ kiểm toán viên</h3><button class="btn-ghost btn-sm" onclick="closeModal('staffModal')">✕</button></div>
+      <div class="modal-body">
+        <input type="hidden" id="stId" />
+        <div class="form-grid form-grid-2">
+          <div class="field"><label>Mã NV</label><input type="text" id="stCode" placeholder="IA-01" /></div>
+          <div class="field"><label>Vai trò</label><select id="stRole"><option>Internal Auditor</option><option>Senior Internal Auditor</option><option>Audit Team Leader</option><option>Audit Manager</option><option>Head of Internal Audit</option></select></div>
+          <div class="field" style="grid-column:1/-1;"><label>Họ và tên *</label><input type="text" id="stName" /></div>
+          <div class="field"><label>Chuyên môn chính</label><input type="text" id="stSpec" placeholder="Tín dụng / CNTT / Gian lận" /></div>
+          <div class="field"><label>Kinh nghiệm (năm)</label><input type="number" id="stExp" inputmode="numeric" value="3" /></div>
+          <div class="field" style="grid-column:1/-1;"><label>Khai báo xung đột lợi ích</label><input type="text" id="stCoi" placeholder="Không có / Ghi rõ đơn vị cần tránh" /></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-danger-soft hidden" id="btnDelStaff" onclick="deleteCurrentStaff()">Xóa</button>
+        <button class="btn-secondary" onclick="closeModal('staffModal')">Hủy</button>
+        <button class="btn-primary" onclick="saveStaff()">Lưu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: INVESTIGATION CASE ==================== -->
+  <div class="modal-backdrop" id="caseModal">
+    <div class="modal">
+      <div class="modal-head"><h3>Hồ sơ vụ việc điều tra</h3><button class="btn-ghost btn-sm" onclick="closeModal('caseModal')">✕</button></div>
+      <div class="modal-body">
+        <input type="hidden" id="csId" />
+        <div class="form-grid form-grid-2">
+          <div class="field"><label>Mã vụ việc</label><input type="text" id="csCode" placeholder="CASE-2026-001" /></div>
+          <div class="field"><label>Trạng thái</label><select id="csStatus"><option>Mới tiếp nhận</option><option>Đang xác minh</option><option>Chờ kết luận</option><option>Đã đóng</option></select></div>
+          <div class="field" style="grid-column:1/-1;"><label>Tên vụ việc / Dấu hiệu *</label><input type="text" id="csTitle" /></div>
+          <div class="field"><label>Loại dấu hiệu</label><select id="csType"><option>Hồ sơ giả mạo</option><option>Thông đồng nội bộ/đối tác</option><option>Giải ngân bất thường</option><option>Biển thủ / Thu hồi nợ</option><option>Xung đột lợi ích</option></select></div>
+          <div class="field"><label>Người phụ trách</label><input type="text" id="csOwner" /></div>
+          <div class="field" style="grid-column:1/-1;"><label>Mô tả dấu hiệu & Kế hoạch xác minh</label><textarea id="csPlan"></textarea></div>
+          <div class="field" style="grid-column:1/-1;"><label>Bằng chứng đã bảo toàn / Ghi chú phỏng vấn</label><textarea id="csEvidence"></textarea></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-danger-soft hidden" id="btnDelCase" onclick="deleteCurrentCase()">Xóa</button>
+        <button class="btn-secondary" onclick="closeModal('caseModal')">Hủy</button>
+        <button class="btn-primary" onclick="saveCase()">Lưu hồ sơ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: LEGAL LIBRARY ==================== -->
+  <div class="modal-backdrop" id="libModal">
+    <div class="modal">
+      <div class="modal-head"><h3>Văn bản pháp lý / Quy chế</h3><button class="btn-ghost btn-sm" onclick="closeModal('libModal')">✕</button></div>
+      <div class="modal-body">
+        <input type="hidden" id="lbId" />
+        <div class="form-grid form-grid-2">
+          <div class="field" style="grid-column:1/-1;"><label>Tên văn bản *</label><input type="text" id="lbTitle" /></div>
+          <div class="field"><label>Số hiệu / Phiên bản</label><input type="text" id="lbCode" /></div>
+          <div class="field"><label>Cơ quan ban hành</label><input type="text" id="lbIssuer" /></div>
+          <div class="field"><label>Ngày hiệu lực</label><input type="date" id="lbEffective" /></div>
+          <div class="field"><label>Tình trạng hiệu lực</label><select id="lbStatus"><option>Cần xác minh lại</option><option>Còn hiệu lực</option><option>Hết hiệu lực / Thay thế</option></select></div>
+          <div class="field" style="grid-column:1/-1;"><label>Điều khoản liên quan & Ghi chú</label><textarea id="lbNotes"></textarea></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-danger-soft hidden" id="btnDelLib" onclick="deleteCurrentLib()">Xóa</button>
+        <button class="btn-secondary" onclick="closeModal('libModal')">Hủy</button>
+        <button class="btn-primary" onclick="saveLib()">Lưu văn bản</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== MODAL: AUDIT DETAIL ==================== -->
   <div class="modal-backdrop" id="auditDetailModal">
     <div class="modal">
@@ -2512,6 +2817,10 @@
           <div class="field" style="grid-column:1/-1;">
             <label>Bằng chứng / Chứng từ liên kết</label>
             <select id="fnDocRefs" multiple style="min-height:84px;"></select>
+          </div>
+          <div class="field" style="grid-column:1/-1;">
+            <label>Bằng chứng khắc phục / Lý do gia hạn (Hậu kiểm)</label>
+            <textarea id="fnRemediation" placeholder="Ghi nhận bằng chứng khắc phục trước khi Đóng, hoặc lý do xin gia hạn..."></textarea>
           </div>
           <div class="field">
             <label>Hạn xử lý</label>
@@ -2595,9 +2904,10 @@
      * ============================================================ */
 
     const DB_NAME = 'AuditProDB';
-    const DB_VERSION = 2;
+    const DB_VERSION = 4;
     const LS_PIN_HASH = 'auditpro_pin_hash_v1';
-    const DATA_SCHEMA_VERSION = 2;
+    const DATA_SCHEMA_VERSION = 4;
+    const LS_LAST_BACKUP = 'auditpro_last_backup_v1';
     const LS_API_KEY = 'auditpro_api_key_v1';
     const LS_PREFS = 'auditpro_prefs_v1';
 
@@ -2631,6 +2941,12 @@
       annual_plan: [],
       reviews: [],
       samples: [],
+      rcm: [],
+      employees: [],
+      cases: [],
+      library: [],
+      analyticsRows: [],
+      analyticsAnomalies: [],
       charts: { status: null, risk: null, overdue: null },
       prefs: {
         provider: 'anthropic',
@@ -2783,7 +3099,7 @@
           const req = indexedDB.open(DB_NAME, DB_VERSION);
           req.onupgradeneeded = (e) => {
             const db = e.target.result;
-            ['audits', 'findings', 'documents', 'logs', 'risk_universe', 'annual_plan', 'reviews', 'samples'].forEach((s) => {
+            ['audits', 'findings', 'documents', 'logs', 'risk_universe', 'annual_plan', 'reviews', 'samples', 'rcm', 'employees', 'cases', 'library'].forEach((s) => {
               if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
             });
           };
@@ -3956,15 +4272,50 @@
           const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
           if (m) parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
         });
-        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts }] })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error((data.error && data.error.message) || `Lỗi Gemini API (${res.status})`);
-        return (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts || [])
-          .map((p) => p.text || '').join('\n');
+        const callGemModel = async (targetModel, timeoutMs = 25000) => {
+          const ctrl = new AbortController();
+          const tid = setTimeout(() => ctrl.abort(), timeoutMs);
+          try {
+            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ contents: [{ parts }] }),
+              signal: ctrl.signal
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              const msg = (data.error && data.error.message) || `Lỗi Gemini API (${res.status})`;
+              const e = new Error(msg);
+              e.status = res.status;
+              throw e;
+            }
+            return (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts || [])
+              .map((p) => p.text || '').join('\n');
+          } catch (err) {
+            if (err.name === 'AbortError') {
+              const e = new Error('Quá thời gian chờ phản hồi từ Gemini (25s).');
+              e.status = 504;
+              throw e;
+            }
+            throw err;
+          } finally {
+            clearTimeout(tid);
+          }
+        };
+        try {
+          return await callGemModel(model, 25000);
+        } catch (firstErr) {
+          const msgLow = String(firstErr.message || '').toLowerCase();
+          const shouldFallback = model !== 'gemini-3.6-flash' && (
+            firstErr.status === 503 || firstErr.status === 429 || firstErr.status === 504 ||
+            msgLow.includes('high demand') || msgLow.includes('overloaded') || msgLow.includes('temporarily')
+          );
+          if (shouldFallback) {
+            toast(`${model} đang bận, tự động chuyển sang gemini-3.6-flash...`, 'warn');
+            return await callGemModel('gemini-3.6-flash', 25000);
+          }
+          throw firstErr;
+        }
       }
 
       throw new Error('Nhà cung cấp AI chưa được hỗ trợ.');
@@ -4578,15 +4929,17 @@ CHỈ trả về JSON đúng schema:
     }
 
     async function sendAssistantMsg() {
+      const btn = document.getElementById('btnSendChat');
+      if (btn.disabled) return;
       const input = document.getElementById('assistantInput');
       const q = input.value.trim();
       if (!q) return;
       input.value = '';
 
       APP.chatHistory.push({ role: 'user', text: q });
+      APP.chatHistory.push({ role: 'ai', text: '⏳ Đang phân tích hồ sơ...' });
       renderAssistantChat();
 
-      const btn = document.getElementById('btnSendChat');
       btn.disabled = true;
       btn.textContent = '...';
 
@@ -4603,9 +4956,11 @@ CHỈ trả về JSON đúng schema:
           system: 'Bạn là trợ lý Kiểm toán nội bộ cao cấp theo chuẩn IIA. QUY TẮC BẮT BUỘC: (1) CHỈ dùng dữ liệu đầu vào được cung cấp, KHÔNG tự bịa số liệu, ngày tháng hay quy định nội bộ. (2) Phân biệt rõ dấu hiệu rủi ro/giả thuyết cần xác minh với kết luận vi phạm đã có bằng chứng. (3) Trích dẫn mã chứng từ/phát hiện cụ thể khi nhận định. (4) Nêu rõ giới hạn dữ liệu nếu chưa đủ bằng chứng. Trả lời súc tích bằng tiếng Việt.',
           userText: `HỒ SƠ: ${aud ? JSON.stringify({ code: aud.code, name: aud.name, scope: aud.scope, objective: aud.objective, status: aud.status }) : 'Toàn bộ kế hoạch'}\nPHÁT HIỆN: ${JSON.stringify(ctxFindings.map((f) => ({ title: f.title, risk: f.risk, status: f.status, due: f.due_date })))}\nCHỨNG TỪ: ${JSON.stringify(ctxDocs)}\n\nCÂU HỎI: ${maskSensitiveText(q)}`
         });
+        if (APP.chatHistory.length && APP.chatHistory[APP.chatHistory.length-1].text.startsWith('⏳')) APP.chatHistory.pop();
         APP.chatHistory.push({ role: 'ai', text: unmaskSensitiveText(reply) });
         await addLog('Trợ lý AI hỏi đáp', q.slice(0, 120));
       } catch (err) {
+        if (APP.chatHistory.length && APP.chatHistory[APP.chatHistory.length-1].text.startsWith('⏳')) APP.chatHistory.pop();
         APP.chatHistory.push({ role: 'ai', text: '⚠️ ' + err.message });
       } finally {
         btn.disabled = false;
@@ -6178,6 +6533,9 @@ CHỈ trả về JSON đúng schema:
         for (const sm of (data.samples || [])) await dbPut('samples', sm);
         migrateDataDefaults();
         await seedPhase2IfEmpty();
+      await seedRcmIfEmpty();
+      await seedV4IfEmpty();
+      renderBackupReminder();
         await addLog('Khôi phục sao lưu', `Đã nhập dữ liệu từ schema v${fromVer} → nâng cấp tự động lên v${DATA_SCHEMA_VERSION}.`);
         renderAll();
         toast(`Đã nhập sao lưu (v${fromVer} → v${DATA_SCHEMA_VERSION})`, 'success');
@@ -6420,6 +6778,703 @@ CHỈ trả về JSON đúng schema:
       }
     };
 
+
+    /* ============================================================
+     * AuditPro v3.0 — Giai đoạn 3 (Data Analytics, RCM, SHA-256 Evidence,
+     * Encrypted Backup AES-GCM-256, Remediation Tracking, Walkthrough AI)
+     * ============================================================ */
+
+    // Extend switchTab for 'rcm'
+    const _v2SwitchTab = switchTab;
+    switchTab = function(tabName) {
+      if (tabName === 'rcm') {
+        document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+        document.getElementById('view-rcm').classList.add('active');
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'more'));
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        populateRcmAuditSelects();
+        renderRcmView();
+        return;
+      }
+      _v2SwitchTab(tabName);
+      if (tabName === 'dashboard') renderBackupReminder();
+    };
+
+    // Extend switchScanTab for 'analytics'
+    const _v2SwitchScanTab = switchScanTab;
+    switchScanTab = function(sub) {
+      ['capture', 'docs', 'crosscheck', 'anomaly', 'analytics', 'summarize', 'assistant'].forEach((t) => {
+        const el = document.getElementById('scantab-' + t);
+        if (el) el.classList.toggle('hidden', t !== sub);
+      });
+      document.querySelectorAll('[data-scantab]').forEach((b) => b.classList.toggle('active', b.dataset.scantab === sub));
+      if (sub === 'analytics') return;
+      if (sub === 'summarize') return;
+      _v2SwitchScanTab(sub);
+    };
+
+    /* ---- 1. Full-Population Data Analytics & Benford's Law ---- */
+    function parseDelimitedText(text) {
+      const clean = String(text || '').replace(/^\ufeff/, '').trim();
+      if (!clean) return [];
+      const lines = clean.split(/\r?\n/).filter((l) => l.trim());
+      if (lines.length < 2) return [];
+      const sample = lines[0];
+      const delim = sample.includes('\t') ? '\t' : (sample.split(';').length > sample.split(',').length ? ';' : ',');
+      const splitLine = (ln) => ln.split(delim).map((c) => c.trim().replace(/^"|"$/g, ''));
+      const headers = splitLine(lines[0]).map((h) => h.toLowerCase());
+      const findIdx = (kws, fallback) => {
+        const idx = headers.findIndex((h) => kws.some((k) => h.includes(k)));
+        return idx >= 0 ? idx : fallback;
+      };
+      const iRef = findIdx(['ma', 'so_ct', 'ref', 'doc', 'id', 'chung_tu'], 0);
+      const iDate = findIdx(['ngay', 'date'], 1);
+      const iVendor = findIdx(['doi_tac', 'ncc', 'vendor', 'khach', 'ten', 'name'], 2);
+      const iAmt = findIdx(['so_tien', 'tien', 'amount', 'total', 'gia_tri'], 3);
+      const iAppr = findIdx(['duyet', 'approver', 'nguoi'], 4);
+      const rows = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cols = splitLine(lines[i]);
+        const amt = Number(String(cols[iAmt] || '0').replace(/[^\d.-]/g, '')) || 0;
+        rows.push({
+          ref: cols[iRef] || `ROW-${i}`,
+          date: cols[iDate] || '',
+          vendor: cols[iVendor] || 'Không rõ',
+          amount: Math.abs(amt),
+          approver: cols[iAppr] || ''
+        });
+      }
+      return rows;
+    }
+
+    function handleAnalyticsFile(file) {
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = (e) => {
+        document.getElementById('anaCsvInput').value = e.target.result;
+        toast(`Đã nạp file ${file.name}. Bấm Chạy phân tích để xem kết quả.`, 'info');
+      };
+      r.readAsText(file, 'utf-8');
+    }
+
+    function loadSampleAnalyticsCsv() {
+      document.getElementById('anaCsvInput').value = [
+        'ma_gd,ngay,doi_tac,so_tien,nguoi_duyet',
+        'GD-001,2026-11-02,Cty Vat Tu A,18500000,Le Hoang',
+        'GD-002,2026-11-04,Cty Vat Tu A,17900000,Le Hoang',
+        'GD-003,2026-11-06,Cty Vat Tu A,16800000,Le Hoang',
+        'GD-004,2026-11-07,Nha hang Bien Dong,15000000,',
+        'GD-005,2026-11-10,Cty Sao Mai,44000000,Tran Hung',
+        'GD-006,2026-11-10,Cty Sao Mai,44000000,Tran Hung',
+        'GD-007,2026-11-11,Cty Van Phong B,3240000,Vu Mai',
+        'GD-008,2026-11-12,Cty Van Phong C,12850000,Vu Mai',
+        'GD-009,2026-11-13,Cty Logistics D,21500000,Tran Hung',
+        'GD-010,2026-11-16,Cty Bao Tri E,7600000,Vu Mai',
+        'GD-011,2026-11-17,Cty Ky Thuat F,4520000,Tran Hung',
+        'GD-012,2026-11-18,Cty Thiet Bi G,14900000,Le Hoang'
+      ].join('\n');
+      toast('Đã nạp 12 dòng bảng kê giả lập (gồm giao dịch chia nhỏ 7 ngày, trùng & cuối tuần).', 'info');
+    }
+
+    function computeBenford(amounts) {
+      const counts = Array(10).fill(0);
+      let n = 0;
+      amounts.forEach((a) => {
+        const s = String(Math.abs(a)).replace(/^0+/, '').replace('.', '');
+        const d = Number(s[0]);
+        if (d >= 1 && d <= 9) { counts[d]++; n++; }
+      });
+      const actual = [], expected = [];
+      let mad = 0;
+      for (let d = 1; d <= 9; d++) {
+        const act = n ? (counts[d] / n) * 100 : 0;
+        const exp = Math.log10(1 + 1 / d) * 100;
+        actual.push(Number(act.toFixed(1)));
+        expected.push(Number(exp.toFixed(1)));
+        mad += Math.abs(act - exp) / 100;
+      }
+      mad = n ? mad / 9 : 0;
+      return { n, actual, expected, mad };
+    }
+
+    function runFullPopulationAnalytics() {
+      const raw = document.getElementById('anaCsvInput').value;
+      const rows = parseDelimitedText(raw);
+      if (!rows.length) return toast('Chưa có dữ liệu hợp lệ (cần ít nhất dòng tiêu đề + 1 dòng dữ liệu).', 'warn');
+      APP.analyticsRows = rows;
+      const thr = Number(APP.prefs.splitThreshold) || 20000000;
+      const winDays = Number(document.getElementById('anaWindowDays').value) || 7;
+      const anomalies = [];
+
+      // 1. Duplicates (vendor + amount + date)
+      const seen = {};
+      rows.forEach((r) => {
+        const k = `${r.vendor.toLowerCase()}|${r.amount}|${r.date}`;
+        if (seen[k]) anomalies.push({ level: 'Cao', type: 'Trùng lặp giao dịch', desc: `${r.ref} trùng với ${seen[k].ref}: ${r.vendor} • ${fmtMoney(r.amount)} ngày ${r.date}` });
+        else seen[k] = r;
+        if (!r.approver) anomalies.push({ level: 'Cao', type: 'Thiếu người duyệt', desc: `${r.ref} (${r.vendor}, ${fmtMoney(r.amount)}) để trống cột người duyệt.` });
+        if (r.amount >= 10000000 && r.amount % 1000000 === 0) anomalies.push({ level: 'Thấp', type: 'Số tiền tròn', desc: `${r.ref} (${r.vendor}) có số tiền tròn ${fmtMoney(r.amount)}.` });
+        if (r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) {
+          const day = new Date(r.date + 'T00:00:00').getDay();
+          if (day === 0 || day === 6) anomalies.push({ level: 'Thấp', type: 'Cuối tuần', desc: `${r.ref} phát sinh ngày ${r.date} (${day===0?'CN':'T7'}).` });
+        }
+      });
+
+      // 2. Multi-day rolling window split transactions
+      const byVendor = {};
+      rows.forEach((r) => {
+        if (!r.date || r.amount >= thr) return;
+        const k = r.vendor.toLowerCase();
+        (byVendor[k] = byVendor[k] || []).push(r);
+      });
+      const flaggedGroups = new Set();
+      Object.values(byVendor).forEach((list) => {
+        list.sort((a, b) => a.date.localeCompare(b.date));
+        for (let i = 0; i < list.length; i++) {
+          const t0 = new Date(list[i].date + 'T00:00:00').getTime();
+          if (isNaN(t0)) continue;
+          const grp = [list[i]];
+          for (let j = i + 1; j < list.length; j++) {
+            const tj = new Date(list[j].date + 'T00:00:00').getTime();
+            if (!isNaN(tj) && (tj - t0) / 86400000 <= winDays) grp.push(list[j]);
+          }
+          const sum = grp.reduce((s, x) => s + x.amount, 0);
+          if (grp.length >= 2 && sum >= thr) {
+            const sig = grp.map((x) => x.ref).sort().join('|');
+            if (!flaggedGroups.has(sig)) {
+              flaggedGroups.add(sig);
+              anomalies.push({ level: 'Cao', type: `Chia nhỏ ${winDays} ngày`, desc: `${grp[0].vendor}: ${grp.length} GD dưới ${fmtMoney(thr)} (${grp.map((x) => x.ref).join(', ')}) cộng dồn ${fmtMoney(sum)}.` });
+            }
+          }
+        }
+      });
+
+      APP.analyticsAnomalies = anomalies;
+      const totalAmt = rows.reduce((s, r) => s + r.amount, 0);
+      const sumCard = document.getElementById('anaSummaryCard');
+      sumCard.classList.remove('hidden');
+      sumCard.innerHTML = `<div class="card-title">Tổng quan tổng thể đã phân tích</div>
+        <div class="grid-kpi mb-0" style="margin-bottom:0;">
+          <div class="kpi navy"><div class="kpi-label">Số dòng</div><div class="kpi-val">${rows.length}</div></div>
+          <div class="kpi success"><div class="kpi-label">Tổng giá trị</div><div class="kpi-val" style="font-size:18px;">${fmtMoney(totalAmt)}</div></div>
+          <div class="kpi danger"><div class="kpi-label">Bất thường</div><div class="kpi-val">${anomalies.length}</div></div>
+          <div class="kpi warning"><div class="kpi-label">Cửa sổ</div><div class="kpi-val">${winDays}d</div></div>
+        </div>`;
+
+      // Benford chart
+      const ben = computeBenford(rows.map((r) => r.amount));
+      document.getElementById('anaBenfordCard').classList.remove('hidden');
+      const madPct = (ben.mad * 100).toFixed(2);
+      const badge = document.getElementById('anaBenfordBadge');
+      badge.textContent = `MAD: ${madPct}%`;
+      badge.className = 'badge ' + (ben.mad > 0.015 ? 'badge-cao' : ben.mad > 0.012 ? 'badge-tb' : 'badge-thap');
+      document.getElementById('anaBenfordNote').textContent = ben.n < 30
+        ? `Cỡ mẫu n=${ben.n} nhỏ (<30 dòng) — Benford chỉ mang tính tham khảo trực quan.`
+        : `Phân tích trên n=${ben.n} giá trị. MAD > 1,5% gợi ý cần kiểm tra sâu dữ liệu bất thường (chỉ là dấu hiệu rủi ro, không phải kết luận gian lận).`;
+      if (typeof Chart !== 'undefined') {
+        const ctx = document.getElementById('chartBenford');
+        if (APP.charts.benford) APP.charts.benford.destroy();
+        APP.charts.benford = new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: ['1','2','3','4','5','6','7','8','9'],
+            datasets: [
+              { label: 'Thực tế (%)', data: ben.actual, backgroundColor: '#2563eb', borderRadius: 5 },
+              { label: 'Benford kỳ vọng (%)', data: ben.expected, type: 'line', borderColor: '#dc2626', backgroundColor: 'transparent', tension: 0.25 }
+            ]
+          },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+        });
+      }
+
+      const listCard = document.getElementById('anaAnomaliesCard');
+      listCard.classList.remove('hidden');
+      document.getElementById('anaAnomaliesList').innerHTML = anomalies.map((a, idx) => `
+        <div class="chk-row">
+          <div style="flex:1;">
+            <span class="badge ${a.level==='Cao'?'badge-cao':a.level==='Trung bình'?'badge-tb':'badge-thap'}">${esc(a.level)}</span>
+            <strong class="text-sm"> ${esc(a.type)}</strong>
+            <div class="text-sm text-muted">${esc(a.desc)}</div>
+          </div>
+          <button class="btn-secondary btn-sm" onclick="createFindingFromAnalytics(${idx})">+ Phát hiện</button>
+        </div>`).join('') || '<div class="alert alert-success">Không phát hiện ngoại lệ theo các quy tắc hiện tại.</div>';
+      addLog('Phân tích dữ liệu CSV', `Đã phân tích ${rows.length} dòng, phát hiện ${anomalies.length} ngoại lệ (cửa sổ ${winDays} ngày).`);
+    }
+
+    function createFindingFromAnalytics(idx) {
+      const a = (APP.analyticsAnomalies || [])[idx];
+      if (!a) return;
+      openFindingModal();
+      document.getElementById('fnTitle').value = a.type;
+      document.getElementById('fnCondition').value = a.desc;
+      document.getElementById('fnRisk').value = a.level;
+      document.getElementById('fnBasis').value = 'Giả thuyết cần xác minh';
+    }
+
+    /* ---- 2. Risk & Control Matrix (RCM) ---- */
+    function populateRcmAuditSelects() {
+      const optsAll = '<option value="">Tất cả cuộc KT</option>' + APP.audits.map((a) => `<option value="${esc(a.id)}">${esc(a.code)}</option>`).join('');
+      const f = document.getElementById('rcmFilterAudit'); if (f) f.innerHTML = optsAll;
+      const m = document.getElementById('rcmAuditId'); if (m) m.innerHTML = APP.audits.map((a) => `<option value="${esc(a.id)}">${esc(a.code)} — ${esc(a.name)}</option>`).join('');
+    }
+
+    function renderRcmView() {
+      const q = (document.getElementById('rcmSearch').value || '').toLowerCase().trim();
+      const toe = document.getElementById('rcmFilterToe').value;
+      const aud = document.getElementById('rcmFilterAudit').value;
+      const list = APP.rcm.filter((r) => {
+        if (toe && r.toe !== toe) return false;
+        if (aud && r.audit_id !== aud) return false;
+        if (!q) return true;
+        return [r.code, r.risk, r.control, r.ref].join(' ').toLowerCase().includes(q);
+      });
+      document.getElementById('rcmList').innerHTML = list.map((r) => {
+        const a = APP.audits.find((x) => x.id === r.audit_id);
+        return `<div class="item-card" onclick="openRcmModal('${esc(r.id)}')">
+          <div class="item-top">
+            <div><span class="text-xs text-muted mono">${esc(r.code)} • ${esc(a?a.code:'—')}</span><h3 class="item-title">${esc(r.risk)}</h3></div>
+            <span class="badge ${r.toe==='Hiệu quả'?'badge-thap':r.toe==='Không hiệu quả'?'badge-cao':'badge-tb'}">TOE: ${esc(r.toe)}</span>
+          </div>
+          <div class="text-sm text-muted">Kiểm soát: ${esc(r.control)}</div>
+          <div class="item-meta"><span>TOD: <strong>${esc(r.tod)}</strong></span>${r.ref?`<span>📎 ${esc(r.ref)}</span>`:''}</div>
+        </div>`;
+      }).join('') || '<div class="card empty">Chưa có dòng RCM nào. Bấm <strong>+ Thêm dòng RCM</strong> để tạo ma trận kiểm soát.</div>';
+    }
+
+    function openRcmModal(id = null) {
+      populateRcmAuditSelects();
+      const r = id ? APP.rcm.find((x) => x.id === id) : null;
+      document.getElementById('rcmId').value = r ? r.id : '';
+      document.getElementById('rcmCode').value = r ? r.code : `RCM-${String(APP.rcm.length + 1).padStart(2, '0')}`;
+      document.getElementById('rcmAuditId').value = r ? r.audit_id : (APP.audits[0]?APP.audits[0].id:'');
+      document.getElementById('rcmRisk').value = r ? r.risk : '';
+      document.getElementById('rcmControl').value = r ? r.control : '';
+      document.getElementById('rcmTod').value = r ? r.tod : 'Chưa đánh giá';
+      document.getElementById('rcmToe').value = r ? r.toe : 'Chưa đánh giá';
+      document.getElementById('rcmRef').value = r ? (r.ref||'') : '';
+      document.getElementById('btnDelRcm').classList.toggle('hidden', !r);
+      document.getElementById('rcmModal').classList.add('open');
+    }
+
+    async function saveRcmItem() {
+      const risk = document.getElementById('rcmRisk').value.trim();
+      const control = document.getElementById('rcmControl').value.trim();
+      if (!risk || !control) return toast('Nhập mô tả rủi ro và hoạt động kiểm soát', 'warn');
+      const id = document.getElementById('rcmId').value || uid('rcm');
+      await dbPut('rcm', {
+        id, audit_id: document.getElementById('rcmAuditId').value,
+        code: document.getElementById('rcmCode').value.trim(),
+        risk, control,
+        tod: document.getElementById('rcmTod').value,
+        toe: document.getElementById('rcmToe').value,
+        ref: document.getElementById('rcmRef').value.trim()
+      });
+      await addLog('Cập nhật RCM', `${risk.slice(0,80)}`);
+      closeModal('rcmModal'); renderRcmView(); toast('Đã lưu dòng RCM', 'success');
+    }
+
+    async function deleteCurrentRcm() {
+      const id = document.getElementById('rcmId').value;
+      if (!id) return;
+      await dbDelete('rcm', id);
+      closeModal('rcmModal'); renderRcmView(); toast('Đã xóa dòng RCM', 'success');
+    }
+
+    /* ---- 3. Evidence SHA-256 Hash + EV-xxx Ref Code ---- */
+    const _v2SaveScannedDoc = saveScannedDocument;
+    saveScannedDocument = async function() {
+      const page = APP.scanQueue[APP.activePageIdx];
+      let evHash = '';
+      if (page && page.curDataUrl) {
+        try { evHash = await sha256Hex(page.curDataUrl); } catch (e) {}
+      }
+      const evCode = `EV-${String(APP.documents.length + 1).padStart(3, '0')}`;
+      await _v2SaveScannedDoc();
+      const newest = APP.documents[APP.documents.length - 1];
+      if (newest && !newest.ev_code) {
+        newest.ev_code = evCode;
+        newest.sha256 = evHash;
+        await dbPut('documents', newest);
+      }
+    };
+
+    const _v2OpenDocDetail = openDocDetail;
+    openDocDetail = function(id) {
+      _v2OpenDocDetail(id);
+      const d = APP.documents.find((x) => x.id === id);
+      if (d && (d.ev_code || d.sha256)) {
+        const body = document.getElementById('docDetailBody');
+        body.insertAdjacentHTML('beforeend', `<div class="alert alert-info mt-2 mb-0 text-xs"><strong>Toàn vẹn bằng chứng:</strong> ${esc(d.ev_code || 'EV')}${d.sha256 ? `<br/><span class="mono" style="word-break:break-all;">SHA-256: ${esc(d.sha256)}</span>` : ''}</div>`);
+      }
+    };
+
+    /* ---- 4. AES-GCM-256 Encrypted Backup & 7-Day Reminder ---- */
+    async function deriveAesKey(password, saltBytes) {
+      const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: saltBytes, iterations: 100000, hash: 'SHA-256' }, baseKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    }
+
+    async function encryptBackupPayload(jsonStr, password) {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveAesKey(password, salt);
+      const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(jsonStr));
+      const b64 = (arr) => btoa(String.fromCharCode(...new Uint8Array(arr)));
+      return { app: 'AuditPro', encrypted: true, alg: 'AES-GCM-256', salt: b64(salt), iv: b64(iv), data: b64(cipher) };
+    }
+
+    async function decryptBackupPayload(encObj, password) {
+      const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+      const key = await deriveAesKey(password, fromB64(encObj.salt));
+      const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(encObj.iv) }, key, fromB64(encObj.data));
+      return new TextDecoder().decode(plain);
+    }
+
+    exportBackupJson = async function() {
+      const payloadObj = {
+        app: 'AuditPro', version: '3.0', schema_version: DATA_SCHEMA_VERSION,
+        exported_at: new Date().toISOString(),
+        prefs_safe: { provider: APP.prefs.provider, model: APP.prefs.model, ocrLang: APP.prefs.ocrLang, theme: APP.prefs.theme, maskSensitive: APP.prefs.maskSensitive, userRole: APP.prefs.userRole, splitThreshold: APP.prefs.splitThreshold },
+        audits: APP.audits, findings: APP.findings, documents: APP.documents, logs: APP.logs,
+        risk_universe: APP.risk_universe, annual_plan: APP.annual_plan, reviews: APP.reviews, samples: APP.samples, rcm: APP.rcm
+      };
+      const pass = (document.getElementById('backupEncPass') ? document.getElementById('backupEncPass').value : '').trim();
+      let outStr = JSON.stringify(payloadObj, null, 2);
+      let fileName = `AuditPro_Backup_v3_${todayISO()}.json`;
+      if (pass && window.crypto && crypto.subtle) {
+        const enc = await encryptBackupPayload(outStr, pass);
+        outStr = JSON.stringify(enc, null, 2);
+        fileName = `AuditPro_Backup_v3_${todayISO()}.enc.json`;
+      }
+      const blob = new Blob([outStr], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = fileName;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      try { localStorage.setItem(LS_LAST_BACKUP, new Date().toISOString()); } catch (e) {}
+      if (document.getElementById('backupEncPass')) document.getElementById('backupEncPass').value = '';
+      renderBackupReminder();
+      addLog('Sao lưu JSON v3', pass ? 'Đã xuất bản sao lưu MÃ HÓA AES-256 (không gồm API key).' : 'Đã xuất bản sao lưu JSON v3 (không gồm API key).');
+      toast(pass ? 'Đã xuất file sao lưu MÃ HÓA AES-256' : 'Đã xuất file sao lưu JSON v3', 'success');
+    };
+
+    function renderBackupReminder() {
+      const el = document.getElementById('backupReminderBanner');
+      if (!el) return;
+      let last = '';
+      try { last = localStorage.getItem(LS_LAST_BACKUP) || ''; } catch (e) {}
+      const days = last ? Math.floor((Date.now() - new Date(last).getTime()) / 86400000) : 999;
+      if (days >= 7) {
+        el.className = 'alert alert-warn';
+        el.innerHTML = `<strong>Nhắc sao lưu dữ liệu:</strong> ${last ? `Đã ${days} ngày bạn chưa xuất sao lưu.` : 'Bạn chưa từng xuất sao lưu.'} Dữ liệu lưu cục bộ trên máy — <a href="#" onclick="event.preventDefault(); switchTab('settings');" style="font-weight:700; color:inherit; text-decoration:underline;">Vào Cài đặt sao lưu ngay</a>.`;
+      } else {
+        el.className = 'hidden';
+      }
+    }
+
+    /* ---- 5. Finding Remediation Field Integration ---- */
+    const _v2OpenFn = openFindingModal;
+    openFindingModal = function(id = null, presetAuditId = null) {
+      _v2OpenFn(id, presetAuditId);
+      const f = id ? APP.findings.find((x) => x.id === id) : null;
+      const rem = document.getElementById('fnRemediation');
+      if (rem) rem.value = (f && f.remediation_note) ? f.remediation_note : '';
+    };
+    const _v2SaveFn = saveFinding;
+    saveFinding = async function() {
+      const status = document.getElementById('fnStatus').value;
+      const rem = (document.getElementById('fnRemediation') ? document.getElementById('fnRemediation').value.trim() : '');
+      if (status === 'Đã đóng' && !rem) {
+        toast('Lưu ý hậu kiểm: nên ghi bằng chứng khắc phục trước khi Đóng phát hiện.', 'warn');
+      }
+      await _v2SaveFn();
+      const title = document.getElementById('fnTitle').value.trim();
+      const f = [...APP.findings].reverse().find((x) => x.title === title);
+      if (f && rem) { f.remediation_note = rem; await dbPut('findings', f); }
+    };
+
+    /* ---- 6. Seed default RCM rows + Load v3 store on init ---- */
+    async function seedRcmIfEmpty() {
+      if (APP.rcm.length === 0) {
+        const defs = [
+          { id: 'rcm_1', audit_id: 'aud_muahang', code: 'RCM-01', risk: 'Thanh toán trùng lặp hóa đơn nhà cung cấp', control: 'ERP kiểm tra trùng (MST + Số HĐ) & KTT phê duyệt lệnh chi', tod: 'Cần cải thiện', toe: 'Không hiệu quả', ref: 'WP-01, EV-001' },
+          { id: 'rcm_2', audit_id: 'aud_muahang', code: 'RCM-02', risk: 'Chia nhỏ giao dịch để né hạn mức 20 triệu', control: 'Cảnh báo cộng dồn giao dịch cùng NCC trong 7 ngày', tod: 'Không đạt', toe: 'Không hiệu quả', ref: 'PC-2026-118/119' },
+          { id: 'rcm_3', audit_id: 'aud_cntt', code: 'RCM-03', risk: 'Nhân sự nghỉ việc vẫn giữ quyền truy cập ERP', control: 'Rà soát quyền đặc quyền hàng quý giữa CNTT & HCNS', tod: 'Cần cải thiện', toe: 'Chưa đánh giá', ref: 'KT-2026-03' }
+        ];
+        for (const r of defs) await dbPut('rcm', r);
+      }
+    }
+
+    const _v2InitExtra = () => {};
+
+
+    /* ============================================================
+     * AuditPro v4.0 — Complete 14-Module Consumer Finance Workbench
+     * ============================================================ */
+
+    const AUDIT_PROGRAM_TEMPLATES = [
+      { code: 'P-01', name: 'Kiểm toán cấp tín dụng', procs: ['Đối chiếu điều kiện cấp tín dụng với hồ sơ khách hàng', 'Kiểm tra hạn mức tín dụng và phân quyền phê duyệt', 'Rà soát tỷ lệ hồ sơ ngoại lệ (exception)'] },
+      { code: 'P-02', name: 'Kiểm toán thẩm định', procs: ['Xác minh cuộc gọi thẩm định & nguồn thu nhập', 'Kiểm tra trùng số điện thoại / thông tin định danh', 'Đánh giá thời gian xử lý bất thường (quá nhanh)'] },
+      { code: 'P-03', name: 'Kiểm toán phê duyệt', procs: ['Kiểm tra tỷ lệ phê duyệt cao bất thường theo nhân viên', 'Đối chiếu tuân thủ ma trận thẩm quyền phê duyệt', 'Kiểm tra hồ sơ được duyệt lại sau khi từ chối'] },
+      { code: 'P-04', name: 'Kiểm toán giải ngân', procs: ['Đối chiếu lệnh giải ngân với hợp đồng vay', 'Kiểm tra trùng tài khoản ngân hàng nhận giải ngân', 'Rà soát chênh lệch số tiền giải ngân và phí'] },
+      { code: 'P-05', name: 'Kiểm toán quản lý khoản vay', procs: ['Đối chiếu lịch trả nợ và cách tính lãi/phí', 'Kiểm tra các bút toán điều chỉnh thủ công khoản vay', 'Rà soát phân loại nợ và trích lập dự phòng'] },
+      { code: 'P-06', name: 'Kiểm toán thu hồi nợ', procs: ['Đối chiếu tiền thu với hạch toán hệ thống', 'Kiểm tra thanh toán chưa cập nhật / độ trễ bất thường', 'Rà soát tuân thủ quy chuẩn ứng xử thu hồi nợ'] },
+      { code: 'P-07', name: 'Kiểm toán kinh doanh', procs: ['Rà soát hồ sơ tập trung theo một nhân viên / điểm bán', 'Kiểm tra chỉ tiêu KPI và hủy hồ sơ sau giải ngân', 'Đối chiếu hồ sơ khách hàng với xác nhận thực tế'] },
+      { code: 'P-08', name: 'Kiểm toán hoa hồng và thưởng', procs: ['Tính lại hoa hồng theo chính sách hiện hành', 'Kiểm tra thu hồi hoa hồng (clawback) với nợ xấu sớm', 'Phát hiện trùng tài khoản nhận hoa hồng'] },
+      { code: 'P-09', name: 'Kiểm toán tài chính', procs: ['Đối chiếu số dư ngân hàng và nguồn vốn', 'Phân tích biến động chi phí đột biến theo tháng', 'Rà soát giao dịch bên liên quan'] },
+      { code: 'P-10', name: 'Kiểm toán kế toán', procs: ['Kiểm tra bút toán thủ công cuối kỳ và ngày nghỉ', 'Đối chiếu sổ cái với báo cáo tài chính', 'Rà soát chứng từ kế toán thiếu phê duyệt'] },
+      { code: 'P-11', name: 'Kiểm toán CNTT', procs: ['Rà soát tài khoản quyền quản trị (Admin/DBA)', 'Kiểm tra quy trình quản lý thay đổi (Change Management)', 'Xác minh biên bản kiểm thử khôi phục sao lưu'] },
+      { code: 'P-12', name: 'Kiểm toán an toàn thông tin', procs: ['Đối chiếu danh sách nghỉ việc với tài khoản còn hiệu lực', 'Kiểm tra mã hóa và kiểm soát trích xuất dữ liệu khách hàng', 'Rà soát nhật ký truy cập bất thường'] },
+      { code: 'P-13', name: 'Kiểm toán nhân sự', procs: ['Kiểm tra trùng số tài khoản nhận lương', 'Đối chiếu chấm công với bảng lương thực chi', 'Rà soát hồ sơ tuyển dụng và xung đột lợi ích'] },
+      { code: 'P-14', name: 'Kiểm toán mua sắm', procs: ['Kiểm tra báo giá cạnh tranh và phê duyệt hạn mức', 'Phát hiện chia nhỏ giao dịch trong 7–30 ngày', 'Đối chiếu 3 bên PO – Biên bản nghiệm thu – Hóa đơn'] },
+      { code: 'P-15', name: 'Kiểm toán đối tác', procs: ['Kiểm tra năng lực pháp lý và SLA của đối tác', 'Đối chiếu hóa đơn dịch vụ với khối lượng thực tế', 'Rà soát dấu hiệu xung đột lợi ích nhân sự nội bộ'] },
+      { code: 'P-16', name: 'Kiểm toán tuân thủ', procs: ['Rà soát tuân thủ quy định bảo vệ quyền lợi người tiêu dùng', 'Kiểm tra quy trình phòng chống rửa tiền (AML/KYC)', 'Đánh giá bảo vệ dữ liệu cá nhân theo quy định hiện hành'] },
+      { code: 'P-17', name: 'Kiểm toán chăm sóc khách hàng', procs: ['Phân tích khiếu nại lặp lại và thời gian xử lý', 'Đối chiếu ghi âm tổng đài với kết quả giải quyết', 'Rà soát dấu hiệu phí ẩn hoặc tư vấn chưa rõ ràng'] },
+      { code: 'P-18', name: 'Kiểm toán phòng chống gian lận', procs: ['Chạy phân tích Benford và trùng lặp trên toàn tổng thể', 'Kiểm tra các trường hợp dữ liệu hồ sơ bị sửa sau phê duyệt', 'Xây dựng giả thuyết xác minh và bảo toàn chuỗi bằng chứng'] }
+    ];
+
+    // Extend switchTab for new v4 views
+    const _v3SwitchTab = switchTab;
+    switchTab = function(tabName) {
+      if (['programs', 'staff', 'cases', 'library'].includes(tabName)) {
+        document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
+        document.getElementById('view-' + tabName).classList.add('active');
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'more'));
+        window.scrollTo({ top: 0, behavior: 'instant' });
+        if (tabName === 'programs') renderProgramLibrary();
+        if (tabName === 'staff') renderStaffView();
+        if (tabName === 'cases') renderCasesView();
+        if (tabName === 'library') renderLibraryView();
+        return;
+      }
+      _v3SwitchTab(tabName);
+      if (tabName === 'settings') checkStorageQuota();
+    };
+
+    // Upgrade Excel (.xlsx/.xls) support in handleAnalyticsFile using SheetJS
+    handleAnalyticsFile = function(file) {
+      if (!file) return;
+      const isExcel = /\.(xlsx|xls)$/i.test(file.name);
+      if (isExcel && typeof XLSX !== 'undefined') {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+            const sheetName = wb.SheetNames[0];
+            const csv = XLSX.utils.sheet_to_csv(wb.Sheets[sheetName]);
+            document.getElementById('anaCsvInput').value = csv;
+            toast(`Đã đọc Excel "${file.name}" (sheet: ${sheetName}${wb.SheetNames.length>1?` / tổng ${wb.SheetNames.length} sheet`:''}).`, 'success');
+          } catch (err) {
+            toast('Lỗi đọc file Excel: ' + err.message, 'error');
+          }
+        };
+        reader.readAsArrayBuffer(file);
+        return;
+      }
+      const r = new FileReader();
+      r.onload = (e) => {
+        document.getElementById('anaCsvInput').value = e.target.result;
+        toast(`Đã nạp file ${file.name}. Bấm Chạy phân tích để xem kết quả.`, 'info');
+      };
+      r.readAsText(file, 'utf-8');
+    };
+
+    // Storage Quota Monitor (Safari eviction awareness)
+    async function checkStorageQuota() {
+      const box = document.getElementById('storageQuotaBox');
+      if (!box) return;
+      let msg = 'Dữ liệu lưu cục bộ trong IndexedDB. Lưu ý: Safari có thể xóa dữ liệu nếu bạn xóa lịch sử website — hãy sao lưu định kỳ.';
+      if (navigator.storage && navigator.storage.estimate) {
+        try {
+          const est = await navigator.storage.estimate();
+          const usedMB = ((est.usage || 0) / (1024 * 1024)).toFixed(2);
+          const quotaMB = ((est.quota || 0) / (1024 * 1024)).toFixed(0);
+          const pct = est.quota ? ((est.usage / est.quota) * 100).toFixed(1) : '0';
+          msg = `Dung lượng đang dùng: <strong>${usedMB} MB / ${quotaMB} MB (${pct}%)</strong>. ${Number(pct) > 75 ? '⚠️ Sắp đầy bộ nhớ!' : ''} Dữ liệu trong Safari có thể mất nếu xóa dữ liệu web — hãy xuất sao lưu định kỳ.`;
+          box.className = Number(pct) > 75 ? 'alert alert-danger text-xs' : 'alert alert-info text-xs';
+        } catch (e) {}
+      }
+      box.innerHTML = msg;
+    }
+
+    // 18-Topic Program Library
+    function renderProgramLibrary() {
+      const sel = document.getElementById('progTargetAudit');
+      if (sel && sel.options.length !== APP.audits.length) {
+        sel.innerHTML = APP.audits.map((a) => `<option value="${esc(a.id)}">Áp dụng vào: ${esc(a.code)}</option>`).join('');
+      }
+      const q = (document.getElementById('progLibSearch').value || '').toLowerCase().trim();
+      const list = AUDIT_PROGRAM_TEMPLATES.filter((t) => !q || t.name.toLowerCase().includes(q) || t.procs.join(' ').toLowerCase().includes(q));
+      document.getElementById('programLibraryList').innerHTML = list.map((t) => `
+        <div class="item-card">
+          <div class="item-top">
+            <h3 class="item-title">${esc(t.code)} — ${esc(t.name)}</h3>
+            <button class="btn-primary btn-sm" onclick="applyProgramTemplate('${esc(t.code)}')">+ Áp dụng</button>
+          </div>
+          <ul class="text-xs text-muted" style="margin:6px 0 0; padding-left:18px;">
+            ${t.procs.map((p) => `<li>${esc(p)}</li>`).join('')}
+          </ul>
+        </div>`).join('');
+    }
+
+    async function applyProgramTemplate(code) {
+      const t = AUDIT_PROGRAM_TEMPLATES.find((x) => x.code === code);
+      const aid = document.getElementById('progTargetAudit').value;
+      const a = APP.audits.find((x) => x.id === aid);
+      if (!t || !a) return toast('Hãy chọn cuộc kiểm toán đích trước.', 'warn');
+      if (a.locked) return toast('Hồ sơ đã khóa, không thể thêm thủ tục.', 'warn');
+      a.checklist = a.checklist || [];
+      t.procs.forEach((p) => {
+        a.checklist.push({
+          id: uid('chk'), code: `TT-${String(a.checklist.length + 1).padStart(2, '0')}`,
+          text: p, objective: t.name, assignee: '', date: todayISO(), result: 'Chưa test', note: '', doc_refs: []
+        });
+      });
+      await dbPut('audits', a);
+      await addLog('Áp dụng mẫu chương trình', `${t.name} → ${a.code} (+${t.procs.length} thủ tục)`);
+      toast(`Đã thêm ${t.procs.length} thủ tục "${t.name}" vào ${a.code}`, 'success');
+    }
+
+    // Module 11: Staff Management
+    function renderStaffView() {
+      document.getElementById('staffList').innerHTML = APP.employees.map((e) => {
+        const loadAudits = APP.audits.filter((a) => (a.team || '').toLowerCase().includes((e.name || '').toLowerCase()) && a.status !== 'Hoàn thành').length;
+        const loadTasks = APP.reviews.filter((t) => (t.assignee || '').toLowerCase().includes((e.name || '').toLowerCase()) && t.status !== 'Hoàn thành').length;
+        return `<div class="item-card" onclick="openStaffModal('${esc(e.id)}')">
+          <div class="item-top"><div><span class="text-xs text-muted mono">${esc(e.code)} • ${esc(e.role)}</span><h3 class="item-title">${esc(e.name)}</h3></div><span class="badge badge-navy">${loadAudits} cuộc • ${loadTasks} việc</span></div>
+          <div class="text-xs text-muted">Chuyên môn: ${esc(e.spec || '—')} • KN: ${e.exp || 0} năm • Xung đột lợi ích: ${esc(e.coi || 'Không có')}</div>
+        </div>`;
+      }).join('') || '<div class="card empty">Chưa có hồ sơ nhân sự.</div>';
+    }
+    function openStaffModal(id = null) {
+      const e = id ? APP.employees.find((x) => x.id === id) : null;
+      document.getElementById('stId').value = e ? e.id : '';
+      document.getElementById('stCode').value = e ? e.code : `IA-0${APP.employees.length + 1}`;
+      document.getElementById('stRole').value = e ? e.role : 'Senior Internal Auditor';
+      document.getElementById('stName').value = e ? e.name : '';
+      document.getElementById('stSpec').value = e ? (e.spec||'') : '';
+      document.getElementById('stExp').value = e ? (e.exp||0) : 3;
+      document.getElementById('stCoi').value = e ? (e.coi||'') : 'Không có';
+      document.getElementById('btnDelStaff').classList.toggle('hidden', !e);
+      document.getElementById('staffModal').classList.add('open');
+    }
+    async function saveStaff() {
+      const name = document.getElementById('stName').value.trim();
+      if (!name) return toast('Nhập họ tên KTV', 'warn');
+      await dbPut('employees', {
+        id: document.getElementById('stId').value || uid('emp'),
+        code: document.getElementById('stCode').value.trim(),
+        role: document.getElementById('stRole').value,
+        name, spec: document.getElementById('stSpec').value.trim(),
+        exp: Number(document.getElementById('stExp').value) || 0,
+        coi: document.getElementById('stCoi').value.trim()
+      });
+      closeModal('staffModal'); renderStaffView(); toast('Đã lưu hồ sơ KTV', 'success');
+    }
+    async function deleteCurrentStaff() {
+      await dbDelete('employees', document.getElementById('stId').value);
+      closeModal('staffModal'); renderStaffView();
+    }
+
+    // Module 13: Fraud Investigation Cases
+    function renderCasesView() {
+      document.getElementById('caseList').innerHTML = APP.cases.map((c) => `
+        <div class="item-card" onclick="openCaseModal('${esc(c.id)}')">
+          <div class="item-top"><div><span class="text-xs text-muted mono">${esc(c.code)} • ${esc(c.type)}</span><h3 class="item-title">${esc(c.title)}</h3></div><span class="badge ${c.status==='Đã đóng'?'badge-thap':'badge-cao'}">${esc(c.status)}</span></div>
+          <div class="text-xs text-muted">Phụ trách: ${esc(c.owner||'—')} • ${esc((c.plan||'').slice(0,110))}</div>
+        </div>`).join('') || '<div class="card empty">Chưa có hồ sơ vụ việc điều tra.</div>';
+    }
+    function openCaseModal(id = null) {
+      const c = id ? APP.cases.find((x) => x.id === id) : null;
+      document.getElementById('csId').value = c ? c.id : '';
+      document.getElementById('csCode').value = c ? c.code : `CASE-2026-00${APP.cases.length + 1}`;
+      document.getElementById('csStatus').value = c ? c.status : 'Mới tiếp nhận';
+      document.getElementById('csTitle').value = c ? c.title : '';
+      document.getElementById('csType').value = c ? c.type : 'Giải ngân bất thường';
+      document.getElementById('csOwner').value = c ? (c.owner||'') : '';
+      document.getElementById('csPlan').value = c ? (c.plan||'') : '';
+      document.getElementById('csEvidence').value = c ? (c.evidence||'') : '';
+      document.getElementById('btnDelCase').classList.toggle('hidden', !c);
+      document.getElementById('caseModal').classList.add('open');
+    }
+    async function saveCase() {
+      const title = document.getElementById('csTitle').value.trim();
+      if (!title) return toast('Nhập tên vụ việc', 'warn');
+      await dbPut('cases', {
+        id: document.getElementById('csId').value || uid('cs'),
+        code: document.getElementById('csCode').value.trim(),
+        status: document.getElementById('csStatus').value,
+        title, type: document.getElementById('csType').value,
+        owner: document.getElementById('csOwner').value.trim(),
+        plan: document.getElementById('csPlan').value.trim(),
+        evidence: document.getElementById('csEvidence').value.trim(),
+        updated_at: new Date().toISOString()
+      });
+      await addLog('Hồ sơ điều tra', title);
+      closeModal('caseModal'); renderCasesView(); toast('Đã lưu hồ sơ điều tra', 'success');
+    }
+    async function deleteCurrentCase() {
+      await dbDelete('cases', document.getElementById('csId').value);
+      closeModal('caseModal'); renderCasesView();
+    }
+
+    // Legal & Standards Library
+    function renderLibraryView() {
+      const q = (document.getElementById('libSearch').value || '').toLowerCase().trim();
+      const list = APP.library.filter((l) => !q || [l.title, l.code, l.issuer, l.notes].join(' ').toLowerCase().includes(q));
+      document.getElementById('libraryList').innerHTML = list.map((l) => `
+        <div class="item-card" onclick="openLibModal('${esc(l.id)}')">
+          <div class="item-top"><div><span class="text-xs text-muted mono">${esc(l.code)} • ${esc(l.issuer)}</span><h3 class="item-title">${esc(l.title)}</h3></div><span class="badge ${l.status==='Còn hiệu lực'?'badge-thap':'badge-tb'}">${esc(l.status)}</span></div>
+          <div class="text-xs text-muted">${esc(l.notes || '')}</div>
+        </div>`).join('') || '<div class="card empty">Chưa có văn bản nào.</div>';
+    }
+    function openLibModal(id = null) {
+      const l = id ? APP.library.find((x) => x.id === id) : null;
+      document.getElementById('lbId').value = l ? l.id : '';
+      document.getElementById('lbTitle').value = l ? l.title : '';
+      document.getElementById('lbCode').value = l ? (l.code||'') : '';
+      document.getElementById('lbIssuer').value = l ? (l.issuer||'') : '';
+      document.getElementById('lbEffective').value = l ? (l.effective||'') : '';
+      document.getElementById('lbStatus').value = l ? l.status : 'Cần xác minh lại';
+      document.getElementById('lbNotes').value = l ? (l.notes||'') : '';
+      document.getElementById('btnDelLib').classList.toggle('hidden', !l);
+      document.getElementById('libModal').classList.add('open');
+    }
+    async function saveLib() {
+      const title = document.getElementById('lbTitle').value.trim();
+      if (!title) return toast('Nhập tên văn bản', 'warn');
+      await dbPut('library', {
+        id: document.getElementById('lbId').value || uid('lb'),
+        title, code: document.getElementById('lbCode').value.trim(),
+        issuer: document.getElementById('lbIssuer').value.trim(),
+        effective: document.getElementById('lbEffective').value,
+        status: document.getElementById('lbStatus').value,
+        notes: document.getElementById('lbNotes').value.trim()
+      });
+      closeModal('libModal'); renderLibraryView(); toast('Đã lưu văn bản tham chiếu', 'success');
+    }
+    async function deleteCurrentLib() {
+      await dbDelete('library', document.getElementById('lbId').value);
+      closeModal('libModal'); renderLibraryView();
+    }
+
+    async function seedV4IfEmpty() {
+      if (APP.employees.length === 0) {
+        await dbPut('employees', { id: 'emp_1', code: 'IA-01', role: 'Audit Manager', name: 'Nguyễn Minh', spec: 'Tín dụng, Mua sắm, Quản trị rủi ro', exp: 9, coi: 'Không có' });
+        await dbPut('employees', { id: 'emp_2', code: 'IA-02', role: 'Senior Internal Auditor', name: 'Trần Thu Lan', spec: 'Tài chính, Kế toán, Thu hồi nợ', exp: 5, coi: 'Không có' });
+        await dbPut('employees', { id: 'emp_3', code: 'IA-03', role: 'Senior Internal Auditor', name: 'Đỗ Quang Khải', spec: 'CNTT & An toàn thông tin', exp: 6, coi: 'Không có' });
+      }
+      if (APP.library.length === 0) {
+        const docs = [
+          { id: 'lb_1', code: 'NĐ 05/2019/NĐ-CP', title: 'Nghị định về kiểm toán nội bộ', issuer: 'Chính phủ', effective: '2019-04-01', status: 'Cần xác minh lại', notes: 'Kiểm tra văn bản sửa đổi/bổ sung mới nhất trước khi trích dẫn.' },
+          { id: 'lb_2', code: 'GIAS 2024', title: 'Chuẩn mực Kiểm toán nội bộ Toàn cầu IIA', issuer: 'The IIA', effective: '2025-01-09', status: 'Còn hiệu lực', notes: 'Khung 5 miền, 15 nguyên tắc hành nghề kiểm toán nội bộ.' },
+          { id: 'lb_3', code: 'Luật các TCTD', title: 'Luật Các tổ chức tín dụng hiện hành', issuer: 'Quốc hội', effective: '', status: 'Cần xác minh lại', notes: 'Xác minh điều khoản áp dụng cho công ty tài chính tiêu dùng.' },
+          { id: 'lb_4', code: 'PDPL / BV Dữ liệu', title: 'Quy định bảo vệ dữ liệu cá nhân', issuer: 'Chính phủ', effective: '', status: 'Cần xác minh lại', notes: 'Lưu ý hạn chế gửi thông tin định danh khách hàng ra AI bên ngoài.' },
+          { id: 'lb_5', code: 'AML', title: 'Quy định phòng chống rửa tiền', issuer: 'Quốc hội / NHNN', effective: '', status: 'Cần xác minh lại', notes: 'Kiểm soát KYC và báo cáo giao dịch đáng ngờ.' }
+        ];
+        for (const d of docs) await dbPut('library', d);
+      }
+    }
+
     /* -------------------- Init & Service Worker -------------------- */
     window.addEventListener('online', updateHeaderStatus);
     window.addEventListener('offline', updateHeaderStatus);
@@ -6436,6 +7491,10 @@ CHỈ trả về JSON đúng schema:
       APP.annual_plan = await dbGetAll('annual_plan');
       APP.reviews = await dbGetAll('reviews');
       APP.samples = await dbGetAll('samples');
+      APP.rcm = await dbGetAll('rcm');
+      APP.employees = await dbGetAll('employees');
+      APP.cases = await dbGetAll('cases');
+      APP.library = await dbGetAll('library');
       await seedIfEmpty();
       migrateDataDefaults();
       await seedPhase2IfEmpty();
