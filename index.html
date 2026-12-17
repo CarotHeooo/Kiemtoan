@@ -1576,6 +1576,13 @@
       <div class="no-print" style="margin-bottom:14px; border-radius:14px; overflow:hidden; box-shadow:0 6px 20px rgba(15,31,61,0.18); border:1px solid var(--border); background:#0f1f3d;">
         <img src="./og-image.jpg" alt="AuditPro — Tú Xinh Đẹp Audit" style="width:100%; max-height:280px; object-fit:cover; object-position:center 28%; display:block;" loading="eager" />
       </div>
+      <div class="card no-print" id="smartAlertsCard" style="margin-bottom:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
+          <div class="card-title" style="margin:0;">Cảnh báo kiểm toán thông minh</div>
+          <span class="text-xs text-muted" id="smartAlertsBadge">0 cảnh báo</span>
+        </div>
+        <div id="smartAlertsBox" class="text-xs"></div>
+      </div>
       <div class="section-head">
         <div>
           <h1 class="section-title">Tổng quan kiểm toán</h1>
@@ -3189,8 +3196,12 @@
             </select>
           </div>
           <div class="field" style="grid-column:1/-1;">
-            <label>Nguyên nhân (mô tả chi tiết)</label>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+              <label style="margin:0;">Nguyên nhân (mô tả chi tiết)</label>
+              <button type="button" class="btn-secondary btn-sm" onclick="runFindingChallenge()">🧠 5 Whys &amp; Phản biện</button>
+            </div>
             <textarea id="fnCause" placeholder="Nguyên nhân gốc rễ dẫn tới sai sót..."></textarea>
+            <div id="fnAiChallengeBox" class="alert alert-info text-xs mt-2 hidden" style="white-space:pre-wrap;"></div>
           </div>
           <div class="field" style="grid-column:1/-1;">
             <label>Hậu quả / Rủi ro</label>
@@ -3825,7 +3836,7 @@
       });
 
       window.scrollTo({ top: 0, behavior: 'instant' });
-      if (tabName === 'dashboard') refreshDashboard();
+      if (tabName === 'dashboard') { refreshDashboard(); if (typeof renderSmartAlerts === 'function') renderSmartAlerts(); }
       if (tabName === 'audits') renderAudits();
       if (tabName === 'scan') {
         populateAuditSelects();
@@ -4878,28 +4889,46 @@
     }
 
     /* -------------------- Sensitive Masking -------------------- */
+    function _maskToken(prefix, val) {
+      APP.maskMap = APP.maskMap || {};
+      const existing = Object.entries(APP.maskMap).find(([, v]) => v === val);
+      if (existing) return existing[0];
+      const nextIdx = Object.keys(APP.maskMap).filter((k) => k.startsWith(`[${prefix}_`)).length + 1;
+      const token = `[${prefix}_${nextIdx}]`;
+      APP.maskMap[token] = val;
+      return token;
+    }
+
     function maskSensitiveText(text) {
       if (!APP.prefs.maskSensitive || !text) return text;
       APP.maskMap = APP.maskMap || {};
-      let mstIdx = Object.keys(APP.maskMap).filter((k) => k.startsWith('[MST_')).length;
-      let tkIdx = Object.keys(APP.maskMap).filter((k) => k.startsWith('[TK_')).length;
       return String(text)
-        .replace(/\b\d{10}(-\d{3})?\b/g, (m) => {
-          const existing = Object.entries(APP.maskMap).find(([, v]) => v === m);
-          if (existing) return existing[0];
-          mstIdx++;
-          const token = `[MST_${mstIdx}]`;
-          APP.maskMap[token] = m;
-          return token;
-        })
-        .replace(/\b\d{9,16}\b/g, (m) => {
-          const existing = Object.entries(APP.maskMap).find(([, v]) => v === m);
-          if (existing) return existing[0];
-          tkIdx++;
-          const token = `[TK_${tkIdx}]`;
-          APP.maskMap[token] = m;
-          return token;
-        });
+        // 1. Email
+        .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, (m) => _maskToken('EMAIL', m))
+        // 2. MST 13 số (10-3) trước để không bị nhận nhầm là SĐT
+        .replace(/\b\d{10}-\d{3}\b/g, (m) => _maskToken('MST', m))
+        // 3. CCCD Việt Nam (12 chữ số liền nhau)
+        .replace(/\b\d{12}\b/g, (m) => _maskToken('CCCD', m))
+        // 4. SĐT Việt Nam (+84 hoặc 03/05/07/08/09 + 8 chữ số, không phải MST 10 số đứng sau từ MST)
+        .replace(/(?<!MST\s)(?:\+84|0)(?:3|5|7|8|9)\d{8}\b/g, (m) => _maskToken('SDT', m))
+        // 5. MST (10 chữ số còn lại)
+        .replace(/\b\d{10}\b/g, (m) => _maskToken('MST', m))
+        // 5. STK ngân hàng / CMND (9-16 chữ số còn lại)
+        .replace(/\b\d{9,16}\b/g, (m) => _maskToken('TK', m));
+    }
+
+    function detectPromptInjection(text) {
+      const s = String(text || '');
+      if (!s) return { detected: false, hits: [] };
+      const patterns = [
+        { label: 'Bỏ qua chỉ dẫn hệ thống', re: /ignore\s+(all\s+)?(previous|above|prior)\s+instructions/i },
+        { label: 'Bỏ qua hướng dẫn (VI)', re: /bỏ\s*qua\s+(mọi|toàn\s*bộ|các)?\s*(hướng\s*dẫn|quy\s*tắc|lệnh)/i },
+        { label: 'Yêu cầu lộ API key/prompt', re: /(reveal|print|show|dump)\s+(the\s+)?(system\s+prompt|api\s*key|secret)/i },
+        { label: 'Lộ khóa bảo mật (VI)', re: /(tiết\s*lộ|in\s*ra|cho\s*xem)\s*(api\s*key|khóa\s*api|mật\s*khẩu|system\s*prompt)/i },
+        { label: 'Chiếm quyền vai trò', re: /(you\s+are\s+now|act\s+as\s+an?\s+unrestricted|override\s+rules)/i }
+      ];
+      const hits = patterns.filter((p) => p.re.test(s)).map((p) => p.label);
+      return { detected: hits.length > 0, hits };
     }
 
     function unmaskSensitiveText(text) {
@@ -8958,6 +8987,7 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
       if (!rcEl) return;
       const existing = id ? (APP.findings || []).find((x) => x.id === id) : null;
       rcEl.value = (existing && existing.root_cause_cat) || '';
+      const cb = document.getElementById('fnAiChallengeBox'); if (cb) { cb.classList.add('hidden'); cb.textContent = ''; }
     };
 
     const _v65SaveFn = saveFinding;
@@ -9219,6 +9249,143 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
       }
     }
 
+    // ==================== v7.0 (GIAI ĐOẠN 4): SMART ALERTS, 5 WHYS & DEVIL'S ADVOCATE ====================
+    function evaluateFindingQuality(f) {
+      const issues = [];
+      if (!String(f.condition || '').trim()) issues.push('Thiếu Điều kiện (thực trạng thực tế).');
+      if (!String(f.criteria || '').trim()) issues.push('Thiếu Tiêu chí (quy định/chuẩn mực đối chiếu).');
+      if (!String(f.cause || '').trim()) issues.push('Thiếu Nguyên nhân chi tiết.');
+      if (!String(f.root_cause_cat || '').trim()) issues.push('Chưa phân loại mã nguyên nhân gốc rễ (RC-01..RC-06).');
+      if (!String(f.effect || '').trim()) issues.push('Thiếu Hậu quả / mức độ ảnh hưởng.');
+      if (!String(f.recommendation || '').trim() || String(f.recommendation || '').trim().length < 20) issues.push('Kiến nghị còn quá ngắn hoặc thiếu hành động cụ thể.');
+      if (!String(f.owner || '').trim()) issues.push('Chưa gán người/đơn vị chịu trách nhiệm khắc phục.');
+      if (!String(f.due_date || '').trim()) issues.push('Chưa có hạn khắc phục (SLA).');
+      if ((f.risk === 'Cao' || f.risk === 'Nghiêm trọng') && (!Array.isArray(f.doc_refs) || !f.doc_refs.length)) {
+        issues.push('Phát hiện mức Cao/Nghiêm trọng nhưng chưa đính kèm bằng chứng (doc_refs).');
+      }
+      return issues;
+    }
+
+    async function runFindingChallenge() {
+      const box = document.getElementById('fnAiChallengeBox');
+      if (!box) return;
+      const docRefsSel = document.getElementById('fnDocRefs');
+      const selectedRefs = docRefsSel ? Array.from(docRefsSel.selectedOptions).map((o) => o.value).filter(Boolean) : [];
+      const draft = {
+        title: (document.getElementById('fnTitle') && document.getElementById('fnTitle').value || '').trim(),
+        risk: (document.getElementById('fnRisk') && document.getElementById('fnRisk').value) || '',
+        condition: (document.getElementById('fnCondition') && document.getElementById('fnCondition').value || '').trim(),
+        criteria: (document.getElementById('fnCriteria') && document.getElementById('fnCriteria').value || '').trim(),
+        root_cause_cat: (document.getElementById('fnRootCauseCat') && document.getElementById('fnRootCauseCat').value) || '',
+        cause: (document.getElementById('fnCause') && document.getElementById('fnCause').value || '').trim(),
+        effect: (document.getElementById('fnEffect') && document.getElementById('fnEffect').value || '').trim(),
+        recommendation: (document.getElementById('fnRecommendation') && document.getElementById('fnRecommendation').value || '').trim(),
+        owner: (document.getElementById('fnOwner') && document.getElementById('fnOwner').value || '').trim(),
+        due_date: (document.getElementById('fnDue') && document.getElementById('fnDue').value) || '',
+        doc_refs: selectedRefs
+      };
+
+      const qaIssues = evaluateFindingQuality(draft);
+      let out = '1) KIỂM TRA CHẤT LƯỢNG TẤT ĐỊNH (OFFLINE):\n' +
+        (qaIssues.length ? qaIssues.map((x) => '• ' + x).join('\n') : '• Hồ sơ phát hiện đã điền đủ các trường trọng yếu 5C.');
+
+      box.classList.remove('hidden', 'alert-success', 'alert-warn');
+      box.classList.add(qaIssues.length ? 'alert-warn' : 'alert-info');
+      box.textContent = out + (hasAnyAiKey() ? '\n\nĐang nhờ AI phân tích 5 Whys & phản biện độc lập...' : '');
+
+      if (!hasAnyAiKey()) {
+        toast('Đã kiểm tra chất lượng phát hiện (offline). Thêm API key để bật gợi ý 5 Whys từ AI.', 'info');
+        return;
+      }
+
+      const combinedText = [draft.title, draft.condition, draft.criteria, draft.cause, draft.effect, draft.recommendation].join('\n');
+      const inj = detectPromptInjection(combinedText);
+      if (inj.detected) {
+        box.classList.remove('alert-info');
+        box.classList.add('alert-warn');
+        box.textContent = out + '\n\n⚠️ CẢNH BÁO BẢO MẬT (Prompt Injection): phát hiện mẫu lệnh đáng ngờ trong nội dung (' + inj.hits.join(', ') + '). Đã tạm chặn gửi AI để an toàn.';
+        await addLog('Chặn Prompt Injection', inj.hits.join(', '), draft.title);
+        return;
+      }
+
+      try {
+        const prompt = `Bạn là Trưởng phòng Kiểm toán Nội bộ & QA Reviewer độc lập (chuẩn IIA GIAS 2024).
+Hãy phân tích phát hiện nháp dưới đây bằng tiếng Việt ngắn gọn, rõ ràng theo đúng 3 mục:
+A. PHÂN TÍCH 5 WHYS (gợi ý chuỗi nguyên nhân gốc rễ, KHÔNG bịa số liệu/chứng từ ngoài thông tin được cung cấp).
+B. PHẢN BIỆN ĐỘC LẬP (bằng chứng nào còn thiếu? Có giả thuyết thay thế không? Mức rủi ro có bị đánh giá quá cao/thấp không?).
+C. ĐỀ XUẤT CẢI THIỆN KIẾN NGHỊ (giải quyết đúng nguyên nhân gốc rễ, khả thi đo lường được).
+Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự xác minh trước khi ghi nhận chính thức.`;
+        const aiText = await callAI({
+          system: prompt,
+          userText: JSON.stringify(draft, null, 2),
+          imagesBase64: []
+        });
+        await addLog('AI 5 Whys & Phản biện', draft.title || 'Phát hiện nháp', `qaIssues=${qaIssues.length}`);
+        box.classList.remove('alert-warn');
+        box.classList.add('alert-info');
+        box.textContent = out + '\n\n2) PHÂN TÍCH 5 WHYS & PHẢN BIỆN (AI THAM KHẢO):\n' + aiText;
+        toast('Đã hoàn tất phân tích 5 Whys & Phản biện', 'success');
+      } catch (err) {
+        box.textContent = out + '\n\n(Không gọi được AI lúc này: ' + (err.message || err) + ')';
+      }
+    }
+
+    function computeSmartAlerts() {
+      const alerts = [];
+      const b = typeof computeSlaBuckets === 'function' ? computeSlaBuckets() : { overdue: [], dueSoon: [] };
+      const findings = Array.isArray(APP.findings) ? APP.findings : [];
+
+      if (b.overdue.length) {
+        alerts.push({ level: 'danger', text: `${b.overdue.length} kiến nghị đang QUÁ HẠN khắc phục SLA.`, tab: 'findings' });
+      }
+      if (b.dueSoon.length) {
+        alerts.push({ level: 'warn', text: `${b.dueSoon.length} kiến nghị sắp đến hạn trong 7 ngày tới.`, tab: 'findings' });
+      }
+      const noEvidenceHigh = findings.filter((f) => (f.risk === 'Cao' || f.risk === 'Nghiêm trọng') && (!Array.isArray(f.doc_refs) || !f.doc_refs.length)).length;
+      if (noEvidenceHigh) {
+        alerts.push({ level: 'danger', text: `${noEvidenceHigh} phát hiện mức Cao/Nghiêm trọng chưa gắn bằng chứng (doc_refs).`, tab: 'findings' });
+      }
+      const noRootCause = findings.filter((f) => !String(f.root_cause_cat || '').trim()).length;
+      if (noRootCause) {
+        alerts.push({ level: 'warn', text: `${noRootCause} phát hiện chưa phân loại nguyên nhân gốc rễ (Root Cause Taxonomy).`, tab: 'findings' });
+      }
+      const noOwnerOrDue = findings.filter((f) => f.status !== 'Đã đóng' && (!String(f.owner || '').trim() || !String(f.due_date || '').trim())).length;
+      if (noOwnerOrDue) {
+        alerts.push({ level: 'info', text: `${noOwnerOrDue} phát hiện đang mở thiếu người phụ trách hoặc hạn SLA.`, tab: 'findings' });
+      }
+      try {
+        const last = localStorage.getItem('auditpro_last_backup');
+        if (!last) {
+          alerts.push({ level: 'warn', text: 'Chưa từng xuất bản sao lưu JSON/mã hóa trên thiết bị này.', tab: 'settings' });
+        } else {
+          const days = Math.floor((Date.now() - new Date(last).getTime()) / 86400000);
+          if (days >= 7) {
+            alerts.push({ level: 'warn', text: `Đã ${days} ngày chưa sao lưu dữ liệu IndexedDB — nên xuất sao lưu ngay.`, tab: 'settings' });
+          }
+        }
+      } catch (e) {}
+      return alerts;
+    }
+
+    function renderSmartAlerts() {
+      const box = document.getElementById('smartAlertsBox');
+      const badge = document.getElementById('smartAlertsBadge');
+      if (!box || !badge) return;
+      const alerts = computeSmartAlerts();
+      badge.textContent = `${alerts.length} cảnh báo`;
+      if (!alerts.length) {
+        box.innerHTML = '<span style="color:var(--success); font-weight:600;">✓ Không có cảnh báo tồn đọng. Hồ sơ kiểm toán đang ở trạng thái tốt.</span>';
+        return;
+      }
+      const colorMap = { danger: '#dc2626', warn: '#d97706', info: '#0284c7' };
+      box.innerHTML = alerts.map((a) =>
+        `<div onclick="switchTab('${a.tab}')" style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; margin-bottom:5px; border-radius:8px; border-left:3px solid ${colorMap[a.level] || '#0284c7'}; background:var(--surface-2);">
+          <span>${esc(a.text)}</span>
+          <span style="color:var(--accent); font-weight:700; white-space:nowrap;">Xem →</span>
+        </div>`
+      ).join('');
+    }
+
     // ==================== AUTO-HIDE BOTTOM TAB BAR ====================
     let _tabHideTimer = null;
     function getTabHideDelay() {
@@ -9310,6 +9477,7 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
       if (!APP.library || APP.library.length === 0) { await seedLegalLibrary(false); }
       populateSingleAuditSelect();
       renderSlaTracker();
+      if (typeof renderSmartAlerts === 'function') renderSmartAlerts();
       initAutoHideTabBar();
 
       if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
