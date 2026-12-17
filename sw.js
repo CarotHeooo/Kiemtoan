@@ -1,8 +1,9 @@
-const CACHE_NAME = 'auditpro-cache-v6.0';
+const CACHE_NAME = 'auditpro-cache-v6.1';
 const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
+  './og-image.jpg',
   './icon-192.png',
   './icon-512.png',
   './apple-touch-icon.png'
