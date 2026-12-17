@@ -668,6 +668,105 @@
       color: #ffffff;
       border-color: rgba(134, 239, 172, 0.65);
     }
+    .cam-status-pill.warn {
+      background: rgba(217, 119, 6, 0.92);
+      color: #ffffff;
+      border-color: rgba(253, 224, 71, 0.65);
+    }
+    .cam-top-actions {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 4;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .cam-chip-btn {
+      min-height: 30px !important;
+      padding: 4px 10px !important;
+      border-radius: 999px !important;
+      font-size: 11px !important;
+      font-weight: 700 !important;
+      background: rgba(15, 23, 42, 0.72) !important;
+      color: #e2e8f0 !important;
+      border: 1px solid rgba(148, 163, 184, 0.35) !important;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .cam-chip-btn.active {
+      background: rgba(34, 197, 94, 0.92) !important;
+      color: #fff !important;
+      border-color: rgba(134, 239, 172, 0.75) !important;
+    }
+    .cam-quality-row {
+      position: absolute;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      pointer-events: none;
+    }
+    .cam-q-chip {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      background: rgba(15, 23, 42, 0.68);
+      color: #cbd5e1;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+    }
+    .cam-q-chip.ok {
+      background: rgba(22, 163, 74, 0.85);
+      color: #fff;
+      border-color: rgba(134, 239, 172, 0.6);
+    }
+    .cam-q-chip.bad {
+      background: rgba(220, 38, 38, 0.82);
+      color: #fff;
+      border-color: rgba(252, 165, 165, 0.6);
+    }
+    .cam-hold-bar {
+      position: absolute;
+      left: 12%;
+      right: 12%;
+      bottom: 62px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.22);
+      overflow: hidden;
+      z-index: 3;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .cam-hold-bar.show { opacity: 1; }
+    .cam-hold-fill {
+      height: 100%;
+      width: 0%;
+      background: #22c55e;
+      transition: width 0.22s linear;
+    }
+    .cam-mini-meta {
+      font-size: 10px;
+      color: #cbd5e1;
+      line-height: 1.25;
+    }
+    .scan-filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+      align-items: center;
+    }
+    .scan-filter-bar .btn-sm {
+      padding: 5px 10px;
+      font-size: 12px;
+      min-height: 32px;
+    }
     .cam-mini-preview {
       position: absolute;
       left: 12px;
@@ -1573,9 +1672,6 @@
   <main class="app-main">
     <!-- ==================== 1. DASHBOARD ==================== -->
     <section id="view-dashboard" class="view active">
-      <div class="no-print" style="margin-bottom:14px; border-radius:14px; overflow:hidden; box-shadow:0 6px 20px rgba(15,31,61,0.18); border:1px solid var(--border); background:#0f1f3d;">
-        <img src="./og-image.jpg" alt="AuditPro — Tú Xinh Đẹp Audit" style="width:100%; max-height:280px; object-fit:cover; object-position:center 28%; display:block;" loading="eager" />
-      </div>
       <div class="card no-print" id="smartAlertsCard" style="margin-bottom:14px;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
           <div class="card-title" style="margin:0;">Cảnh báo kiểm toán thông minh</div>
@@ -1733,13 +1829,24 @@
               <input type="checkbox" id="camAutoDetect" checked />
               <span>Tự nhận tài liệu</span>
             </label>
+            <div class="cam-top-actions">
+              <button type="button" class="cam-chip-btn" id="btnCamBatch" onclick="toggleCamBatchMode()" title="Tự chụp nhiều trang liên tiếp">📚 Liên tục</button>
+              <button type="button" class="cam-chip-btn hidden" id="btnCamTorch" onclick="toggleCamTorch()" title="Bật/tắt đèn flash">🔦 Đèn</button>
+            </div>
             <div class="cam-status-pill" id="camStatusPill">Đưa tài liệu vào khung xanh...</div>
+            <div class="cam-quality-row" id="camQualityRow">
+              <span class="cam-q-chip" id="qLightChip">Sáng: —</span>
+              <span class="cam-q-chip" id="qSharpChip">Nét: —</span>
+              <span class="cam-q-chip" id="qSteadyChip">Ổn định: —</span>
+            </div>
+            <div class="cam-hold-bar" id="camHoldBar"><div class="cam-hold-fill" id="camHoldFill"></div></div>
 
             <!-- Mẫu nhỏ (thumbnail) góc trái màn hình sau khi nhận diện -->
             <div class="cam-mini-preview" id="camMiniPreview">
               <img id="camMiniThumb" class="cam-mini-thumb" src="" alt="Mẫu chứng từ đã quét" />
               <div class="cam-mini-info">
                 <div class="cam-mini-title" id="camMiniTitle">✓ Đã nhận tài liệu</div>
+                <div class="cam-mini-meta" id="camMiniMeta">Chất lượng: —</div>
                 <div class="cam-mini-actions">
                   <button type="button" class="btn-accent" onclick="proceedFromMiniPreview()">Tiếp tục →</button>
                   <button type="button" class="btn-secondary" onclick="dismissMiniPreviewAndScanNext()">Quét tiếp</button>
@@ -1778,6 +1885,13 @@
               <button class="btn-secondary btn-sm" onclick="openPerspectiveCrop()">⬠ Cắt 4 góc & nắn phẳng</button>
               <button class="btn-secondary btn-sm" id="btnContrast" onclick="toggleContrast()">◐ Tăng tương phản</button>
               <button class="btn-secondary btn-sm" onclick="resetCurrentImage()">↺ Gốc</button>
+            </div>
+            <div class="scan-filter-bar" id="scanFilterBar">
+              <span class="text-xs text-muted" style="font-weight:700;">Chế độ ảnh OCR:</span>
+              <button type="button" class="btn-secondary btn-sm" data-sfilter="original" onclick="setScanFilterMode('original')">Gốc</button>
+              <button type="button" class="btn-secondary btn-sm" data-sfilter="enhance" onclick="setScanFilterMode('enhance')">✨ Tự làm nét</button>
+              <button type="button" class="btn-secondary btn-sm" data-sfilter="color_clean" onclick="setScanFilterMode('color_clean')">☀ Khử bóng giấy</button>
+              <button type="button" class="btn-secondary btn-sm" data-sfilter="bw" onclick="setScanFilterMode('bw')">▓ Trắng đen OCR</button>
             </div>
 
             <div class="mt-3 flex-gap">
@@ -4325,6 +4439,7 @@
         video.srcObject = stream;
         wrap.classList.add('open');
         document.getElementById('btnLiveCam').textContent = '⏹ Đóng camera';
+        initCamTorchCapability(stream);
         startAutoDocDetect();
         setTimeout(() => {
           wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -4340,29 +4455,119 @@
     let _prevFrameData = null;
     let _stableTicks = 0;
     let _captureLocked = false;
+    let _camBatchMode = false;
+    let _camBatchTimer = null;
+    let _camTorchOn = false;
+    let _lastFrameMetrics = null;
 
-    function setCamStatus(text, isOk) {
+    function setCamStatus(text, state) {
       const pill = document.getElementById('camStatusPill');
       const guide = document.getElementById('camGuide');
+      const isOk = state === true || state === 'ok';
+      const isWarn = state === 'warn';
       if (pill) {
         pill.textContent = text;
-        pill.classList.toggle('ok', !!isOk);
+        pill.classList.toggle('ok', isOk);
+        pill.classList.toggle('warn', isWarn);
       }
-      if (guide) guide.classList.toggle('detected', !!isOk);
+      if (guide) guide.classList.toggle('detected', isOk);
+    }
+
+    function updateCamQualityChips(m) {
+      const lightEl = document.getElementById('qLightChip');
+      const sharpEl = document.getElementById('qSharpChip');
+      const steadyEl = document.getElementById('qSteadyChip');
+      if (!m) return;
+      if (lightEl) {
+        const ok = m.lightOk;
+        lightEl.textContent = m.glareRatio > 0.22 ? 'Lóa sáng' : (m.mean < 68 ? 'Thiếu sáng' : 'Sáng: Tốt');
+        lightEl.className = 'cam-q-chip ' + (ok ? 'ok' : 'bad');
+      }
+      if (sharpEl) {
+        sharpEl.textContent = m.sharpOk ? 'Nét: Tốt' : 'Hơi mờ';
+        sharpEl.className = 'cam-q-chip ' + (m.sharpOk ? 'ok' : 'bad');
+      }
+      if (steadyEl) {
+        steadyEl.textContent = m.steadyOk ? 'Ổn định: OK' : 'Đang rung';
+        steadyEl.className = 'cam-q-chip ' + (m.steadyOk ? 'ok' : '');
+      }
+    }
+
+    function updateCamHoldBar(progress) {
+      const bar = document.getElementById('camHoldBar');
+      const fill = document.getElementById('camHoldFill');
+      if (!bar || !fill) return;
+      const pct = Math.max(0, Math.min(100, Math.round(progress * 100)));
+      bar.classList.toggle('show', pct > 0);
+      fill.style.width = pct + '%';
+    }
+
+    function initCamTorchCapability(stream) {
+      const btn = document.getElementById('btnCamTorch');
+      _camTorchOn = false;
+      if (!btn || !stream) return;
+      try {
+        const track = stream.getVideoTracks()[0];
+        const caps = track && track.getCapabilities ? track.getCapabilities() : null;
+        if (caps && caps.torch) {
+          btn.classList.remove('hidden');
+          btn.classList.remove('active');
+          btn.textContent = '🔦 Đèn';
+        } else {
+          btn.classList.add('hidden');
+        }
+      } catch (e) {
+        btn.classList.add('hidden');
+      }
+    }
+
+    async function toggleCamTorch() {
+      const btn = document.getElementById('btnCamTorch');
+      if (!APP.liveStream) return;
+      const track = APP.liveStream.getVideoTracks()[0];
+      if (!track || !track.applyConstraints) {
+        toast('Thiết bị không hỗ trợ bật đèn flash từ trình duyệt.', 'warn');
+        return;
+      }
+      const next = !_camTorchOn;
+      try {
+        await track.applyConstraints({ advanced: [{ torch: next }] });
+        _camTorchOn = next;
+        if (btn) {
+          btn.classList.toggle('active', next);
+          btn.textContent = next ? '🔦 Bật' : '🔦 Đèn';
+        }
+      } catch (e) {
+        toast('Không bật được đèn flash trên thiết bị này.', 'warn');
+      }
+    }
+
+    function toggleCamBatchMode() {
+      _camBatchMode = !_camBatchMode;
+      const btn = document.getElementById('btnCamBatch');
+      if (btn) {
+        btn.classList.toggle('active', _camBatchMode);
+        btn.textContent = _camBatchMode ? '📚 Liên tục: BẬT' : '📚 Liên tục';
+      }
+      toast(_camBatchMode ? 'Chế độ quét liên tục nhiều trang đã bật — tự chuyển trang sau 1.6 giây.' : 'Đã tắt chế độ quét liên tục.', 'info');
     }
 
     function computeFrameDocMetrics(gray, prevGray, w, h) {
-      let sum = 0, sumSq = 0, edges = 0, motion = 0;
+      let sum = 0, sumSq = 0, edges = 0, motion = 0, glareCount = 0;
+      let lapSum = 0, lapSumSq = 0, lapN = 0;
       const n = w * h;
       for (let i = 0; i < n; i++) {
         const v = gray[i];
         sum += v;
         sumSq += v * v;
+        if (v >= 244) glareCount++;
         if (prevGray) motion += Math.abs(v - prevGray[i]);
       }
       const mean = sum / n;
       const std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
-      // Đếm mật độ cạnh (chữ / viền giấy) bằng sai phân ngang-dọc
+      const glareRatio = glareCount / n;
+
+      // Mật độ cạnh (chữ / viền giấy) + độ nét (phương sai Laplacian)
       for (let y = 1; y < h - 1; y++) {
         const row = y * w;
         for (let x = 1; x < w - 1; x++) {
@@ -4370,11 +4575,41 @@
           const gx = Math.abs(gray[idx + 1] - gray[idx - 1]);
           const gy = Math.abs(gray[idx + w] - gray[idx - w]);
           if (gx + gy > 46) edges++;
+          const lap = gray[idx - 1] + gray[idx + 1] + gray[idx - w] + gray[idx + w] - 4 * gray[idx];
+          lapSum += lap;
+          lapSumSq += lap * lap;
+          lapN++;
         }
       }
       const edgeDensity = edges / ((w - 2) * (h - 2));
+      const lapMean = lapN ? lapSum / lapN : 0;
+      const sharpness = lapN ? Math.max(0, lapSumSq / lapN - lapMean * lapMean) : 0;
       const avgMotion = prevGray ? (motion / n) : 99;
-      return { mean, std, edgeDensity, avgMotion };
+
+      // Phân loại chất lượng thông minh
+      const lightOk = mean >= 68 && mean <= 238 && glareRatio <= 0.22;
+      const sharpOk = sharpness >= 120;
+      const steadyOk = avgMotion < 8.5;
+      const hasDocContent = std > 26 && edgeDensity > 0.08;
+      const qualityScore = Math.round(
+        (lightOk ? 35 : (mean >= 50 ? 18 : 8)) +
+        (sharpOk ? 35 : Math.min(28, Math.round((sharpness / 120) * 28))) +
+        (steadyOk ? 30 : Math.max(5, Math.round((1 - Math.min(avgMotion, 25) / 25) * 30)))
+      );
+
+      return {
+        mean, std, edgeDensity, avgMotion, glareRatio, sharpness,
+        lightOk, sharpOk, steadyOk, hasDocContent, qualityScore
+      };
+    }
+
+    function getSmartGuidance(m) {
+      if (m.mean < 68) return { text: 'Thiếu sáng — bật 🔦 Đèn hoặc ra chỗ sáng', state: 'warn' };
+      if (m.glareRatio > 0.22) return { text: 'Bị lóa sáng — nghiêng nhẹ tài liệu', state: 'warn' };
+      if (!m.hasDocContent) return { text: 'Đưa tài liệu vào khung xanh...', state: false };
+      if (!m.sharpOk) return { text: 'Ảnh hơi mờ — giữ yên & lùi nhẹ tay', state: 'warn' };
+      if (!m.steadyOk) return { text: 'Thấy tài liệu — giữ yên tay để tự chụp', state: false };
+      return { text: 'Đủ sáng & nét — giữ yên...', state: 'ok' };
     }
 
     function startAutoDocDetect() {
@@ -4382,10 +4617,11 @@
       _prevFrameData = null;
       _stableTicks = 0;
       _captureLocked = false;
+      updateCamHoldBar(0);
       setCamStatus('Đưa tài liệu vào khung xanh...', false);
 
       const sampleCanvas = document.createElement('canvas');
-      const sw = 120, sh = 150;
+      const sw = 128, sh = 160;
       sampleCanvas.width = sw;
       sampleCanvas.height = sh;
       const sctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
@@ -4394,6 +4630,7 @@
         const autoChk = document.getElementById('camAutoDetect');
         if (!autoChk || !autoChk.checked) {
           setCamStatus('Chế độ chụp tay — nhấn Chụp ngay', false);
+          updateCamHoldBar(0);
           return;
         }
         if (_captureLocked) return;
@@ -4412,29 +4649,29 @@
         }
         const m = computeFrameDocMetrics(gray, _prevFrameData, sw, sh);
         _prevFrameData = gray;
+        _lastFrameMetrics = m;
+        updateCamQualityChips(m);
 
-        // Ngưỡng phát hiện tài liệu: đủ tương phản + đủ mật độ cạnh (chữ/bảng/viền) + đang giữ ổn định
-        const looksLikeDoc = m.mean > 75 && m.std > 28 && m.edgeDensity > 0.085;
-        const isSteady = m.avgMotion < 9.5;
-
-        if (looksLikeDoc && isSteady) {
+        const readyToCapture = m.hasDocContent && m.lightOk && m.sharpOk && m.steadyOk;
+        if (readyToCapture) {
           _stableTicks++;
+          updateCamHoldBar(_stableTicks / 2);
           if (_stableTicks === 1) {
-            setCamStatus('Đang nhận diện tài liệu, giữ yên...', true);
+            setCamStatus(`Đủ nét (${m.qualityScore}/100) — giữ yên...`, 'ok');
           }
           if (_stableTicks >= 2) {
             _captureLocked = true;
             _stableTicks = 0;
+            updateCamHoldBar(1);
             captureDocToMiniPreview(true);
           }
-        } else if (looksLikeDoc) {
-          _stableTicks = 0;
-          setCamStatus('Thấy tài liệu — vui lòng giữ yên tay', false);
         } else {
           _stableTicks = 0;
-          setCamStatus('Đưa tài liệu vào khung xanh...', false);
+          updateCamHoldBar(0);
+          const g = getSmartGuidance(m);
+          setCamStatus(g.text, g.state);
         }
-      }, 450);
+      }, 420);
     }
 
     function stopAutoDocDetect() {
@@ -4442,6 +4679,11 @@
         clearInterval(_autoDetectTimer);
         _autoDetectTimer = null;
       }
+      if (_camBatchTimer) {
+        clearTimeout(_camBatchTimer);
+        _camBatchTimer = null;
+      }
+      updateCamHoldBar(0);
     }
 
     async function captureDocToMiniPreview(isAuto) {
@@ -4476,19 +4718,38 @@
       c.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
       const dataUrl = await compressCanvasToDataUrl(c, 1600, 0.85);
       addScanPage(dataUrl);
+      const curPage = APP.scanQueue[APP.scanQueue.length - 1];
+      if (curPage && _lastFrameMetrics) {
+        curPage.qualityScore = _lastFrameMetrics.qualityScore;
+        curPage.filterMode = 'enhance';
+      }
 
       if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {}
-      setCamStatus(`✓ Đã nhận diện (Trang ${APP.scanQueue.length})`, true);
-      toast(isAuto ? `Đã tự nhận diện tài liệu — Trang ${APP.scanQueue.length}` : `Đã chụp tài liệu — Trang ${APP.scanQueue.length}`, 'success');
+      const qScore = _lastFrameMetrics ? _lastFrameMetrics.qualityScore : null;
+      const qText = qScore !== null ? `Chất lượng ${qScore}/100` : 'Đã nén sẵn cho OCR';
+      setCamStatus(`✓ Đã nhận diện (Trang ${APP.scanQueue.length})`, 'ok');
+      toast(isAuto ? `Tự nhận tài liệu — Trang ${APP.scanQueue.length} (${qText})` : `Đã chụp — Trang ${APP.scanQueue.length}`, 'success');
 
-      // Hiện mẫu nhỏ (thumbnail) ngay góc trái màn hình với nút Tiếp tục
+      // Hiện mẫu nhỏ (thumbnail) góc trái màn hình với nút Tiếp tục
       const mini = document.getElementById('camMiniPreview');
       const thumb = document.getElementById('camMiniThumb');
       const title = document.getElementById('camMiniTitle');
+      const meta = document.getElementById('camMiniMeta');
       if (thumb) thumb.src = dataUrl;
       if (title) title.textContent = `✓ Đã nhận • Trang ${APP.scanQueue.length}`;
+      if (meta) meta.textContent = _camBatchMode ? `${qText} • Tự mở trang kế...` : qText;
       if (mini) mini.classList.add('show');
+      updateCamHoldBar(0);
       _captureLocked = true;
+
+      if (_camBatchMode) {
+        if (_camBatchTimer) clearTimeout(_camBatchTimer);
+        _camBatchTimer = setTimeout(() => {
+          if (APP.liveStream && _camBatchMode) {
+            dismissMiniPreviewAndScanNext();
+          }
+        }, 1600);
+      }
     }
 
     function manualCapturePreview() {
@@ -4843,24 +5104,79 @@
         c.width = tw;
         c.height = th;
         const ctx = c.getContext('2d');
+        const mode = page.filterMode || (page.contrast ? 'bw' : 'original');
         ctx.save();
         ctx.translate(tw / 2, th / 2);
         ctx.rotate((rot * Math.PI) / 180);
-        if (page.contrast) ctx.filter = 'grayscale(1) contrast(1.55) brightness(1.06)';
+        if (mode === 'bw') {
+          ctx.filter = 'grayscale(1) contrast(1.65) brightness(1.08)';
+        } else if (mode === 'enhance') {
+          ctx.filter = 'contrast(1.18) brightness(1.05) saturate(1.08)';
+        } else if (mode === 'color_clean') {
+          ctx.filter = 'contrast(1.26) brightness(1.16) saturate(1.12)';
+        }
         const dw = isSwap ? th : tw;
         const dh = isSwap ? tw : th;
         ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
         ctx.restore();
 
-        const outUrl = c.toDataURL('image/jpeg', 0.82);
+        // Làm trắng nền giấy bị đổ bóng nhẹ (giữ nguyên mực xanh/con dấu đỏ)
+        if (mode === 'color_clean' || mode === 'bw') {
+          try {
+            const imgData = ctx.getImageData(0, 0, tw, th);
+            applySmartPaperClean(imgData.data, mode);
+            ctx.putImageData(imgData, 0, 0);
+          } catch (e) {}
+        }
+
+        const outUrl = c.toDataURL('image/jpeg', 0.84);
         page.curDataUrl = outUrl;
         page.sizeKB = Math.round((outUrl.length * 0.75) / 1024);
-        document.getElementById('imgMetaInfo').textContent = `${tw}×${th}px • ~${page.sizeKB}KB`;
-        document.getElementById('btnContrast').classList.toggle('btn-primary', page.contrast);
-        document.getElementById('btnContrast').classList.toggle('btn-secondary', !page.contrast);
+        const qSuffix = typeof page.qualityScore === 'number' ? ` • Nét ${page.qualityScore}/100` : '';
+        document.getElementById('imgMetaInfo').textContent = `${tw}×${th}px • ~${page.sizeKB}KB${qSuffix}`;
+        const btnContrast = document.getElementById('btnContrast');
+        if (btnContrast) {
+          btnContrast.classList.toggle('btn-primary', mode === 'bw');
+          btnContrast.classList.toggle('btn-secondary', mode !== 'bw');
+        }
+        document.querySelectorAll('#scanFilterBar [data-sfilter]').forEach((b) => {
+          const active = b.getAttribute('data-sfilter') === mode;
+          b.classList.toggle('btn-primary', active);
+          b.classList.toggle('btn-secondary', !active);
+        });
         renderScanQueue();
       };
       img.src = page.origDataUrl;
+    }
+
+    function applySmartPaperClean(data, mode) {
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (mode === 'bw') {
+          // Ngưỡng thích ứng đơn giản giữ chữ rõ, nền trắng sạch
+          const v = lum > 176 ? 255 : (lum < 85 ? Math.max(0, Math.round(lum * 0.65)) : Math.round((lum - 85) * 2.4));
+          data[i] = data[i + 1] = data[i + 2] = Math.max(0, Math.min(255, v));
+        } else if (mode === 'color_clean') {
+          const sat = Math.max(r, g, b) - Math.min(r, g, b);
+          // Chỉ nâng nền giấy ít màu, giữ nguyên con dấu đỏ và chữ ký mực xanh
+          if (sat < 36 && lum > 158) {
+            const lift = Math.min(255, Math.round(lum + (255 - lum) * 0.72));
+            const delta = lift - lum;
+            data[i] = Math.min(255, Math.round(r + delta));
+            data[i + 1] = Math.min(255, Math.round(g + delta));
+            data[i + 2] = Math.min(255, Math.round(b + delta));
+          }
+        }
+      }
+    }
+
+    function setScanFilterMode(mode) {
+      const p = APP.scanQueue[APP.activePageIdx];
+      if (!p) return;
+      p.filterMode = mode;
+      p.contrast = mode === 'bw';
+      renderActiveCanvas();
     }
 
     function rotateCurrentImage() {
@@ -4878,13 +5194,15 @@
     function toggleContrast() {
       const p = APP.scanQueue[APP.activePageIdx];
       if (!p) return;
-      p.contrast = !p.contrast;
+      const next = (p.filterMode || (p.contrast ? 'bw' : 'original')) === 'bw' ? 'original' : 'bw';
+      p.filterMode = next;
+      p.contrast = next === 'bw';
       renderActiveCanvas();
     }
     function resetCurrentImage() {
       const p = APP.scanQueue[APP.activePageIdx];
       if (!p) return;
-      p.rotation = 0; p.cropLevel = 0; p.contrast = false;
+      p.rotation = 0; p.cropLevel = 0; p.contrast = false; p.filterMode = 'original';
       renderActiveCanvas();
     }
 
