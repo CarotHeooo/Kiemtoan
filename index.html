@@ -9704,70 +9704,21 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
       ).join('');
     }
 
-    // ==================== AUTO-HIDE BOTTOM TAB BAR ====================
+    // ==================== ALWAYS-VISIBLE BOTTOM TAB BAR ====================
     let _tabHideTimer = null;
-    function getTabHideDelay() {
-      const isLandscape = window.innerWidth > window.innerHeight;
-      const onScanTab = APP.activeTab === 'scan';
-      return (isLandscape || onScanTab) ? 1800 : 3000;
-    }
+    function getTabHideDelay() { return 0; }
     function hideTabBar() {
       const bar = document.querySelector('.tab-bar');
       const handle = document.getElementById('tabBarHandle');
-      if (!bar) return;
-      bar.classList.add('tab-bar-hidden');
-      if (handle) handle.classList.add('visible');
-    }
-    function showTabBarTemporarily(delayMs) {
-      const bar = document.querySelector('.tab-bar');
-      const handle = document.getElementById('tabBarHandle');
-      if (!bar) return;
-      bar.classList.remove('tab-bar-hidden');
+      if (bar) bar.classList.remove('tab-bar-hidden');
       if (handle) handle.classList.remove('visible');
       clearTimeout(_tabHideTimer);
-      _tabHideTimer = setTimeout(hideTabBar, typeof delayMs === 'number' ? delayMs : getTabHideDelay());
+    }
+    function showTabBarTemporarily() {
+      hideTabBar();
     }
     function initAutoHideTabBar() {
-      const bar = document.querySelector('.tab-bar');
-      const handle = document.getElementById('tabBarHandle');
-      if (!bar) return;
-
-      // Hiện lần đầu ngắn rồi tự ẩn xuống
-      showTabBarTemporarily(getTabHideDelay());
-
-      // Chạm vào thanh nhỏ (handle) dưới đáy -> hiện thanh menu
-      if (handle) {
-        const reveal = (e) => {
-          e.stopPropagation();
-          showTabBarTemporarily(getTabHideDelay());
-        };
-        handle.addEventListener('click', reveal);
-        handle.addEventListener('touchstart', reveal, { passive: true });
-      }
-
-      // Chạm vào vùng sát đáy màn hình (56px cuối) khi thanh đang ẩn -> hiện thanh menu
-      const onEdgeTouch = (clientY) => {
-        if (!bar.classList.contains('tab-bar-hidden')) return;
-        if (window.innerHeight - clientY <= 56) {
-          showTabBarTemporarily(getTabHideDelay());
-        }
-      };
-      document.addEventListener('touchstart', (e) => {
-        if (e.touches && e.touches[0]) onEdgeTouch(e.touches[0].clientY);
-      }, { passive: true });
-      document.addEventListener('click', (e) => {
-        if (typeof e.clientY === 'number') onEdgeTouch(e.clientY);
-      });
-
-      // Giữ thanh hiện khi đang thao tác trên thanh menu
-      ['touchstart', 'touchmove', 'click'].forEach((evt) => {
-        bar.addEventListener(evt, () => showTabBarTemporarily(getTabHideDelay()), { passive: true });
-      });
-
-      // Xoay ngang/dọc thì tự ẩn gọn nhanh hơn
-      window.addEventListener('orientationchange', () => {
-        setTimeout(() => showTabBarTemporarily(getTabHideDelay()), 180);
-      });
+      hideTabBar();
     }
 
     (async function init() {
