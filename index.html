@@ -13,7 +13,8 @@
   <title>AuditPro — Quản lý Kiểm toán Nội bộ</title>
   <meta name="description" content="AuditPro — Hệ thống quản lý kiểm toán nội bộ, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI thông minh." />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://carotheooo.github.io/Kiemtoan/" />
+  <link rel="canonical" href="https://carotheooo.github.io/Kiemtoan/?v=67" />
+  <meta property="og:url" content="https://carotheooo.github.io/Kiemtoan/?v=67" />
   <meta property="og:site_name" content="AuditPro" />
   <meta property="og:title" content="AuditPro — Tú Xinh Đẹp Audit" />
   <meta property="og:description" content="Audit thông minh, hiệu quả vượt trội: Quản lý kiểm toán, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI." />
@@ -1545,7 +1546,7 @@
   <!-- Header -->
   <header class="app-header">
     <div class="header-inner">
-      <div class="brand">
+      <a class="brand" href="https://carotheooo.github.io/Kiemtoan/?v=67" onclick="goHome(event)" style="text-decoration:none; color:inherit; cursor:pointer;" aria-label="AuditPro — Về trang chủ">
         <div class="brand-icon" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
@@ -1556,7 +1557,7 @@
           <span class="brand-title">AuditPro</span>
           <span class="brand-sub">Kiểm toán nội bộ • Chuẩn IIA</span>
         </div>
-      </div>
+      </a>
       <div class="header-status">
         <span id="headerRolePill" class="role-pill">Thực hiện</span>
         <button class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -3806,6 +3807,14 @@
     }
 
     /* -------------------- Navigation -------------------- */
+    const AUDITPRO_HOMEPAGE = 'https://carotheooo.github.io/Kiemtoan/?v=67';
+    function goHome(e) {
+      if (e && e.preventDefault) e.preventDefault();
+      if (APP.liveStream && typeof stopLiveCamera === 'function') stopLiveCamera();
+      switchTab('dashboard');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
     function switchTab(tabName) {
       document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
       const target = document.getElementById('view-' + tabName);
@@ -8436,7 +8445,7 @@ CHỈ trả về JSON đúng schema:
       }
       const prev = sel.value;
       sel.innerHTML = audits.map((a) =>
-        `<option value="${esc(a.id)}">${esc(a.code || a.id)} — ${esc((a.title || '').slice(0, 48))}</option>`
+        `<option value="${esc(a.id)}">${esc(a.code || a.id)} — ${esc((a.name || a.title || '').slice(0, 48))}</option>`
       ).join('');
       if (prev && audits.some((a) => a.id === prev)) sel.value = prev;
     }
@@ -8453,7 +8462,7 @@ CHỈ trả về JSON đúng schema:
         { Chi_Tieu: 'Ngày xuất báo cáo', Gia_Tri: new Date().toLocaleString('vi-VN') },
         { Chi_Tieu: 'Tổng số cuộc kiểm toán', Gia_Tri: (APP.audits || []).length },
         { Chi_Tieu: 'Tổng số phát hiện 5C', Gia_Tri: (APP.findings || []).length },
-        { Chi_Tieu: 'Phát hiện Nghiêm trọng/Cao', Gia_Tri: (APP.findings || []).filter((f) => f.severity === 'Cao' || f.severity === 'Nghiêm trọng').length },
+        { Chi_Tieu: 'Phát hiện Nghiêm trọng/Cao', Gia_Tri: (APP.findings || []).filter((f) => (f.risk === 'Cao' || f.risk === 'Nghiêm trọng' || f.severity === 'Cao' || f.severity === 'Nghiêm trọng')).length },
         { Chi_Tieu: 'Kiến nghị chưa hoàn thành', Gia_Tri: (APP.findings || []).filter((f) => f.status !== 'Đã đóng' && f.status !== 'Hoàn thành').length },
         { Chi_Tieu: 'Tổng số chứng từ đã lưu', Gia_Tri: (APP.documents || []).length },
         { Chi_Tieu: 'Rủi ro trong Risk Register', Gia_Tri: (APP.risk_universe || []).length },
@@ -8463,15 +8472,15 @@ CHỈ trả về JSON đúng schema:
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sumRows), 'Tong_Quan');
 
       const auditRows = (APP.audits || []).map((a) => ({
-        Ma_KT: a.code || '', Tieu_De: a.title || '', Don_Vi: a.unit || '',
+        Ma_KT: a.code || '', Tieu_De: a.name || a.title || '', Don_Vi_Pham_Vi: a.unit || a.scope || '',
         Trang_Thai: a.status || '', Tu_Ngay: a.start_date || '', Den_Ngay: a.end_date || '',
-        Truong_Nhom: a.lead || '', Gio_Du_Kien: a.budget_hours || 0, Gio_Thuc_Te: a.actual_hours || 0
+        Nhom_Phu_Trach: a.team || a.lead || '', Tien_Do_Pct: a.progress || 0, Gio_Du_Kien: a.budget_hours || 0, Gio_Thuc_Te: a.actual_hours || 0
       }));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(auditRows.length ? auditRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'Cuoc_Kiem_Toan');
 
       const findingRows = (APP.findings || []).map((f) => ({
         Ma_KT: f.audit_code || f.audit_id || '', Tieu_De: f.title || '',
-        Muc_Do: f.severity || '', Trang_Thai: f.status || '',
+        Muc_Do: f.risk || f.severity || '', Trang_Thai: f.status || '',
         Tac_Dong_Tai_Chinh: f.financial_impact || 0, Rui_Ro_Con_Lai: f.residual_risk || '',
         Dieu_Kien: f.condition || '', Tieu_Chuan: f.criteria || '',
         Phan_Loai_NN: f.root_cause_cat || '', Nguyen_Nhan: f.cause || '', Hau_Qua: f.effect || '', Kien_Nghi: f.recommendation || '',
@@ -8504,8 +8513,8 @@ CHỈ trả về JSON đúng schema:
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(docRows.length ? docRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'Chung_Tu_Hash');
 
       const caseRows = (APP.cases || []).map((c) => ({
-        Ma_Vu_Viec: c.code || c.id || '', Tieu_De: c.title || '', Trang_Thai: c.status || '',
-        Muc_Do: c.severity || '', Mo_Ta: c.description || c.summary || ''
+        Ma_Vu_Viec: c.code || c.id || '', Tieu_De: c.title || '', Loai_Vu_Viec: c.type || '',
+        Trang_Thai: c.status || '', Phu_Trach: c.owner || '', Ke_Hoach: c.plan || '', Bang_Chung: c.evidence || ''
       }));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(caseRows.length ? caseRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'Vu_Viec_Gian_Lan');
 
@@ -8766,8 +8775,8 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       const manifestLines = [
         `AUDITPRO v6.0 — MANIFEST TOAN VEN HO SO KIEM TOAN`,
         `Ma cuoc kiem toan: ${audit.code || aid}`,
-        `Tieu de: ${audit.title || ''}`,
-        `Don vi duoc kiem toan: ${audit.unit || ''}`,
+        `Tieu de: ${audit.name || audit.title || ''}`,
+        `Don vi/Pham vi: ${audit.unit || audit.scope || ''}`,
         `Thoi gian xuat: ${new Date().toISOString()}`,
         `--------------------------------------------------`
       ];
@@ -8788,8 +8797,8 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
         const wb = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet([
           { Truong: 'Mã KT', Gia_Tri: audit.code || '' },
-          { Truong: 'Tiêu đề', Gia_Tri: audit.title || '' },
-          { Truong: 'Đơn vị', Gia_Tri: audit.unit || '' },
+          { Truong: 'Tiêu đề', Gia_Tri: audit.name || audit.title || '' },
+          { Truong: 'Đơn vị / Phạm vi', Gia_Tri: audit.unit || audit.scope || '' },
           { Truong: 'Trạng thái', Gia_Tri: audit.status || '' },
           { Truong: 'Từ ngày', Gia_Tri: audit.start_date || '' },
           { Truong: 'Đến ngày', Gia_Tri: audit.end_date || '' },
@@ -8797,7 +8806,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
           { Truong: 'Số chứng từ', Gia_Tri: docs.length }
         ]), 'Tong_Quan');
         const fRows = findings.map((f) => ({
-          Tieu_De: f.title || '', Muc_Do: f.severity || '', Trang_Thai: f.status || '',
+          Tieu_De: f.title || '', Muc_Do: f.risk || f.severity || '', Trang_Thai: f.status || '',
           Tac_Dong_TC: f.financial_impact || 0, Dieu_Kien: f.condition || '',
           Tieu_Chuan: f.criteria || '', Nguyen_Nhan: f.cause || '', Hau_Qua: f.effect || '',
           Kien_Nghi: f.recommendation || '', Han_Khac_Phuc: f.due_date || '', Nguoi_Phu_Trach: f.owner || ''
@@ -8817,9 +8826,9 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       const reportHtml = `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><title>Báo cáo ${esc(audit.code || '')}</title>
 <style>body{font-family:system-ui,Arial,sans-serif;max-width:860px;margin:24px auto;padding:0 16px;color:#0f172a;line-height:1.5}h1{border-bottom:2px solid #0f294a;padding-bottom:8px;color:#0f294a}table{width:100%;border-collapse:collapse;margin:14px 0}th,td{border:1px solid #cbd5e1;padding:7px 9px;font-size:13px;text-align:left;vertical-align:top}th{background:#f1f5f9}.muted{color:#64748b;font-size:12px}</style></head><body>
 <h1>Báo cáo Tổng hợp Kiểm toán — ${esc(audit.code || '')}</h1>
-<p><strong>Cuộc kiểm toán:</strong> ${esc(audit.title || '')}<br><strong>Đơn vị:</strong> ${esc(audit.unit || '')} | <strong>Trạng thái:</strong> ${esc(audit.status || '')}<br><strong>Thời gian:</strong> ${esc(audit.start_date || '')} → ${esc(audit.end_date || '')}</p>
+<p><strong>Cuộc kiểm toán:</strong> ${esc(audit.name || audit.title || '')}<br><strong>Đơn vị / Phạm vi:</strong> ${esc(audit.unit || audit.scope || '')} | <strong>Trạng thái:</strong> ${esc(audit.status || '')}<br><strong>Thời gian:</strong> ${esc(audit.start_date || '')} → ${esc(audit.end_date || '')}</p>
 <h2>Phát hiện &amp; Kiến nghị 5C (${findings.length})</h2>
-${findings.length ? `<table><tr><th>#</th><th>Tiêu đề</th><th>Mức độ</th><th>Trạng thái</th><th>Hạn khắc phục</th><th>Kiến nghị</th></tr>${findings.map((f, i) => `<tr><td>${i+1}</td><td>${esc(f.title||'')}</td><td>${esc(f.severity||'')}</td><td>${esc(f.status||'')}</td><td>${esc(f.due_date||'')}</td><td>${esc(f.recommendation||'')}</td></tr>`).join('')}</table>` : '<p class="muted">Chưa ghi nhận phát hiện.</p>'}
+${findings.length ? `<table><tr><th>#</th><th>Tiêu đề</th><th>Mức độ</th><th>Trạng thái</th><th>Hạn khắc phục</th><th>Kiến nghị</th></tr>${findings.map((f, i) => `<tr><td>${i+1}</td><td>${esc(f.title||'')}</td><td>${esc(f.risk||f.severity||'')}</td><td>${esc(f.status||'')}</td><td>${esc(f.due_date||'')}</td><td>${esc(f.recommendation||'')}</td></tr>`).join('')}</table>` : '<p class="muted">Chưa ghi nhận phát hiện.</p>'}
 <h2>Chứng từ bằng chứng (${docs.length})</h2>
 ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày</th><th>NCC</th><th>Tổng tiền</th><th>SHA-256</th></tr>${docs.map((d) => `<tr><td>${esc(d.ev_ref||d.id||'')}</td><td>${esc(d.doc_type||'')}</td><td>${esc((d.fields&&d.fields.doc_number)||'')}</td><td>${esc((d.fields&&d.fields.doc_date)||'')}</td><td>${esc((d.fields&&d.fields.vendor)||'')}</td><td>${Number((d.fields&&d.fields.total)||0).toLocaleString('vi-VN')}</td><td style="font-size:10px;word-break:break-all">${esc((d.sha256||'').slice(0,24))}...</td></tr>`).join('')}</table>` : '<p class="muted">Chưa có chứng từ gắn kèm.</p>'}
 <p class="muted">Xuất tự động từ AuditPro v6.0 lúc ${new Date().toLocaleString('vi-VN')} • Checksum data JSON: ${jsonChecksum}</p>
@@ -8929,7 +8938,7 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
         Tinh_Trang_SLA: f._days === null ? 'Chưa gán hạn' : (f._days < 0 ? `Quá hạn (${Math.abs(f._days)} ngày)` : (f._days <= 7 ? `Sắp đến hạn (còn ${f._days} ngày)` : `Trong hạn (còn ${f._days} ngày)`)),
         Ma_KT: f.audit_code || f.audit_id || '',
         Tieu_De_Phat_Hien: f.title || '',
-        Muc_Do: f.severity || '',
+        Muc_Do: f.risk || f.severity || '',
         Trang_Thai: f.status || '',
         Han_Khac_Phuc: f.due_date || '',
         Nguoi_Phu_Trach: f.owner || '',
@@ -9035,10 +9044,10 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
 
   <p><strong>1. Thông tin cuộc kiểm toán</strong><br/>
   - Mã cuộc kiểm toán: <strong>${esc(audit.code || '')}</strong><br/>
-  - Tên cuộc kiểm toán: <strong>${esc(audit.title || '')}</strong><br/>
-  - Đơn vị được kiểm toán: <strong>${esc(audit.unit || '')}</strong><br/>
+  - Tên cuộc kiểm toán: <strong>${esc(audit.name || audit.title || '')}</strong><br/>
+  - Đơn vị / Phạm vi kiểm toán: <strong>${esc(audit.unit || audit.scope || '')}</strong><br/>
   - Thời gian thực hiện: ${esc(audit.start_date || '...')} đến ${esc(audit.end_date || '...')}<br/>
-  - Trưởng nhóm kiểm toán: ${esc(audit.lead || '............................')}</p>
+  - Nhóm / Trưởng nhóm kiểm toán: ${esc(audit.team || audit.lead || '............................')}</p>
 
   <p><strong>2. Thành phần tham dự</strong><br/>
   - Đại diện Đoàn kiểm toán: ......................................................................................<br/>
