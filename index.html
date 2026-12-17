@@ -1791,6 +1791,36 @@
         </div>
         <div class="mt-3 flex-gap">
           <button class="btn-primary" onclick="saveSettings()">Lưu cấu hình AI</button>
+          <button class="btn-secondary" onclick="testPrimaryAi()">Kiểm tra kết nối</button>
+        </div>
+
+        <div class="mt-3" style="padding-top:12px; border-top:1px solid var(--border);">
+          <div style="font-weight:700; font-size:14px; margin-bottom:4px;">Danh sách API dự phòng (tự chuyển khi nghẽn)</div>
+          <p class="text-xs text-muted" style="margin:0 0 8px;">Khi API chính báo quá tải (<code>503 / 429 / high demand / timeout</code>), AuditPro sẽ tự động thử lần lượt các khóa dự phòng bên dưới. Tất cả khóa chỉ lưu cục bộ trong <code>localStorage</code>.</p>
+          <div class="form-grid form-grid-2">
+            <div class="field">
+              <label>Nhà cung cấp dự phòng</label>
+              <select id="poolProvider" onchange="onPoolProviderChange()">
+                <option value="gemini">Google Gemini</option>
+                <option value="groq">Groq (nhanh, ít nghẽn)</option>
+                <option value="openrouter">OpenRouter (nhiều model free)</option>
+                <option value="anthropic">Anthropic Claude</option>
+                <option value="openai">OpenAI (GPT-4o)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Mã mô hình</label>
+              <input type="text" id="poolModel" value="gemini-3.6-flash" placeholder="VD: llama-3.3-70b-versatile" />
+            </div>
+            <div class="field" style="grid-column:1/-1;">
+              <label>API Key dự phòng</label>
+              <div class="key-row">
+                <input type="password" id="poolApiKey" placeholder="Dán API key dự phòng..." autocomplete="off" />
+                <button type="button" class="btn-primary btn-sm" style="min-height:44px;" onclick="addPoolKey()">+ Thêm</button>
+              </div>
+            </div>
+          </div>
+          <div id="aiPoolList" class="list-stack mt-2"></div>
         </div>
       </div>
 
@@ -7474,6 +7504,168 @@ CHỈ trả về JSON đúng schema:
         for (const d of docs) await dbPut('library', d);
       }
     }
+
+
+    /* ============================================================
+     * AuditPro v4.1 — Multi-API AI Pool & Automatic Failover
+     * Keys stored ONLY in localStorage (auditpro_ai_pool_v1), NEVER exported/logged
+     * ============================================================ */
+    const LS_AI_POOL = 'auditpro_ai_pool_v1';
+    const POOL_DEFAULT_MODELS = {
+      gemini: 'gemini-3.6-flash',
+      groq: 'llama-3.3-70b-versatile',
+      openrouter: 'meta-llama/llama-3.3-70b-instruct:free',
+      anthropic: 'claude-3-5-haiku-20241022',
+      openai: 'gpt-4o-mini'
+    };
+
+    function getAiPool() {
+      try { return JSON.parse(localStorage.getItem(LS_AI_POOL) || '[]'); } catch (e) { return []; }
+    }
+    function saveAiPool(pool) {
+      try { localStorage.setItem(LS_AI_POOL, JSON.stringify(pool)); } catch (e) {}
+      renderAiPoolList();
+    }
+    function onPoolProviderChange() {
+      const pv = document.getElementById('poolProvider').value;
+      document.getElementById('poolModel').value = POOL_DEFAULT_MODELS[pv] || '';
+    }
+    function addPoolKey() {
+      const provider = document.getElementById('poolProvider').value;
+      const model = document.getElementById('poolModel').value.trim() || POOL_DEFAULT_MODELS[provider];
+      const key = document.getElementById('poolApiKey').value.trim();
+      if (!key) return toast('Vui lòng dán API key dự phòng', 'warn');
+      const pool = getAiPool();
+      pool.push({ id: uid('ak'), provider, model, key });
+      saveAiPool(pool);
+      document.getElementById('poolApiKey').value = '';
+      toast(`Đã thêm API dự phòng (${provider} / ${model})`, 'success');
+    }
+    function removePoolKey(id) {
+      saveAiPool(getAiPool().filter((x) => x.id !== id));
+      toast('Đã xóa API dự phòng', 'info');
+    }
+    function renderAiPoolList() {
+      const box = document.getElementById('aiPoolList');
+      if (!box) return;
+      const pool = getAiPool();
+      if (!pool.length) {
+        box.innerHTML = '<div class="text-xs text-muted">Chưa có API dự phòng. Có thể thêm key Groq, OpenRouter, Claude, OpenAI hoặc Gemini khác.</div>';
+        return;
+      }
+      box.innerHTML = pool.map((it, idx) => `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; background:var(--surface-2);">
+          <div style="min-width:0;">
+            <strong class="text-xs">#${idx+1} • ${esc(it.provider.toUpperCase())}</strong>
+            <div class="text-xs text-muted mono" style="overflow:hidden; text-overflow:ellipsis;">${esc(it.model)} • ••••${esc(it.key.slice(-4))}</div>
+          </div>
+          <button class="btn-danger-soft btn-sm" onclick="removePoolKey('${esc(it.id)}')">Xóa</button>
+        </div>`).join('');
+    }
+
+    async function callSingleProvider({ provider, model, apiKey, system, userText, imagesBase64 = [] }) {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 25000);
+      try {
+        if (provider === 'anthropic') {
+          const content = [];
+          imagesBase64.forEach((d) => {
+            const m = d.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+            if (m) content.push({ type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } });
+          });
+          content.push({ type: 'text', text: userText });
+          const res = await fetch('https://api.anthropic.com/v1/messages', {
+            method: 'POST', signal: ctrl.signal,
+            headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+            body: JSON.stringify({ model, max_tokens: 1800, system, messages: [{ role: 'user', content }] })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi Anthropic (${res.status})`); e.status = res.status; throw e; }
+          return (data.content || []).map((c) => c.text || '').join('\n');
+        }
+        if (provider === 'gemini') {
+          const parts = [{ text: system + '\n\n' + userText }];
+          imagesBase64.forEach((d) => {
+            const m = d.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+            if (m) parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
+          });
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+            method: 'POST', signal: ctrl.signal,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ contents: [{ parts }] })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi Gemini (${res.status})`); e.status = res.status; throw e; }
+          return (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts || []).map((x) => x.text || '').join('\n');
+        }
+        // OpenAI, Groq, OpenRouter (OpenAI-compatible endpoint)
+        const endpoint = provider === 'groq'
+          ? 'https://api.groq.com/openai/v1/chat/completions'
+          : provider === 'openrouter'
+          ? 'https://openrouter.ai/api/v1/chat/completions'
+          : 'https://api.openai.com/v1/chat/completions';
+        const userContent = imagesBase64.length && provider === 'openai'
+          ? [{ type: 'text', text: userText }, ...imagesBase64.map((url) => ({ type: 'image_url', image_url: { url } }))]
+          : userText;
+        const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` };
+        const res = await fetch(endpoint, {
+          method: 'POST', signal: ctrl.signal, headers,
+          body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: userContent }], max_tokens: 1800 })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi ${provider} (${res.status})`); e.status = res.status; throw e; }
+        return data.choices && data.choices[0] ? data.choices[0].message.content : '';
+      } catch (err) {
+        if (err.name === 'AbortError') { const e = new Error(`Quá thời gian chờ (${provider}, 25s).`); e.status = 504; throw e; }
+        throw err;
+      } finally { clearTimeout(tid); }
+    }
+
+    // Upgrade callAI to walk primary + backup pool automatically on failure/overload
+    callAI = async function({ system, userText, imagesBase64 = [] }) {
+      const candidates = [];
+      const primaryKey = getApiKey();
+      const primaryModel = getEffectiveModel();
+      if (primaryKey && primaryModel) {
+        candidates.push({ provider: APP.prefs.provider, model: primaryModel, apiKey: primaryKey, label: `${APP.prefs.provider}/${primaryModel}` });
+      }
+      // Always include gemini-3.6-flash fallback for primary Gemini if using 3.8
+      if (APP.prefs.provider === 'gemini' && primaryKey && primaryModel !== 'gemini-3.6-flash') {
+        candidates.push({ provider: 'gemini', model: 'gemini-3.6-flash', apiKey: primaryKey, label: 'gemini/gemini-3.6-flash' });
+      }
+      getAiPool().forEach((it, i) => {
+        if (it.key && it.model) candidates.push({ provider: it.provider, model: it.model, apiKey: it.key, label: `dự phòng #${i+1} (${it.provider})` });
+      });
+      if (!candidates.length) throw new Error('Chưa nhập API Key. Vào Cài đặt để thêm key chính hoặc key dự phòng.');
+
+      let lastErr = null;
+      for (let i = 0; i < candidates.length; i++) {
+        const c = candidates[i];
+        try {
+          if (i > 0) toast(`Đang chuyển sang ${c.label}...`, 'warn');
+          return await callSingleProvider({ ...c, system, userText, imagesBase64 });
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error('Tất cả API đều không phản hồi.');
+    };
+
+    async function testPrimaryAi() {
+      toast('Đang kiểm tra kết nối AI...', 'info');
+      try {
+        const reply = await callAI({ system: 'Trả lời đúng 1 câu ngắn bằng tiếng Việt.', userText: 'Kết nối AuditPro thành công chưa?' });
+        toast('Kết nối OK: ' + reply.slice(0, 60), 'success');
+      } catch (err) {
+        toast('Lỗi kết nối: ' + err.message, 'error');
+      }
+    }
+
+    const _v4RenderSettings = renderSettings;
+    renderSettings = function() {
+      _v4RenderSettings();
+      renderAiPoolList();
+    };
 
     /* -------------------- Init & Service Worker -------------------- */
     window.addEventListener('online', updateHeaderStatus);
