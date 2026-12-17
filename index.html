@@ -1990,12 +1990,25 @@
             <input type="password" id="backupEncPass" placeholder="Mật khẩu mã hóa AES-256 (tùy chọn — để trống nếu xuất thường)" style="flex:1; min-width:220px;" />
           </div>
           <button class="btn-primary" onclick="exportBackupJson()">↓ Xuất JSON sao lưu</button>
+          <button class="btn-accent" onclick="exportAuditExcelWorkbook()">📊 Xuất Excel (.xlsx) đa sheet</button>
           <label class="btn-secondary" style="cursor:pointer;">
             <input type="file" accept="application/json,.json" class="hidden" onchange="importBackupJson(this.files[0]); this.value='';" />
             ↑ Nhập JSON
           </label>
+          <label class="btn-secondary" style="cursor:pointer;">
+            <input type="file" accept="application/json,.json" class="hidden" onchange="verifyBackupFileChecksum(this.files[0]); this.value='';" />
+            ✓ Kiểm tra Checksum
+          </label>
           <button class="btn-secondary" onclick="confirmSeedReset()">↺ Khôi phục dữ liệu mẫu</button>
           <button class="btn-danger-soft" onclick="confirmClearAll()">Xóa toàn bộ</button>
+        </div>
+        <div id="checksumResultBox" class="alert alert-info text-xs mt-2 hidden"></div>
+        <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
+          <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Sao lưu riêng từng cuộc kiểm toán (có mã kiểm tra SHA-256)</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <select id="singleAuditSelect" style="flex:1; min-width:200px;"></select>
+            <button type="button" class="btn-secondary btn-sm" onclick="exportSingleAuditBackup()">↓ Xuất hồ sơ cuộc KT</button>
+          </div>
         </div>
       </div>
 
@@ -7956,6 +7969,247 @@ CHỈ trả về JSON đúng schema:
     window.addEventListener('offline', updateHeaderStatus);
 
 
+    // ==================== PHASE 2 (v5.0): EXCEL WORKBOOK, SINGLE-AUDIT BACKUP & CHECKSUM ====================
+    async function computeSha256Hex(str) {
+      if (window.crypto && crypto.subtle) {
+        const buf = new TextEncoder().encode(str);
+        const hash = await crypto.subtle.digest('SHA-256', buf);
+        return Array.from(new Uint8Array(hash)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      }
+      // Fallback nhẹ nếu trình duyệt không hỗ trợ SubtleCrypto
+      let h = 5381;
+      for (let i = 0; i < str.length; i++) h = ((h << 5) + h) ^ str.charCodeAt(i);
+      return 'fb_' + (h >>> 0).toString(16);
+    }
+
+    function populateSingleAuditSelect() {
+      const sel = document.getElementById('singleAuditSelect');
+      if (!sel) return;
+      const audits = Array.isArray(APP.audits) ? APP.audits : [];
+      if (!audits.length) {
+        sel.innerHTML = '<option value="">Chưa có cuộc kiểm toán nào</option>';
+        return;
+      }
+      const prev = sel.value;
+      sel.innerHTML = audits.map((a) =>
+        `<option value="${esc(a.id)}">${esc(a.code || a.id)} — ${esc((a.title || '').slice(0, 48))}</option>`
+      ).join('');
+      if (prev && audits.some((a) => a.id === prev)) sel.value = prev;
+    }
+
+    function exportAuditExcelWorkbook() {
+      if (typeof XLSX === 'undefined') {
+        toast('Chưa tải được thư viện Excel (SheetJS). Vui lòng kết nối mạng lần đầu.', 'warn');
+        return;
+      }
+      const wb = XLSX.utils.book_new();
+
+      const sumRows = [
+        { Chi_Tieu: 'Phiên bản AuditPro', Gia_Tri: 'v5.0 (Giai đoạn 2)' },
+        { Chi_Tieu: 'Ngày xuất báo cáo', Gia_Tri: new Date().toLocaleString('vi-VN') },
+        { Chi_Tieu: 'Tổng số cuộc kiểm toán', Gia_Tri: (APP.audits || []).length },
+        { Chi_Tieu: 'Tổng số phát hiện 5C', Gia_Tri: (APP.findings || []).length },
+        { Chi_Tieu: 'Phát hiện Nghiêm trọng/Cao', Gia_Tri: (APP.findings || []).filter((f) => f.severity === 'Cao' || f.severity === 'Nghiêm trọng').length },
+        { Chi_Tieu: 'Kiến nghị chưa hoàn thành', Gia_Tri: (APP.findings || []).filter((f) => f.status !== 'Đã đóng' && f.status !== 'Hoàn thành').length },
+        { Chi_Tieu: 'Tổng số chứng từ đã lưu', Gia_Tri: (APP.documents || []).length },
+        { Chi_Tieu: 'Rủi ro trong Risk Register', Gia_Tri: (APP.risk_universe || []).length },
+        { Chi_Tieu: 'Bút toán RCM', Gia_Tri: (APP.rcm || []).length },
+        { Chi_Tieu: 'Hồ sơ điều tra gian lận', Gia_Tri: (APP.cases || []).length }
+      ];
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sumRows), 'Tong_Quan');
+
+      const auditRows = (APP.audits || []).map((a) => ({
+        Ma_KT: a.code || '', Tieu_De: a.title || '', Don_Vi: a.unit || '',
+        Trang_Thai: a.status || '', Tu_Ngay: a.start_date || '', Den_Ngay: a.end_date || '',
+        Truong_Nhom: a.lead || '', Gio_Du_Kien: a.budget_hours || 0, Gio_Thuc_Te: a.actual_hours || 0
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(auditRows.length ? auditRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'Cuoc_Kiem_Toan');
+
+      const findingRows = (APP.findings || []).map((f) => ({
+        Ma_KT: f.audit_code || f.audit_id || '', Tieu_De: f.title || '',
+        Muc_Do: f.severity || '', Trang_Thai: f.status || '',
+        Tac_Dong_Tai_Chinh: f.financial_impact || 0, Rui_Ro_Con_Lai: f.residual_risk || '',
+        Dieu_Kien: f.condition || '', Tieu_Chuan: f.criteria || '',
+        Nguyen_Nhan: f.cause || '', Hau_Qua: f.effect || '', Kien_Nghi: f.recommendation || '',
+        Han_Khac_Phuc: f.due_date || '', Nguoi_Phu_Trach: f.owner || '',
+        Ma_Bang_Chung: Array.isArray(f.doc_refs) ? f.doc_refs.join(', ') : (f.doc_refs || '')
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(findingRows.length ? findingRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'Phat_Hien_5C');
+
+      const riskRows = (APP.risk_universe || []).map((r) => ({
+        Ma_Rui_Ro: r.code || r.id || '', Ten: r.title || r.name || '', Nhom: r.category || r.process || '',
+        Kha_Nang: r.likelihood || '', Tac_Dong: r.impact || '',
+        Diem_Von_Co: (Number(r.likelihood) || 0) * (Number(r.impact) || 0),
+        Kiem_Soat: r.controls || '', Rui_Ro_Con_Lai: r.residual || ''
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(riskRows.length ? riskRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'Rui_Ro_Register');
+
+      const rcmRows = (APP.rcm || []).map((x) => ({
+        Ma_KT: x.audit_id || '', Quy_Trinh: x.process || '', Rui_Ro: x.risk || '',
+        Kiem_Soat: x.control || '', TOD: x.tod_result || '', TOE: x.toe_result || '', Ghi_Chu: x.note || ''
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rcmRows.length ? rcmRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'RCM_Ma_Tran');
+
+      const docRows = (APP.documents || []).map((d) => ({
+        Ma_Chung_Tu: d.ev_ref || d.id || '', Loai: d.doc_type || '',
+        So_Chung_Tu: (d.fields && d.fields.doc_number) || '', Ngay: (d.fields && d.fields.doc_date) || '',
+        Don_Vi_NCC: (d.fields && d.fields.vendor) || '', MST: (d.fields && d.fields.tax_code) || '',
+        Tong_Tien: (d.fields && d.fields.total) || 0, Nguoi_Duyet: (d.fields && d.fields.approver) || '',
+        Chu_Ky: (d.fields && d.fields.has_signature) || '', SHA256_Hash: d.sha256 || ''
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(docRows.length ? docRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'Chung_Tu_Hash');
+
+      const caseRows = (APP.cases || []).map((c) => ({
+        Ma_Vu_Viec: c.code || c.id || '', Tieu_De: c.title || '', Trang_Thai: c.status || '',
+        Muc_Do: c.severity || '', Mo_Ta: c.description || c.summary || ''
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(caseRows.length ? caseRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'Vu_Viec_Gian_Lan');
+
+      const fname = `AuditPro_BaoCao_DaSheet_${todayISO()}.xlsx`;
+      XLSX.writeFile(wb, fname);
+      addLog('Xuất Excel đa sheet', fname, `Audits=${auditRows.length}, Findings=${findingRows.length}`);
+      toast('Đã xuất báo cáo Excel (.xlsx) đa sheet', 'success');
+    }
+
+    async function exportSingleAuditBackup() {
+      const sel = document.getElementById('singleAuditSelect');
+      const aid = sel && sel.value;
+      if (!aid) return toast('Chưa chọn cuộc kiểm toán để sao lưu', 'warn');
+      const audit = (APP.audits || []).find((a) => a.id === aid);
+      if (!audit) return toast('Không tìm thấy cuộc kiểm toán', 'error');
+
+      const core = {
+        app: 'AuditPro',
+        backup_type: 'single_audit',
+        version: '5.0',
+        schema_version: typeof DATA_SCHEMA_VERSION !== 'undefined' ? DATA_SCHEMA_VERSION : 4,
+        exported_at: new Date().toISOString(),
+        data: {
+          audits: [audit],
+          findings: (APP.findings || []).filter((f) => f.audit_id === aid || f.audit_code === audit.code),
+          documents: (APP.documents || []).filter((d) => d.audit_id === aid),
+          reviews: (APP.reviews || []).filter((r) => r.audit_id === aid),
+          samples: (APP.samples || []).filter((s) => s.audit_id === aid),
+          rcm: (APP.rcm || []).filter((x) => x.audit_id === aid)
+        }
+      };
+      const checksum = await computeSha256Hex(JSON.stringify(core.data));
+      core.checksum_sha256 = checksum;
+
+      const blob = new Blob([JSON.stringify(core, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const safeCode = String(audit.code || 'KT').replace(/[^a-zA-Z0-9_-]/g, '_');
+      a.href = url;
+      a.download = `AuditPro_HoSo_${safeCode}_${todayISO()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      await addLog('Sao lưu hồ sơ cuộc KT', `${audit.code || aid} • SHA-256: ${checksum.slice(0, 16)}...`, '');
+      toast(`Đã xuất hồ sơ ${audit.code || aid} kèm mã SHA-256`, 'success');
+    }
+
+    async function verifyBackupFileChecksum(file) {
+      if (!file) return;
+      const box = document.getElementById('checksumResultBox');
+      if (box) {
+        box.classList.remove('hidden', 'alert-success', 'alert-danger', 'alert-warn');
+        box.classList.add('alert-info');
+        box.textContent = 'Đang kiểm tra tính toàn vẹn SHA-256...';
+      }
+      try {
+        const text = await file.text();
+        const obj = JSON.parse(text);
+        if (obj.encrypted) {
+          if (box) {
+            box.classList.remove('alert-info');
+            box.classList.add('alert-warn');
+            box.innerHTML = '<strong>File sao lưu có mã hóa AES-256.</strong> Vui lòng nhập mật khẩu qua nút <em>Nhập JSON</em> để giải mã và xác minh.';
+          }
+          return;
+        }
+        if (!obj.data || typeof obj.data !== 'object') {
+          throw new Error('Cấu trúc file sao lưu không hợp lệ (thiếu khối data).');
+        }
+        const computed = await computeSha256Hex(JSON.stringify(obj.data));
+        if (!obj.checksum_sha256) {
+          if (box) {
+            box.classList.remove('alert-info');
+            box.classList.add('alert-warn');
+            box.innerHTML = `<strong>Bản sao lưu cũ (chưa gắn mã checksum).</strong> Cấu trúc JSON hợp lệ • Phiên bản: ${esc(obj.version || 'cũ')} • SHA-256 hiện tại: <code>${computed.slice(0, 20)}...</code>`;
+          }
+          return;
+        }
+        const ok = computed === obj.checksum_sha256;
+        if (box) {
+          box.classList.remove('alert-info');
+          box.classList.add(ok ? 'alert-success' : 'alert-danger');
+          box.innerHTML = ok
+            ? `<strong>Toàn vẹn 100% (Khớp SHA-256).</strong> File <em>${esc(file.name)}</em> chưa bị chỉnh sửa • Mã: <code>${computed.slice(0, 20)}...</code>`
+            : `<strong>Cảnh báo: Mã SHA-256 KHÔNG khớp!</strong> File <em>${esc(file.name)}</em> có thể đã bị chỉnh sửa hoặc lỗi truyền tải. Không nên khôi phục đè dữ liệu hiện tại.`;
+        }
+        toast(ok ? 'Xác minh SHA-256 hợp lệ' : 'Cảnh báo: Checksum không khớp!', ok ? 'success' : 'error');
+      } catch (err) {
+        if (box) {
+          box.classList.remove('alert-info');
+          box.classList.add('alert-danger');
+          box.textContent = 'Không thể xác minh file: ' + (err.message || err);
+        }
+        toast('File sao lưu không hợp lệ', 'error');
+      }
+    }
+
+    // Gói sao lưu đầy đủ v5.0: gồm toàn bộ 12 IndexedDB store + checksum SHA-256 (tuyệt đối KHÔNG chứa API key)
+    const _prevExportBackupJson = typeof exportBackupJson === 'function' ? exportBackupJson : null;
+    exportBackupJson = async function() {
+      const passEl = document.getElementById('backupEncPass');
+      const pass = (passEl && passEl.value || '').trim();
+      if (pass && _prevExportBackupJson) {
+        return _prevExportBackupJson();
+      }
+      const dataObj = {
+        audits: APP.audits || [],
+        findings: APP.findings || [],
+        documents: APP.documents || [],
+        logs: APP.logs || [],
+        risk_universe: APP.risk_universe || [],
+        annual_plan: APP.annual_plan || [],
+        reviews: APP.reviews || [],
+        samples: APP.samples || [],
+        rcm: APP.rcm || [],
+        employees: APP.employees || [],
+        cases: APP.cases || [],
+        library: APP.library || []
+      };
+      const checksum = await computeSha256Hex(JSON.stringify(dataObj));
+      const payload = {
+        app: 'AuditPro',
+        backup_type: 'full',
+        version: '5.0',
+        schema_version: typeof DATA_SCHEMA_VERSION !== 'undefined' ? DATA_SCHEMA_VERSION : 4,
+        exported_at: new Date().toISOString(),
+        checksum_sha256: checksum,
+        prefs_safe: {
+          provider: APP.prefs.provider, model: APP.prefs.model, ocrLang: APP.prefs.ocrLang,
+          theme: APP.prefs.theme, maskSensitive: APP.prefs.maskSensitive, role: APP.prefs.role
+        },
+        data: dataObj
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `AuditPro_FullBackup_v5_${todayISO()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      try { localStorage.setItem('auditpro_last_backup', new Date().toISOString()); } catch (e) {}
+      await addLog('Sao lưu toàn bộ v5.0', `12 store • SHA-256: ${checksum.slice(0, 16)}...`, '');
+      toast('Đã xuất JSON đầy đủ v5.0 kèm mã SHA-256', 'success');
+    };
+
     // ==================== AUTO-HIDE BOTTOM TAB BAR ====================
     let _tabHideTimer = null;
     function getTabHideDelay() {
@@ -8044,6 +8298,7 @@ CHỈ trả về JSON đúng schema:
       updateHeaderRolePill();
       checkPinOnStart();
       renderAll();
+      populateSingleAuditSelect();
       initAutoHideTabBar();
 
       if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
