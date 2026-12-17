@@ -14,18 +14,20 @@
   <meta name="description" content="AuditPro — Hệ thống quản lý kiểm toán nội bộ, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI thông minh." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://carotheooo.github.io/" />
+  <meta property="og:site_name" content="AuditPro" />
   <meta property="og:title" content="AuditPro — Tú Xinh Đẹp Audit" />
   <meta property="og:description" content="Audit thông minh, hiệu quả vượt trội: Quản lý kiểm toán, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI." />
-  <meta property="og:image" content="https://carotheooo.github.io/og-image.jpg" />
-  <meta property="og:image:secure_url" content="https://carotheooo.github.io/og-image.jpg" />
+  <meta property="og:image" content="https://carotheooo.github.io/og-share-1200x630.jpg" />
+  <meta property="og:image:secure_url" content="https://carotheooo.github.io/og-share-1200x630.jpg" />
   <meta property="og:image:type" content="image/jpeg" />
   <meta property="og:image:width" content="1200" />
-  <meta property="og:image:height" content="900" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="AuditPro — Tú Xinh Đẹp Audit" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="AuditPro — Tú Xinh Đẹp Audit" />
   <meta name="twitter:description" content="Audit thông minh, hiệu quả vượt trội: Quản lý kiểm toán, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI." />
-  <meta name="twitter:image" content="https://carotheooo.github.io/og-image.jpg" />
-  <link rel="image_src" href="https://carotheooo.github.io/og-image.jpg" />
+  <meta name="twitter:image" content="https://carotheooo.github.io/og-share-1200x630.jpg" />
+  <link rel="image_src" href="https://carotheooo.github.io/og-share-1200x630.jpg" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -556,10 +558,58 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 10px;
-      margin-top: 12px;
+      margin-top: 14px;
+      align-items: stretch;
+    }
+    .ios-file-input {
+      position: fixed;
+      left: -9999px;
+      top: 0;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .scan-actions > label,
+    .scan-actions > button {
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+      outline: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 10px;
+      margin: 0;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.2;
+      text-align: center;
+      white-space: nowrap;
+      border-radius: var(--radius-sm);
+      box-sizing: border-box;
+    }
+    .scan-actions > button:focus,
+    .scan-actions > button:focus-visible {
+      outline: none;
+    }
+    .scan-actions > button.btn-primary:active {
+      background: var(--accent) !important;
+      filter: brightness(0.95);
+    }
+    .scan-actions > button.btn-secondary:active {
+      filter: brightness(0.95);
+    }
+    .scan-actions > button.is-busy {
+      opacity: 0.72;
+      pointer-events: none;
     }
     @media (min-width: 680px) {
-      .scan-actions { grid-template-columns: repeat(3, 1fr); }
+      .scan-actions { grid-template-columns: repeat(4, 1fr); }
     }
     .cam-wrap {
       position: relative;
@@ -584,11 +634,89 @@
     }
     .cam-guide {
       position: absolute;
-      inset: 7% 7% 17% 7%;
-      border: 2px solid rgba(56, 189, 248, 0.92);
+      inset: 11% 7% 18% 7%;
+      border: 2.5px solid rgba(56, 189, 248, 0.92);
       border-radius: 14px;
       box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.30);
       pointer-events: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .cam-guide.detected {
+      border-color: #22c55e;
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.24), inset 0 0 18px rgba(34, 197, 94, 0.45);
+    }
+    .cam-status-pill {
+      position: absolute;
+      top: 46px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 3;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.72);
+      color: #e2e8f0;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      pointer-events: none;
+      border: 1px solid rgba(148, 163, 184, 0.30);
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+    .cam-status-pill.ok {
+      background: rgba(22, 163, 74, 0.92);
+      color: #ffffff;
+      border-color: rgba(134, 239, 172, 0.65);
+    }
+    .cam-mini-preview {
+      position: absolute;
+      left: 12px;
+      bottom: 72px;
+      z-index: 4;
+      display: none;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 9px;
+      border-radius: 12px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1.5px solid #22c55e;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      max-width: calc(100% - 24px);
+      animation: fadeIn 0.2s ease;
+    }
+    .cam-mini-preview.show { display: flex; }
+    .cam-mini-thumb {
+      width: 52px;
+      height: 68px;
+      object-fit: cover;
+      border-radius: 7px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: #000;
+      flex-shrink: 0;
+    }
+    .cam-mini-info {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      color: #f8fafc;
+      font-size: 12px;
+    }
+    .cam-mini-title {
+      font-weight: 700;
+      color: #4ade80;
+      white-space: nowrap;
+    }
+    .cam-mini-actions {
+      display: flex;
+      gap: 6px;
+    }
+    .cam-mini-actions button {
+      min-height: 34px !important;
+      padding: 5px 11px !important;
+      font-size: 12px !important;
+      font-weight: 700 !important;
+      box-shadow: none !important;
     }
     .cam-controls {
       position: absolute;
@@ -1575,20 +1703,15 @@
             <p style="margin:0; font-weight:700; font-size:15px;">Chụp hoặc tải ảnh chứng từ (hỗ trợ nhiều trang)</p>
             <p class="text-xs text-muted" style="margin:4px 0 0;">Tự nén ảnh cạnh dài tối đa 1600px trước khi gửi AI để tiết kiệm băng thông 4G/5G.</p>
             <div class="scan-actions">
-              <label class="btn-primary" style="cursor:pointer;">
-                <input type="file" id="cameraInput" accept="image/*" capture="environment" multiple class="hidden" onchange="handleFilesSelected(this.files)" />
-                📷 Chụp ảnh
-              </label>
-              <label class="btn-secondary" style="cursor:pointer;">
-                <input type="file" id="galleryInput" accept="image/*" multiple class="hidden" onchange="handleFilesSelected(this.files)" />
-                🖼 Chọn thư viện
-              </label>
+              <button type="button" class="btn-primary" id="btnScanCamera" onclick="openScanPicker('camera', this)">📷 Chụp ảnh</button>
+              <button type="button" class="btn-secondary" id="btnScanGallery" onclick="openScanPicker('gallery', this)">🖼 Chọn thư viện</button>
               <button type="button" class="btn-secondary" onclick="toggleLiveCamera()" id="btnLiveCam">🎥 Camera trực tiếp</button>
-              <label class="btn-secondary" style="cursor:pointer;">
-                <input type="file" id="pdfInput" accept="application/pdf,.pdf" class="hidden" onchange="handlePdfImport(this.files[0]); this.value='';" />
-                📄 Nhập file PDF
-              </label>
+              <button type="button" class="btn-secondary" id="btnScanPdf" onclick="openScanPicker('pdf', this)">📄 Nhập file PDF</button>
             </div>
+            <!-- File input đặt ngoài button (không dùng display:none để tránh lỗi khóa picker trên iOS Safari) -->
+            <input type="file" id="cameraInput" accept="image/*" capture="environment" multiple class="ios-file-input" onchange="onScanInputChange('camera', this)" />
+            <input type="file" id="galleryInput" accept="image/*" multiple class="ios-file-input" onchange="onScanInputChange('gallery', this)" />
+            <input type="file" id="pdfInput" accept="application/pdf,.pdf" class="ios-file-input" onchange="onScanInputChange('pdf', this)" />
           </div>
 
           <div id="camPermWarn" class="alert alert-warn mt-2 hidden">
@@ -1597,14 +1720,27 @@
 
           <div id="camWrap" class="cam-wrap">
             <video id="camVideo" playsinline autoplay muted></video>
-            <div class="cam-guide"></div>
-            <label class="cam-top-badge" for="camAutoConvert">
-              <input type="checkbox" id="camAutoConvert" checked />
-              <span>Tự chuyển thành dữ liệu</span>
+            <div class="cam-guide" id="camGuide"></div>
+            <label class="cam-top-badge" for="camAutoDetect">
+              <input type="checkbox" id="camAutoDetect" checked />
+              <span>Tự nhận tài liệu</span>
             </label>
+            <div class="cam-status-pill" id="camStatusPill">Đưa tài liệu vào khung xanh...</div>
+
+            <!-- Mẫu nhỏ (thumbnail) góc trái màn hình sau khi nhận diện -->
+            <div class="cam-mini-preview" id="camMiniPreview">
+              <img id="camMiniThumb" class="cam-mini-thumb" src="" alt="Mẫu chứng từ đã quét" />
+              <div class="cam-mini-info">
+                <div class="cam-mini-title" id="camMiniTitle">✓ Đã nhận tài liệu</div>
+                <div class="cam-mini-actions">
+                  <button type="button" class="btn-accent" onclick="proceedFromMiniPreview()">Tiếp tục →</button>
+                  <button type="button" class="btn-secondary" onclick="dismissMiniPreviewAndScanNext()">Quét tiếp</button>
+                </div>
+              </div>
+            </div>
+
             <div class="cam-controls">
-              <button type="button" class="btn-accent" onclick="captureFromVideo(true)">Quét &amp; chuyển dữ liệu</button>
-              <button type="button" class="btn-secondary" onclick="captureFromVideo(false)">Chụp thêm</button>
+              <button type="button" class="btn-accent" onclick="manualCapturePreview()">Chụp ngay</button>
               <button type="button" class="btn-secondary" onclick="stopLiveCamera()">Đóng</button>
             </div>
           </div>
@@ -4151,6 +4287,7 @@
         video.srcObject = stream;
         wrap.classList.add('open');
         document.getElementById('btnLiveCam').textContent = '⏹ Đóng camera';
+        startAutoDocDetect();
         setTimeout(() => {
           wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
           if (typeof hideTabBar === 'function') hideTabBar();
@@ -4161,11 +4298,199 @@
       }
     }
 
+    let _autoDetectTimer = null;
+    let _prevFrameData = null;
+    let _stableTicks = 0;
+    let _captureLocked = false;
+
+    function setCamStatus(text, isOk) {
+      const pill = document.getElementById('camStatusPill');
+      const guide = document.getElementById('camGuide');
+      if (pill) {
+        pill.textContent = text;
+        pill.classList.toggle('ok', !!isOk);
+      }
+      if (guide) guide.classList.toggle('detected', !!isOk);
+    }
+
+    function computeFrameDocMetrics(gray, prevGray, w, h) {
+      let sum = 0, sumSq = 0, edges = 0, motion = 0;
+      const n = w * h;
+      for (let i = 0; i < n; i++) {
+        const v = gray[i];
+        sum += v;
+        sumSq += v * v;
+        if (prevGray) motion += Math.abs(v - prevGray[i]);
+      }
+      const mean = sum / n;
+      const std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
+      // Đếm mật độ cạnh (chữ / viền giấy) bằng sai phân ngang-dọc
+      for (let y = 1; y < h - 1; y++) {
+        const row = y * w;
+        for (let x = 1; x < w - 1; x++) {
+          const idx = row + x;
+          const gx = Math.abs(gray[idx + 1] - gray[idx - 1]);
+          const gy = Math.abs(gray[idx + w] - gray[idx - w]);
+          if (gx + gy > 46) edges++;
+        }
+      }
+      const edgeDensity = edges / ((w - 2) * (h - 2));
+      const avgMotion = prevGray ? (motion / n) : 99;
+      return { mean, std, edgeDensity, avgMotion };
+    }
+
+    function startAutoDocDetect() {
+      stopAutoDocDetect();
+      _prevFrameData = null;
+      _stableTicks = 0;
+      _captureLocked = false;
+      setCamStatus('Đưa tài liệu vào khung xanh...', false);
+
+      const sampleCanvas = document.createElement('canvas');
+      const sw = 120, sh = 150;
+      sampleCanvas.width = sw;
+      sampleCanvas.height = sh;
+      const sctx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+
+      _autoDetectTimer = setInterval(() => {
+        const autoChk = document.getElementById('camAutoDetect');
+        if (!autoChk || !autoChk.checked) {
+          setCamStatus('Chế độ chụp tay — nhấn Chụp ngay', false);
+          return;
+        }
+        if (_captureLocked) return;
+        const video = document.getElementById('camVideo');
+        if (!video || !video.videoWidth || !APP.liveStream) return;
+
+        // Lấy vùng giữa khung hình (đại diện vùng khung xanh)
+        const vw = video.videoWidth, vh = video.videoHeight;
+        const sx = Math.round(vw * 0.12), sy = Math.round(vh * 0.12);
+        const cw = Math.round(vw * 0.76), ch = Math.round(vh * 0.70);
+        sctx.drawImage(video, sx, sy, cw, ch, 0, 0, sw, sh);
+        const rgba = sctx.getImageData(0, 0, sw, sh).data;
+        const gray = new Uint8Array(sw * sh);
+        for (let i = 0, p = 0; i < gray.length; i++, p += 4) {
+          gray[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
+        }
+        const m = computeFrameDocMetrics(gray, _prevFrameData, sw, sh);
+        _prevFrameData = gray;
+
+        // Ngưỡng phát hiện tài liệu: đủ tương phản + đủ mật độ cạnh (chữ/bảng/viền) + đang giữ ổn định
+        const looksLikeDoc = m.mean > 75 && m.std > 28 && m.edgeDensity > 0.085;
+        const isSteady = m.avgMotion < 9.5;
+
+        if (looksLikeDoc && isSteady) {
+          _stableTicks++;
+          if (_stableTicks === 1) {
+            setCamStatus('Đang nhận diện tài liệu, giữ yên...', true);
+          }
+          if (_stableTicks >= 2) {
+            _captureLocked = true;
+            _stableTicks = 0;
+            captureDocToMiniPreview(true);
+          }
+        } else if (looksLikeDoc) {
+          _stableTicks = 0;
+          setCamStatus('Thấy tài liệu — vui lòng giữ yên tay', false);
+        } else {
+          _stableTicks = 0;
+          setCamStatus('Đưa tài liệu vào khung xanh...', false);
+        }
+      }, 450);
+    }
+
+    function stopAutoDocDetect() {
+      if (_autoDetectTimer) {
+        clearInterval(_autoDetectTimer);
+        _autoDetectTimer = null;
+      }
+    }
+
+    async function captureDocToMiniPreview(isAuto) {
+      const video = document.getElementById('camVideo');
+      const wrap = document.getElementById('camWrap');
+      if (!video || !video.videoWidth) return;
+
+      const vw = video.videoWidth, vh = video.videoHeight;
+      const vRect = video.getBoundingClientRect();
+      const guideEl = document.getElementById('camGuide') || (wrap && wrap.querySelector('.cam-guide'));
+      let sx = 0, sy = 0, sw = vw, sh = vh;
+      if (vRect.width > 0 && vRect.height > 0 && guideEl) {
+        const gRect = guideEl.getBoundingClientRect();
+        const coverScale = Math.max(vRect.width / vw, vRect.height / vh);
+        const dispW = vw * coverScale, dispH = vh * coverScale;
+        const offX = (dispW - vRect.width) / 2, offY = (dispH - vRect.height) / 2;
+        const pad = 10;
+        const lx = Math.max(0, gRect.left - vRect.left - pad);
+        const ly = Math.max(0, gRect.top - vRect.top - pad);
+        const rx = Math.min(vRect.width, gRect.right - vRect.left + pad);
+        const by = Math.min(vRect.height, gRect.bottom - vRect.top + pad);
+        sx = Math.max(0, Math.round((lx + offX) / coverScale));
+        sy = Math.max(0, Math.round((ly + offY) / coverScale));
+        sw = Math.min(vw - sx, Math.round((rx - lx) / coverScale));
+        sh = Math.min(vh - sy, Math.round((by - ly) / coverScale));
+        if (sw < 120 || sh < 120) { sx = 0; sy = 0; sw = vw; sh = vh; }
+      }
+
+      const c = document.createElement('canvas');
+      c.width = sw;
+      c.height = sh;
+      c.getContext('2d').drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+      const dataUrl = await compressCanvasToDataUrl(c, 1600, 0.85);
+      addScanPage(dataUrl);
+
+      if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {}
+      setCamStatus(`✓ Đã nhận diện (Trang ${APP.scanQueue.length})`, true);
+      toast(isAuto ? `Đã tự nhận diện tài liệu — Trang ${APP.scanQueue.length}` : `Đã chụp tài liệu — Trang ${APP.scanQueue.length}`, 'success');
+
+      // Hiện mẫu nhỏ (thumbnail) ngay góc trái màn hình với nút Tiếp tục
+      const mini = document.getElementById('camMiniPreview');
+      const thumb = document.getElementById('camMiniThumb');
+      const title = document.getElementById('camMiniTitle');
+      if (thumb) thumb.src = dataUrl;
+      if (title) title.textContent = `✓ Đã nhận • Trang ${APP.scanQueue.length}`;
+      if (mini) mini.classList.add('show');
+      _captureLocked = true;
+    }
+
+    function manualCapturePreview() {
+      captureDocToMiniPreview(false);
+    }
+
+    function dismissMiniPreviewAndScanNext() {
+      const mini = document.getElementById('camMiniPreview');
+      if (mini) mini.classList.remove('show');
+      _prevFrameData = null;
+      _stableTicks = 0;
+      _captureLocked = false;
+      setCamStatus('Đưa trang tiếp theo vào khung xanh...', false);
+    }
+
+    async function proceedFromMiniPreview() {
+      const mini = document.getElementById('camMiniPreview');
+      if (mini) mini.classList.remove('show');
+      stopLiveCamera();
+      const targetPanel = document.getElementById('btnAiExtract') || document.getElementById('ocrProgressText');
+      if (targetPanel) {
+        setTimeout(() => targetPanel.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150);
+      }
+      if (hasVisionAiKey()) {
+        toast('Đang chuyển đổi tài liệu bằng AI Vision...', 'info');
+        await runAiExtraction();
+      } else {
+        toast('Đang chuyển đổi tài liệu bằng OCR & AI kiểm toán...', 'info');
+        await runTesseractOcr();
+      }
+    }
+
     function stopLiveCamera() {
+      stopAutoDocDetect();
       if (APP.liveStream) {
         APP.liveStream.getTracks().forEach((t) => t.stop());
         APP.liveStream = null;
       }
+      const mini = document.getElementById('camMiniPreview');
+      if (mini) mini.classList.remove('show');
       document.getElementById('camWrap').classList.remove('open');
       document.getElementById('btnLiveCam').textContent = '🎥 Camera trực tiếp';
     }
@@ -4289,6 +4614,68 @@
         await runTesseractOcr();
       }
     }
+
+    let _pickerBusy = false;
+    let _pickerUnlockTimer = null;
+
+    function unlockScanPicker() {
+      _pickerBusy = false;
+      clearTimeout(_pickerUnlockTimer);
+      ['btnScanCamera', 'btnScanGallery', 'btnScanPdf'].forEach((id) => {
+        const b = document.getElementById(id);
+        if (b) {
+          b.classList.remove('is-busy');
+          b.blur();
+        }
+      });
+    }
+
+    function openScanPicker(kind, btnEl) {
+      if (btnEl && btnEl.blur) btnEl.blur();
+      if (_pickerBusy) return;
+      const inputMap = { camera: 'cameraInput', gallery: 'galleryInput', pdf: 'pdfInput' };
+      const input = document.getElementById(inputMap[kind]);
+      if (!input) return;
+
+      // Nếu đang mở camera trực tiếp thì tắt trước khi mở camera gốc / chọn file để tránh treo Safari
+      if (APP.liveStream) {
+        stopLiveCamera();
+      }
+
+      _pickerBusy = true;
+      if (btnEl) btnEl.classList.add('is-busy');
+      try { input.value = ''; } catch (e) {}
+
+      // Tự mở khóa sau 900ms (kể cả khi người dùng bấm Hủy trên hộp thoại iOS)
+      clearTimeout(_pickerUnlockTimer);
+      _pickerUnlockTimer = setTimeout(unlockScanPicker, 900);
+
+      try {
+        input.click();
+      } catch (err) {
+        unlockScanPicker();
+        toast('Không mở được bộ chọn tệp. Vui lòng thử lại.', 'warn');
+      }
+    }
+
+    function onScanInputChange(kind, inputEl) {
+      unlockScanPicker();
+      if (!inputEl || !inputEl.files || !inputEl.files.length) return;
+      if (kind === 'pdf') {
+        const f = inputEl.files[0];
+        inputEl.value = '';
+        handlePdfImport(f);
+      } else {
+        const files = Array.from(inputEl.files);
+        inputEl.value = '';
+        handleFilesSelected(files);
+      }
+    }
+
+    window.addEventListener('focus', () => setTimeout(unlockScanPicker, 120));
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) setTimeout(unlockScanPicker, 120);
+    });
 
     function handleFilesSelected(fileList) {
       if (!fileList || !fileList.length) return;
