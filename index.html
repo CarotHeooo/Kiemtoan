@@ -13,12 +13,12 @@
   <title>AuditPro — Quản lý Kiểm toán Nội bộ</title>
   <meta name="description" content="AuditPro — Hệ thống quản lý kiểm toán nội bộ, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI thông minh." />
   <meta property="og:type" content="website" />
-  <meta property="og:url" content="https://carotheooo.github.io/" />
+  <meta property="og:url" content="https://carotheooo.github.io/Kiemtoan/" />
   <meta property="og:site_name" content="AuditPro" />
   <meta property="og:title" content="AuditPro — Tú Xinh Đẹp Audit" />
   <meta property="og:description" content="Audit thông minh, hiệu quả vượt trội: Quản lý kiểm toán, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI." />
-  <meta property="og:image" content="https://carotheooo.github.io/og-share-1200x630.jpg" />
-  <meta property="og:image:secure_url" content="https://carotheooo.github.io/og-share-1200x630.jpg" />
+  <meta property="og:image" content="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg" />
+  <meta property="og:image:secure_url" content="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg" />
   <meta property="og:image:type" content="image/jpeg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
@@ -26,8 +26,8 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="AuditPro — Tú Xinh Đẹp Audit" />
   <meta name="twitter:description" content="Audit thông minh, hiệu quả vượt trội: Quản lý kiểm toán, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI." />
-  <meta name="twitter:image" content="https://carotheooo.github.io/og-share-1200x630.jpg" />
-  <link rel="image_src" href="https://carotheooo.github.io/og-share-1200x630.jpg" />
+  <meta name="twitter:image" content="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg" />
+  <link rel="image_src" href="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -2439,7 +2439,10 @@
           <h1 class="section-title">Thư viện Pháp lý & Chuẩn mực</h1>
           <p class="section-desc">Danh mục tham chiếu (người dùng cần tự xác minh hiệu lực hiện hành trước khi trích dẫn)</p>
         </div>
-        <button class="btn-primary btn-sm" onclick="openLibModal()">+ Thêm văn bản</button>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button class="btn-secondary btn-sm" onclick="seedLegalLibrary(true)">↺ Nạp 10 văn bản chuẩn</button>
+          <button class="btn-primary btn-sm" onclick="openLibModal()">+ Thêm văn bản</button>
+        </div>
       </div>
       <input type="search" id="libSearch" placeholder="Tìm văn bản, chuẩn mực, lĩnh vực..." oninput="renderLibraryView()" style="margin-bottom:12px;" />
       <div id="libraryList" class="list-stack"></div>
@@ -8191,8 +8194,9 @@ CHỈ trả về JSON đúng schema:
       document.getElementById('libraryList').innerHTML = list.map((l) => `
         <div class="item-card" onclick="openLibModal('${esc(l.id)}')">
           <div class="item-top"><div><span class="text-xs text-muted mono">${esc(l.code)} • ${esc(l.issuer)}</span><h3 class="item-title">${esc(l.title)}</h3></div><span class="badge ${l.status==='Còn hiệu lực'?'badge-thap':'badge-tb'}">${esc(l.status)}</span></div>
-          <div class="text-xs text-muted">${esc(l.notes || '')}</div>
-        </div>`).join('') || '<div class="card empty">Chưa có văn bản nào.</div>';
+          <div class="text-xs text-muted" style="margin-top:4px;">${l.effective ? `<strong>Hiệu lực:</strong> ${esc(l.effective)} • ` : ''}${esc(l.notes || '')}</div>
+          ${l.url ? `<div style="margin-top:6px;"><a href="${esc(l.url)}" target="_blank" rel="noopener" class="text-xs" style="color:var(--accent); font-weight:600;" onclick="event.stopPropagation()">Xem nguồn chính thức ↗</a></div>` : ''}
+        </div>`).join('') || '<div class="card empty">Chưa có văn bản nào. Nhấn <strong>↺ Nạp 10 văn bản chuẩn</strong> để tải nhanh danh mục tham chiếu.</div>';
     }
     function openLibModal(id = null) {
       const l = id ? APP.library.find((x) => x.id === id) : null;
@@ -9085,6 +9089,127 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
       toast(`Đã xuất Biên bản họp kết thúc (${safeCode})`, 'success');
     }
 
+    // ==================== v6.6: THƯ VIỆN PHÁP LÝ & CHUẨN MỰC (DỮ LIỆU XÁC MINH 2026) ====================
+    const DEFAULT_LEGAL_LIBRARY = [
+      {
+        id: 'lib_32_2024_qh15',
+        code: '32/2024/QH15',
+        title: 'Luật Các tổ chức tín dụng 2024',
+        issuer: 'Quốc hội',
+        effective: '01/07/2024',
+        status: 'Còn hiệu lực',
+        url: 'https://vanban.chinhphu.vn/?pageid=27160&docid=211190',
+        notes: 'Khung pháp lý gốc cho ngân hàng và công ty tài chính; kiểm tra thêm các luật sửa đổi bổ sung (43/2024/QH15, 96/2025/QH15, 142/2025/QH15, 23/2026/QH16).'
+      },
+      {
+        id: 'lib_91_2025_qh15',
+        code: '91/2025/QH15',
+        title: 'Luật Bảo vệ dữ liệu cá nhân',
+        issuer: 'Quốc hội',
+        effective: '01/01/2026',
+        status: 'Còn hiệu lực',
+        url: 'https://chinhphu.vn/?pageid=27160&docid=214590&classid=1&typegroupid=3',
+        notes: 'Quy định quyền dữ liệu cá nhân, đồng thuận xử lý dữ liệu và nghĩa vụ bảo mật — căn cứ quan trọng khi kiểm toán dữ liệu khách hàng & sử dụng AI.'
+      },
+      {
+        id: 'lib_31_2024_nhnn',
+        code: '31/2024/TT-NHNN',
+        title: 'Phân loại tài sản có trong hoạt động của NHTM, TCTD phi ngân hàng',
+        issuer: 'Ngân hàng Nhà nước',
+        effective: '01/07/2024',
+        status: 'Còn hiệu lực',
+        url: 'https://vanban.chinhphu.vn/?pageid=27160&docid=210625',
+        notes: 'Nguyên tắc tự phân loại nợ nhóm 1–5 và đồng nhất nhóm nợ rủi ro cao nhất của khách hàng (sửa đổi bởi 37/2025/TT-NHNN).'
+      },
+      {
+        id: 'lib_12_2024_nhnn',
+        code: '12/2024/TT-NHNN',
+        title: 'Sửa đổi Thông tư 39/2016/TT-NHNN về hoạt động cho vay',
+        issuer: 'Ngân hàng Nhà nước',
+        effective: '01/07/2024',
+        status: 'Còn hiệu lực',
+        url: 'https://congbao.chinhphu.vn/van-ban/thong-tu-so-12-2024-tt-nhnn-42150/50658.htm',
+        notes: 'Quy định hồ sơ vay vốn, kiểm tra sử dụng tiền vay (bao gồm khoản vay giá trị nhỏ), lưu trữ hồ sơ và giới hạn cho vay.'
+      },
+      {
+        id: 'lib_18_2019_nhnn',
+        code: '18/2019/TT-NHNN (sửa đổi 43/2016)',
+        title: 'Cho vay tiêu dùng của công ty tài chính',
+        issuer: 'Ngân hàng Nhà nước',
+        effective: '01/01/2020 (trần 30% từ 01/01/2024)',
+        status: 'Còn hiệu lực',
+        url: 'https://vanban.chinhphu.vn/?pageid=27160&docid=199410',
+        notes: 'Quản lý tách bạch giải ngân trực tiếp, biện pháp đôn đốc thu hồi nợ, xử lý khiếu nại và tỷ lệ tối đa giải ngân tiền mặt trực tiếp 30%.'
+      },
+      {
+        id: 'lib_13_2018_nhnn',
+        code: '13/2018/TT-NHNN',
+        title: 'Hệ thống kiểm soát nội bộ của TCTD & chi nhánh NHNNg',
+        issuer: 'Ngân hàng Nhà nước',
+        effective: '01/01/2019',
+        status: 'Tham chiếu chính',
+        url: 'https://vanban.chinhphu.vn/default.aspx?pageid=27160&docid=194140',
+        notes: 'Mô hình 3 tuyến phòng vệ, quản lý rủi ro trọng yếu, báo cáo kiểm soát nội bộ và giám sát kiểm toán nội bộ. Cần đối chiếu quy định mới áp dụng từ 01/07/2026.'
+      },
+      {
+        id: 'lib_14_2022_qh15',
+        code: '14/2022/QH15',
+        title: 'Luật Phòng, chống rửa tiền 2022',
+        issuer: 'Quốc hội',
+        effective: '01/03/2023',
+        status: 'Còn hiệu lực',
+        url: 'https://chinhphu.vn/?docid=207710&pageid=27160',
+        notes: 'Nhận biết khách hàng (KYC), đánh giá rủi ro rửa tiền định kỳ, chủ sở hữu hưởng lợi và báo cáo giao dịch giá trị lớn/đáng ngờ.'
+      },
+      {
+        id: 'lib_05_2019_ndcp',
+        code: '05/2019/NĐ-CP & 08/2021/TT-BTC',
+        title: 'Quy định về Kiểm toán nội bộ tại doanh nghiệp Việt Nam',
+        issuer: 'Chính phủ / Bộ Tài chính',
+        effective: '01/04/2019',
+        status: 'Còn hiệu lực',
+        url: 'https://luyenthicia.com/nghi-dinh-05-kiem-toan-noi-bo',
+        notes: 'Nền tảng pháp lý về tổ chức bộ máy, tính độc lập, quy chế và chuẩn mực đạo đức của kiểm toán nội bộ tại doanh nghiệp niêm yết & tập đoàn.'
+      },
+      {
+        id: 'lib_iia_gias_2024',
+        code: 'IIA GIAS 2024',
+        title: 'Global Internal Audit Standards (Chuẩn mực KTNB Toàn cầu)',
+        issuer: 'The IIA',
+        effective: '09/01/2025',
+        status: 'Còn hiệu lực',
+        url: 'https://nghiencuu.tapchikinhtetaichinh.vn/nhung-diem-moi-trong-chuan-muc-kiem-toan-noi-bo-quoc-te-thach-thuc-va-co-hoi-doi-voi-viet-nam-173339.html',
+        notes: 'Thay thế IPPF cũ từ 09/01/2025; nhấn mạnh tính độc lập, quản trị KTNB, đánh giá chất lượng và kiểm toán dựa trên rủi ro.'
+      },
+      {
+        id: 'lib_coso_ic',
+        code: 'COSO 2013',
+        title: 'COSO Internal Control — Integrated Framework',
+        issuer: 'COSO',
+        effective: 'Chuẩn quốc tế hiện hành',
+        status: 'Tham chiếu chính',
+        url: '',
+        notes: '5 thành phần kiểm soát nội bộ: Môi trường kiểm soát, Đánh giá rủi ro, Hoạt động kiểm soát, Thông tin & Truyền thông, Giám sát.'
+      }
+    ];
+
+    async function seedLegalLibrary(forceToast) {
+      if (!Array.isArray(APP.library)) APP.library = [];
+      let added = 0;
+      for (const item of DEFAULT_LEGAL_LIBRARY) {
+        const exists = APP.library.some((x) => x.id === item.id || (x.code && x.code === item.code));
+        if (!exists) {
+          APP.library.push(Object.assign({}, item));
+          await dbPut('library', item);
+          added++;
+        }
+      }
+      if (typeof renderLibraryView === 'function') renderLibraryView();
+      if (forceToast) {
+        toast(added ? `Đã nạp thêm ${added} văn bản & chuẩn mực chuẩn` : 'Thư viện đã có đầy đủ 10 văn bản chuẩn', added ? 'success' : 'info');
+      }
+    }
+
     // ==================== AUTO-HIDE BOTTOM TAB BAR ====================
     let _tabHideTimer = null;
     function getTabHideDelay() {
@@ -9173,6 +9298,7 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
       updateHeaderRolePill();
       checkPinOnStart();
       renderAll();
+      if (!APP.library || APP.library.length === 0) { await seedLegalLibrary(false); }
       populateSingleAuditSelect();
       renderSlaTracker();
       initAutoHideTabBar();
