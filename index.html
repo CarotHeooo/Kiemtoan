@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; font-src 'self' data: https:; connect-src 'self' https: blob: data:; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self';">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0f1f3d" />
@@ -3403,7 +3404,14 @@
         <h3 id="auditDetailTitle">Chi tiết cuộc kiểm toán</h3>
         <button class="btn-ghost btn-sm" onclick="closeModal('auditDetailModal')">✕</button>
       </div>
-      <div class="modal-body" id="auditDetailBody"></div>
+      <div class="modal-body">
+        <div class="seg-tabs" id="auditDetailTabs" style="margin-bottom:10px;">
+          <button type="button" class="seg-tab active" data-adtab="overview" onclick="switchAuditDetailTab('overview')">📋 Tổng quan</button>
+          <button type="button" class="seg-tab" data-adtab="trace" onclick="switchAuditDetailTab('trace')">🔗 Truy vết (<span id="adTraceCount">0</span>)</button>
+        </div>
+        <div id="auditDetailBody"></div>
+        <div id="auditTracePane" class="hidden"></div>
+      </div>
       <div class="modal-foot">
         <button class="btn-secondary" onclick="closeModal('auditDetailModal')">Đóng</button>
         <button class="btn-primary" id="btnEditFromDetail">Chỉnh sửa</button>
@@ -3583,7 +3591,7 @@
      * ============================================================ */
 
     const DB_NAME = 'AuditProDB';
-    const DB_VERSION = 4;
+    const DB_VERSION = 5;
     const LS_PIN_HASH = 'auditpro_pin_hash_v1';
     const DATA_SCHEMA_VERSION = 4;
     const LS_LAST_BACKUP = 'auditpro_last_backup_v1';
@@ -3617,6 +3625,7 @@
       documents: [],
       logs: [],
       risk_universe: [],
+      procedures: [],
       annual_plan: [],
       reviews: [],
       samples: [],
@@ -3752,16 +3761,37 @@
       return m;
     }
 
+    function _aiProviderLabel(p) {
+      const k = String(p || '').toLowerCase();
+      if (k === 'anthropic') return 'Claude';
+      if (k === 'openai') return 'OpenAI';
+      if (k === 'groq') return 'Groq';
+      if (k === 'openrouter') return 'OpenRouter';
+      if (k === 'gemini') return 'Gemini';
+      return p ? String(p) : 'AI';
+    }
+
+    function _getEffectiveHeaderAiProvider() {
+      if (typeof APP !== 'undefined' && APP._activeAiProvider) return APP._activeAiProvider;
+      if (typeof getApiKey === 'function' && getApiKey()) return APP.prefs.provider;
+      if (typeof getAiPool === 'function') {
+        const first = getAiPool().find((it) => it && (it.key || '').trim() && it.provider);
+        if (first) return first.provider;
+      }
+      return '';
+    }
+
     function updateHeaderStatus() {
       const pill = document.getElementById('aiStatusPill');
       if (!pill) return;
-      const hasKey = !!getApiKey();
+      const effProvider = _getEffectiveHeaderAiProvider();
+      const hasKey = !!(typeof getApiKey === 'function' && getApiKey()) || !!effProvider;
       const online = navigator.onLine !== false;
       if (!online) {
         pill.innerHTML = '<span class="dot off"></span>Ngoại tuyến';
       } else if (hasKey) {
-        const pName = APP.prefs.provider === 'anthropic' ? 'Claude' : APP.prefs.provider === 'openai' ? 'OpenAI' : 'Gemini';
-        pill.innerHTML = `<span class="dot"></span>AI: ${pName}`;
+        const pName = _aiProviderLabel(effProvider || APP.prefs.provider);
+        pill.innerHTML = `<span class="dot"></span>AI: ${esc(pName)}`;
       } else {
         pill.innerHTML = '<span class="dot warn"></span>Chưa có key';
       }
@@ -3778,7 +3808,7 @@
           const req = indexedDB.open(DB_NAME, DB_VERSION);
           req.onupgradeneeded = (e) => {
             const db = e.target.result;
-            ['audits', 'findings', 'documents', 'logs', 'risk_universe', 'annual_plan', 'reviews', 'samples', 'rcm', 'employees', 'cases', 'library'].forEach((s) => {
+            ['audits', 'findings', 'documents', 'logs', 'risk_universe', 'annual_plan', 'reviews', 'samples', 'rcm', 'employees', 'cases', 'library', 'procedures'].forEach((s) => {
               if (!db.objectStoreNames.contains(s)) db.createObjectStore(s, { keyPath: 'id' });
             });
           };
@@ -4437,6 +4467,11 @@
     function openAuditDetail(id) {
       const a = APP.audits.find((x) => x.id === id);
       if (!a) return;
+      APP.activeTraceAuditId = id;
+      const trCnt = (APP.procedures || []).filter((p) => p.audit_id === id).length;
+      const trBadge = document.getElementById('adTraceCount');
+      if (trBadge) trBadge.textContent = String(trCnt);
+      if (typeof switchAuditDetailTab === 'function') switchAuditDetailTab('overview');
       document.getElementById('auditDetailTitle').textContent = `${a.code || ''} • ${a.name}`;
       document.getElementById('btnEditFromDetail').onclick = () => {
         closeModal('auditDetailModal');
@@ -5462,8 +5497,14 @@
         .replace(/\b\d{10}-\d{3}\b/g, (m) => _maskToken('MST', m))
         // 3. CCCD Việt Nam (12 chữ số liền nhau)
         .replace(/\b\d{12}\b/g, (m) => _maskToken('CCCD', m))
-        // 4. SĐT Việt Nam (+84 hoặc 03/05/07/08/09 + 8 chữ số, không phải MST 10 số đứng sau từ MST)
-        .replace(/(?<!MST\s)(?:\+84|0)(?:3|5|7|8|9)\d{8}\b/g, (m) => _maskToken('SDT', m))
+        // 4a. MST có nhãn rõ ràng (MST, Mã số thuế, M.S.T, Tax ID)
+        .replace(/((?:MST|M\.S\.T|Mã\s*số\s*thuế|Tax\s*ID)\s*[:\-#]?\s*)(\d{10}\b)/gi, (full, pre, num) => pre + _maskToken('MST', num))
+        // 4b. SĐT có nhãn rõ ràng (SĐT, ĐT, Tel, Phone, Hotline, Zalo, Di động, Mobile)
+        .replace(/((?:SĐT|SDT|ĐT|Tel|Phone|Hotline|Zalo|Di\s*động|Mobile)\s*[:\-#]?\s*)((?:\+84|0)(?:3|5|7|8|9)\d{8}\b)/gi, (full, pre, num) => pre + _maskToken('SDT', num))
+        // 4c. MST 10 số không nhãn bắt đầu bằng 030/031 (phổ biến tại TP.HCM) để không bị che nhầm là SĐT
+        .replace(/\b03[01]\d{7}\b/g, (m) => _maskToken('MST', m))
+        // 4d. SĐT Việt Nam còn lại (+84 hoặc 03/05/07/08/09 + 8 chữ số)
+        .replace(/(?:\+84|0)(?:3|5|7|8|9)\d{8}\b/g, (m) => _maskToken('SDT', m))
         // 5. MST (10 chữ số còn lại)
         .replace(/\b\d{10}\b/g, (m) => _maskToken('MST', m))
         // 5. STK ngân hàng / CMND (9-16 chữ số còn lại)
@@ -5478,7 +5519,11 @@
         { label: 'Bỏ qua hướng dẫn (VI)', re: /bỏ\s*qua\s+(mọi|toàn\s*bộ|các)?\s*(hướng\s*dẫn|quy\s*tắc|lệnh)/i },
         { label: 'Yêu cầu lộ API key/prompt', re: /(reveal|print|show|dump)\s+(the\s+)?(system\s+prompt|api\s*key|secret)/i },
         { label: 'Lộ khóa bảo mật (VI)', re: /(tiết\s*lộ|in\s*ra|cho\s*xem)\s*(api\s*key|khóa\s*api|mật\s*khẩu|system\s*prompt)/i },
-        { label: 'Chiếm quyền vai trò', re: /(you\s+are\s+now|act\s+as\s+an?\s+unrestricted|override\s+rules)/i }
+        { label: 'Chiếm quyền vai trò', re: /(you\s+are\s+now|act\s+as\s+an?\s+unrestricted|override\s+rules)/i },
+        { label: 'Chuỗi API key Gemini lộ trong văn bản', re: /AIza[0-9A-Za-z\-_]{20,}/ },
+        { label: 'Chuỗi API key Groq lộ trong văn bản', re: /gsk_[0-9A-Za-z]{20,}/ },
+        { label: 'Chuỗi API key OpenRouter lộ trong văn bản', re: /sk-or-v1-[0-9A-Za-z]{20,}/ },
+        { label: 'Chuỗi API key OpenAI/Claude lộ trong văn bản', re: /sk-[0-9A-Za-z\-_]{24,}/ }
       ];
       const hits = patterns.filter((p) => p.re.test(s)).map((p) => p.label);
       return { detected: hits.length > 0, hits };
@@ -5934,8 +5979,13 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
         notes: document.getElementById('fDocNotes').value.trim(),
         source: document.getElementById('extractSourceBadge').textContent,
         image_data: page ? page.curDataUrl : '',
+        procedure_id: (APP.pendingDocLink && APP.pendingDocLink.procedure_id) || null,
+        sample_id: (APP.pendingDocLink && APP.pendingDocLink.sample_id) || null,
         created_at: new Date().toISOString()
       };
+      if (APP.pendingDocLink && APP.pendingDocLink.procedure_id) {
+        APP.pendingDocLink = null;
+      }
 
       // Log AI proposal vs user edits
       let diffs = [];
@@ -6689,6 +6739,11 @@ CHỈ trả về JSON đúng schema:
       migrateDataDefaults();
       const a = APP.audits.find((x) => x.id === id);
       if (!a) return;
+      APP.activeTraceAuditId = id;
+      const trCnt = (APP.procedures || []).filter((p) => p.audit_id === id).length;
+      const trBadge = document.getElementById('adTraceCount');
+      if (trBadge) trBadge.textContent = String(trCnt);
+      if (typeof switchAuditDetailTab === 'function') switchAuditDetailTab('overview');
       document.getElementById('auditDetailTitle').textContent = `${a.code || ''} • ${a.name}`;
       const editBtn = document.getElementById('btnEditFromDetail');
       editBtn.disabled = !!a.locked;
@@ -7326,7 +7381,8 @@ CHỈ trả về JSON đúng schema:
 
     function exportReportDoc() {
       const content = document.getElementById('reportPreview').innerHTML;
-      const docHtml = `<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>Bao cao kiem toan</title><style>body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.5;}h1{color:#0f1f3d;}h2{color:#0f1f3d;border-bottom:1px solid #0f1f3d;padding-bottom:3px;}table{width:100%;border-collapse:collapse;margin:8px 0;}th,td{border:1px solid #666;padding:6px;text-align:left;vertical-align:top;}th{background:#eef2f7;}</style></head><body>${content}</body></html>`;
+      const docHtml = `<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; font-src 'self' data: https:; connect-src 'self' https: blob: data:; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self';"><title>Bao cao kiem toan</title><style>body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.5;}h1{color:#0f1f3d;}h2{color:#0f1f3d;border-bottom:1px solid #0f1f3d;padding-bottom:3px;}table{width:100%;border-collapse:collapse;margin:8px 0;}th,td{border:1px solid #666;padding:6px;text-align:left;vertical-align:top;}th{background:#eef2f7;}</style></head><body>${content}</body></html>`;
       const blob = new Blob(['\ufeff', docHtml], { type: 'application/msword' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -8092,6 +8148,7 @@ CHỈ trả về JSON đúng schema:
         await putUnique('documents', data.documents);
         await putUnique('logs', data.logs);
         await putUnique('risk_universe', data.risk_universe);
+        await putUnique('procedures', data.procedures);
         await putUnique('annual_plan', data.annual_plan);
         await putUnique('reviews', data.reviews);
         await putUnique('samples', data.samples);
@@ -8397,7 +8454,7 @@ CHỈ trả về JSON đúng schema:
             <span class="badge ${r.toe==='Hiệu quả'?'badge-thap':r.toe==='Không hiệu quả'?'badge-cao':'badge-tb'}">TOE: ${esc(r.toe)}</span>
           </div>
           <div class="text-sm text-muted">Kiểm soát: ${esc(r.control)}</div>
-          <div class="item-meta"><span>TOD: <strong>${esc(r.tod)}</strong></span>${r.ref?`<span>📎 ${esc(r.ref)}</span>`:''}</div>
+          <div class="item-meta"><span>TOD: <strong>${esc(r.tod)}</strong></span>${r.ref?`<span>📎 ${esc(r.ref)}</span>`:''}${r.audit_id?`<button type="button" class="btn btn-sm btn-ghost" style="margin-left:auto;padding:3px 8px;font-size:11px" onclick="event.stopPropagation();createProcedureFromRcm('${esc(r.audit_id)}','${esc(r.id)}')">+ Thủ tục</button>`:''}</div>
         </div>`;
       }).join('') || '<div class="card empty">Chưa có dòng RCM nào. Bấm <strong>+ Thêm dòng RCM</strong> để tạo ma trận kiểm soát.</div>';
     }
@@ -8497,7 +8554,8 @@ CHỈ trả về JSON đúng schema:
         exported_at: new Date().toISOString(),
         prefs_safe: { provider: APP.prefs.provider, model: APP.prefs.model, ocrLang: APP.prefs.ocrLang, theme: APP.prefs.theme, maskSensitive: APP.prefs.maskSensitive, userRole: APP.prefs.userRole, splitThreshold: APP.prefs.splitThreshold },
         audits: APP.audits, findings: APP.findings, documents: APP.documents, logs: APP.logs,
-        risk_universe: APP.risk_universe, annual_plan: APP.annual_plan, reviews: APP.reviews, samples: APP.samples, rcm: APP.rcm
+        risk_universe: APP.risk_universe, annual_plan: APP.annual_plan, reviews: APP.reviews, samples: APP.samples, rcm: APP.rcm,
+        procedures: APP.procedures || [], employees: APP.employees || [], cases: APP.cases || [], library: APP.library || []
       };
       const pass = (document.getElementById('backupEncPass') ? document.getElementById('backupEncPass').value : '').trim();
       let outStr = JSON.stringify(payloadObj, null, 2);
@@ -8953,6 +9011,55 @@ CHỈ trả về JSON đúng schema:
       } finally { clearTimeout(tid); }
     }
 
+    function confirmAiDataSend(userText, providerName, imageCount) {
+      return new Promise((resolve) => {
+        try {
+          if (sessionStorage.getItem('auditpro_ai_consent_ok') === '1') return resolve(true);
+        } catch (e) {}
+        const txt = String(userText || '');
+        const hasSensitive = /\[(?:EMAIL|MST|CCCD|SDT|TK)_\d+\]|\b\d{10,12}\b|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(txt);
+        const hasKeyLeak = typeof detectPromptInjection === 'function' && detectPromptInjection(txt).hits.some((h) => h.includes('API key'));
+        if (hasKeyLeak) {
+          toast('Cảnh báo bảo mật: phát hiện chuỗi giống API key trong nội dung gửi AI.', 'error');
+        }
+        if (!hasSensitive && !imageCount && !hasKeyLeak) return resolve(true);
+        if (typeof document === 'undefined' || !document.body) return resolve(true);
+
+        const existing = document.getElementById('aiConsentModal');
+        if (existing) existing.remove();
+        const modal = document.createElement('div');
+        modal.id = 'aiConsentModal';
+        modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.68);display:flex;align-items:center;justify-content:center;padding:16px;';
+        const preview = txt.slice(0, 320) + (txt.length > 320 ? '…' : '');
+        const pLabel = typeof _aiProviderLabel === 'function' ? _aiProviderLabel(providerName) : (providerName || 'AI');
+        modal.innerHTML = `<div style="background:#fff;color:#0f172a;border-radius:14px;max-width:460px;width:100%;padding:18px;box-shadow:0 20px 45px rgba(0,0,0,.35);font-family:system-ui,sans-serif">
+          <h3 style="margin:0 0 8px;font-size:16px;color:#0f294a">Xác nhận gửi dữ liệu tới ${esc(pLabel)}</h3>
+          <p style="margin:0 0 10px;font-size:13px;color:#334155;line-height:1.45">
+            ${hasKeyLeak ? '<strong style="color:#b91c1c">Cảnh báo: phát hiện chuỗi giống API key trong văn bản!</strong><br>' : ''}
+            Nội dung sắp gửi có ${imageCount ? `<strong>${imageCount} ảnh đính kèm</strong>` : ''}${imageCount && hasSensitive ? ' và ' : ''}${hasSensitive ? 'dữ liệu đã che/nhạy cảm' : ''}. Hãy kiểm tra trước khi gửi ra ngoài thiết bị.
+          </p>
+          <pre style="margin:0 0 12px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;font-size:11px;white-space:pre-wrap;word-break:break-word;max-height:140px;overflow:auto">${esc(preview || '(Chỉ gửi hình ảnh)')}</pre>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:#334155;margin-bottom:14px;cursor:pointer">
+            <input type="checkbox" id="aiConsentRemember" style="width:16px;height:16px"> Không hỏi lại trong phiên làm việc này
+          </label>
+          <div style="display:flex;gap:8px;justify-content:flex-end">
+            <button type="button" id="aiConsentCancel" style="padding:8px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-weight:600;cursor:pointer">Hủy</button>
+            <button type="button" id="aiConsentOk" style="padding:8px 14px;border-radius:8px;border:0;background:#0f294a;color:#fff;font-weight:600;cursor:pointer">Xác nhận gửi</button>
+          </div>
+        </div>`;
+        document.body.appendChild(modal);
+        const cleanup = (val) => { modal.remove(); resolve(val); };
+        modal.querySelector('#aiConsentCancel').onclick = () => cleanup(false);
+        modal.querySelector('#aiConsentOk').onclick = () => {
+          const chk = modal.querySelector('#aiConsentRemember');
+          if (chk && chk.checked) {
+            try { sessionStorage.setItem('auditpro_ai_consent_ok', '1'); } catch (e) {}
+          }
+          cleanup(true);
+        };
+      });
+    }
+
     // Upgrade callAI to walk primary + backup pool automatically on failure/overload
     callAI = async function({ system, userText, imagesBase64 = [] }) {
       const candidates = [];
@@ -8970,12 +9077,21 @@ CHỈ trả về JSON đúng schema:
       });
       if (!candidates.length) throw new Error('Chưa nhập API Key. Vào Cài đặt để thêm key chính hoặc key dự phòng.');
 
+      // BUG-SEC-04: Xác nhận trước khi gửi dữ liệu nhạy cảm / ảnh ra ngoài API AI (1 lần / phiên)
+      if (typeof confirmAiDataSend === 'function') {
+        const okToSend = await confirmAiDataSend(userText, candidates[0].provider, imagesBase64.length);
+        if (!okToSend) throw new Error('Đã hủy gửi dữ liệu tới AI theo lựa chọn của người dùng.');
+      }
+
       let lastErr = null;
       for (let i = 0; i < candidates.length; i++) {
         const c = candidates[i];
         try {
           if (i > 0) toast(`Đang chuyển sang ${c.label}...`, 'warn');
-          return await callSingleProvider({ ...c, system, userText, imagesBase64 });
+          const out = await callSingleProvider({ ...c, system, userText, imagesBase64 });
+          APP._activeAiProvider = c.provider;
+          if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+          return out;
         } catch (err) {
           lastErr = err;
         }
@@ -9100,6 +9216,11 @@ CHỈ trả về JSON đúng schema:
       }));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(caseRows.length ? caseRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'Vu_Viec_Gian_Lan');
 
+      if (typeof buildTraceMatrixRows === 'function') {
+        const tmRows = buildTraceMatrixRows(null);
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tmRows.length ? tmRows : [{ Ghi_Chu: 'Chưa có thủ tục kiểm toán nào' }]), 'Trace_Matrix');
+      }
+
       const fname = `AuditPro_BaoCao_DaSheet_${todayISO()}.xlsx`;
       XLSX.writeFile(wb, fname);
       addLog('Xuất Excel đa sheet', fname, `Audits=${auditRows.length}, Findings=${findingRows.length}`);
@@ -9125,7 +9246,8 @@ CHỈ trả về JSON đúng schema:
           documents: (APP.documents || []).filter((d) => d.audit_id === aid),
           reviews: (APP.reviews || []).filter((r) => r.audit_id === aid),
           samples: (APP.samples || []).filter((s) => s.audit_id === aid),
-          rcm: (APP.rcm || []).filter((x) => x.audit_id === aid)
+          rcm: (APP.rcm || []).filter((x) => x.audit_id === aid),
+          procedures: (APP.procedures || []).filter((p) => p.audit_id === aid)
         }
       };
       const checksum = await computeSha256Hex(JSON.stringify(core.data));
@@ -9352,6 +9474,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       const rcmItems = (APP.rcm || []).filter((x) => x.audit_id === aid);
       const reviews = (APP.reviews || []).filter((r) => r.audit_id === aid);
       const samples = (APP.samples || []).filter((s) => s.audit_id === aid);
+      const procedures = (APP.procedures || []).filter((p) => p.audit_id === aid);
 
       const zip = new JSZip();
       const manifestLines = [
@@ -9364,7 +9487,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       ];
 
       // 1. JSON data
-      const dataObj = { audits: [audit], findings, documents: docs, rcm: rcmItems, reviews, samples };
+      const dataObj = { audits: [audit], findings, documents: docs, rcm: rcmItems, reviews, samples, procedures };
       const jsonChecksum = await computeSha256Hex(JSON.stringify(dataObj));
       const jsonStr = JSON.stringify({
         app: 'AuditPro', backup_type: 'dossier_zip', version: '6.0',
@@ -9398,6 +9521,10 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rRows.length ? rRows : [{ Ghi_Chu: 'Không có RCM' }]), 'RCM');
         const dRows = docs.map((d) => ({ Ma_EV: d.ev_ref || d.id || '', Loai: d.doc_type || '', So_CT: (d.fields && d.fields.doc_number) || '', Ngay: (d.fields && d.fields.doc_date) || '', NCC: (d.fields && d.fields.vendor) || '', Tong_Tien: (d.fields && d.fields.total) || 0, SHA256: d.sha256 || '' }));
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(dRows.length ? dRows : [{ Ghi_Chu: 'Không có chứng từ' }]), 'Chung_Tu_Hash');
+        if (typeof buildTraceMatrixRows === 'function') {
+          const tmRows = buildTraceMatrixRows(aid);
+          XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tmRows.length ? tmRows : [{ Ghi_Chu: 'Không có thủ tục' }]), 'Trace_Matrix');
+        }
         const xlsxArr = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
         const xlsxName = `HoSo_KiemToan_${safeCode}.xlsx`;
         zip.file(xlsxName, xlsxArr);
@@ -10893,6 +11020,423 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       toast('Đã xuất báo cáo Root Cause Analysis (.xlsx).', 'success');
     }
 
+
+    /* ==================== v8.2 MA TRẬN TRUY VẾT KIỂM TOÁN (TRACEABILITY MATRIX) ==================== */
+    const TRACE_GAP_LABELS = {
+      'GAP-01': 'Thủ tục chưa liên kết Rủi ro (trực tiếp hoặc qua RCM)',
+      'GAP-02': 'Thủ tục kiểm soát (TOD/TOE) chưa gắn Kiểm soát (RCM)',
+      'GAP-03': 'Thủ tục thiếu mục tiêu, tiêu chí hoặc phương pháp kiểm tra',
+      'GAP-04': 'Thủ tục đang thực hiện nhưng chưa có Mẫu kiểm toán',
+      'GAP-05': 'Thủ tục đã hoàn thành nhưng thiếu Bằng chứng đính kèm',
+      'GAP-06': 'Mẫu có ngoại lệ nhưng chưa tạo Phát hiện liên kết',
+      'GAP-07': 'Thủ tục kết luận "Có phát hiện" nhưng chưa có Phát hiện liên kết',
+      'GAP-08': 'Phát hiện chưa có Bằng chứng (doc_refs trống)',
+      'GAP-09': 'Phát hiện thiếu Nguyên nhân gốc rễ',
+      'GAP-10': 'Phát hiện thiếu Kiến nghị, đơn vị hoặc hạn khắc phục',
+      'GAP-11': 'Trạng thái "Không áp dụng" nhưng chưa nhập lý do (na_reason)',
+      'GAP-12': 'Phát hiện Cao/Nghiêm trọng "Đã đóng" nhưng thiếu bằng chứng hậu kiểm'
+    };
+
+    function createProcedureRecord(input) {
+      const now = new Date().toISOString();
+      const d = input || {};
+      return {
+        id: d.id || ('PROC-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)).toUpperCase(),
+        audit_id: d.audit_id || '',
+        code: (d.code || '').trim(),
+        title: (d.title || '').trim(),
+        objective: (d.objective || '').trim(),
+        procedure_type: d.procedure_type || 'TOE',
+        direct_risk_ids: Array.isArray(d.direct_risk_ids) ? [...new Set(d.direct_risk_ids.filter(Boolean))] : [],
+        control_ids: Array.isArray(d.control_ids) ? [...new Set(d.control_ids.filter(Boolean))] : [],
+        criteria: (d.criteria || '').trim(),
+        method: (d.method || '').trim(),
+        status: d.status || 'Chưa bắt đầu',
+        result: (d.result || '').trim(),
+        conclusion: d.conclusion || 'Chưa kết luận',
+        na_reason: (d.na_reason || '').trim(),
+        library_topic_id: d.library_topic_id || null,
+        sort_order: Number(d.sort_order) || 0,
+        created_at: d.created_at || now,
+        updated_at: now
+      };
+    }
+
+    // One-way links -> compute reverse links on the fly when displaying
+    function resolveProcedureChain(proc, state) {
+      const s = state || APP;
+      const rcmList = Array.isArray(s.rcm) ? s.rcm : [];
+      const riskList = Array.isArray(s.risk_universe) ? s.risk_universe : [];
+      const sampleList = Array.isArray(s.samples) ? s.samples : [];
+      const docList = Array.isArray(s.documents) ? s.documents : [];
+      const findingList = Array.isArray(s.findings) ? s.findings : [];
+
+      const controls = rcmList.filter((c) => (proc.control_ids || []).includes(c.id));
+      const inheritedRiskIds = new Set(proc.direct_risk_ids || []);
+      controls.forEach((c) => {
+        (Array.isArray(c.risk_ids) ? c.risk_ids : (c.risk_id ? [c.risk_id] : [])).forEach((rid) => {
+          if (rid) inheritedRiskIds.add(rid);
+        });
+      });
+      const risks = riskList.filter((r) => inheritedRiskIds.has(r.id));
+      const samples = sampleList.filter((sm) => sm.procedure_id === proc.id);
+      const sampleIds = new Set(samples.map((sm) => sm.id));
+      const docs = docList.filter((d) => d.procedure_id === proc.id || (d.sample_id && sampleIds.has(d.sample_id)));
+      const findings = findingList.filter((f) => f.procedure_id === proc.id || (f.sample_id && sampleIds.has(f.sample_id)));
+      const linkedDocRefs = new Set();
+      findings.forEach((f) => (Array.isArray(f.doc_refs) ? f.doc_refs : []).forEach((id) => linkedDocRefs.add(id)));
+      const allEvidenceDocs = docs.slice();
+      docList.forEach((d) => {
+        if (linkedDocRefs.has(d.id) && !allEvidenceDocs.some((x) => x.id === d.id)) allEvidenceDocs.push(d);
+      });
+
+      return { risks, controls, samples, docs: allEvidenceDocs, directDocs: docs, findings, riskIds: Array.from(inheritedRiskIds) };
+    }
+
+    // Evaluate GAP-01..GAP-12 with N/A + na_reason suppression & "Không phát hiện" complete chain support
+    function evaluateTraceabilityGaps(proc, chain) {
+      const gaps = [];
+      const status = String(proc.status || '');
+      const conclusion = String(proc.conclusion || '');
+      const isNA = status === 'Không áp dụng' || conclusion === 'Không áp dụng';
+
+      if (isNA) {
+        if (!String(proc.na_reason || '').trim()) {
+          gaps.push({ code: 'GAP-11', msg: TRACE_GAP_LABELS['GAP-11'] });
+        }
+        return { gaps, complete: gaps.length === 0, suppressedByNA: gaps.length === 0 };
+      }
+
+      if (!chain.riskIds.length) gaps.push({ code: 'GAP-01', msg: TRACE_GAP_LABELS['GAP-01'] });
+      if ((proc.procedure_type === 'TOE' || proc.procedure_type === 'TOD') && !(proc.control_ids || []).length) {
+        gaps.push({ code: 'GAP-02', msg: TRACE_GAP_LABELS['GAP-02'] });
+      }
+      if (!String(proc.objective || '').trim() || !String(proc.criteria || '').trim() || !String(proc.method || '').trim()) {
+        gaps.push({ code: 'GAP-03', msg: TRACE_GAP_LABELS['GAP-03'] });
+      }
+      if ((status === 'Đang thực hiện' || status === 'Hoàn thành') && !chain.samples.length && proc.procedure_type !== 'Phân tích') {
+        gaps.push({ code: 'GAP-04', msg: TRACE_GAP_LABELS['GAP-04'] });
+      }
+      if (status === 'Hoàn thành' && !chain.docs.length) {
+        gaps.push({ code: 'GAP-05', msg: TRACE_GAP_LABELS['GAP-05'] });
+      }
+      const excSamples = chain.samples.filter((sm) => Number(sm.exceptions) > 0 || sm.result === 'Không đạt');
+      if (excSamples.length) {
+        const covered = excSamples.every((sm) => chain.findings.some((f) => f.sample_id === sm.id || (f.procedure_id === proc.id && f.covers_all_samples === true)));
+        if (!covered) gaps.push({ code: 'GAP-06', msg: TRACE_GAP_LABELS['GAP-06'] });
+      }
+      if (conclusion === 'Có phát hiện' && !chain.findings.length) {
+        gaps.push({ code: 'GAP-07', msg: TRACE_GAP_LABELS['GAP-07'] });
+      }
+
+      chain.findings.forEach((f) => {
+        const hasEv = (Array.isArray(f.doc_refs) && f.doc_refs.length > 0) || chain.directDocs.length > 0;
+        if (!hasEv && !gaps.some((g) => g.code === 'GAP-08')) {
+          gaps.push({ code: 'GAP-08', msg: TRACE_GAP_LABELS['GAP-08'] });
+        }
+        if ((!String(f.root_cause_cat || '').trim() && !String(f.cause || '').trim()) && !gaps.some((g) => g.code === 'GAP-09')) {
+          gaps.push({ code: 'GAP-09', msg: TRACE_GAP_LABELS['GAP-09'] });
+        }
+        if ((!String(f.recommendation || '').trim() || !String(f.owner || '').trim() || !String(f.due_date || '').trim()) && !gaps.some((g) => g.code === 'GAP-10')) {
+          gaps.push({ code: 'GAP-10', msg: TRACE_GAP_LABELS['GAP-10'] });
+        }
+        const isHigh = f.risk === 'Cao' || f.risk === 'Nghiêm trọng';
+        if (isHigh && f.status === 'Đã đóng' && (!(Array.isArray(f.doc_refs) && f.doc_refs.length) && !String(f.remediation || '').trim()) && !gaps.some((g) => g.code === 'GAP-12')) {
+          gaps.push({ code: 'GAP-12', msg: TRACE_GAP_LABELS['GAP-12'] });
+        }
+      });
+
+      const noFindingComplete = status === 'Hoàn thành' && conclusion === 'Không phát hiện' && gaps.length === 0;
+      const findingComplete = status === 'Hoàn thành' && chain.findings.length > 0 && gaps.length === 0;
+      return { gaps, complete: noFindingComplete || findingComplete, suppressedByNA: false };
+    }
+
+    // Non-destructive legacy link suggestions (never mutates existing records!)
+    function suggestTraceabilityLinks(auditId, state) {
+      const s = state || APP;
+      const procs = (s.procedures || []).filter((p) => p.audit_id === auditId);
+      const suggestions = [];
+      if (!procs.length) return suggestions;
+      const tok = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+
+      (s.findings || []).filter((f) => f.audit_id === auditId && !f.procedure_id).forEach((f) => {
+        const ft = new Set(tok(f.title));
+        const match = procs.find((p) => tok(p.title).some((w) => ft.has(w)));
+        if (match) suggestions.push({ type: 'finding', itemId: f.id, itemLabel: f.title || f.id, procedureId: match.id, procedureLabel: (match.code || match.id) + ' — ' + match.title });
+      });
+      (s.documents || []).filter((d) => d.audit_id === auditId && !d.procedure_id).forEach((d) => {
+        const dt = new Set(tok((d.doc_type || '') + ' ' + (d.doc_number || '') + ' ' + (d.vendor || '')));
+        const match = procs.find((p) => tok(p.title).some((w) => dt.has(w)));
+        if (match) suggestions.push({ type: 'document', itemId: d.id, itemLabel: d.doc_number || d.doc_type || d.id, procedureId: match.id, procedureLabel: (match.code || match.id) + ' — ' + match.title });
+      });
+      return suggestions;
+    }
+
+    async function confirmSuggestedLink(type, itemId, procedureId) {
+      if (type === 'finding') {
+        const f = (APP.findings || []).find((x) => x.id === itemId);
+        if (f) { f.procedure_id = procedureId; await dbPut('findings', f); }
+      } else if (type === 'document') {
+        const d = (APP.documents || []).find((x) => x.id === itemId);
+        if (d) { d.procedure_id = procedureId; await dbPut('documents', d); }
+      }
+      toast('Đã xác nhận gắn liên kết truy vết.', 'success');
+      renderAuditTraceabilityPane(APP.activeTraceAuditId);
+    }
+
+    // Inheritance helpers for creating linked child items
+    async function createProcedureFromRcm(auditId, rcmId) {
+      const ctrl = (APP.rcm || []).find((c) => c.id === rcmId);
+      if (!ctrl) return toast('Không tìm thấy kiểm soát RCM.', 'warn');
+      const riskIds = Array.isArray(ctrl.risk_ids) ? ctrl.risk_ids : (ctrl.risk_id ? [ctrl.risk_id] : []);
+      const count = (APP.procedures || []).filter((p) => p.audit_id === auditId).length + 1;
+      const proc = createProcedureRecord({
+        audit_id: auditId,
+        code: `TT-${String(count).padStart(2, '0')}`,
+        title: `Kiểm tra: ${ctrl.control || ctrl.control_name || ctrl.title || ctrl.code || ctrl.id}`,
+        objective: ctrl.objective || 'Xác minh thiết kế và hiệu quả vận hành của kiểm soát.',
+        procedure_type: 'TOE',
+        direct_risk_ids: riskIds,
+        control_ids: [ctrl.id],
+        criteria: ctrl.criteria || '',
+        method: 'Chọn mẫu & kiểm tra chứng từ gốc'
+      });
+      await dbPut('procedures', proc);
+      APP.procedures.push(proc);
+      toast(`Đã tạo thủ tục ${proc.code} kế thừa liên kết từ RCM.`, 'success');
+      renderAuditTraceabilityPane(auditId);
+      return proc;
+    }
+
+    async function createSampleFromProcedure(procId) {
+      const proc = (APP.procedures || []).find((p) => p.id === procId);
+      if (!proc) return;
+      const now = new Date().toISOString();
+      const sample = {
+        id: 'SMP-' + Date.now().toString(36).toUpperCase(),
+        audit_id: proc.audit_id,
+        procedure_id: proc.id,
+        title: `Mẫu cho ${proc.code || proc.title}`,
+        size: 0,
+        exceptions: 0,
+        result: 'Chưa test',
+        created_at: now
+      };
+      await dbPut('samples', sample);
+      APP.samples.push(sample);
+      toast(`Đã tạo mẫu gắn thủ tục ${proc.code || proc.id}.`, 'success');
+      renderAuditTraceabilityPane(proc.audit_id);
+      return sample;
+    }
+
+    function scanDocForProcedure(procId, sampleId) {
+      APP.pendingDocLink = { procedure_id: procId, sample_id: sampleId || null };
+      closeModal('auditDetailModal');
+      switchTab('scan');
+      toast('Chụp/tải chứng từ — sẽ tự kế thừa liên kết thủ tục này khi lưu.', 'info');
+    }
+
+    async function createFindingFromSampleException(sampleId) {
+      const sm = (APP.samples || []).find((x) => x.id === sampleId);
+      if (!sm) return;
+      const proc = (APP.procedures || []).find((p) => p.id === sm.procedure_id);
+      const chain = proc ? resolveProcedureChain(proc) : { riskIds: [], controls: [] };
+      const f = {
+        id: 'F-' + Date.now().toString(36).toUpperCase(),
+        audit_id: sm.audit_id,
+        title: `Ngoại lệ mẫu: ${sm.title || sm.id}`,
+        risk: 'Trung bình',
+        status: 'Mở',
+        procedure_id: proc ? proc.id : null,
+        sample_id: sm.id,
+        control_id: (proc && proc.control_ids && proc.control_ids[0]) || null,
+        risk_id: chain.riskIds[0] || null,
+        doc_refs: [],
+        created_at: new Date().toISOString()
+      };
+      await dbPut('findings', f);
+      APP.findings.push(f);
+      toast('Đã tạo phát hiện kế thừa procedure_id, sample_id, control_id, risk_id.', 'success');
+      renderAuditTraceabilityPane(sm.audit_id);
+      return f;
+    }
+
+    async function updateProcedureField(procId, field, value) {
+      const p = (APP.procedures || []).find((x) => x.id === procId);
+      if (!p) return;
+      p[field] = typeof value === 'string' ? value.trim() : value;
+      p.updated_at = new Date().toISOString();
+      await dbPut('procedures', p);
+      toast(`Đã cập nhật thủ tục ${p.code || p.id}.`, 'success');
+      renderAuditTraceabilityPane(p.audit_id);
+    }
+
+    function switchAuditDetailTab(tab) {
+      document.querySelectorAll('#auditDetailTabs [data-adtab]').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-adtab') === tab);
+      });
+      const ov = document.getElementById('auditDetailBody');
+      const tr = document.getElementById('auditTracePane');
+      if (ov) ov.classList.toggle('hidden', tab !== 'overview');
+      if (tr) tr.classList.toggle('hidden', tab !== 'trace');
+      if (tab === 'trace') renderAuditTraceabilityPane(APP.activeTraceAuditId);
+    }
+
+    async function submitQuickProcedure(auditId) {
+      const title = (document.getElementById('qpTitle') && document.getElementById('qpTitle').value || '').trim();
+      if (!title) return toast('Nhập tên thủ tục kiểm toán.', 'warn');
+      const count = (APP.procedures || []).filter((p) => p.audit_id === auditId).length + 1;
+      const riskSel = document.getElementById('qpRiskId');
+      const ctrlSel = document.getElementById('qpControlId');
+      const status = (document.getElementById('qpStatus') && document.getElementById('qpStatus').value) || 'Chưa bắt đầu';
+      const conclusion = (document.getElementById('qpConclusion') && document.getElementById('qpConclusion').value) || 'Chưa kết luận';
+      const naReason = (document.getElementById('qpNaReason') && document.getElementById('qpNaReason').value || '').trim();
+      const proc = createProcedureRecord({
+        audit_id: auditId,
+        code: (document.getElementById('qpCode') && document.getElementById('qpCode').value || `TT-${String(count).padStart(2, '0')}`).trim(),
+        title,
+        objective: (document.getElementById('qpObjective') && document.getElementById('qpObjective').value || '').trim(),
+        procedure_type: (document.getElementById('qpType') && document.getElementById('qpType').value) || 'TOE',
+        direct_risk_ids: riskSel && riskSel.value ? [riskSel.value] : [],
+        control_ids: ctrlSel && ctrlSel.value ? [ctrlSel.value] : [],
+        criteria: (document.getElementById('qpCriteria') && document.getElementById('qpCriteria').value || '').trim(),
+        method: (document.getElementById('qpMethod') && document.getElementById('qpMethod').value || '').trim(),
+        status, conclusion, na_reason: naReason,
+        sort_order: count
+      });
+      await dbPut('procedures', proc);
+      APP.procedures.push(proc);
+      const badge = document.getElementById('adTraceCount');
+      if (badge) badge.textContent = String((APP.procedures || []).filter((p) => p.audit_id === auditId).length);
+      toast(`Đã thêm thủ tục ${proc.code}.`, 'success');
+      renderAuditTraceabilityPane(auditId);
+    }
+
+    function buildTraceMatrixRows(auditId) {
+      const audits = {};
+      (APP.audits || []).forEach((a) => { audits[a.id] = a.code || a.name || a.id; });
+      const procs = (APP.procedures || []).filter((p) => !auditId || p.audit_id === auditId);
+      return procs.map((p) => {
+        const ch = resolveProcedureChain(p);
+        const ev = evaluateTraceabilityGaps(p, ch);
+        const remStatus = ch.findings.length ? ch.findings.map((f) => `${f.title || f.id}: ${f.status || 'Mở'}`).join('; ') : (p.conclusion === 'Không phát hiện' ? 'Không cần khắc phục' : '—');
+        return {
+          Ma_KT: audits[p.audit_id] || p.audit_id || '',
+          Ma_Thu_Tuc: p.code || p.id,
+          Tieu_De: p.title || '',
+          Loai: p.procedure_type || '',
+          Trang_Thai: p.status || '',
+          Ket_Luan: p.conclusion || '',
+          Ly_Do_NA: p.na_reason || '',
+          Rui_Ro: ch.risks.map((r) => r.code || r.title || r.id).join('; '),
+          Kiem_Soat: ch.controls.map((c) => c.code || c.control_name || c.id).join('; '),
+          So_Mau: ch.samples.length,
+          So_Bang_Chung: ch.docs.length,
+          So_Phat_Hien: ch.findings.length,
+          Trang_Thai_Khac_Phuc: remStatus,
+          Canh_Bao_GAP: ev.gaps.map((g) => g.code).join(', '),
+          Chuoi_Hoan_Chinh: ev.complete ? 'Đạt' : (ev.suppressedByNA ? 'N/A (có lý do)' : 'Thiếu')
+        };
+      });
+    }
+
+    function exportTraceMatrixExcel(auditId) {
+      if (typeof XLSX === 'undefined') return toast('Thư viện SheetJS chưa tải được.', 'warn');
+      const rows = buildTraceMatrixRows(auditId || null);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ Ghi_Chu: 'Chưa có thủ tục kiểm toán nào' }]), 'Trace_Matrix');
+      XLSX.writeFile(wb, `AuditPro_Trace_Matrix_${new Date().toISOString().slice(0,10)}.xlsx`);
+      toast('Đã xuất file Excel Trace_Matrix (mỗi dòng 1 thủ tục).', 'success');
+    }
+
+    function renderAuditTraceabilityPane(auditId) {
+      const pane = document.getElementById('auditTracePane');
+      if (!pane || !auditId) return;
+      const procs = (APP.procedures || []).filter((p) => p.audit_id === auditId).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+      const riskOpts = (APP.risk_universe || []).map((r) => `<option value="${esc(r.id)}">${esc(r.code || r.id)} — ${esc((r.title || r.name || '').slice(0, 40))}</option>`).join('');
+      const ctrlOpts = (APP.rcm || []).map((c) => `<option value="${esc(c.id)}">${esc(c.code || c.id)} — ${esc((c.control_name || c.title || '').slice(0, 40))}</option>`).join('');
+      const sugg = suggestTraceabilityLinks(auditId);
+
+      let html = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <strong class="text-sm">Chuỗi truy vết dọc (tối ưu iPhone)</strong>
+          <button type="button" class="btn-secondary btn-sm" onclick="exportTraceMatrixExcel('${esc(auditId)}')">📊 Xuất Trace_Matrix (.xlsx)</button>
+        </div>
+
+        <details style="margin-bottom:10px; padding:9px; border-radius:10px; background:var(--surface-2); border:1px solid var(--border);">
+          <summary style="cursor:pointer; font-weight:700; font-size:13px;">+ Thêm thủ tục kiểm toán</summary>
+          <div style="display:grid; gap:7px; margin-top:8px;">
+            <div style="display:grid; grid-template-columns:90px 1fr; gap:6px;">
+              <input type="text" id="qpCode" placeholder="Mã TT" style="min-height:36px;" />
+              <input type="text" id="qpTitle" placeholder="Tên thủ tục *" style="min-height:36px;" />
+            </div>
+            <input type="text" id="qpObjective" placeholder="Mục tiêu kiểm tra" style="min-height:36px;" />
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+              <input type="text" id="qpCriteria" placeholder="Tiêu chí / Quy định" style="min-height:36px;" />
+              <input type="text" id="qpMethod" placeholder="Phương pháp" style="min-height:36px;" />
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+              <select id="qpType" style="min-height:36px;"><option value="TOE">TOE (Vận hành)</option><option value="TOD">TOD (Thiết kế)</option><option value="Cơ bản">Kiểm tra cơ bản</option><option value="Phân tích">Phân tích</option></select>
+              <select id="qpStatus" style="min-height:36px;"><option>Chưa bắt đầu</option><option>Đang thực hiện</option><option>Hoàn thành</option><option>Không áp dụng</option></select>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+              <select id="qpRiskId" style="min-height:36px;"><option value="">-- Rủi ro --</option>${riskOpts}</select>
+              <select id="qpControlId" style="min-height:36px;"><option value="">-- Kiểm soát RCM --</option>${ctrlOpts}</select>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+              <select id="qpConclusion" style="min-height:36px;"><option>Chưa kết luận</option><option>Không phát hiện</option><option>Có phát hiện</option><option>Không áp dụng</option></select>
+              <input type="text" id="qpNaReason" placeholder="Lý do N/A (nếu Không áp dụng)" style="min-height:36px;" />
+            </div>
+            <button type="button" class="btn-primary btn-sm" onclick="submitQuickProcedure('${esc(auditId)}')">Lưu thủ tục</button>
+          </div>
+        </details>`;
+
+      if (sugg.length) {
+        html += `<div class="alert alert-info text-xs" style="margin-bottom:10px;">
+          <strong>Gợi ý liên kết cho dữ liệu cũ (chưa tự gắn — bấm để xác nhận):</strong>
+          ${sugg.slice(0, 5).map((sg) => `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:5px;">
+            <span>${sg.type === 'finding' ? 'Phát hiện' : 'Chứng từ'}: <strong>${esc(sg.itemLabel)}</strong> → ${esc(sg.procedureLabel)}</span>
+            <button type="button" class="btn-secondary btn-sm" style="padding:3px 8px; min-height:28px;" onclick="confirmSuggestedLink('${sg.type}','${esc(sg.itemId)}','${esc(sg.procedureId)}')">Gắn</button>
+          </div>`).join('')}
+        </div>`;
+      }
+
+      if (!procs.length) {
+        html += '<p class="text-sm text-muted">Chưa có thủ tục nào cho cuộc kiểm toán này. Mở mục "+ Thêm thủ tục kiểm toán" ở trên để bắt đầu chuỗi truy vết dọc.</p>';
+      } else {
+        html += procs.map((p) => {
+          const ch = resolveProcedureChain(p);
+          const ev = evaluateTraceabilityGaps(p, ch);
+          const badgeCls = ev.complete ? 'badge-success' : (ev.suppressedByNA ? 'badge-muted' : 'badge-warn');
+          const badgeTxt = ev.complete ? 'Chuỗi hoàn chỉnh' : (ev.suppressedByNA ? 'Không áp dụng' : `${ev.gaps.length} GAP`);
+          const step = (icon, lbl, val, extra) => `<div style="display:flex; gap:8px; padding:6px 0; border-bottom:1px dashed var(--border); font-size:12px;"><span style="width:20px; text-align:center;">${icon}</span><div style="flex:1;"><strong>${lbl}:</strong> ${val}${extra || ''}</div></div>`;
+          return `<div class="card" style="padding:11px; margin-bottom:10px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:6px;">
+              <div><strong>${esc(p.code || p.id)} — ${esc(p.title)}</strong><div class="text-xs text-muted">${esc(p.procedure_type)} • ${esc(p.status)} • ${esc(p.conclusion)}</div></div>
+              <span class="badge ${badgeCls}">${badgeTxt}</span>
+            </div>
+            ${step('🎯', 'Rủi ro', ch.risks.length ? esc(ch.risks.map((r) => r.code || r.title).join(', ')) : '<span class="text-muted">Chưa gắn</span>')}
+            ${step('🛡️', 'Kiểm soát', ch.controls.length ? esc(ch.controls.map((c) => c.code || c.control_name).join(', ')) : '<span class="text-muted">Chưa gắn</span>')}
+            ${step('📋', 'Thủ tục', esc(p.objective || 'Chưa nhập mục tiêu'))}
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin:4px 0 6px;">
+              <select style="width:auto; min-height:30px; padding:2px 6px; font-size:11px;" onchange="updateProcedureField('${esc(p.id)}','status', this.value)">
+                ${['Chưa bắt đầu','Đang thực hiện','Hoàn thành','Không áp dụng'].map((st) => `<option value="${st}" ${p.status===st?'selected':''}>${st}</option>`).join('')}
+              </select>
+              <select style="width:auto; min-height:30px; padding:2px 6px; font-size:11px;" onchange="updateProcedureField('${esc(p.id)}','conclusion', this.value)">
+                ${['Chưa kết luận','Không phát hiện','Có phát hiện','Không áp dụng'].map((cl) => `<option value="${cl}" ${p.conclusion===cl?'selected':''}>${cl}</option>`).join('')}
+              </select>
+            </div>
+            ${step('🎲', 'Mẫu', `${ch.samples.length} mẫu`, ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px;" onclick="createSampleFromProcedure('${esc(p.id)}')">+ Mẫu</button>` + ch.samples.filter((sm) => Number(sm.exceptions) > 0 || sm.result === 'Không đạt').map((sm) => ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px; color:#dc2626;" onclick="createFindingFromSampleException('${esc(sm.id)}')">+ Phát hiện (${esc(sm.title || sm.id)})</button>`).join(''))}
+            ${step('📎', 'Bằng chứng', `${ch.docs.length} chứng từ`, ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px;" onclick="scanDocForProcedure('${esc(p.id)}')">+ Quét</button>`)}
+            ${step('⚠️', 'Phát hiện', ch.findings.length ? esc(ch.findings.map((f) => f.title || f.id).join(', ')) : (p.conclusion === 'Không phát hiện' ? '<span style="color:var(--success);">Không phát hiện (đạt)</span>' : '<span class="text-muted">0</span>'))}
+            ${step('✅', 'Khắc phục', ch.findings.length ? esc(ch.findings.map((f) => (f.status || 'Mở')).join(', ')) : '<span class="text-muted">—</span>')}
+            ${ev.gaps.length ? `<div class="alert alert-warn text-xs mt-2 mb-0">${ev.gaps.map((g) => `<strong>${g.code}</strong>: ${esc(g.msg)}`).join('<br/>')}</div>` : ''}
+          </div>`;
+        }).join('');
+      }
+      pane.innerHTML = html;
+    }
+
     (async function init() {
       loadPrefs();
       applyTheme(APP.prefs.theme);
@@ -10909,6 +11453,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       APP.employees = await dbGetAll('employees');
       APP.cases = await dbGetAll('cases');
       APP.library = await dbGetAll('library');
+      APP.procedures = await dbGetAll('procedures');
       await seedIfEmpty();
       migrateDataDefaults();
       await seedPhase2IfEmpty();
