@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auditpro-cache-v8.14';
+const CACHE_NAME = 'auditpro-cache-v8.15';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -12,7 +12,7 @@ const CORE_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(CORE_ASSETS).catch(() => {});
+      return Promise.allSettled(CORE_ASSETS.map((asset) => cache.add(asset)));
     })
   );
   self.skipWaiting();
@@ -50,8 +50,10 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+          }
           return res;
         })
         .catch(() => caches.match('./index.html'))

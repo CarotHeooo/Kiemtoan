@@ -2307,6 +2307,7 @@
 
       <div class="card">
         <div class="card-title">Sao lưu & Dữ liệu (IndexedDB)</div>
+        <p class="text-xs text-muted" style="margin:0 0 8px;">AuditPro v8.15 • AuditProDB v5 • Schema dữ liệu v4</p>
         <div id="storageQuotaBox" class="alert alert-info text-xs">Đang kiểm tra dung lượng lưu trữ trình duyệt...</div>
         <p class="text-sm text-muted" style="margin-top:0;">File xuất JSON chứa cuộc kiểm toán, phát hiện, chứng từ, ảnh và nhật ký — <strong>tuyệt đối không chứa API key</strong>.</p>
         <div class="flex-gap">
@@ -3591,6 +3592,7 @@
      * Lưu trữ: IndexedDB (fallback bộ nhớ) + API key chỉ trong localStorage
      * ============================================================ */
 
+    const APP_VERSION = '8.15';
     const DB_NAME = 'AuditProDB';
     const DB_VERSION = 5;
     const LS_PIN_HASH = 'auditpro_pin_hash_v1';
@@ -3829,14 +3831,16 @@
     }
 
     function dbGetAll(store) {
-      return new Promise((resolve) => {
+      return new Promise((resolve, reject) => {
         if (!APP.db || APP.memMode) return resolve(APP[store] || []);
         try {
           const tx = APP.db.transaction(store, 'readonly');
           const req = tx.objectStore(store).getAll();
           req.onsuccess = () => resolve(req.result || []);
-          req.onerror = () => resolve([]);
-        } catch (e) { resolve([]); }
+          req.onerror = () => reject(req.error || new Error(`Lỗi đọc IndexedDB (${store}).`));
+          tx.onerror = () => reject(tx.error || new Error(`Lỗi đọc IndexedDB (${store}).`));
+          tx.onabort = () => reject(tx.error || new Error(`Giao dịch đọc IndexedDB bị hủy (${store}).`));
+        } catch (e) { reject(e); }
       });
     }
 
@@ -8726,7 +8730,7 @@ CHỈ trả về JSON đúng schema:
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await deriveAesKey(password, salt);
       const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(jsonStr));
-      const b64 = (arr) => btoa(String.fromCharCode(...new Uint8Array(arr)));
+      const b64 = (arr) => { const bytes = new Uint8Array(arr); let bin = ''; for (let i = 0; i < bytes.length; i += 32768) { bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); } return btoa(bin); };
       return { app: 'AuditPro', encrypted: true, alg: 'AES-GCM-256', salt: b64(salt), iv: b64(iv), data: b64(cipher) };
     }
 
@@ -9653,7 +9657,7 @@ CHỈ trả về JSON đúng schema:
         checksum_sha256: checksum,
         prefs_safe: {
           provider: APP.prefs.provider, model: APP.prefs.model, ocrLang: APP.prefs.ocrLang,
-          theme: APP.prefs.theme, maskSensitive: APP.prefs.maskSensitive, role: APP.prefs.role
+          theme: APP.prefs.theme, maskSensitive: APP.prefs.maskSensitive, userRole: APP.prefs.userRole, splitThreshold: APP.prefs.splitThreshold
         },
         data: dataObj
       };
@@ -9666,7 +9670,7 @@ CHỈ trả về JSON đúng schema:
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      try { localStorage.setItem('auditpro_last_backup', new Date().toISOString()); } catch (e) {}
+      try { const _nowIso = new Date().toISOString(); localStorage.setItem(LS_LAST_BACKUP, _nowIso); localStorage.setItem('auditpro_last_backup', _nowIso); } catch (e) {}
       await addLog('Sao lưu toàn bộ v5.0', `13 store • SHA-256: ${checksum.slice(0, 16)}...`, '');
       toast('Đã xuất JSON đầy đủ v5.0 kèm mã SHA-256', 'success');
     };
@@ -9709,6 +9713,9 @@ CHỈ trả về JSON đúng schema:
       // Hỗ trợ cả cấu trúc lồng raw.data (v5.0/v8.7) và cấu trúc phẳng cũ (v1-v3)
       const isNested = raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data);
       const src = isNested ? raw.data : raw;
+      if (Object.prototype.hasOwnProperty.call(src, '__proto__') || Object.prototype.hasOwnProperty.call(src, 'constructor')) {
+        return toast('File sao lưu lỗi/không hợp lệ (dữ liệu hiện tại được giữ nguyên): File JSON chứa khóa không an toàn.', 'error');
+      }
       if (!Array.isArray(src.audits) || !Array.isArray(src.findings)) {
         return toast('File sao lưu lỗi/không hợp lệ (dữ liệu hiện tại được giữ nguyên): Thiếu cấu trúc audits/findings hợp lệ của AuditPro.', 'error');
       }
@@ -9718,12 +9725,28 @@ CHỈ trả về JSON đúng schema:
       if (isNested && raw.checksum_sha256 && typeof computeSha256Hex === 'function') {
         try {
           const actual = await computeSha256Hex(JSON.stringify(src));
-          if (actual !== raw.checksum_sha256) checksumWarn = ' (Cảnh báo: mã kiểm tra SHA-256 không khớp!)';
+          if (actual !== raw.checksum_sha256) {
+            return toast('File sao lưu bị hỏng hoặc đã bị sửa (SHA-256 không khớp) — đã chặn khôi phục, dữ liệu hiện tại được giữ nguyên.', 'error');
+          }
         } catch (e) {}
       }
 
       const fromVer = Number(raw.schema_version) || 1;
+      if (fromVer > DATA_SCHEMA_VERSION) {
+        return toast(`File sao lưu thuộc schema v${fromVer} mới hơn phiên bản app hiện tại (v${DATA_SCHEMA_VERSION}) — đã chặn khôi phục để tránh sai lệch dữ liệu. Hãy cập nhật app trước.`, 'error');
+      }
       const presentStores = ALL_AUDITPRO_STORES.filter((s) => Array.isArray(src[s]));
+      let invalidRecCount = 0;
+      let dupRecCount = 0;
+      presentStores.forEach((store) => {
+        const seenIds = new Set();
+        src[store].forEach((rec) => {
+          if (!rec || typeof rec !== 'object' || !rec.id) invalidRecCount++;
+          else if (seenIds.has(rec.id)) dupRecCount++;
+          else seenIds.add(rec.id);
+        });
+      });
+      const integrityNote = (invalidRecCount ? ` ⚠️ ${invalidRecCount} bản ghi thiếu id sẽ bị bỏ qua.` : '') + (dupRecCount ? ` ⚠️ ${dupRecCount} bản ghi trùng id (chỉ giữ bản cuối).` : '');
       const mergeImport = async () => {
         const validByStore = {};
         presentStores.forEach((store) => {
@@ -9754,9 +9777,14 @@ CHỈ trả về JSON đúng schema:
           }
           applyMergedToMem();
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog('Khôi phục/Gộp sao lưu v8.13', `Đã gộp nguyên tử ${presentStores.length}/13 store từ schema v${fromVer}${checksumWarn}.`);
+          let logWarn = '';
+          try {
+            await addLog(`Khôi phục/Gộp sao lưu v${APP_VERSION}`, `Đã gộp nguyên tử ${presentStores.length}/13 store từ schema v${fromVer}.`);
+          } catch (logErr) {
+            logWarn = ' (dữ liệu đã khôi phục nhưng không ghi được nhật ký)';
+          }
           renderAll();
-          toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${checksumWarn}`, checksumWarn ? 'warn' : 'success');
+          toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${integrityNote}${logWarn}`, (integrityNote || logWarn) ? 'warn' : 'success');
         } catch (err) {
           renderAll();
           toast('Khôi phục thất bại — đã rollback toàn bộ dữ liệu trên đĩa & bộ nhớ: ' + (err && err.message ? err.message : err), 'error');
@@ -9765,7 +9793,7 @@ CHỈ trả về JSON đúng schema:
 
       openConfirm(
         'Khôi phục sao lưu (Chế độ gộp đủ 13 store)',
-        `Tìm thấy ${src.audits.length} cuộc KT, ${src.findings.length} phát hiện, ${(src.procedures || []).length} thủ tục, ${(src.rcm || []).length} RCM (${presentStores.length}/13 store)${checksumWarn}. Hệ thống sẽ GỘP theo ID mà không xóa dữ liệu hiện có. Tiếp tục?`,
+        `Tìm thấy ${src.audits.length} cuộc KT, ${src.findings.length} phát hiện, ${(src.procedures || []).length} thủ tục, ${(src.rcm || []).length} RCM (${presentStores.length}/13 store)${checksumWarn}. Hệ thống sẽ GỘP theo ID mà không xóa dữ liệu hiện có.${integrityNote} Tiếp tục?`,
         mergeImport
       );
     };
@@ -10321,9 +10349,13 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
       for (const item of DEFAULT_LEGAL_LIBRARY) {
         const exists = APP.library.some((x) => x.id === item.id || (x.code && x.code === item.code));
         if (!exists) {
-          APP.library.push(Object.assign({}, item));
-          await dbPut('library', item);
-          added++;
+          try {
+            await dbPut('library', Object.assign({}, item));
+            added++;
+          } catch (err) {
+            toast('Không nạp được thư viện pháp lý vào IndexedDB: ' + (err && err.message ? err.message : err), 'error');
+            break;
+          }
         }
       }
       if (typeof renderLibraryView === 'function') renderLibraryView();
@@ -11474,8 +11506,8 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const docList = Array.isArray(s.documents) ? s.documents : [];
       const findingList = Array.isArray(s.findings) ? s.findings : [];
 
-      const controls = rcmList.filter((c) => (proc.control_ids || []).includes(c.id));
-      const inheritedRiskIds = new Set(proc.direct_risk_ids || []);
+      const controls = rcmList.filter((c) => (Array.isArray(proc.control_ids) ? proc.control_ids : []).includes(c.id));
+      const inheritedRiskIds = new Set(Array.isArray(proc.direct_risk_ids) ? proc.direct_risk_ids : []);
       controls.forEach((c) => {
         (Array.isArray(c.risk_ids) ? c.risk_ids : (c.risk_id ? [c.risk_id] : [])).forEach((rid) => {
           if (rid) inheritedRiskIds.add(rid);
@@ -11525,15 +11557,17 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const rcmMap = new Map((APP.rcm || []).filter((c) => c && c.id).map((c) => [c.id, c]));
       const docMap = new Map((APP.documents || []).filter((d) => d && d.id).map((d) => [d.id, d]));
 
+      const directRiskMalformed = proc.direct_risk_ids != null && proc.direct_risk_ids !== '' && !Array.isArray(proc.direct_risk_ids);
+      const controlMalformed = proc.control_ids != null && proc.control_ids !== '' && !Array.isArray(proc.control_ids);
       const rawDirectRiskIds = Array.isArray(proc.direct_risk_ids) ? Array.from(new Set(proc.direct_risk_ids.filter(Boolean))) : [];
       const rawRiskIds = rawDirectRiskIds.length
         ? rawDirectRiskIds
-        : (Array.isArray(chain && chain.riskIds) ? Array.from(new Set(chain.riskIds.filter(Boolean))) : []);
+        : (directRiskMalformed ? [] : (Array.isArray(chain && chain.riskIds) ? Array.from(new Set(chain.riskIds.filter(Boolean))) : []));
       const validRisks = rawRiskIds
         .map((id) => riskMap.get(id))
         .filter((r) => r && (!r.audit_id || !proc.audit_id || r.audit_id === proc.audit_id) && !r.disabled && r.status !== 'Vô hiệu hóa' && r.status !== 'Đã đóng');
-      if (!validRisks.length) {
-        addGap('GAP-01', rawRiskIds.length ? 'Rủi ro liên kết không tồn tại, đã vô hiệu hóa hoặc thuộc cuộc kiểm toán khác.' : TRACE_GAP_LABELS['GAP-01']);
+      if (!validRisks.length || directRiskMalformed || (rawDirectRiskIds.length && validRisks.length < rawDirectRiskIds.length)) {
+        addGap('GAP-01', (rawRiskIds.length || directRiskMalformed) ? 'Rủi ro liên kết không tồn tại, sai định dạng, đã vô hiệu hóa hoặc thuộc cuộc kiểm toán khác.' : TRACE_GAP_LABELS['GAP-01']);
       }
 
       const rawCtrlIds = Array.isArray(proc.control_ids) ? Array.from(new Set(proc.control_ids.filter(Boolean))) : [];
@@ -11544,14 +11578,15 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         .map((id) => rcmMap.get(id))
         .filter((c) => {
           if (!c) return false;
+          if (c.disabled || c.status === 'Vô hiệu hóa' || c.status === 'Đã đóng') return false;
           if (c.audit_id && proc.audit_id && c.audit_id !== proc.audit_id) return false;
           const cRisks = Array.isArray(c.risk_ids) ? c.risk_ids.filter(Boolean) : (c.risk_id ? [c.risk_id] : []);
           if (rawDirectRiskIds.length && cRisks.length && !cRisks.some((rid) => ctrlRiskCheckSet.has(rid))) return false;
           if (!rawDirectRiskIds.length && cRisks.length && ctrlRiskCheckSet.size && !cRisks.some((rid) => ctrlRiskCheckSet.has(rid))) return false;
           return true;
         });
-      if ((proc.procedure_type === 'TOE' || proc.procedure_type === 'TOD') && !validControls.length) {
-        addGap('GAP-02', rawCtrlIds.length ? 'Kiểm soát RCM liên kết không tồn tại, thuộc cuộc kiểm toán khác hoặc không gắn rủi ro hợp lệ của thủ tục.' : TRACE_GAP_LABELS['GAP-02']);
+      if (controlMalformed || (rawCtrlIds.length && validControls.length < rawCtrlIds.length) || ((proc.procedure_type === 'TOE' || proc.procedure_type === 'TOD') && !validControls.length)) {
+        addGap('GAP-02', (rawCtrlIds.length || controlMalformed) ? 'Kiểm soát RCM liên kết không tồn tại, sai định dạng, đã vô hiệu hóa, thuộc cuộc kiểm toán khác hoặc không gắn rủi ro hợp lệ của thủ tục.' : TRACE_GAP_LABELS['GAP-02']);
       }
 
       if (!String(proc.objective || '').trim() || !String(proc.criteria || '').trim() || !String(proc.method || '').trim()) {
@@ -11568,7 +11603,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         addGap('GAP-05', TRACE_GAP_LABELS['GAP-05']);
       }
 
-      const findings = Array.isArray(chain && chain.findings) ? chain.findings.filter((f) => f && f.id && (!f.audit_id || !proc.audit_id || f.audit_id === proc.audit_id)) : [];
+      const findings = Array.isArray(chain && chain.findings) ? chain.findings.filter((f) => f && f.id && (!f.audit_id || !proc.audit_id || f.audit_id === proc.audit_id) && (!f.procedure_id || f.procedure_id === proc.id)) : [];
       const excSamples = samples.filter((sm) => Number(sm.exceptions) > 0 || sm.result === 'Không đạt');
       if (excSamples.length) {
         const covered = excSamples.every((sm) => findings.some((f) => f.sample_id === sm.id || (f.procedure_id === proc.id && f.covers_all_samples === true)));
@@ -11588,7 +11623,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           if (d.finding_id && d.finding_id !== f.id) return false;
           return true;
         });
-        if (!validFindingDocs.length) {
+        if (!validFindingDocs.length || validFindingDocs.length < refs.length) {
           addGap('GAP-08', refs.length ? 'Bằng chứng gắn với phát hiện không tồn tại hoặc thuộc thủ tục/cuộc kiểm toán khác.' : TRACE_GAP_LABELS['GAP-08']);
         }
         if (!String(f.root_cause_cat || '').trim() && !String(f.cause || '').trim()) {
@@ -11604,7 +11639,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       });
 
       const noFindingComplete = status === 'Hoàn thành' && conclusion === 'Không phát hiện' && gaps.length === 0;
-      const findingComplete = status === 'Hoàn thành' && findings.length > 0 && gaps.length === 0;
+      const findingComplete = status === 'Hoàn thành' && conclusion === 'Có phát hiện' && findings.length > 0 && gaps.length === 0;
       return { gaps, complete: noFindingComplete || findingComplete, suppressedByNA: false };
     }
 
@@ -11630,12 +11665,17 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     }
 
     async function confirmSuggestedLink(type, itemId, procedureId) {
-      if (type === 'finding') {
-        const f = (APP.findings || []).find((x) => x.id === itemId);
-        if (f) { f.procedure_id = procedureId; await dbPut('findings', f); }
-      } else if (type === 'document') {
-        const d = (APP.documents || []).find((x) => x.id === itemId);
-        if (d) { d.procedure_id = procedureId; await dbPut('documents', d); }
+      try {
+        if (type === 'finding') {
+          const f = (APP.findings || []).find((x) => x.id === itemId);
+          if (f) await dbPut('findings', Object.assign({}, f, { procedure_id: procedureId }));
+        } else if (type === 'document') {
+          const d = (APP.documents || []).find((x) => x.id === itemId);
+          if (d) await dbPut('documents', Object.assign({}, d, { procedure_id: procedureId }));
+        }
+      } catch (err) {
+        toast('Không gắn được liên kết (dữ liệu chưa thay đổi): ' + (err && err.message ? err.message : err), 'error');
+        return;
       }
       toast('Đã xác nhận gắn liên kết truy vết.', 'success');
       renderAuditTraceabilityPane(APP.activeTraceAuditId);
@@ -11718,11 +11758,18 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     async function updateProcedureField(procId, field, value) {
       const p = (APP.procedures || []).find((x) => x.id === procId);
       if (!p) return;
-      p[field] = typeof value === 'string' ? value.trim() : value;
-      p.updated_at = new Date().toISOString();
-      await dbPut('procedures', p);
-      toast(`Đã cập nhật thủ tục ${p.code || p.id}.`, 'success');
-      renderAuditTraceabilityPane(p.audit_id);
+      const next = Object.assign({}, p);
+      next[field] = typeof value === 'string' ? value.trim() : value;
+      next.updated_at = new Date().toISOString();
+      try {
+        await dbPut('procedures', next);
+      } catch (err) {
+        toast('Không cập nhật được thủ tục (dữ liệu chưa thay đổi): ' + (err && err.message ? err.message : err), 'error');
+        renderAuditTraceabilityPane(p.audit_id);
+        return;
+      }
+      toast(`Đã cập nhật thủ tục ${next.code || next.id}.`, 'success');
+      renderAuditTraceabilityPane(next.audit_id);
     }
 
     function switchAuditDetailTab(tab) {
@@ -11894,26 +11941,37 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       loadPrefs();
       applyTheme(APP.prefs.theme);
       await openDB();
-      APP.audits = await dbGetAll('audits');
-      APP.findings = await dbGetAll('findings');
-      APP.documents = await dbGetAll('documents');
-      APP.logs = await dbGetAll('logs');
-      APP.risk_universe = await dbGetAll('risk_universe');
-      APP.annual_plan = await dbGetAll('annual_plan');
-      APP.reviews = await dbGetAll('reviews');
-      APP.samples = await dbGetAll('samples');
-      APP.rcm = await dbGetAll('rcm');
-      APP.employees = await dbGetAll('employees');
-      APP.cases = await dbGetAll('cases');
-      APP.library = await dbGetAll('library');
-      APP.procedures = await dbGetAll('procedures');
-      await seedIfEmpty();
-      migrateDataDefaults();
-      await seedPhase2IfEmpty();
+      let dbLoadFailed = false;
+      try {
+        APP.audits = await dbGetAll('audits');
+        APP.findings = await dbGetAll('findings');
+        APP.documents = await dbGetAll('documents');
+        APP.logs = await dbGetAll('logs');
+        APP.risk_universe = await dbGetAll('risk_universe');
+        APP.annual_plan = await dbGetAll('annual_plan');
+        APP.reviews = await dbGetAll('reviews');
+        APP.samples = await dbGetAll('samples');
+        APP.rcm = await dbGetAll('rcm');
+        APP.employees = await dbGetAll('employees');
+        APP.cases = await dbGetAll('cases');
+        APP.library = await dbGetAll('library');
+        APP.procedures = await dbGetAll('procedures');
+        await seedIfEmpty();
+        migrateDataDefaults();
+        await seedPhase2IfEmpty();
+      } catch (err) {
+        dbLoadFailed = true;
+        console.error('AuditPro: không đọc được IndexedDB, đã chặn nạp dữ liệu mẫu để bảo vệ dữ liệu.', err);
+      }
       updateHeaderRolePill();
       checkPinOnStart();
       renderAll();
-      if (!APP.library || APP.library.length === 0) { await seedLegalLibrary(false); }
+      if (dbLoadFailed) {
+        toast('⚠️ Không đọc được dữ liệu IndexedDB — đã chặn nạp dữ liệu mẫu để bảo vệ dữ liệu hiện có. Hãy đóng/mở lại app; nếu vẫn lỗi, khôi phục từ file backup.', 'error');
+      } else if (APP.memMode) {
+        toast('⚠️ IndexedDB không mở được — dữ liệu chỉ lưu tạm trong bộ nhớ và sẽ mất khi đóng app. Hãy xuất backup ngay.', 'warn');
+      }
+      if (!dbLoadFailed && (!APP.library || APP.library.length === 0)) { await seedLegalLibrary(false); }
       populateSingleAuditSelect();
       renderSlaTracker();
       if (typeof renderSmartAlerts === 'function') renderSmartAlerts();
