@@ -1091,6 +1091,17 @@
       pointer-events: auto;
       transform: translateX(-50%) translateY(0);
     }
+    /* iOS mở bằng icon (standalone): chiều cao viewport bị hụt đúng
+       safe-area-inset-top nên tab-bar bottom:0 vẫn cách mép dưới một khoảng.
+       Dịch tab-bar xuống đúng khoảng hụt đó; Safari thường không bị ảnh hưởng. */
+    @media (display-mode: standalone) {
+      .tab-bar {
+        bottom: calc(-1 * var(--safe-top));
+      }
+      .tab-bar-handle {
+        bottom: calc(max(4px, var(--safe-bottom)) - var(--safe-top));
+      }
+    }
     :root[data-theme="dark"] .tab-bar {
       background: rgba(17, 28, 48, 0.92);
     }
@@ -2307,7 +2318,7 @@
 
       <div class="card">
         <div class="card-title">Sao lưu & Dữ liệu (IndexedDB)</div>
-        <p class="text-xs text-muted" style="margin:0 0 8px;">AuditPro v8.15 • AuditProDB v5 • Schema dữ liệu v4</p>
+        <p class="text-xs text-muted" style="margin:0 0 8px;">AuditPro v8.15.1 • AuditProDB v5 • Schema dữ liệu v4</p>
         <div id="storageQuotaBox" class="alert alert-info text-xs">Đang kiểm tra dung lượng lưu trữ trình duyệt...</div>
         <p class="text-sm text-muted" style="margin-top:0;">File xuất JSON chứa cuộc kiểm toán, phát hiện, chứng từ, ảnh và nhật ký — <strong>tuyệt đối không chứa API key</strong>.</p>
         <div class="flex-gap">
@@ -3592,7 +3603,7 @@
      * Lưu trữ: IndexedDB (fallback bộ nhớ) + API key chỉ trong localStorage
      * ============================================================ */
 
-    const APP_VERSION = '8.15';
+    const APP_VERSION = '8.15.1';
     const DB_NAME = 'AuditProDB';
     const DB_VERSION = 5;
     const LS_PIN_HASH = 'auditpro_pin_hash_v1';
