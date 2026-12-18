@@ -1832,16 +1832,14 @@
             <p class="text-xs text-muted" style="margin:4px 0 0;">Tự nén ảnh cạnh dài tối đa 1600px trước khi gửi AI để tiết kiệm băng thông 4G/5G.</p>
             <div class="scan-actions">
               <button type="button" class="btn-primary" id="btnScanCamera" onclick="openScanPicker('camera', this)">📷 Chụp ảnh</button>
-              <button type="button" class="btn-secondary" id="btnScanGallery" onclick="openScanPicker('gallery', this)">🖼 Chọn thư viện</button>
               <button type="button" class="btn-secondary" onclick="toggleLiveCamera()" id="btnLiveCam">🎥 Camera trực tiếp</button>
-              <button type="button" class="btn-secondary" id="btnScanPdf" onclick="openScanPicker('pdf', this)">📄 Nhập file PDF</button>
-              <button type="button" class="btn-secondary" id="btnScanExcel" onclick="openScanPicker('excel', this)">📊 Nhập Excel (.xlsx)</button>
+              <button type="button" class="btn-secondary" id="btnScanAny" style="grid-column: 1 / -1;" onclick="openScanPicker('any', this)">📎 Chọn tệp (Ảnh / PDF / Excel / CSV / Word / JSON)</button>
             </div>
             <!-- File input đặt ngoài button (không dùng display:none để tránh lỗi khóa picker trên iOS Safari) -->
             <input type="file" id="cameraInput" accept="image/*" capture="environment" multiple class="ios-file-input" onchange="onScanInputChange('camera', this)" />
             <input type="file" id="galleryInput" accept="image/*" multiple class="ios-file-input" onchange="onScanInputChange('gallery', this)" />
             <input type="file" id="pdfInput" accept="application/pdf,.pdf" class="ios-file-input" onchange="onScanInputChange('pdf', this)" />
-            <input type="file" id="excelScanInput" class="ios-file-input" onchange="onScanInputChange('excel', this)" />
+            
           </div>
 
           <div id="camPermWarn" class="alert alert-warn mt-2 hidden">
@@ -2059,7 +2057,7 @@
           <div class="card-title">Phân tích dữ liệu toàn tổng thể (CSV / Excel)</div>
           <p class="text-sm text-muted" style="margin-top:0;">Tải file <code>.csv</code> (từ Excel → Lưu dưới dạng CSV UTF-8) hoặc dán bảng dữ liệu để quét trùng lặp, chia nhỏ nhiều ngày (3/7/30 ngày), số tiền tròn, cuối tuần và <strong>quy luật Benford</strong>. Xử lý hoàn toàn trên thiết bị, không gửi dữ liệu thô ra ngoài.</p>
           <div class="flex-gap mb-0" style="margin-bottom:10px;">
-            <button type="button" class="btn-secondary btn-sm" onclick="openScanPicker('excel', this)">↑ Tải Excel / CSV</button>
+            <button type="button" class="btn-secondary btn-sm" onclick="openScanPicker('any', this)">↑ Tải Excel / CSV</button>
             <button class="btn-secondary btn-sm" onclick="loadSampleAnalyticsCsv()">Nạp bảng kê giả lập (mẫu test)</button>
             <select id="anaWindowDays" style="width:auto; min-height:36px; padding:4px 8px;">
               <option value="1">Cửa sổ chia nhỏ: 1 ngày</option>
@@ -5213,7 +5211,7 @@
     function openScanPicker(kind, btnEl) {
       if (btnEl && btnEl.blur) btnEl.blur();
       if (_pickerBusy) return;
-      const inputMap = { camera: 'cameraInput', gallery: 'galleryInput', pdf: 'pdfInput', excel: 'excelScanInput' };
+      const inputMap = { camera: 'cameraInput', gallery: 'universalFileInput', pdf: 'universalFileInput', excel: 'universalFileInput', any: 'universalFileInput' };
       const input = document.getElementById(inputMap[kind]);
       if (!input) return;
 
@@ -5238,30 +5236,118 @@
       }
     }
 
+    // Phân loại tệp thống nhất theo đuôi tệp & MIME (an toàn với iOS Safari khi MIME trống hoặc đuôi viết hoa)
+    function classifyUploadedFile(file) {
+      if (!file) return 'invalid';
+      const name = String(file.name || '').trim().toLowerCase();
+      const mime = String(file.type || '').trim().toLowerCase();
+      if (file.size === 0) return 'empty';
+      if (/\.(jpg|jpeg|png|webp|heic|heif|gif|bmp|tif|tiff)$/.test(name) || mime.startsWith('image/')) return 'image';
+      if (/\.pdf$/.test(name) || mime === 'application/pdf') return 'pdf';
+      if (/\.(xlsx|xls|xlsm|xlsb|ods)$/.test(name) || /spreadsheetml|ms-excel|opendocument\.spreadsheet/.test(mime)) return 'excel';
+      if (/\.(csv|tsv|txt)$/.test(name) || mime.startsWith('text/')) return 'text';
+      if (/\.json$/.test(name) || mime === 'application/json') return 'json';
+      if (/\.docx$/.test(name) || /wordprocessingml\.document/.test(mime)) return 'docx';
+      if (/\.doc$/.test(name) || mime === 'application/msword') return 'doc_legacy';
+      return 'unsupported';
+    }
+
+    async function handleDocxImport(file) {
+      const name = String(file && file.name || 'document.docx');
+      if (typeof JSZip === 'undefined') {
+        toast('Chưa tải được thư viện đọc Word (JSZip). Hãy kết nối mạng lần đầu hoặc đổi file sang .PDF/.TXT.', 'error');
+        return;
+      }
+      toast(`Đang đọc file Word "${name}"...`, 'info');
+      try {
+        const buf = (typeof file.arrayBuffer === 'function')
+          ? await file.arrayBuffer()
+          : await new Promise((resolve, reject) => {
+              const rd = new FileReader();
+              rd.onerror = () => reject(new Error('Không thể đọc file Word trên thiết bị.'));
+              rd.onload = (e) => resolve(e.target.result);
+              rd.readAsArrayBuffer(file);
+            });
+        const zip = await JSZip.loadAsync(buf);
+        const xmlFile = zip.file('word/document.xml');
+        if (!xmlFile) {
+          toast('File Word không có nội dung word/document.xml hợp lệ.', 'warn');
+          return;
+        }
+        const xml = await xmlFile.async('string');
+        const text = xml
+          .replace(/<\/w:p>/gi, '\n')
+          .replace(/<w:tab[^>]*\/>/gi, '\t')
+          .replace(/<[^>]+>/g, '')
+          .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+          .replace(/\n{3,}/g, '\n\n')
+          .trim();
+        if (!text) {
+          toast('Không trích xuất được văn bản từ file Word này.', 'warn');
+          return;
+        }
+        if (typeof switchTab === 'function') switchTab('scan');
+        if (typeof switchScanTab === 'function') switchScanTab('summarize');
+        const box = document.getElementById('contractInput');
+        if (box) {
+          box.value = text;
+          if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        toast(`Đã nạp nội dung Word "${name}" (${text.length.toLocaleString('vi-VN')} ký tự) vào mục Tóm tắt văn bản.`, 'success');
+      } catch (err) {
+        toast('Lỗi đọc file Word: ' + (err && err.message ? err.message : err), 'error');
+      }
+    }
+
+    async function routeUniversalFiles(fileList) {
+      const files = Array.from(fileList || []).filter(Boolean);
+      if (!files.length) return toast('Chưa chọn được tệp nào. Vui lòng thử lại.', 'warn');
+      const images = [];
+      let unsupported = [];
+      for (const f of files) {
+        const kind = classifyUploadedFile(f);
+        if (kind === 'image') {
+          images.push(f);
+        } else if (kind === 'pdf') {
+          if (typeof switchTab === 'function') switchTab('scan');
+          if (typeof switchScanTab === 'function') switchScanTab('capture');
+          await handlePdfImport(f);
+        } else if (kind === 'excel' || kind === 'text') {
+          if (typeof switchTab === 'function') switchTab('scan');
+          if (typeof switchScanTab === 'function') switchScanTab('analytics');
+          await handleAnalyticsFile(f);
+        } else if (kind === 'json') {
+          await importBackupJson(f);
+        } else if (kind === 'docx') {
+          await handleDocxImport(f);
+        } else if (kind === 'doc_legacy') {
+          toast(`"${f.name}" là định dạng Word cũ (.doc). Hãy lưu lại thành .docx hoặc .pdf rồi tải lên.`, 'warn');
+        } else if (kind === 'empty') {
+          toast(`Tệp "${f.name || 'không tên'}" đang rỗng (0 byte).`, 'warn');
+        } else {
+          unsupported.push(f.name || 'không rõ tên');
+        }
+      }
+      if (images.length) {
+        if (typeof switchTab === 'function') switchTab('scan');
+        if (typeof switchScanTab === 'function') switchScanTab('capture');
+        handleFilesSelected(images);
+      }
+      if (unsupported.length) {
+        toast(`Định dạng chưa hỗ trợ (${unsupported.join(', ')}). Hỗ trợ: Ảnh, PDF, Excel (.xlsx/.xls/.xlsm/.xlsb/.ods), CSV/TSV/TXT, Word (.docx), JSON sao lưu.`, 'warn');
+      }
+    }
+
     function onScanInputChange(kind, inputEl) {
       unlockScanPicker();
       if (!inputEl || !inputEl.files || !inputEl.files.length) return;
-      if (kind === 'excel') {
-        const f = inputEl.files[0];
-        inputEl.value = '';
-        if (typeof switchScanTab === 'function') switchScanTab('analytics');
-        handleAnalyticsFile(f);
+      const files = Array.from(inputEl.files);
+      inputEl.value = '';
+      if (kind === 'camera') {
+        handleFilesSelected(files);
         return;
       }
-      if (kind === 'pdf') {
-        const f = inputEl.files[0];
-        inputEl.value = '';
-        if (f && /\.(xlsx|xls|xlsm|csv|tsv)$/i.test(f.name || '')) {
-          if (typeof switchScanTab === 'function') switchScanTab('analytics');
-          handleAnalyticsFile(f);
-          return;
-        }
-        handlePdfImport(f);
-      } else {
-        const files = Array.from(inputEl.files);
-        inputEl.value = '';
-        handleFilesSelected(files);
-      }
+      routeUniversalFiles(files);
     }
 
     window.addEventListener('focus', () => setTimeout(unlockScanPicker, 120));
@@ -8714,13 +8800,14 @@ CHỈ trả về JSON đúng schema:
     handleAnalyticsFile = async function(file) {
       if (!file) return;
       const name = String(file.name || '').trim();
-      const isExcel = /\.(xlsx|xls|xlsm)$/i.test(name) || /spreadsheetml|ms-excel/i.test(String(file.type || ''));
+      const isExcel = /\.(xlsx|xls|xlsm|xlsb|ods)$/i.test(name) || /spreadsheetml|ms-excel|opendocument\.spreadsheet/i.test(String(file.type || ''));
       const isText = /\.(csv|tsv|txt)$/i.test(name) || /^text\//.test(String(file.type || ''));
       if (isExcel) {
         if (typeof XLSX === 'undefined') {
           toast('Chưa tải được thư viện đọc Excel (SheetJS). Hãy kết nối mạng lần đầu hoặc đổi file sang .CSV.', 'error');
           return;
         }
+        toast(`Đang đọc file Excel "${name}"...`, 'info');
         try {
           const buf = (typeof file.arrayBuffer === 'function')
             ? await file.arrayBuffer()
@@ -11666,5 +11753,6 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       }
     })();
   </script>
+  <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
 </body>
 </html>
