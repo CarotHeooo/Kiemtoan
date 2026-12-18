@@ -595,6 +595,9 @@
     }
     .scan-actions > label,
     .scan-actions > button {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
       -webkit-tap-highlight-color: transparent;
       touch-action: manipulation;
       user-select: none;
@@ -1833,7 +1836,7 @@
             <div class="scan-actions">
               <button type="button" class="btn-primary" id="btnScanCamera" onclick="openScanPicker('camera', this)">📷 Chụp ảnh</button>
               <button type="button" class="btn-secondary" onclick="toggleLiveCamera()" id="btnLiveCam">🎥 Camera trực tiếp</button>
-              <button type="button" class="btn-secondary" id="btnScanAny" style="grid-column: 1 / -1;" onclick="openScanPicker('any', this)">📎 Chọn tệp (Ảnh / PDF / Excel / CSV / Word / JSON)</button>
+              <button type="button" class="btn-secondary" id="btnScanAny" style="grid-column: 1 / -1;" onclick="openScanPicker('any', this)">📎 Chọn tệp</button>
             </div>
             <!-- File input đặt ngoài button (không dùng display:none để tránh lỗi khóa picker trên iOS Safari) -->
             <input type="file" id="cameraInput" accept="image/*" capture="environment" multiple class="ios-file-input" onchange="onScanInputChange('camera', this)" />
@@ -2066,6 +2069,7 @@
               <option value="30">Cửa sổ chia nhỏ: 30 ngày</option>
             </select>
           </div>
+          <div id="anaLoadedFilesBar" class="text-xs text-muted hidden" style="margin:6px 0;padding:6px 8px;border-radius:8px;background:rgba(59,130,246,0.1);border:1px solid rgba(59,130,246,0.28);"></div>
           <textarea id="anaCsvInput" style="min-height:110px;" class="mono text-xs" placeholder="ma_gd,ngay,doi_tac,so_tien,nguoi_duyet&#10;PC-01,2026-11-10,Cty A,18500000,Tran B&#10;..."></textarea>
           <div class="flex-gap mt-2" style="flex-wrap:wrap; align-items:center;">
             <button class="btn-primary" onclick="runFullPopulationAnalytics()">▶ Chạy phân tích toàn tổng thể</button>
@@ -5070,7 +5074,9 @@
       const mini = document.getElementById('camMiniPreview');
       if (mini) mini.classList.remove('show');
       document.getElementById('camWrap').classList.remove('open');
-      document.getElementById('btnLiveCam').textContent = '🎥 Camera trực tiếp';
+      const liveBtn = document.getElementById('btnLiveCam');
+      if (liveBtn) liveBtn.textContent = '🎥 Camera trực tiếp';
+      if (typeof unlockScanPicker === 'function') unlockScanPicker();
     }
 
     function hasAnyAiKey() {
@@ -5199,12 +5205,11 @@
     function unlockScanPicker() {
       _pickerBusy = false;
       clearTimeout(_pickerUnlockTimer);
-      ['btnScanCamera', 'btnScanGallery', 'btnScanPdf'].forEach((id) => {
-        const b = document.getElementById(id);
-        if (b) {
-          b.classList.remove('is-busy');
-          b.blur();
-        }
+      document.querySelectorAll('.is-busy, #btnScanCamera, #btnLiveCam, #btnScanAny').forEach((b) => {
+        if (!b) return;
+        b.classList.remove('is-busy');
+        b.disabled = false;
+        if (typeof b.blur === 'function') b.blur();
       });
     }
 
@@ -5252,7 +5257,7 @@
       return 'unsupported';
     }
 
-    async function handleDocxImport(file) {
+    async function handleDocxImport(file, opts) {
       const name = String(file && file.name || 'document.docx');
       if (typeof JSZip === 'undefined') {
         toast('Chưa tải được thư viện đọc Word (JSZip). Hãy kết nối mạng lần đầu hoặc đổi file sang .PDF/.TXT.', 'error');
@@ -5289,8 +5294,11 @@
         if (typeof switchTab === 'function') switchTab('scan');
         if (typeof switchScanTab === 'function') switchScanTab('summarize');
         const box = document.getElementById('contractInput');
+        const isAppend = Boolean(opts && opts.append && box && String(box.value || '').trim());
         if (box) {
-          box.value = text;
+          box.value = isAppend
+            ? `${box.value}\n\n=== TỆP: ${name} ===\n${text}`
+            : (opts && opts.showHeader ? `=== TỆP: ${name} ===\n${text}` : text);
           if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
         toast(`Đã nạp nội dung Word "${name}" (${text.length.toLocaleString('vi-VN')} ký tự) vào mục Tóm tắt văn bản.`, 'success');
@@ -5303,7 +5311,12 @@
       const files = Array.from(fileList || []).filter(Boolean);
       if (!files.length) return toast('Chưa chọn được tệp nào. Vui lòng thử lại.', 'warn');
       const images = [];
-      let unsupported = [];
+      const unsupported = [];
+      let tableCount = 0;
+      let docxCount = 0;
+      let jsonCount = 0;
+      const totalTables = files.filter((x) => { const k = classifyUploadedFile(x); return k === 'excel' || k === 'text'; }).length;
+      const totalDocx = files.filter((x) => classifyUploadedFile(x) === 'docx').length;
       for (const f of files) {
         const kind = classifyUploadedFile(f);
         if (kind === 'image') {
@@ -5315,11 +5328,18 @@
         } else if (kind === 'excel' || kind === 'text') {
           if (typeof switchTab === 'function') switchTab('scan');
           if (typeof switchScanTab === 'function') switchScanTab('analytics');
-          await handleAnalyticsFile(f);
+          await handleAnalyticsFile(f, { append: tableCount > 0 });
+          tableCount++;
         } else if (kind === 'json') {
-          await importBackupJson(f);
+          if (jsonCount === 0) {
+            await importBackupJson(f);
+          } else {
+            toast(`Chỉ mở 1 tệp sao lưu JSON mỗi lần (bỏ qua "${f.name}").`, 'warn');
+          }
+          jsonCount++;
         } else if (kind === 'docx') {
-          await handleDocxImport(f);
+          await handleDocxImport(f, { append: docxCount > 0, showHeader: totalDocx > 1 });
+          docxCount++;
         } else if (kind === 'doc_legacy') {
           toast(`"${f.name}" là định dạng Word cũ (.doc). Hãy lưu lại thành .docx hoặc .pdf rồi tải lên.`, 'warn');
         } else if (kind === 'empty') {
@@ -5332,6 +5352,12 @@
         if (typeof switchTab === 'function') switchTab('scan');
         if (typeof switchScanTab === 'function') switchScanTab('capture');
         handleFilesSelected(images);
+      }
+      if (totalTables > 1 && tableCount > 1) {
+        toast(`Đã nạp gộp đủ ${tableCount}/${totalTables} tệp bảng tính vào Phân tích dữ liệu.`, 'success');
+      }
+      if (totalDocx > 1 && docxCount > 1) {
+        toast(`Đã nạp gộp đủ ${docxCount}/${totalDocx} tệp Word vào Tóm tắt văn bản.`, 'success');
       }
       if (unsupported.length) {
         toast(`Định dạng chưa hỗ trợ (${unsupported.join(', ')}). Hỗ trợ: Ảnh, PDF, Excel (.xlsx/.xls/.xlsm/.xlsb/.ods), CSV/TSV/TXT, Word (.docx), JSON sao lưu.`, 'warn');
@@ -5358,7 +5384,7 @@
     function handleFilesSelected(fileList) {
       if (!fileList || !fileList.length) return;
       Array.from(fileList).forEach((file) => {
-        if (!file.type.startsWith('image/')) return;
+        const _ft = String(file.type || '').toLowerCase(); const _fn = String(file.name || '').toLowerCase(); if (!_ft.startsWith('image/') && !/\.(jpg|jpeg|png|webp|heic|heif|gif|bmp|tif|tiff)$/.test(_fn)) return;
         const reader = new FileReader();
         reader.onload = async (e) => {
           const compressed = await compressImageDataUrl(e.target.result, 1600, 0.82);
@@ -5366,8 +5392,8 @@
         };
         reader.readAsDataURL(file);
       });
-      document.getElementById('cameraInput').value = '';
-      document.getElementById('galleryInput').value = '';
+      const _cameraInput = document.getElementById('cameraInput'); if (_cameraInput) _cameraInput.value = '';
+      const _galleryInput = document.getElementById('galleryInput'); if (_galleryInput) _galleryInput.value = '';
     }
 
     function compressImageDataUrl(src, maxSide = 1600, quality = 0.82) {
@@ -8797,7 +8823,14 @@ CHỈ trả về JSON đúng schema:
     };
 
     // Upgrade Excel (.xlsx/.xls) support in handleAnalyticsFile using SheetJS
-    handleAnalyticsFile = async function(file) {
+    function _updateAnaLoadedFilesBar(list) {
+      const bar = document.getElementById('anaLoadedFilesBar');
+      if (!bar) return;
+      if (!list || !list.length) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+      bar.classList.remove('hidden');
+      bar.innerHTML = `Đã nạp <strong>${list.length} tệp</strong>: ${list.map((n) => esc(n)).join(' • ')}`;
+    }
+    handleAnalyticsFile = async function(file, opts) {
       if (!file) return;
       const name = String(file.name || '').trim();
       const isExcel = /\.(xlsx|xls|xlsm|xlsb|ods)$/i.test(name) || /spreadsheetml|ms-excel|opendocument\.spreadsheet/i.test(String(file.type || ''));
@@ -8825,10 +8858,22 @@ CHỈ trả về JSON đúng schema:
           const sheetName = wb.SheetNames[0];
           const csv = XLSX.utils.sheet_to_csv(wb.Sheets[sheetName]);
           const box = document.getElementById('anaCsvInput');
+          const isAppend = Boolean(opts && opts.append && box && String(box.value || '').trim());
+          APP._loadedAnalyticsFiles = isAppend ? (APP._loadedAnalyticsFiles || []) : [];
           if (box) {
-            box.value = csv;
+            if (isAppend) {
+              const curLines = String(box.value || '').trim().split(/\r?\n/);
+              const newLines = String(csv || '').trim().split(/\r?\n/);
+              const sameHeader = curLines.length && newLines.length && curLines[0].trim() === newLines[0].trim();
+              const bodyToAdd = sameHeader ? newLines.slice(1).join('\n') : newLines.join('\n');
+              if (bodyToAdd.trim()) box.value = box.value.trim() + '\n' + bodyToAdd;
+            } else {
+              box.value = csv;
+            }
             if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
           }
+          APP._loadedAnalyticsFiles.push(`${name} (${sheetName})`);
+          _updateAnaLoadedFilesBar(APP._loadedAnalyticsFiles);
           toast(`Đã đọc Excel "${name}" (sheet: ${sheetName}${wb.SheetNames.length>1?` / tổng ${wb.SheetNames.length} sheet`:''}). Bấm Chạy phân tích.`, 'success');
         } catch (err) {
           toast('Lỗi đọc file Excel: ' + (err && err.message ? err.message : err), 'error');
@@ -8849,7 +8894,21 @@ CHỈ trả về JSON đúng schema:
               rd.readAsText(file, 'utf-8');
             });
         const box = document.getElementById('anaCsvInput');
-        if (box) box.value = text;
+        const isAppend = Boolean(opts && opts.append && box && String(box.value || '').trim());
+        APP._loadedAnalyticsFiles = isAppend ? (APP._loadedAnalyticsFiles || []) : [];
+        if (box) {
+          if (isAppend) {
+            const curLines = String(box.value || '').trim().split(/\r?\n/);
+            const newLines = String(text || '').trim().split(/\r?\n/);
+            const sameHeader = curLines.length && newLines.length && curLines[0].trim() === newLines[0].trim();
+            const bodyToAdd = sameHeader ? newLines.slice(1).join('\n') : newLines.join('\n');
+            if (bodyToAdd.trim()) box.value = box.value.trim() + '\n' + bodyToAdd;
+          } else {
+            box.value = text;
+          }
+        }
+        APP._loadedAnalyticsFiles.push(name);
+        _updateAnaLoadedFilesBar(APP._loadedAnalyticsFiles);
         toast(`Đã nạp file ${name}. Bấm Chạy phân tích để xem kết quả.`, 'info');
       } catch (err) {
         toast('Lỗi đọc file văn bản: ' + (err && err.message ? err.message : err), 'error');
