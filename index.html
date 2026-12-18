@@ -6161,26 +6161,28 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       btn.disabled = true;
       btn.innerHTML = '<span class="spinner"></span> Đang đối chiếu...';
       try {
-        const cleanDocs = docs.map((d) => ({
-          type: d.doc_type,
-          number: d.doc_number,
-          date: d.doc_date,
-          vendor: d.vendor,
-          tax_code: maskSensitiveText(d.tax_code),
-          subtotal: d.subtotal,
-          vat: d.vat,
-          total: d.total,
-          approver: d.approver,
-          has_signature: d.has_signature,
-          notes: maskSensitiveText(d.notes)
+        const cleanDocs = docs.map((d, idx) => ({
+          STT: idx + 1,
+          Loại: d.doc_type,
+          Số_CT: d.doc_number,
+          Ngày: d.doc_date,
+          Nhà_cung_cấp: d.vendor,
+          MST: maskSensitiveText(d.tax_code),
+          Trước_VAT: d.subtotal,
+          Thuế_VAT: d.vat,
+          Tổng_tiền: d.total,
+          Người_duyệt: d.approver,
+          Có_chữ_ký: d.has_signature ? 'Có' : 'Chưa rõ/Không',
+          Ghi_chú: maskSensitiveText(d.notes)
         }));
         const reply = await callAI({
-          system: 'Bạn là kiểm toán viên nội bộ cao cấp. QUY TẮC: Chỉ đối chiếu đúng dữ liệu JSON được cung cấp, không tự bịa quy định nội bộ hoặc kết luận gian lận khi thiếu bằng chứng. Phân biệt rõ sai lệch số học/dữ liệu đã thấy vs giả thuyết cần xác minh. Trích dẫn đúng số chứng từ.',
+          system: 'Bạn là kiểm toán viên nội bộ cao cấp. BẮT BUỘC trả lời 100% bằng tiếng Việt có dấu (không dùng tiếng Anh cho tiêu đề, nhãn hay kết luận). Không kẻ bảng rộng nhiều cột (tối ưu màn hình iPhone). Trình bày ngắn gọn theo đúng 3 mục: (1) Tóm tắt chứng từ đã đối chiếu, (2) Sai lệch & dấu hiệu trùng lặp/bất thường (trích dẫn đúng Số_CT), (3) Giả thuyết cần xác minh & thủ tục kiểm tra tiếp theo. Chỉ dựa trên dữ liệu JSON cung cấp, không tự bịa quy định nội bộ hoặc kết luận gian lận khi thiếu bằng chứng.',
           userText: JSON.stringify(cleanDocs, null, 2)
         });
         const out = document.getElementById('crossCheckResult');
         out.classList.remove('hidden');
-        out.innerHTML = `<div class="card-title">Phân tích đối chiếu chéo bằng AI</div><div class="text-sm" style="white-space:pre-wrap;">${esc(unmaskSensitiveText(reply))}</div>`;
+        const unmasked = unmaskSensitiveText(reply);
+        out.innerHTML = `<div class="card-title">Phân tích đối chiếu chéo bằng AI</div><div class="text-sm">${typeof renderSimpleAiMarkdown === 'function' ? renderSimpleAiMarkdown(unmasked) : esc(unmasked)}</div>`;
         await addLog('AI đối chiếu chéo', `Đã đối chiếu ${docs.length} chứng từ.`);
       } catch (err) {
         toast(err.message, 'error');
@@ -9061,7 +9063,56 @@ CHỈ trả về JSON đúng schema:
     }
 
     // Upgrade callAI to walk primary + backup pool automatically on failure/overload
+    // Bộ chuyển đổi Markdown đơn giản & an toàn (XSS-escaped) cho phản hồi AI trên màn hình iPhone
+    function renderSimpleAiMarkdown(raw) {
+      const safe = esc(String(raw || ''));
+      const lines = safe.split(/\r?\n/);
+      const out = [];
+      let inList = false;
+      const inlineFmt = (s) => s
+        .replace(/\*\*([^\*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[\s(>])\*([^\*\n]+)\*(?=[\s).,;:<]|$)/g, '$1<em>$2</em>');
+      const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) { closeList(); out.push('<div style="height:6px"></div>'); continue; }
+        if (/^---+$/.test(line)) { closeList(); continue; }
+        // Skip markdown table separator rows
+        if (/^\|?[\s:\-]+\|[\s\-:|]+$/.test(line)) continue;
+        // Table row -> compact mobile card line
+        if (line.startsWith('|') && line.endsWith('|')) {
+          closeList();
+          const cells = line.slice(1, -1).split('|').map((c) => inlineFmt(c.trim())).filter((c) => c !== '');
+          out.push(`<div style="padding:5px 8px;margin:3px 0;background:rgba(148,163,184,0.12);border-radius:6px;font-size:12px;line-height:1.45">${cells.join(' · ')}</div>`);
+          continue;
+        }
+        if (line.startsWith('### ')) { closeList(); out.push(`<div style="font-weight:700;font-size:13px;margin:10px 0 4px;color:inherit">${inlineFmt(line.slice(4))}</div>`); continue; }
+        if (line.startsWith('## ')) { closeList(); out.push(`<div style="font-weight:700;font-size:14px;margin:12px 0 5px;color:#93c5fd">${inlineFmt(line.slice(3))}</div>`); continue; }
+        if (line.startsWith('# ')) { closeList(); out.push(`<div style="font-weight:700;font-size:15px;margin:12px 0 6px;color:#93c5fd">${inlineFmt(line.slice(2))}</div>`); continue; }
+        if (line.startsWith('&gt; ')) {
+          closeList();
+          out.push(`<div style="border-left:3px solid #60a5fa;padding:6px 10px;margin:8px 0;background:rgba(59,130,246,0.12);border-radius:0 6px 6px 0;font-size:12.5px;line-height:1.45">${inlineFmt(line.slice(5))}</div>`);
+          continue;
+        }
+        if (/^[-*]\s+/.test(line) || /^\d+\.\s+/.test(line)) {
+          if (!inList) { out.push('<ul style="margin:4px 0 6px 18px;padding:0;line-height:1.5">'); inList = true; }
+          const item = line.replace(/^([-*]|\d+\.)\s+/, '');
+          out.push(`<li style="margin:3px 0">${inlineFmt(item)}</li>`);
+          continue;
+        }
+        closeList();
+        out.push(`<p style="margin:4px 0;line-height:1.5">${inlineFmt(line)}</p>`);
+      }
+      closeList();
+      return out.join('');
+    }
+
     callAI = async function({ system, userText, imagesBase64 = [] }) {
+      const viRule = 'BẮT BUỘC NGÔN NGỮ: Trả lời 100% bằng tiếng Việt có dấu (không dùng tiếng Anh cho tiêu đề, nhãn, nhận định hay kết luận; chỉ giữ nguyên mã chứng từ, số hiệu và tên riêng gốc).';
+      const enforcedSystem = String(system || '').includes('100% bằng tiếng Việt')
+        ? String(system || '')
+        : `${viRule}\n${String(system || '')}`;
       const candidates = [];
       const primaryKey = getApiKey();
       const primaryModel = getEffectiveModel();
@@ -9088,7 +9139,7 @@ CHỈ trả về JSON đúng schema:
         const c = candidates[i];
         try {
           if (i > 0) toast(`Đang chuyển sang ${c.label}...`, 'warn');
-          const out = await callSingleProvider({ ...c, system, userText, imagesBase64 });
+          const out = await callSingleProvider({ ...c, system: enforcedSystem, userText, imagesBase64 });
           APP._activeAiProvider = c.provider;
           if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
           return out;
