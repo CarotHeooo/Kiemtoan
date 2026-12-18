@@ -1829,16 +1829,7 @@
               <input type="checkbox" id="camAutoDetect" checked />
               <span>Tự nhận tài liệu</span>
             </label>
-            <div class="cam-top-actions">
-              <button type="button" class="cam-chip-btn" id="btnCamBatch" onclick="toggleCamBatchMode()" title="Tự chụp nhiều trang liên tiếp">📚 Liên tục</button>
-              <button type="button" class="cam-chip-btn hidden" id="btnCamTorch" onclick="toggleCamTorch()" title="Bật/tắt đèn flash">🔦 Đèn</button>
-            </div>
-            <div class="cam-status-pill" id="camStatusPill">Đưa tài liệu vào khung xanh...</div>
-            <div class="cam-quality-row" id="camQualityRow">
-              <span class="cam-q-chip" id="qLightChip">Sáng: —</span>
-              <span class="cam-q-chip" id="qSharpChip">Nét: —</span>
-              <span class="cam-q-chip" id="qSteadyChip">Ổn định: —</span>
-            </div>
+            <div class="cam-status-pill" id="camStatusPill">Đưa giấy/chứng từ vào khung...</div>
             <div class="cam-hold-bar" id="camHoldBar"><div class="cam-hold-fill" id="camHoldFill"></div></div>
 
             <!-- Mẫu nhỏ (thumbnail) góc trái màn hình sau khi nhận diện -->
@@ -1854,9 +1845,10 @@
               </div>
             </div>
 
-            <div class="cam-controls">
-              <button type="button" class="btn-accent" onclick="manualCapturePreview()">Chụp ngay</button>
-              <button type="button" class="btn-secondary" onclick="stopLiveCamera()">Đóng</button>
+            <div class="cam-controls" style="gap:8px; padding:0 10px; justify-content:center; flex-wrap:nowrap;">
+              <button type="button" class="btn-accent" style="padding:10px 14px; white-space:nowrap;" onclick="manualCapturePreview()">Chụp ngay</button>
+              <button type="button" class="btn-secondary" id="btnCamBatch" style="padding:10px 12px; white-space:nowrap;" onclick="toggleCamBatchMode()">Liên tục</button>
+              <button type="button" class="btn-secondary" style="padding:10px 14px; white-space:nowrap;" onclick="stopLiveCamera()">Đóng</button>
             </div>
           </div>
 
@@ -2011,12 +2003,14 @@
           <div class="card-title">Đối chiếu chéo chứng từ (Hóa đơn ↔ Phiếu chi ↔ Hợp đồng)</div>
           <p class="text-sm text-muted" style="margin-top:0;">Chọn tối thiểu 2 chứng từ để hệ thống tự kiểm tra sai lệch số tiền, ngày, nhà cung cấp, MST (hoặc gửi AI phân tích sâu).</p>
           <div id="crossCheckPicker" class="list-stack" style="max-height:260px; overflow-y:auto;"></div>
-          <div class="flex-gap mt-3">
+          <div class="flex-gap mt-3" style="flex-wrap:wrap;">
             <button class="btn-primary" onclick="runLocalCrossCheck()">Đối chiếu nhanh (cục bộ)</button>
+            <button class="btn-secondary" onclick="runContradictionMatrix()">⚖ Ma trận mâu thuẫn</button>
             <button class="btn-accent" id="btnAiCrossCheck" onclick="runAiCrossCheck()">✨ Đối chiếu bằng AI</button>
           </div>
         </div>
         <div id="crossCheckResult" class="card hidden"></div>
+        <div id="contradictionMatrixCard" class="card hidden"></div>
       </div>
 
       <!-- Sub-tab: Anomaly detection -->
@@ -2052,11 +2046,17 @@
             </select>
           </div>
           <textarea id="anaCsvInput" style="min-height:110px;" class="mono text-xs" placeholder="ma_gd,ngay,doi_tac,so_tien,nguoi_duyet&#10;PC-01,2026-11-10,Cty A,18500000,Tran B&#10;..."></textarea>
-          <div class="flex-gap mt-2">
+          <div class="flex-gap mt-2" style="flex-wrap:wrap; align-items:center;">
             <button class="btn-primary" onclick="runFullPopulationAnalytics()">▶ Chạy phân tích toàn tổng thể</button>
+            <label class="text-xs text-muted" style="display:flex; align-items:center; gap:6px; margin:0;">
+              Ngưỡng duyệt (VND):
+              <input type="number" id="anaSplitThreshold" value="50000000" min="1000000" step="1000000" style="width:130px; min-height:36px; padding:4px 8px;" />
+            </label>
+            <button type="button" class="btn-secondary btn-sm" onclick="runStructuringDetector()">⚡ Quét tách lệnh né ngưỡng</button>
           </div>
         </div>
         <div id="anaSummaryCard" class="card hidden"></div>
+        <div id="anaStructuringCard" class="card hidden"></div>
         <div id="anaBenfordCard" class="card hidden">
           <div class="card-title">
             <span>Phân tích quy luật Benford (chữ số đầu 1–9)</span>
@@ -2127,11 +2127,15 @@
             <div class="card-title" style="margin:0;">Theo dõi SLA khắc phục kiến nghị</div>
             <div class="text-xs text-muted">Tự động phân loại các kiến nghị chưa đóng theo hạn khắc phục</div>
           </div>
-          <button type="button" class="btn-secondary btn-sm" onclick="exportSlaFollowupExcel()">📊 Xuất Agenda nhắc việc (.xlsx)</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-secondary btn-sm" onclick="openRepeatFindingsPanel()">♻ Tái diễn qua kỳ (<span id="repeatCountBadge">0</span>)</button>
+            <button type="button" class="btn-secondary btn-sm" onclick="exportSlaFollowupExcel()">📊 Xuất Agenda nhắc việc (.xlsx)</button>
+          </div>
         </div>
         <div id="slaSummaryGrid" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:8px;"></div>
         <div id="slaUrgentList" class="text-xs" style="margin-top:10px;"></div>
         <div id="rootCauseSummaryBox" class="text-xs" style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border);"></div>
+        <div id="repeatFindingsBox" class="text-xs hidden" style="margin-top:10px; padding-top:8px; border-top:1px solid var(--border);"></div>
       </div>
 
       <div class="toolbar toolbar-4">
@@ -3312,10 +3316,14 @@
           <div class="field" style="grid-column:1/-1;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
               <label style="margin:0;">Nguyên nhân (mô tả chi tiết)</label>
-              <button type="button" class="btn-secondary btn-sm" onclick="runFindingChallenge()">🧠 5 Whys &amp; Phản biện</button>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn-secondary btn-sm" onclick="runFindingChallenge()">🧠 5 Whys &amp; Phản biện</button>
+                <button type="button" class="btn-secondary btn-sm" onclick="runAuditeePushbackSim()">🎭 Giả lập phản biện đơn vị</button>
+              </div>
             </div>
             <textarea id="fnCause" placeholder="Nguyên nhân gốc rễ dẫn tới sai sót..."></textarea>
             <div id="fnAiChallengeBox" class="alert alert-info text-xs mt-2 hidden" style="white-space:pre-wrap;"></div>
+            <div id="fnPushbackBox" class="alert alert-warn text-xs mt-2 hidden" style="white-space:pre-wrap;"></div>
           </div>
           <div class="field" style="grid-column:1/-1;">
             <label>Hậu quả / Rủi ro</label>
@@ -4546,67 +4554,90 @@
       _camBatchMode = !_camBatchMode;
       const btn = document.getElementById('btnCamBatch');
       if (btn) {
-        btn.classList.toggle('active', _camBatchMode);
-        btn.textContent = _camBatchMode ? '📚 Liên tục: BẬT' : '📚 Liên tục';
+        btn.classList.toggle('btn-primary', _camBatchMode);
+        btn.classList.toggle('btn-secondary', !_camBatchMode);
+        btn.textContent = _camBatchMode ? 'Liên tục: BẬT' : 'Liên tục';
       }
-      toast(_camBatchMode ? 'Chế độ quét liên tục nhiều trang đã bật — tự chuyển trang sau 1.6 giây.' : 'Đã tắt chế độ quét liên tục.', 'info');
+      toast(_camBatchMode ? 'Đã bật chụp liên tục — đổi sang trang tiếp theo sẽ tự chụp.' : 'Đã tắt chụp liên tục.', 'info');
+    }
+
+    let _lastCapturedGray = null;
+
+    function computeFrameDiff(a, b) {
+      if (!a || !b || a.length !== b.length) return 999;
+      let diff = 0;
+      for (let i = 0; i < a.length; i++) diff += Math.abs(a[i] - b[i]);
+      return diff / a.length;
     }
 
     function computeFrameDocMetrics(gray, prevGray, w, h) {
-      let sum = 0, sumSq = 0, edges = 0, motion = 0, glareCount = 0;
-      let lapSum = 0, lapSumSq = 0, lapN = 0;
+      let sum = 0, sumSq = 0, edges = 0, motion = 0, glareCount = 0, paperCount = 0;
+      let lapSum = 0, lapSumSq = 0, lapN = 0, textLikeRows = 0;
       const n = w * h;
       for (let i = 0; i < n; i++) {
         const v = gray[i];
         sum += v;
         sumSq += v * v;
-        if (v >= 244) glareCount++;
+        if (v >= 246) glareCount++;
+        if (v >= 145) paperCount++;
         if (prevGray) motion += Math.abs(v - prevGray[i]);
       }
       const mean = sum / n;
       const std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
       const glareRatio = glareCount / n;
+      const paperRatio = paperCount / n;
 
-      // Mật độ cạnh (chữ / viền giấy) + độ nét (phương sai Laplacian)
+      // Mật độ cạnh (chữ / viền giấy) + độ nét (Laplacian) + mật độ dòng chữ ngang
       for (let y = 1; y < h - 1; y++) {
         const row = y * w;
+        let rowTransitions = 0;
+        let rowBright = 0;
         for (let x = 1; x < w - 1; x++) {
           const idx = row + x;
+          const v = gray[idx];
+          if (v >= 145) rowBright++;
           const gx = Math.abs(gray[idx + 1] - gray[idx - 1]);
           const gy = Math.abs(gray[idx + w] - gray[idx - w]);
           if (gx + gy > 46) edges++;
-          const lap = gray[idx - 1] + gray[idx + 1] + gray[idx - w] + gray[idx + w] - 4 * gray[idx];
+          if (gx > 32) rowTransitions++;
+          const lap = gray[idx - 1] + gray[idx + 1] + gray[idx - w] + gray[idx + w] - 4 * v;
           lapSum += lap;
           lapSumSq += lap * lap;
           lapN++;
         }
+        // Dòng giống dòng chữ/bảng trên nền giấy sáng
+        if (rowBright / (w - 2) >= 0.35 && rowTransitions >= 6) textLikeRows++;
       }
       const edgeDensity = edges / ((w - 2) * (h - 2));
+      const textRowRatio = textLikeRows / Math.max(1, h - 2);
       const lapMean = lapN ? lapSum / lapN : 0;
       const sharpness = lapN ? Math.max(0, lapSumSq / lapN - lapMean * lapMean) : 0;
       const avgMotion = prevGray ? (motion / n) : 99;
 
-      // Phân loại chất lượng thông minh
-      const lightOk = mean >= 68 && mean <= 238 && glareRatio <= 0.22;
-      const sharpOk = sharpness >= 120;
-      const steadyOk = avgMotion < 8.5;
-      const hasDocContent = std > 26 && edgeDensity > 0.08;
+      // Chặn mạnh báo giả (mặt bàn tối, đùi, nền rối không phải giấy sáng có chữ)
+      const lightOk = mean >= 95 && mean <= 240 && glareRatio <= 0.28;
+      const sharpOk = sharpness >= 105;
+      const steadyOk = avgMotion < 7.5;
+      const hasPaperSurface = paperRatio >= 0.36;
+      const hasDocContent = hasPaperSurface && std > 22 && edgeDensity > 0.06 && textRowRatio >= 0.14;
       const qualityScore = Math.round(
-        (lightOk ? 35 : (mean >= 50 ? 18 : 8)) +
-        (sharpOk ? 35 : Math.min(28, Math.round((sharpness / 120) * 28))) +
-        (steadyOk ? 30 : Math.max(5, Math.round((1 - Math.min(avgMotion, 25) / 25) * 30)))
+        (hasPaperSurface ? 25 : 0) +
+        (lightOk ? 25 : (mean >= 75 ? 12 : 4)) +
+        (sharpOk ? 25 : Math.min(20, Math.round((sharpness / 105) * 20))) +
+        (steadyOk ? 25 : Math.max(4, Math.round((1 - Math.min(avgMotion, 25) / 25) * 25)))
       );
 
       return {
-        mean, std, edgeDensity, avgMotion, glareRatio, sharpness,
-        lightOk, sharpOk, steadyOk, hasDocContent, qualityScore
+        mean, std, edgeDensity, avgMotion, glareRatio, paperRatio, textRowRatio, sharpness,
+        hasPaperSurface, lightOk, sharpOk, steadyOk, hasDocContent, qualityScore
       };
     }
 
     function getSmartGuidance(m) {
-      if (m.mean < 68) return { text: 'Thiếu sáng — bật 🔦 Đèn hoặc ra chỗ sáng', state: 'warn' };
-      if (m.glareRatio > 0.22) return { text: 'Bị lóa sáng — nghiêng nhẹ tài liệu', state: 'warn' };
-      if (!m.hasDocContent) return { text: 'Đưa tài liệu vào khung xanh...', state: false };
+      if (m.mean < 95) return { text: 'Thiếu sáng — đưa giấy ra chỗ sáng hơn', state: 'warn' };
+      if (m.glareRatio > 0.28) return { text: 'Bị lóa sáng — nghiêng nhẹ tài liệu', state: 'warn' };
+      if (!m.hasPaperSurface) return { text: 'Không thấy nền giấy sáng — đưa chứng từ vào khung', state: false };
+      if (!m.hasDocContent) return { text: 'Đưa rõ chữ/bảng chứng từ vào khung...', state: false };
       if (!m.sharpOk) return { text: 'Ảnh hơi mờ — giữ yên & lùi nhẹ tay', state: 'warn' };
       if (!m.steadyOk) return { text: 'Thấy tài liệu — giữ yên tay để tự chụp', state: false };
       return { text: 'Đủ sáng & nét — giữ yên...', state: 'ok' };
@@ -4615,10 +4646,11 @@
     function startAutoDocDetect() {
       stopAutoDocDetect();
       _prevFrameData = null;
+      _lastCapturedGray = null;
       _stableTicks = 0;
       _captureLocked = false;
       updateCamHoldBar(0);
-      setCamStatus('Đưa tài liệu vào khung xanh...', false);
+      setCamStatus('Đưa giấy/chứng từ vào khung...', false);
 
       const sampleCanvas = document.createElement('canvas');
       const sw = 128, sh = 160;
@@ -4650,18 +4682,24 @@
         const m = computeFrameDocMetrics(gray, _prevFrameData, sw, sh);
         _prevFrameData = gray;
         _lastFrameMetrics = m;
-        updateCamQualityChips(m);
 
-        const readyToCapture = m.hasDocContent && m.lightOk && m.sharpOk && m.steadyOk;
-        if (readyToCapture) {
+        // Ở chế độ liên tục, nếu trang chưa thay đổi thì chưa chụp lặp lại
+        const pageChanged = !_lastCapturedGray || computeFrameDiff(gray, _lastCapturedGray) >= 14;
+        const readyToCapture = m.hasDocContent && m.lightOk && m.sharpOk && m.steadyOk && pageChanged;
+        if (!pageChanged && m.hasDocContent) {
+          _stableTicks = 0;
+          updateCamHoldBar(0);
+          setCamStatus('Đổi sang trang tiếp theo để tự chụp...', false);
+        } else if (readyToCapture) {
           _stableTicks++;
           updateCamHoldBar(_stableTicks / 2);
           if (_stableTicks === 1) {
-            setCamStatus(`Đủ nét (${m.qualityScore}/100) — giữ yên...`, 'ok');
+            setCamStatus(`Đã thấy giấy (${m.qualityScore}/100) — giữ yên...`, 'ok');
           }
           if (_stableTicks >= 2) {
             _captureLocked = true;
             _stableTicks = 0;
+            _lastCapturedGray = new Uint8Array(gray);
             updateCamHoldBar(1);
             captureDocToMiniPreview(true);
           }
@@ -9667,6 +9705,12 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
       if (noRootCause) {
         alerts.push({ level: 'warn', text: `${noRootCause} phát hiện chưa phân loại nguyên nhân gốc rễ (Root Cause Taxonomy).`, tab: 'findings' });
       }
+      const repeats = typeof detectRepeatFindings === 'function' ? detectRepeatFindings(findings, APP.audits || []) : [];
+      const repBadge = document.getElementById('repeatCountBadge');
+      if (repBadge) repBadge.textContent = String(repeats.length);
+      if (repeats.length) {
+        alerts.push({ level: 'danger', text: `${repeats.length} nhóm phát hiện TÁI DIỄN qua nhiều kỳ — cần xem xét báo cáo Ủy ban Kiểm toán.`, tab: 'findings' });
+      }
       const noOwnerOrDue = findings.filter((f) => f.status !== 'Đã đóng' && (!String(f.owner || '').trim() || !String(f.due_date || '').trim())).length;
       if (noOwnerOrDue) {
         alerts.push({ level: 'info', text: `${noOwnerOrDue} phát hiện đang mở thiếu người phụ trách hoặc hạn SLA.`, tab: 'findings' });
@@ -9719,6 +9763,387 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
     }
     function initAutoHideTabBar() {
       hideTabBar();
+    }
+
+
+    /* ==================== v7.3 ENTERPRISE AUDIT MODULES (#2, #4, #5, #7) ==================== */
+
+    // #2: Split-Transaction / Structuring Detector (rolling window)
+    function detectStructuringPatterns(rows, threshold, windowDays) {
+      const thr = Number(threshold) > 0 ? Number(threshold) : 50000000;
+      const win = Number(windowDays) > 0 ? Number(windowDays) : 7;
+      const msPerDay = 86400000;
+      const flagged = [];
+
+      const byKey = {};
+      (rows || []).forEach((r) => {
+        const amt = Number(r.amount) || 0;
+        const dt = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? new Date(r.date + 'T00:00:00').getTime() : NaN;
+        if (!amt || amt <= 0 || amt >= thr || isNaN(dt)) return;
+        const vendorKey = String(r.vendor || '').trim().toLowerCase();
+        const approverKey = String(r.approver || '').trim().toLowerCase();
+        if (vendorKey) {
+          const k = 'V|' + vendorKey;
+          (byKey[k] = byKey[k] || { groupType: 'Đối tác / Khách hàng', label: String(r.vendor || '').trim(), items: [] }).items.push({ ...r, _ts: dt, _amt: amt });
+        }
+        if (approverKey) {
+          const k = 'A|' + approverKey;
+          (byKey[k] = byKey[k] || { groupType: 'Người phê duyệt', label: String(r.approver || '').trim(), items: [] }).items.push({ ...r, _ts: dt, _amt: amt });
+        }
+      });
+
+      Object.values(byKey).forEach((grp) => {
+        const sorted = grp.items.sort((a, b) => a._ts - b._ts);
+        let i = 0;
+        const usedKeys = new Set();
+        for (let j = 0; j < sorted.length; j++) {
+          while (sorted[j]._ts - sorted[i]._ts > win * msPerDay) i++;
+          const slice = sorted.slice(i, j + 1);
+          if (slice.length >= 2) {
+            const sum = slice.reduce((acc, x) => acc + x._amt, 0);
+            if (sum >= thr) {
+              const sig = grp.groupType + '|' + grp.label + '|' + slice.map((x) => x.ref || x.date + ':' + x._amt).join(',');
+              if (!usedKeys.has(sig)) {
+                usedKeys.add(sig);
+                const maxSingle = Math.max(...slice.map((x) => x._amt));
+                const nearThreshold = slice.some((x) => x._amt >= thr * 0.7 && x._amt < thr);
+                flagged.push({
+                  groupType: grp.groupType,
+                  label: grp.label,
+                  count: slice.length,
+                  startDate: slice[0].date,
+                  endDate: slice[slice.length - 1].date,
+                  total: sum,
+                  threshold: thr,
+                  ratio: sum / thr,
+                  maxSingle,
+                  risk: (nearThreshold || sum >= thr * 1.5) ? 'Cao' : 'Trung bình',
+                  refs: slice.map((x) => x.ref || x.date)
+                });
+              }
+            }
+          }
+        }
+      });
+
+      flagged.sort((a, b) => b.total - a.total);
+      return flagged;
+    }
+
+    function runStructuringDetector() {
+      const card = document.getElementById('anaStructuringCard');
+      if (!card) return;
+      const raw = (document.getElementById('anaCsvInput') && document.getElementById('anaCsvInput').value) || '';
+      const rows = (raw.trim() ? parseDelimitedText(raw) : (APP.analyticsRows || []));
+      if (!rows.length) {
+        toast('Chưa có dữ liệu CSV/Excel. Hãy nạp file hoặc dán bảng kê trước.', 'warn');
+        return;
+      }
+      const thr = Number(document.getElementById('anaSplitThreshold') && document.getElementById('anaSplitThreshold').value) || 50000000;
+      const win = Number(document.getElementById('anaWindowDays') && document.getElementById('anaWindowDays').value) || 7;
+      const hits = detectStructuringPatterns(rows, thr, win);
+      card.classList.remove('hidden');
+
+      if (!hits.length) {
+        card.innerHTML = `<div class="card-title"><span>Kết quả quét tách lệnh né ngưỡng</span><span class="badge badge-success">Không phát hiện</span></div>
+          <p class="text-sm text-muted mb-0">Đã kiểm tra ${rows.length} dòng dữ liệu với ngưỡng <strong>${fmtMoney(thr)}</strong> trong cửa sổ <strong>${win} ngày</strong> — không có cụm lệnh nhỏ nào cộng dồn vượt ngưỡng.</p>`;
+        return;
+      }
+
+      const rowsHtml = hits.slice(0, 30).map((h) => `
+        <tr>
+          <td><span class="badge ${h.risk === 'Cao' ? 'badge-danger' : 'badge-warn'}">${esc(h.risk)}</span></td>
+          <td><strong>${esc(h.label)}</strong><br/><span class="text-xs text-muted">${esc(h.groupType)}</span></td>
+          <td class="mono text-xs">${esc(h.startDate)} → ${esc(h.endDate)} (${h.count} lệnh)</td>
+          <td class="mono text-xs"><strong>${fmtMoney(h.total)}</strong><br/><span class="text-muted">${Math.round(h.ratio * 100)}% ngưỡng</span></td>
+          <td class="text-xs">${esc(h.refs.slice(0, 5).join(', '))}${h.refs.length > 5 ? '…' : ''}</td>
+        </tr>`).join('');
+
+      card.innerHTML = `<div class="card-title"><span>⚡ Nghi vấn tách lệnh né ngưỡng (Structuring)</span><span class="badge badge-danger">${hits.length} cụm</span></div>
+        <p class="text-xs text-muted" style="margin-top:0;">Ngưỡng kiểm tra: <strong>${fmtMoney(thr)}</strong> • Cửa sổ: <strong>${win} ngày</strong> • Quy tắc: từ ≥ 2 giao dịch riêng lẻ đều nhỏ hơn ngưỡng nhưng cộng dồn ≥ ngưỡng. Đây là dấu hiệu cần kiểm tra hồ sơ phê duyệt gốc.</p>
+        <div class="table-wrap"><table><thead><tr><th>Mức độ</th><th>Đối tượng</th><th>Khoảng ngày</th><th>Tổng cộng dồn</th><th>Mã GD</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+    }
+
+    // #4: Contradiction Matrix across documents
+    function buildContradictionMatrix(docs) {
+      const contradictions = [];
+      const list = Array.isArray(docs) ? docs : [];
+      if (list.length < 2) return contradictions;
+
+      const byType = (t) => list.filter((d) => String(d.doc_type || '').toLowerCase().includes(t));
+      const invoices = byType('hóa đơn');
+      const payments = list.filter((d) => /phiếu chi|unc|giải ngân|chuyển khoản/i.test(String(d.doc_type || '')));
+      const contracts = byType('hợp đồng');
+
+      // 1. Chronology check: Payment before Invoice or Contract
+      payments.forEach((p) => {
+        invoices.forEach((h) => {
+          if (p.doc_date && h.doc_date && p.doc_date < h.doc_date) {
+            contradictions.push({
+              severity: 'Cao',
+              category: 'Mâu thuẫn thời gian',
+              docs: `${p.doc_number || p.id} ↔ ${h.doc_number || h.id}`,
+              detail: `Chứng từ thanh toán/chi (${p.doc_date}) lập TRƯỚC ngày hóa đơn (${h.doc_date}).`
+            });
+          }
+        });
+        contracts.forEach((c) => {
+          if (p.doc_date && c.doc_date && p.doc_date < c.doc_date) {
+            contradictions.push({
+              severity: 'Cao',
+              category: 'Mâu thuẫn thời gian',
+              docs: `${p.doc_number || p.id} ↔ ${c.doc_number || c.id}`,
+              detail: `Thanh toán/giải ngân (${p.doc_date}) diễn ra TRƯỚC ngày ký hợp đồng (${c.doc_date}).`
+            });
+          }
+        });
+      });
+
+      // 2. Amount mismatch (> 1,000 VND tolerance)
+      const amounts = list.filter((d) => Number(d.total) > 0);
+      if (amounts.length >= 2) {
+        const minD = amounts.reduce((a, b) => Number(a.total) < Number(b.total) ? a : b);
+        const maxD = amounts.reduce((a, b) => Number(a.total) > Number(b.total) ? a : b);
+        const diff = Number(maxD.total) - Number(minD.total);
+        if (diff > 1000) {
+          const pct = ((diff / Number(maxD.total)) * 100).toFixed(1);
+          contradictions.push({
+            severity: diff >= 5000000 ? 'Cao' : 'Trung bình',
+            category: 'Lệch số tiền',
+            docs: `${minD.doc_number || minD.id} ↔ ${maxD.doc_number || maxD.id}`,
+            detail: `Chênh lệch ${fmtMoney(diff)} (${pct}%): ${fmtMoney(minD.total)} vs ${fmtMoney(maxD.total)}.`
+          });
+        }
+      }
+
+      // 3. MST / Tax Code conflict
+      const msts = new Map();
+      list.forEach((d) => {
+        const mst = String(d.tax_code || '').trim();
+        if (mst) msts.set(mst, (msts.get(mst) || []).concat(d.doc_number || d.doc_type || d.id));
+      });
+      if (msts.size > 1) {
+        const summary = Array.from(msts.entries()).map(([k, v]) => `${k} (${v.join(', ')})`).join(' | ');
+        contradictions.push({
+          severity: 'Cao',
+          category: 'Lệch MST',
+          docs: 'Nhiều chứng từ',
+          detail: `Tồn tại ${msts.size} mã số thuế khác nhau: ${summary}.`
+        });
+      }
+
+      // 4. Duplicate invoice number with different date or total
+      const seenInv = {};
+      invoices.forEach((h) => {
+        const num = String(h.doc_number || '').trim().toLowerCase();
+        if (!num) return;
+        if (seenInv[num]) {
+          const prev = seenInv[num];
+          if (prev.doc_date !== h.doc_date || Number(prev.total) !== Number(h.total)) {
+            contradictions.push({
+              severity: 'Cao',
+              category: 'Trùng số hóa đơn',
+              docs: `${prev.doc_number} ↔ ${h.doc_number}`,
+              detail: `Cùng số hóa đơn nhưng khác ngày/số tiền (${prev.doc_date || '?'} / ${fmtMoney(prev.total)} vs ${h.doc_date || '?'} / ${fmtMoney(h.total)}).`
+            });
+          }
+        } else {
+          seenInv[num] = h;
+        }
+      });
+
+      return contradictions;
+    }
+
+    function runContradictionMatrix() {
+      const card = document.getElementById('contradictionMatrixCard');
+      if (!card) return;
+      const docs = getSelectedCrossCheckDocs();
+      if (docs.length < 2) return toast('Chọn tối thiểu 2 chứng từ để lập ma trận mâu thuẫn.', 'warn');
+      const items = buildContradictionMatrix(docs);
+      card.classList.remove('hidden');
+
+      if (!items.length) {
+        card.innerHTML = `<div class="card-title"><span>⚖ Ma trận mâu thuẫn bằng chứng</span><span class="badge badge-success">Nhất quán</span></div>
+          <p class="text-sm text-muted mb-0">Không phát hiện mâu thuẫn ngày tháng, số tiền, MST hay số hóa đơn giữa <strong>${docs.length}</strong> chứng từ đã chọn.</p>`;
+        return;
+      }
+
+      const body = items.map((c) => `
+        <tr>
+          <td><span class="badge ${c.severity === 'Cao' ? 'badge-danger' : 'badge-warn'}">${esc(c.severity)}</span></td>
+          <td><strong>${esc(c.category)}</strong></td>
+          <td class="mono text-xs">${esc(c.docs)}</td>
+          <td class="text-xs">${esc(c.detail)}</td>
+        </tr>`).join('');
+
+      card.innerHTML = `<div class="card-title"><span>⚖ Ma trận mâu thuẫn bằng chứng</span><span class="badge badge-danger">${items.length} mâu thuẫn</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Mức độ</th><th>Loại mâu thuẫn</th><th>Cặp chứng từ</th><th>Chi tiết</th></tr></thead><tbody>${body}</tbody></table></div>`;
+    }
+
+    // #5: Repeat Finding Escalation across multiple audits / periods
+    function _normalizeTokensVi(text) {
+      return String(text || '')
+        .toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .split(/\s+/)
+        .filter((w) => w.length >= 3 && !['cua','cho','cac','nhung','trong','khong','duoc','theo','tai','voi','nay','den','tren','duoi','van','bang','mot','hai'].includes(w));
+    }
+
+    function detectRepeatFindings(findings, audits) {
+      const list = Array.isArray(findings) ? findings : [];
+      const auditMap = {};
+      (audits || []).forEach((a) => { auditMap[a.id] = a.code || a.name || a.id; });
+      const clusters = [];
+      const visited = new Set();
+
+      for (let i = 0; i < list.length; i++) {
+        if (visited.has(i)) continue;
+        const a = list[i];
+        const aTokens = new Set(_normalizeTokensVi(a.title));
+        const group = [a];
+        const auditIds = new Set([a.audit_id || 'NO_AUDIT']);
+
+        for (let j = i + 1; j < list.length; j++) {
+          if (visited.has(j)) continue;
+          const b = list[j];
+          // Chỉ coi là tái diễn nếu khác cuộc kiểm toán
+          if ((a.audit_id || 'NO_AUDIT') === (b.audit_id || 'NO_AUDIT')) continue;
+          const bTokens = new Set(_normalizeTokensVi(b.title));
+          let common = 0;
+          aTokens.forEach((t) => { if (bTokens.has(t)) common++; });
+          const union = new Set([...aTokens, ...bTokens]).size || 1;
+          const jaccard = common / union;
+          const sameRc = a.root_cause_cat && b.root_cause_cat && a.root_cause_cat === b.root_cause_cat;
+          const sameOwner = a.owner && b.owner && String(a.owner).trim().toLowerCase() === String(b.owner).trim().toLowerCase();
+
+          if ((sameRc && (sameOwner || common >= 2)) || jaccard >= 0.5) {
+            group.push(b);
+            auditIds.add(b.audit_id || 'NO_AUDIT');
+            visited.add(j);
+          }
+        }
+
+        if (auditIds.size >= 2) {
+          visited.add(i);
+          clusters.push({
+            keyTitle: a.title || '(Không tiêu đề)',
+            rootCause: a.root_cause_cat || 'Chưa phân loại',
+            owner: a.owner || 'Chưa gán đơn vị',
+            auditCount: auditIds.size,
+            findingCount: group.length,
+            escalation: auditIds.size >= 3 ? 'Báo cáo khẩn Ủy ban KT' : 'Đề xuất nâng mức rủi ro',
+            audits: Array.from(auditIds).map((id) => auditMap[id] || id),
+            findings: group.map((g) => g.title || g.id)
+          });
+        }
+      }
+      clusters.sort((x, y) => y.auditCount - x.auditCount);
+      return clusters;
+    }
+
+    function openRepeatFindingsPanel() {
+      const box = document.getElementById('repeatFindingsBox');
+      if (!box) return;
+      const isHidden = box.classList.contains('hidden');
+      if (!isHidden) {
+        box.classList.add('hidden');
+        return;
+      }
+      const clusters = detectRepeatFindings(APP.findings || [], APP.audits || []);
+      const badge = document.getElementById('repeatCountBadge');
+      if (badge) badge.textContent = String(clusters.length);
+      box.classList.remove('hidden');
+
+      if (!clusters.length) {
+        box.innerHTML = '<span style="color:var(--success); font-weight:600;">✓ Chưa ghi nhận phát hiện nào tái diễn qua từ 2 cuộc kiểm toán trở lên.</span>';
+        return;
+      }
+      box.innerHTML = `<div style="font-weight:700; margin-bottom:6px; color:#dc2626;">♻ Phát hiện tái diễn qua nhiều kỳ (${clusters.length} nhóm):</div>` +
+        clusters.map((c) => `
+          <div style="padding:7px 9px; margin-bottom:6px; border-radius:8px; border-left:3px solid #dc2626; background:var(--surface-2);">
+            <div style="font-weight:700;">${esc(c.keyTitle)} <span class="badge badge-danger">${c.auditCount} kỳ</span></div>
+            <div class="text-xs text-muted" style="margin-top:2px;">Nguyên nhân: <strong>${esc(c.rootCause)}</strong> • Đơn vị: ${esc(c.owner)} • Cuộc KT: ${esc(c.audits.join(', '))}</div>
+            <div class="text-xs" style="margin-top:2px; color:#dc2626; font-weight:600;">→ ${esc(c.escalation)}</div>
+          </div>`).join('');
+    }
+
+    // #7: Auditee Pushback Simulator (AI + deterministic offline fallback)
+    function buildOfflinePushback(draft) {
+      const rcMap = {
+        'RC-01': 'Con người / Năng lực',
+        'RC-02': 'Quy trình chưa rõ ràng',
+        'RC-03': 'Hệ thống / Kiểm soát tự động',
+        'RC-04': 'Văn hóa / Giám sát',
+        'RC-05': 'Bên thứ ba / Đại lý',
+        'RC-06': 'Quy định bên ngoài thay đổi'
+      };
+      const items = [];
+      items.push(`1) Phản bác về cỡ mẫu: "Đây chỉ là sai sót cá biệt, không đại diện toàn chi nhánh."\n   • Câu hỏi vặn lại: Đề nghị đơn vị cung cấp toàn bộ dữ liệu kỳ kiểm toán để mở rộng mẫu xác minh.\n   • Bằng chứng cần chuẩn bị: Bảng chọn mẫu ${draft.doc_refs && draft.doc_refs.length ? '(' + draft.doc_refs.join(', ') + ')' : '(chưa gắn doc_refs — CẦN bổ sung ngay)'}.`);
+      if (!draft.criteria) {
+        items.push('2) Phản bác về căn cứ: "Không có văn bản nội bộ nào cấm rõ ràng hành vi này."\n   • Hành động bắt buộc: Bổ sung trích dẫn điều/khoản cụ thể vào ô Tiêu chí trước buổi Exit Meeting.');
+      } else {
+        items.push(`2) Phản bác về diễn giải quy định: "Chúng tôi hiểu quy định (${draft.criteria.slice(0, 60)}) theo cách khác."\n   • Câu hỏi vặn lại: Ai có thẩm quyền ban hành/giải thích quy định này và đơn vị đã từng xin ý kiến Pháp chế/Tuân thủ chưa?`);
+      }
+      items.push(`3) Phản bác về nguyên nhân (${rcMap[draft.root_cause_cat] || 'chưa phân loại mã RC'}): "Lỗi do áp lực chỉ tiêu / hệ thống chậm, không phải do cố ý."\n   • Câu hỏi vặn lại: Đã có báo cáo sự cố hay ticket IT nào được mở trước ngày kiểm toán chưa?`);
+      items.push(`4) Phản bác về mức độ rủi ro (${draft.risk || 'chưa gán'}): "Chưa xảy ra tổn thất thực tế bằng tiền."\n   • Câu hỏi vặn lại: Phân biệt rõ tổn thất đã xảy ra và tổn thất tiềm tàng (exposure) khi lỗ hổng kiểm soát còn mở.`);
+      items.push(`5) Phản bác về hạn khắc phục (${draft.due_date || 'chưa gán'}): "Không đủ nguồn lực để sửa đúng hạn."\n   • Đề xuất chốt: Tách biện pháp khắc phục tạm thời (chặn rủi ro ngay) và giải pháp hệ thống dài hạn có mốc cụ thể.`);
+      return items.join('\n\n');
+    }
+
+    async function runAuditeePushbackSim() {
+      const box = document.getElementById('fnPushbackBox');
+      if (!box) return;
+      const docRefsSel = document.getElementById('fnDocRefs');
+      const selectedRefs = docRefsSel ? Array.from(docRefsSel.selectedOptions).map((o) => o.value).filter(Boolean) : [];
+      const draft = {
+        title: (document.getElementById('fnTitle') && document.getElementById('fnTitle').value || '').trim(),
+        risk: (document.getElementById('fnRisk') && document.getElementById('fnRisk').value) || '',
+        condition: (document.getElementById('fnCondition') && document.getElementById('fnCondition').value || '').trim(),
+        criteria: (document.getElementById('fnCriteria') && document.getElementById('fnCriteria').value || '').trim(),
+        root_cause_cat: (document.getElementById('fnRootCauseCat') && document.getElementById('fnRootCauseCat').value) || '',
+        cause: (document.getElementById('fnCause') && document.getElementById('fnCause').value || '').trim(),
+        effect: (document.getElementById('fnEffect') && document.getElementById('fnEffect').value || '').trim(),
+        recommendation: (document.getElementById('fnRecommendation') && document.getElementById('fnRecommendation').value || '').trim(),
+        owner: (document.getElementById('fnOwner') && document.getElementById('fnOwner').value || '').trim(),
+        due_date: (document.getElementById('fnDue') && document.getElementById('fnDue').value) || '',
+        doc_refs: selectedRefs
+      };
+
+      const offlineText = buildOfflinePushback(draft);
+      box.classList.remove('hidden', 'alert-info', 'alert-danger');
+      box.classList.add('alert-warn');
+      box.textContent = '🎭 GIẢ LẬP PHẢN BIỆN ĐƠN VỊ (Khung ngoại tuyến — chuẩn bị Exit Meeting):\n\n' + offlineText +
+        (hasAnyAiKey() ? '\n\n⏳ Đang nhờ AI nhập vai Giám đốc chi nhánh / Trưởng phòng nghiệp vụ để phản biện sâu theo hồ sơ...' : '');
+
+      if (!hasAnyAiKey()) {
+        toast('Đã sinh kịch bản phản biện ngoại tuyến. Thêm API key để bật AI nhập vai.', 'info');
+        return;
+      }
+
+      const combined = [draft.title, draft.condition, draft.criteria, draft.cause, draft.effect, draft.recommendation].join('\n');
+      const inj = detectPromptInjection(combined);
+      if (inj.detected) {
+        box.textContent = '⚠️ Đã tạm chặn gửi AI do phát hiện mẫu lệnh đáng ngờ (' + inj.hits.join(', ') + ').\n\n' + offlineText;
+        return;
+      }
+
+      try {
+        const maskedPayload = maskSensitiveText(JSON.stringify(draft, null, 2));
+        const system = `Bạn là Giám đốc Chi nhánh / Trưởng phòng Nghiệp vụ khó tính nhưng thực tế trong buổi Exit Meeting kiểm toán nội bộ tài chính tiêu dùng tại Việt Nam.
+Dựa CHỈ trên hồ sơ phát hiện dưới đây (không bịa số liệu hay chứng từ mới), hãy viết bằng tiếng Việt ngắn gọn:
+- Đúng 5 lý do phản bác thực tế và khó trả lời nhất mà đơn vị sẽ đưa ra.
+- Với mỗi lý do, kèm: (a) Câu hỏi vặn lại sắc bén của Kiểm toán viên, (b) Bằng chứng cụ thể KTV phải cầm sẵn trước khi họp.
+Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị họp, không thay thế phán đoán chuyên môn.`;
+        const aiText = await callAI({ system, userText: maskedPayload, imagesBase64: [] });
+        box.classList.remove('alert-warn');
+        box.classList.add('alert-info');
+        box.textContent = '🎭 GIẢ LẬP PHẢN BIỆN ĐƠN VỊ (AI trực tuyến):\n\n' + unmaskSensitiveText(aiText);
+      } catch (err) {
+        box.textContent = '⚠️ Không gọi được AI (' + (err.message || err) + ') — giữ nguyên kịch bản ngoại tuyến:\n\n' + offlineText;
+      }
     }
 
     (async function init() {
