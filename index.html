@@ -2057,10 +2057,8 @@
           <div class="card-title">Phân tích dữ liệu toàn tổng thể (CSV / Excel)</div>
           <p class="text-sm text-muted" style="margin-top:0;">Tải file <code>.csv</code> (từ Excel → Lưu dưới dạng CSV UTF-8) hoặc dán bảng dữ liệu để quét trùng lặp, chia nhỏ nhiều ngày (3/7/30 ngày), số tiền tròn, cuối tuần và <strong>quy luật Benford</strong>. Xử lý hoàn toàn trên thiết bị, không gửi dữ liệu thô ra ngoài.</p>
           <div class="flex-gap mb-0" style="margin-bottom:10px;">
-            <label class="btn-secondary btn-sm" style="cursor:pointer;">
-              <input type="file" accept=".xlsx,.xls,.csv,.tsv,.txt,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" class="hidden" onchange="handleAnalyticsFile(this.files[0]); this.value='';" />
-              ↑ Tải Excel / CSV
-            </label>
+            <label for="analyticsExcelInput" class="btn-secondary btn-sm" style="cursor:pointer;display:inline-flex;align-items:center;">↑ Tải Excel / CSV</label>
+            <input type="file" id="analyticsExcelInput" class="ios-file-input" onchange="handleAnalyticsFile(this.files && this.files[0]); this.value='';" />
             <button class="btn-secondary btn-sm" onclick="loadSampleAnalyticsCsv()">Nạp bảng kê giả lập (mẫu test)</button>
             <select id="anaWindowDays" style="width:auto; min-height:36px; padding:4px 8px;">
               <option value="1">Cửa sổ chia nhỏ: 1 ngày</option>
@@ -2315,11 +2313,11 @@
           <button class="btn-primary" onclick="exportBackupJson()">↓ Xuất JSON sao lưu</button>
           <button class="btn-accent" onclick="exportAuditExcelWorkbook()">📊 Xuất Excel (.xlsx) đa sheet</button>
           <label class="btn-secondary" style="cursor:pointer;">
-            <input type="file" accept="application/json,.json" class="hidden" onchange="importBackupJson(this.files[0]); this.value='';" />
+            <input type="file" class="ios-file-input" onchange="importBackupJson(this.files[0]); this.value='';" />
             ↑ Nhập JSON
           </label>
           <label class="btn-secondary" style="cursor:pointer;">
-            <input type="file" accept="application/json,.json" class="hidden" onchange="verifyBackupFileChecksum(this.files[0]); this.value='';" />
+            <input type="file" class="ios-file-input" onchange="verifyBackupFileChecksum(this.files[0]); this.value='';" />
             ✓ Kiểm tra Checksum
           </label>
           <button class="btn-secondary" onclick="confirmSeedReset()">↺ Khôi phục dữ liệu mẫu</button>
@@ -8674,16 +8672,28 @@ CHỈ trả về JSON đúng schema:
     // Upgrade Excel (.xlsx/.xls) support in handleAnalyticsFile using SheetJS
     handleAnalyticsFile = function(file) {
       if (!file) return;
-      const isExcel = /\.(xlsx|xls)$/i.test(file.name);
-      if (isExcel && typeof XLSX !== 'undefined') {
+      const name = String(file.name || '').trim();
+      const isExcel = /\.(xlsx|xls|xlsm)$/i.test(name);
+      const isText = /\.(csv|tsv|txt)$/i.test(name);
+      if (isExcel) {
+        if (typeof XLSX === 'undefined') {
+          toast('Chưa tải được thư viện đọc Excel (SheetJS). Hãy kết nối mạng lần đầu hoặc đổi file sang .CSV.', 'error');
+          return;
+        }
         const reader = new FileReader();
+        reader.onerror = () => toast('Không thể đọc file Excel trên thiết bị.', 'error');
         reader.onload = (e) => {
           try {
             const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+            if (!wb.SheetNames || !wb.SheetNames.length) {
+              toast('File Excel không có sheet dữ liệu.', 'warn');
+              return;
+            }
             const sheetName = wb.SheetNames[0];
             const csv = XLSX.utils.sheet_to_csv(wb.Sheets[sheetName]);
-            document.getElementById('anaCsvInput').value = csv;
-            toast(`Đã đọc Excel "${file.name}" (sheet: ${sheetName}${wb.SheetNames.length>1?` / tổng ${wb.SheetNames.length} sheet`:''}).`, 'success');
+            const box = document.getElementById('anaCsvInput');
+            if (box) box.value = csv;
+            toast(`Đã đọc Excel "${name}" (sheet: ${sheetName}${wb.SheetNames.length>1?` / tổng ${wb.SheetNames.length} sheet`:''}). Bấm Chạy phân tích.`, 'success');
           } catch (err) {
             toast('Lỗi đọc file Excel: ' + err.message, 'error');
           }
@@ -8691,10 +8701,16 @@ CHỈ trả về JSON đúng schema:
         reader.readAsArrayBuffer(file);
         return;
       }
+      if (!isText && file.type && !/^text\//.test(file.type)) {
+        toast('Chỉ hỗ trợ file Excel (.xlsx, .xls, .xlsm) hoặc văn bản (.csv, .tsv, .txt).', 'warn');
+        return;
+      }
       const r = new FileReader();
+      r.onerror = () => toast('Không thể đọc file văn bản trên thiết bị.', 'error');
       r.onload = (e) => {
-        document.getElementById('anaCsvInput').value = e.target.result;
-        toast(`Đã nạp file ${file.name}. Bấm Chạy phân tích để xem kết quả.`, 'info');
+        const box = document.getElementById('anaCsvInput');
+        if (box) box.value = e.target.result;
+        toast(`Đã nạp file ${name}. Bấm Chạy phân tích để xem kết quả.`, 'info');
       };
       r.readAsText(file, 'utf-8');
     };
