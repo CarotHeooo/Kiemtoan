@@ -11525,7 +11525,10 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const rcmMap = new Map((APP.rcm || []).filter((c) => c && c.id).map((c) => [c.id, c]));
       const docMap = new Map((APP.documents || []).filter((d) => d && d.id).map((d) => [d.id, d]));
 
-      const rawRiskIds = Array.isArray(chain && chain.riskIds) ? Array.from(new Set(chain.riskIds.filter(Boolean))) : [];
+      const rawDirectRiskIds = Array.isArray(proc.direct_risk_ids) ? Array.from(new Set(proc.direct_risk_ids.filter(Boolean))) : [];
+      const rawRiskIds = rawDirectRiskIds.length
+        ? rawDirectRiskIds
+        : (Array.isArray(chain && chain.riskIds) ? Array.from(new Set(chain.riskIds.filter(Boolean))) : []);
       const validRisks = rawRiskIds
         .map((id) => riskMap.get(id))
         .filter((r) => r && (!r.audit_id || !proc.audit_id || r.audit_id === proc.audit_id) && !r.disabled && r.status !== 'Vô hiệu hóa' && r.status !== 'Đã đóng');
@@ -11535,7 +11538,6 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
 
       const rawCtrlIds = Array.isArray(proc.control_ids) ? Array.from(new Set(proc.control_ids.filter(Boolean))) : [];
       const validRiskIdSet = new Set(validRisks.map((r) => r.id));
-      const rawDirectRiskIds = Array.isArray(proc.direct_risk_ids) ? Array.from(new Set(proc.direct_risk_ids.filter(Boolean))) : [];
       const directRiskIdSet = new Set(rawDirectRiskIds.filter((id) => validRiskIdSet.has(id)));
       const ctrlRiskCheckSet = rawDirectRiskIds.length ? directRiskIdSet : validRiskIdSet;
       const validControls = rawCtrlIds
