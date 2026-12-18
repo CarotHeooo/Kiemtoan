@@ -1835,11 +1835,13 @@
               <button type="button" class="btn-secondary" id="btnScanGallery" onclick="openScanPicker('gallery', this)">🖼 Chọn thư viện</button>
               <button type="button" class="btn-secondary" onclick="toggleLiveCamera()" id="btnLiveCam">🎥 Camera trực tiếp</button>
               <button type="button" class="btn-secondary" id="btnScanPdf" onclick="openScanPicker('pdf', this)">📄 Nhập file PDF</button>
+              <button type="button" class="btn-secondary" id="btnScanExcel" onclick="openScanPicker('excel', this)">📊 Nhập Excel (.xlsx)</button>
             </div>
             <!-- File input đặt ngoài button (không dùng display:none để tránh lỗi khóa picker trên iOS Safari) -->
             <input type="file" id="cameraInput" accept="image/*" capture="environment" multiple class="ios-file-input" onchange="onScanInputChange('camera', this)" />
             <input type="file" id="galleryInput" accept="image/*" multiple class="ios-file-input" onchange="onScanInputChange('gallery', this)" />
             <input type="file" id="pdfInput" accept="application/pdf,.pdf" class="ios-file-input" onchange="onScanInputChange('pdf', this)" />
+            <input type="file" id="excelScanInput" class="ios-file-input" onchange="onScanInputChange('excel', this)" />
           </div>
 
           <div id="camPermWarn" class="alert alert-warn mt-2 hidden">
@@ -2057,8 +2059,7 @@
           <div class="card-title">Phân tích dữ liệu toàn tổng thể (CSV / Excel)</div>
           <p class="text-sm text-muted" style="margin-top:0;">Tải file <code>.csv</code> (từ Excel → Lưu dưới dạng CSV UTF-8) hoặc dán bảng dữ liệu để quét trùng lặp, chia nhỏ nhiều ngày (3/7/30 ngày), số tiền tròn, cuối tuần và <strong>quy luật Benford</strong>. Xử lý hoàn toàn trên thiết bị, không gửi dữ liệu thô ra ngoài.</p>
           <div class="flex-gap mb-0" style="margin-bottom:10px;">
-            <label for="analyticsExcelInput" class="btn-secondary btn-sm" style="cursor:pointer;display:inline-flex;align-items:center;">↑ Tải Excel / CSV</label>
-            <input type="file" id="analyticsExcelInput" class="ios-file-input" onchange="handleAnalyticsFile(this.files && this.files[0]); this.value='';" />
+            <button type="button" class="btn-secondary btn-sm" onclick="openScanPicker('excel', this)">↑ Tải Excel / CSV</button>
             <button class="btn-secondary btn-sm" onclick="loadSampleAnalyticsCsv()">Nạp bảng kê giả lập (mẫu test)</button>
             <select id="anaWindowDays" style="width:auto; min-height:36px; padding:4px 8px;">
               <option value="1">Cửa sổ chia nhỏ: 1 ngày</option>
@@ -4453,12 +4454,24 @@
     function deleteCurrentAudit() {
       const id = document.getElementById('aId').value;
       if (!id) return;
-      openConfirm('Xóa cuộc kiểm toán', 'Bạn chắc chắn muốn xóa cuộc kiểm toán này?', async () => {
+      const childStores = ['findings', 'documents', 'procedures', 'rcm', 'samples', 'reviews'];
+      const childCounts = childStores.map((st) => ({
+        st,
+        items: (APP[st] || []).filter((x) => x && x.audit_id === id)
+      }));
+      const totalChild = childCounts.reduce((s, g) => s + g.items.length, 0);
+      const msg = totalChild
+        ? `Cuộc kiểm toán này có ${totalChild} bản ghi liên kết (phát hiện/chứng từ/thủ tục/RCM/mẫu). Xóa sẽ xóa sạch cả các bản ghi con để tránh dữ liệu mồ côi. Bạn chắc chắn?`
+        : 'Bạn chắc chắn muốn xóa cuộc kiểm toán này?';
+      openConfirm('Xóa cuộc kiểm toán', msg, async () => {
+        for (const g of childCounts) {
+          for (const rec of g.items) await dbDelete(g.st, rec.id);
+        }
         await dbDelete('audits', id);
-        await addLog('Xóa cuộc kiểm toán', id);
+        await addLog('Xóa cuộc kiểm toán (cascade)', `${id} + ${totalChild} bản ghi con`);
         closeModal('auditModal');
         renderAll();
-        toast('Đã xóa cuộc kiểm toán', 'success');
+        toast(`Đã xóa cuộc kiểm toán${totalChild ? ` và ${totalChild} bản ghi liên kết` : ''}`, 'success');
       });
     }
 
@@ -5200,7 +5213,7 @@
     function openScanPicker(kind, btnEl) {
       if (btnEl && btnEl.blur) btnEl.blur();
       if (_pickerBusy) return;
-      const inputMap = { camera: 'cameraInput', gallery: 'galleryInput', pdf: 'pdfInput' };
+      const inputMap = { camera: 'cameraInput', gallery: 'galleryInput', pdf: 'pdfInput', excel: 'excelScanInput' };
       const input = document.getElementById(inputMap[kind]);
       if (!input) return;
 
@@ -5228,9 +5241,21 @@
     function onScanInputChange(kind, inputEl) {
       unlockScanPicker();
       if (!inputEl || !inputEl.files || !inputEl.files.length) return;
+      if (kind === 'excel') {
+        const f = inputEl.files[0];
+        inputEl.value = '';
+        if (typeof switchScanTab === 'function') switchScanTab('analytics');
+        handleAnalyticsFile(f);
+        return;
+      }
       if (kind === 'pdf') {
         const f = inputEl.files[0];
         inputEl.value = '';
+        if (f && /\.(xlsx|xls|xlsm|csv|tsv)$/i.test(f.name || '')) {
+          if (typeof switchScanTab === 'function') switchScanTab('analytics');
+          handleAnalyticsFile(f);
+          return;
+        }
         handlePdfImport(f);
       } else {
         const files = Array.from(inputEl.files);
@@ -7506,10 +7531,18 @@ CHỈ trả về JSON đúng schema:
     async function deleteCurrentRisk() {
       const id = document.getElementById('rkId').value;
       if (!id) return;
-      await dbDelete('risk_universe', id);
-      closeModal('riskModal');
-      renderHeatmap(); renderRiskUniverse();
-      toast('Đã xóa đối tượng', 'success');
+      const linkedProcs = (APP.procedures || []).filter((p) => Array.isArray(p.direct_risk_ids) && p.direct_risk_ids.includes(id));
+      openConfirm('Xóa rủi ro', linkedProcs.length ? `Có ${linkedProcs.length} thủ tục đang liên kết rủi ro này. Xóa sẽ gỡ liên kết khỏi các thủ tục đó. Tiếp tục?` : 'Bạn chắc chắn muốn xóa rủi ro này?', async () => {
+        for (const p of linkedProcs) {
+          p.direct_risk_ids = p.direct_risk_ids.filter((rid) => rid !== id);
+          p.updated_at = new Date().toISOString();
+          await dbPut('procedures', p);
+        }
+        await dbDelete('risk_universe', id);
+        closeModal('riskModal');
+        renderHeatmap(); renderRiskUniverse();
+        toast('Đã xóa đối tượng rủi ro', 'success');
+      });
     }
 
     function renderAnnualPlanBoard() {
@@ -8494,8 +8527,16 @@ CHỈ trả về JSON đúng schema:
     async function deleteCurrentRcm() {
       const id = document.getElementById('rcmId').value;
       if (!id) return;
-      await dbDelete('rcm', id);
-      closeModal('rcmModal'); renderRcmView(); toast('Đã xóa dòng RCM', 'success');
+      const linkedProcs = (APP.procedures || []).filter((p) => Array.isArray(p.control_ids) && p.control_ids.includes(id));
+      openConfirm('Xóa dòng RCM', linkedProcs.length ? `Có ${linkedProcs.length} thủ tục đang liên kết kiểm soát này. Xóa sẽ gỡ liên kết khỏi các thủ tục đó. Tiếp tục?` : 'Bạn chắc chắn muốn xóa dòng RCM này?', async () => {
+        for (const p of linkedProcs) {
+          p.control_ids = p.control_ids.filter((cid) => cid !== id);
+          p.updated_at = new Date().toISOString();
+          await dbPut('procedures', p);
+        }
+        await dbDelete('rcm', id);
+        closeModal('rcmModal'); renderRcmView(); toast('Đã xóa dòng RCM', 'success');
+      });
     }
 
     /* ---- 3. Evidence SHA-256 Hash + EV-xxx Ref Code ---- */
@@ -8670,49 +8711,62 @@ CHỈ trả về JSON đúng schema:
     };
 
     // Upgrade Excel (.xlsx/.xls) support in handleAnalyticsFile using SheetJS
-    handleAnalyticsFile = function(file) {
+    handleAnalyticsFile = async function(file) {
       if (!file) return;
       const name = String(file.name || '').trim();
-      const isExcel = /\.(xlsx|xls|xlsm)$/i.test(name);
-      const isText = /\.(csv|tsv|txt)$/i.test(name);
+      const isExcel = /\.(xlsx|xls|xlsm)$/i.test(name) || /spreadsheetml|ms-excel/i.test(String(file.type || ''));
+      const isText = /\.(csv|tsv|txt)$/i.test(name) || /^text\//.test(String(file.type || ''));
       if (isExcel) {
         if (typeof XLSX === 'undefined') {
           toast('Chưa tải được thư viện đọc Excel (SheetJS). Hãy kết nối mạng lần đầu hoặc đổi file sang .CSV.', 'error');
           return;
         }
-        const reader = new FileReader();
-        reader.onerror = () => toast('Không thể đọc file Excel trên thiết bị.', 'error');
-        reader.onload = (e) => {
-          try {
-            const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
-            if (!wb.SheetNames || !wb.SheetNames.length) {
-              toast('File Excel không có sheet dữ liệu.', 'warn');
-              return;
-            }
-            const sheetName = wb.SheetNames[0];
-            const csv = XLSX.utils.sheet_to_csv(wb.Sheets[sheetName]);
-            const box = document.getElementById('anaCsvInput');
-            if (box) box.value = csv;
-            toast(`Đã đọc Excel "${name}" (sheet: ${sheetName}${wb.SheetNames.length>1?` / tổng ${wb.SheetNames.length} sheet`:''}). Bấm Chạy phân tích.`, 'success');
-          } catch (err) {
-            toast('Lỗi đọc file Excel: ' + err.message, 'error');
+        try {
+          const buf = (typeof file.arrayBuffer === 'function')
+            ? await file.arrayBuffer()
+            : await new Promise((resolve, reject) => {
+                const rd = new FileReader();
+                rd.onerror = () => reject(new Error('Không thể đọc file Excel trên thiết bị.'));
+                rd.onload = (e) => resolve(e.target.result);
+                rd.readAsArrayBuffer(file);
+              });
+          const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
+          if (!wb.SheetNames || !wb.SheetNames.length) {
+            toast('File Excel không có sheet dữ liệu.', 'warn');
+            return;
           }
-        };
-        reader.readAsArrayBuffer(file);
+          const sheetName = wb.SheetNames[0];
+          const csv = XLSX.utils.sheet_to_csv(wb.Sheets[sheetName]);
+          const box = document.getElementById('anaCsvInput');
+          if (box) {
+            box.value = csv;
+            if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          toast(`Đã đọc Excel "${name}" (sheet: ${sheetName}${wb.SheetNames.length>1?` / tổng ${wb.SheetNames.length} sheet`:''}). Bấm Chạy phân tích.`, 'success');
+        } catch (err) {
+          toast('Lỗi đọc file Excel: ' + (err && err.message ? err.message : err), 'error');
+        }
         return;
       }
-      if (!isText && file.type && !/^text\//.test(file.type)) {
+      if (!isText) {
         toast('Chỉ hỗ trợ file Excel (.xlsx, .xls, .xlsm) hoặc văn bản (.csv, .tsv, .txt).', 'warn');
         return;
       }
-      const r = new FileReader();
-      r.onerror = () => toast('Không thể đọc file văn bản trên thiết bị.', 'error');
-      r.onload = (e) => {
+      try {
+        const text = (typeof file.text === 'function')
+          ? await file.text()
+          : await new Promise((resolve, reject) => {
+              const rd = new FileReader();
+              rd.onerror = () => reject(new Error('Không thể đọc file văn bản trên thiết bị.'));
+              rd.onload = (e) => resolve(e.target.result);
+              rd.readAsText(file, 'utf-8');
+            });
         const box = document.getElementById('anaCsvInput');
-        if (box) box.value = e.target.result;
+        if (box) box.value = text;
         toast(`Đã nạp file ${name}. Bấm Chạy phân tích để xem kết quả.`, 'info');
-      };
-      r.readAsText(file, 'utf-8');
+      } catch (err) {
+        toast('Lỗi đọc file văn bản: ' + (err && err.message ? err.message : err), 'error');
+      }
     };
 
     // Storage Quota Monitor (Safari eviction awareness)
@@ -9402,6 +9456,7 @@ CHỈ trả về JSON đúng schema:
         reviews: APP.reviews || [],
         samples: APP.samples || [],
         rcm: APP.rcm || [],
+        procedures: APP.procedures || [],
         employees: APP.employees || [],
         cases: APP.cases || [],
         library: APP.library || []
@@ -9430,8 +9485,81 @@ CHỈ trả về JSON đúng schema:
       a.remove();
       URL.revokeObjectURL(url);
       try { localStorage.setItem('auditpro_last_backup', new Date().toISOString()); } catch (e) {}
-      await addLog('Sao lưu toàn bộ v5.0', `12 store • SHA-256: ${checksum.slice(0, 16)}...`, '');
+      await addLog('Sao lưu toàn bộ v5.0', `13 store • SHA-256: ${checksum.slice(0, 16)}...`, '');
       toast('Đã xuất JSON đầy đủ v5.0 kèm mã SHA-256', 'success');
+    };
+
+    // v8.7 Unified Restore (FIND-CRIT-01/02/03): hỗ trợ phẳng (v1-v3), lồng data (v5.0/v8.7), giải mã .enc.json và đủ 13/13 store
+    const ALL_AUDITPRO_STORES = [
+      'audits', 'findings', 'documents', 'logs', 'risk_universe',
+      'annual_plan', 'reviews', 'samples', 'rcm', 'procedures',
+      'employees', 'cases', 'library'
+    ];
+    importBackupJson = async function(file) {
+      if (!file) return;
+      if (file.size > 25 * 1024 * 1024) {
+        return toast('File sao lưu vượt quá giới hạn an toàn 25MB.', 'error');
+      }
+      let raw;
+      try {
+        const text = await file.text();
+        raw = JSON.parse(text);
+        if (!raw || typeof raw !== 'object') throw new Error('Nội dung JSON không hợp lệ.');
+        if (Object.prototype.hasOwnProperty.call(raw, '__proto__') || Object.prototype.hasOwnProperty.call(raw, 'constructor')) {
+          throw new Error('File JSON chứa khóa không an toàn.');
+        }
+      } catch (err) {
+        return toast('File sao lưu lỗi/không hợp lệ (dữ liệu hiện tại được giữ nguyên): ' + err.message, 'error');
+      }
+
+      // Hỗ trợ giải mã file .enc.json
+      if (raw.encrypted === true && raw.salt && raw.iv && raw.data) {
+        const pwd = (typeof prompt === 'function') ? prompt('File sao lưu đã mã hóa AES-GCM. Nhập mật khẩu giải mã:') : '';
+        if (!pwd) return toast('Đã hủy giải mã file sao lưu.', 'warn');
+        try {
+          const plain = await decryptBackupPayload(raw, pwd);
+          raw = JSON.parse(plain);
+        } catch (err) {
+          return toast('Sai mật khẩu hoặc file mã hóa bị hỏng.', 'error');
+        }
+      }
+
+      // Hỗ trợ cả cấu trúc lồng raw.data (v5.0/v8.7) và cấu trúc phẳng cũ (v1-v3)
+      const isNested = raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data);
+      const src = isNested ? raw.data : raw;
+      if (!Array.isArray(src.audits) || !Array.isArray(src.findings)) {
+        return toast('File sao lưu lỗi/không hợp lệ (dữ liệu hiện tại được giữ nguyên): Thiếu cấu trúc audits/findings hợp lệ của AuditPro.', 'error');
+      }
+
+      // Kiểm tra checksum SHA-256 nếu có
+      let checksumWarn = '';
+      if (isNested && raw.checksum_sha256 && typeof computeSha256Hex === 'function') {
+        try {
+          const actual = await computeSha256Hex(JSON.stringify(src));
+          if (actual !== raw.checksum_sha256) checksumWarn = ' (Cảnh báo: mã kiểm tra SHA-256 không khớp!)';
+        } catch (e) {}
+      }
+
+      const fromVer = Number(raw.schema_version) || 1;
+      const presentStores = ALL_AUDITPRO_STORES.filter((s) => Array.isArray(src[s]));
+      const mergeImport = async () => {
+        for (const store of presentStores) {
+          for (const rec of src[store]) {
+            if (!rec || typeof rec !== 'object' || !rec.id) continue;
+            await dbPut(store, rec);
+          }
+        }
+        if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
+        await addLog('Khôi phục/Gộp sao lưu v8.7', `Đã gộp ${presentStores.length}/13 store từ schema v${fromVer}${checksumWarn}.`);
+        renderAll();
+        toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${checksumWarn}`, checksumWarn ? 'warn' : 'success');
+      };
+
+      openConfirm(
+        'Khôi phục sao lưu (Chế độ gộp đủ 13 store)',
+        `Tìm thấy ${src.audits.length} cuộc KT, ${src.findings.length} phát hiện, ${(src.procedures || []).length} thủ tục, ${(src.rcm || []).length} RCM (${presentStores.length}/13 store)${checksumWarn}. Hệ thống sẽ GỘP theo ID mà không xóa dữ liệu hiện có. Tiếp tục?`,
+        mergeImport
+      );
     };
 
     // ==================== v6.0: PDF.JS READER, ZIP DOSSIER & SLA TRACKER ====================

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auditpro-cache-v8.6';
+const CACHE_NAME = 'auditpro-cache-v8.7';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -38,7 +38,9 @@ self.addEventListener('fetch', (event) => {
   if (
     url.hostname.includes('anthropic.com') ||
     url.hostname.includes('openai.com') ||
-    url.hostname.includes('generativelanguage.googleapis.com')
+    url.hostname.includes('generativelanguage.googleapis.com') ||
+    url.hostname.includes('api.groq.com') ||
+    url.hostname.includes('openrouter.ai')
   ) {
     return;
   }
