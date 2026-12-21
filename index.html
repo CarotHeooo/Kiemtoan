@@ -3,7 +3,7 @@
 <head>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; font-src 'self' data: https:; connect-src 'self' https: blob: data:; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self';">
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0f1f3d" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -3919,18 +3919,27 @@
     }
 
     async function addLog(action, detail, aiProposal = null, userChange = null) {
+      const sortedPrev = [...(APP.logs || [])].sort((a, b) => (b.time || '').localeCompare(a.time || ''));
+      const prevHash = (sortedPrev[0] && sortedPrev[0].hash) ? String(sortedPrev[0].hash) : 'GENESIS';
       const entry = {
         id: uid('log'),
         time: new Date().toISOString(),
         action,
         detail: String(detail || '').slice(0, 400),
         aiProposal: aiProposal ? String(aiProposal).slice(0, 400) : '',
-        userChange: userChange ? String(userChange).slice(0, 400) : ''
+        userChange: userChange ? String(userChange).slice(0, 400) : '',
+        prev_hash: prevHash,
+        hash: ''
       };
+      if (typeof computeSha256Hex === 'function') {
+        try {
+          entry.hash = await computeSha256Hex(`${prevHash}|${entry.time}|${entry.action}|${entry.detail}|${entry.userChange}`);
+        } catch (_) {}
+      }
       await dbPut('logs', entry);
-      if (APP.logs.length > 200) {
-        APP.logs.sort((a, b) => b.time.localeCompare(a.time));
-        const extra = APP.logs.slice(200);
+      if (APP.logs.length > 2000) {
+        APP.logs.sort((a, b) => (b.time || '').localeCompare(a.time || ''));
+        const extra = APP.logs.slice(2000);
         for (const e of extra) await dbDelete('logs', e.id);
       }
       renderLogs();
@@ -5668,6 +5677,8 @@
         .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, (m) => _maskToken('EMAIL', m))
         // 2. MST 13 số (10-3) trước để không bị nhận nhầm là SĐT
         .replace(/\b\d{10}-\d{3}\b/g, (m) => _maskToken('MST', m))
+        // 2b. STK ngân hàng / CMND có nhãn rõ ràng (ưu tiên trước CCCD 12 số & tránh che nhầm số tiền không dấu)
+        .replace(/((?:STK|Số\s*TK|Số\s*tài\s*khoản|Tài\s*khoản|Account|Acc|IBAN|CMND)\s*[:\-#]?\s*)(\d{9,16}\b)/gi, (full, pre, num) => pre + _maskToken('TK', num))
         // 3. CCCD Việt Nam (12 chữ số liền nhau)
         .replace(/\b\d{12}\b/g, (m) => _maskToken('CCCD', m))
         // 4a. MST có nhãn rõ ràng (MST, Mã số thuế, M.S.T, Tax ID)
@@ -5679,9 +5690,7 @@
         // 4d. SĐT Việt Nam còn lại (+84 hoặc 03/05/07/08/09 + 8 chữ số)
         .replace(/(?:\+84|0)(?:3|5|7|8|9)\d{8}\b/g, (m) => _maskToken('SDT', m))
         // 5. MST (10 chữ số còn lại)
-        .replace(/\b\d{10}\b/g, (m) => _maskToken('MST', m))
-        // 5. STK ngân hàng / CMND (9-16 chữ số còn lại)
-        .replace(/\b\d{9,16}\b/g, (m) => _maskToken('TK', m));
+        .replace(/\b\d{10}\b/g, (m) => _maskToken('MST', m));
     }
 
     function detectPromptInjection(text) {
@@ -6826,13 +6835,13 @@ async function sendAssistantMsg() {
     }
 
     function confirmClearAll() {
-      openConfirm('Xóa toàn bộ dữ liệu', 'Xóa sạch tất cả cuộc kiểm toán, phát hiện, chứng từ và nhật ký? (API key vẫn giữ riêng)', async () => {
-        await dbClear('audits');
-        await dbClear('findings');
-        await dbClear('documents');
-        await dbClear('logs');
+      openConfirm('Xóa toàn bộ dữ liệu (13/13 bảng)', 'Xóa sạch TẤT CẢ 13 bảng dữ liệu kiểm toán (cuộc KT, phát hiện, chứng từ, nhật ký, rủi ro, RCM, mẫu, thủ tục, nhân sự, tiền lệ, thư viện, soát xét, kế hoạch năm)? (API key giữ riêng)', async () => {
+        const stores = (typeof ALL_AUDITPRO_STORES !== 'undefined' && Array.isArray(ALL_AUDITPRO_STORES))
+          ? ALL_AUDITPRO_STORES
+          : ['audits','findings','documents','logs','risk_universe','annual_plan','reviews','samples','rcm','employees','cases','library','procedures'];
+        for (const s of stores) await dbClear(s);
         renderAll();
-        toast('Đã xóa toàn bộ dữ liệu cục bộ', 'success');
+        toast(`Đã xóa sạch toàn bộ ${stores.length}/13 bảng dữ liệu cục bộ`, 'success');
       });
     }
 
@@ -6857,9 +6866,11 @@ async function sendAssistantMsg() {
     }
 
     async function clearLogs() {
-      await dbClear('logs');
-      renderLogs();
-      toast('Đã xóa nhật ký thao tác', 'success');
+      openConfirm('Xóa nhật ký thao tác', 'Xóa nhật ký sẽ làm đứt chuỗi dấu vết kiểm toán hiện tại. Nên sao lưu JSON trước khi xóa. Bạn chắc chắn muốn xóa?', async () => {
+        await dbClear('logs');
+        renderLogs();
+        toast('Đã xóa nhật ký thao tác', 'success');
+      });
     }
 
     /* -------------------- Shared Populators -------------------- */
@@ -8746,23 +8757,34 @@ CHỈ trả về JSON đúng schema:
     };
 
     /* ---- 4. AES-GCM-256 Encrypted Backup & 7-Day Reminder ---- */
-    async function deriveAesKey(password, saltBytes) {
+    function bytesToBase64Chunked(arrLike) {
+      const bytes = arrLike instanceof Uint8Array ? arrLike : new Uint8Array(arrLike);
+      const CHUNK = 0x8000; // 32KB per chunk — tránh RangeError: Maximum call stack size exceeded
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += CHUNK) {
+        binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+      }
+      return btoa(binary);
+    }
+
+    async function deriveAesKey(password, saltBytes, iterations = 600000) {
       const baseKey = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
-      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: saltBytes, iterations: 100000, hash: 'SHA-256' }, baseKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: saltBytes, iterations: Number(iterations) || 600000, hash: 'SHA-256' }, baseKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     }
 
     async function encryptBackupPayload(jsonStr, password) {
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const key = await deriveAesKey(password, salt);
+      const iterations = 600000;
+      const key = await deriveAesKey(password, salt, iterations);
       const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(jsonStr));
-      const b64 = (arr) => btoa(String.fromCharCode(...new Uint8Array(arr)));
-      return { app: 'AuditPro', encrypted: true, alg: 'AES-GCM-256', salt: b64(salt), iv: b64(iv), data: b64(cipher) };
+      return { app: 'AuditPro', encrypted: true, alg: 'AES-GCM-256', iterations, salt: bytesToBase64Chunked(salt), iv: bytesToBase64Chunked(iv), data: bytesToBase64Chunked(cipher) };
     }
 
     async function decryptBackupPayload(encObj, password) {
       const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-      const key = await deriveAesKey(password, fromB64(encObj.salt));
+      const iters = Number(encObj && encObj.iterations) || 100000; // Tương thích ngược backup cũ 100k vòng
+      const key = await deriveAesKey(password, fromB64(encObj.salt), iters);
       const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(encObj.iv) }, key, fromB64(encObj.data));
       return new TextDecoder().decode(plain);
     }
@@ -8780,9 +8802,14 @@ CHỈ trả về JSON đúng schema:
       let outStr = JSON.stringify(payloadObj, null, 2);
       let fileName = `AuditPro_Backup_v3_${todayISO()}.json`;
       if (pass && window.crypto && crypto.subtle) {
-        const enc = await encryptBackupPayload(outStr, pass);
-        outStr = JSON.stringify(enc, null, 2);
-        fileName = `AuditPro_Backup_v3_${todayISO()}.enc.json`;
+        try {
+          const enc = await encryptBackupPayload(outStr, pass);
+          outStr = JSON.stringify(enc, null, 2);
+          fileName = `AuditPro_Backup_v3_${todayISO()}.enc.json`;
+        } catch (err) {
+          toast('Lỗi mã hóa sao lưu (file chưa được xuất): ' + (err && err.message ? err.message : String(err)), 'error');
+          return;
+        }
       }
       const blob = new Blob([outStr], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
@@ -9707,7 +9734,38 @@ CHỈ trả về JSON đúng schema:
       'annual_plan', 'reviews', 'samples', 'rcm', 'procedures',
       'employees', 'cases', 'library'
     ];
-    importBackupJson = async function(file) {
+        function askPasswordModal(title, label) {
+      return new Promise((resolve) => {
+        if (typeof document === 'undefined' || !document.body) {
+          return resolve((typeof prompt === 'function') ? prompt(label || title) : '');
+        }
+        const prev = document.getElementById('apPwdModal');
+        if (prev) prev.remove();
+        const wrap = document.createElement('div');
+        wrap.id = 'apPwdModal';
+        wrap.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(15,23,42,.72);display:flex;align-items:center;justify-content:center;padding:16px;';
+        wrap.innerHTML = `<div style="background:#fff;color:#0f172a;border-radius:14px;max-width:380px;width:100%;padding:18px;box-shadow:0 20px 45px rgba(0,0,0,.35);font-family:inherit;">
+          <div style="font-weight:700;font-size:15px;margin-bottom:8px;">${esc(title || 'Nhập mật khẩu')}</div>
+          <div style="font-size:13px;color:#475569;margin-bottom:10px;">${esc(label || '')}</div>
+          <input id="apPwdInput" type="password" autocomplete="current-password" placeholder="Mật khẩu..." style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px;margin-bottom:14px;" />
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button id="apPwdCancel" type="button" style="padding:8px 14px;border-radius:9px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;cursor:pointer;">Hủy</button>
+            <button id="apPwdOk" type="button" style="padding:8px 14px;border-radius:9px;border:none;background:#2563eb;color:#fff;font-weight:600;cursor:pointer;">Xác nhận</button>
+          </div>
+        </div>`;
+        document.body.appendChild(wrap);
+        const inp = wrap.querySelector('#apPwdInput');
+        const done = (val) => { wrap.remove(); resolve(val); };
+        wrap.querySelector('#apPwdCancel').onclick = () => done('');
+        wrap.querySelector('#apPwdOk').onclick = () => done(inp ? inp.value : '');
+        if (inp) {
+          inp.focus();
+          inp.onkeydown = (e) => { if (e.key === 'Enter') done(inp.value); if (e.key === 'Escape') done(''); };
+        }
+      });
+    }
+
+importBackupJson = async function(file) {
       if (!file) return;
       if (file.size > 25 * 1024 * 1024) {
         return toast('File sao lưu vượt quá giới hạn an toàn 25MB.', 'error');
@@ -9717,8 +9775,16 @@ CHỈ trả về JSON đúng schema:
         const text = await file.text();
         raw = JSON.parse(text);
         if (!raw || typeof raw !== 'object') throw new Error('Nội dung JSON không hợp lệ.');
-        if (Object.prototype.hasOwnProperty.call(raw, '__proto__') || Object.prototype.hasOwnProperty.call(raw, 'constructor')) {
-          throw new Error('File JSON chứa khóa không an toàn.');
+        const hasDangerousKey = (obj, depth = 0) => {
+          if (!obj || typeof obj !== 'object' || depth > 8) return false;
+          for (const k of Object.keys(obj)) {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') return true;
+            if (hasDangerousKey(obj[k], depth + 1)) return true;
+          }
+          return false;
+        };
+        if (hasDangerousKey(raw)) {
+          throw new Error('File JSON chứa khóa nguy hiểm (__proto__/constructor/prototype).');
         }
       } catch (err) {
         return toast('File sao lưu lỗi/không hợp lệ (dữ liệu hiện tại được giữ nguyên): ' + err.message, 'error');
@@ -9726,7 +9792,7 @@ CHỈ trả về JSON đúng schema:
 
       // Hỗ trợ giải mã file .enc.json
       if (raw.encrypted === true && raw.salt && raw.iv && raw.data) {
-        const pwd = (typeof prompt === 'function') ? prompt('File sao lưu đã mã hóa AES-GCM. Nhập mật khẩu giải mã:') : '';
+        const pwd = (typeof askPasswordModal === 'function') ? await askPasswordModal('Giải mã sao lưu AES-GCM', 'Nhập mật khẩu giải mã file .enc.json:') : ((typeof prompt === 'function') ? prompt('File sao lưu đã mã hóa AES-GCM. Nhập mật khẩu giải mã:') : '');
         if (!pwd) return toast('Đã hủy giải mã file sao lưu.', 'warn');
         try {
           const plain = await decryptBackupPayload(raw, pwd);
@@ -9743,21 +9809,34 @@ CHỈ trả về JSON đúng schema:
         return toast('File sao lưu lỗi/không hợp lệ (dữ liệu hiện tại được giữ nguyên): Thiếu cấu trúc audits/findings hợp lệ của AuditPro.', 'error');
       }
 
-      // Kiểm tra checksum SHA-256 nếu có
+      // Kiểm tra chặt chẽ checksum SHA-256 (chặn khôi phục nếu file đã bị sửa đổi/hỏng)
       let checksumWarn = '';
       if (isNested && raw.checksum_sha256 && typeof computeSha256Hex === 'function') {
-        try {
-          const actual = await computeSha256Hex(JSON.stringify(src));
-          if (actual !== raw.checksum_sha256) checksumWarn = ' (Cảnh báo: mã kiểm tra SHA-256 không khớp!)';
-        } catch (e) {}
+        const actual = await computeSha256Hex(JSON.stringify(src));
+        if (actual !== raw.checksum_sha256) {
+          return toast('Đã chặn khôi phục: mã kiểm tra SHA-256 không khớp (file sao lưu bị hỏng hoặc đã bị sửa đổi).', 'error');
+        }
       }
 
       const fromVer = Number(raw.schema_version) || 1;
       const presentStores = ALL_AUDITPRO_STORES.filter((s) => Array.isArray(src[s]));
       const mergeImport = async () => {
         const validByStore = {};
+        let skippedLockedCount = 0;
         presentStores.forEach((store) => {
-          validByStore[store] = src[store].filter((rec) => rec && typeof rec === 'object' && rec.id);
+          const localLockedIds = new Set(
+            (Array.isArray(APP[store]) ? APP[store] : [])
+              .filter((x) => x && x.locked === true && x.id)
+              .map((x) => String(x.id))
+          );
+          validByStore[store] = src[store].filter((rec) => {
+            if (!rec || typeof rec !== 'object' || typeof rec.id !== 'string' || !rec.id.trim()) return false;
+            if (localLockedIds.has(rec.id)) {
+              skippedLockedCount++;
+              return false;
+            }
+            return true;
+          });
         });
         const applyMergedToMem = () => {
           presentStores.forEach((store) => {
@@ -9784,7 +9863,7 @@ CHỈ trả về JSON đúng schema:
           }
           applyMergedToMem();
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog('Khôi phục/Gộp sao lưu v8.13', `Đã gộp nguyên tử ${presentStores.length}/13 store từ schema v${fromVer}${checksumWarn}.`);
+          await addLog('Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {

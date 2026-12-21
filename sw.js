@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auditpro-cache-v8.18';
+const CACHE_NAME = 'auditpro-cache-v8.20';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -12,7 +12,7 @@ const CORE_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(CORE_ASSETS).catch(() => {});
+      return cache.addAll(CORE_ASSETS).catch((err) => console.warn('[AuditPro SW] Precache failed:', err));
     })
   );
   self.skipWaiting();
