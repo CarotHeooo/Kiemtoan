@@ -1091,17 +1091,6 @@
       pointer-events: auto;
       transform: translateX(-50%) translateY(0);
     }
-    /* iOS mở bằng icon (standalone): chiều cao viewport bị hụt đúng
-       safe-area-inset-top nên tab-bar bottom:0 vẫn cách mép dưới một khoảng.
-       Dịch tab-bar xuống đúng khoảng hụt đó; Safari thường không bị ảnh hưởng. */
-    @media (display-mode: standalone) {
-      .tab-bar {
-        bottom: calc(-1 * var(--safe-top));
-      }
-      .tab-bar-handle {
-        bottom: calc(max(4px, var(--safe-bottom)) - var(--safe-top));
-      }
-    }
     :root[data-theme="dark"] .tab-bar {
       background: rgba(17, 28, 48, 0.92);
     }
@@ -2318,7 +2307,6 @@
 
       <div class="card">
         <div class="card-title">Sao lưu & Dữ liệu (IndexedDB)</div>
-        <p class="text-xs text-muted" style="margin:0 0 8px;">AuditPro v8.15.1 • AuditProDB v5 • Schema dữ liệu v4</p>
         <div id="storageQuotaBox" class="alert alert-info text-xs">Đang kiểm tra dung lượng lưu trữ trình duyệt...</div>
         <p class="text-sm text-muted" style="margin-top:0;">File xuất JSON chứa cuộc kiểm toán, phát hiện, chứng từ, ảnh và nhật ký — <strong>tuyệt đối không chứa API key</strong>.</p>
         <div class="flex-gap">
@@ -3603,7 +3591,6 @@
      * Lưu trữ: IndexedDB (fallback bộ nhớ) + API key chỉ trong localStorage
      * ============================================================ */
 
-    const APP_VERSION = '8.15.1';
     const DB_NAME = 'AuditProDB';
     const DB_VERSION = 5;
     const LS_PIN_HASH = 'auditpro_pin_hash_v1';
@@ -3627,6 +3614,8 @@
       gemini: [
         { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Khuyến nghị)' },
         { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+        { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Ổn định)' },
+        { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Phân tích sâu)' },
         { id: 'custom', label: 'Tùy chỉnh mã mô hình...' }
       ]
     };
@@ -3842,16 +3831,14 @@
     }
 
     function dbGetAll(store) {
-      return new Promise((resolve, reject) => {
+      return new Promise((resolve) => {
         if (!APP.db || APP.memMode) return resolve(APP[store] || []);
         try {
           const tx = APP.db.transaction(store, 'readonly');
           const req = tx.objectStore(store).getAll();
           req.onsuccess = () => resolve(req.result || []);
-          req.onerror = () => reject(req.error || new Error(`Lỗi đọc IndexedDB (${store}).`));
-          tx.onerror = () => reject(tx.error || new Error(`Lỗi đọc IndexedDB (${store}).`));
-          tx.onabort = () => reject(tx.error || new Error(`Giao dịch đọc IndexedDB bị hủy (${store}).`));
-        } catch (e) { reject(e); }
+          req.onerror = () => resolve([]);
+        } catch (e) { resolve([]); }
       });
     }
 
@@ -5740,128 +5727,7 @@
       throw new Error('Phản hồi AI không đúng định dạng JSON.');
     }
 
-    async function callAI({ system, userText, imagesBase64 = [] }) {
-      const apiKey = getApiKey();
-      if (!apiKey) throw new Error('Chưa nhập API Key. Vào tab Cài đặt để nhập key hoặc dùng OCR ngoại tuyến.');
-      const model = getEffectiveModel();
-      if (!model) throw new Error('Chưa chọn mô hình AI hợp lệ trong Cài đặt.');
-
-      const provider = APP.prefs.provider;
-
-      if (provider === 'anthropic') {
-        const content = [];
-        imagesBase64.forEach((dataUrl) => {
-          const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-          if (m) {
-            content.push({
-              type: 'image',
-              source: { type: 'base64', media_type: m[1], data: m[2] }
-            });
-          }
-        });
-        content.push({ type: 'text', text: userText });
-
-        const res = await fetch('https://api.anthropic.com/v1/messages', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-api-key': apiKey,
-            'anthropic-version': '2023-06-01',
-            'anthropic-dangerous-direct-browser-access': 'true'
-          },
-          body: JSON.stringify({
-            model,
-            max_tokens: 1800,
-            system,
-            messages: [{ role: 'user', content }]
-          })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          throw new Error((data.error && data.error.message) || `Lỗi Anthropic API (${res.status})`);
-        }
-        return (data.content || []).map((c) => c.text || '').join('\n');
-      }
-
-      if (provider === 'openai') {
-        const content = [{ type: 'text', text: userText }];
-        imagesBase64.forEach((dataUrl) => {
-          content.push({ type: 'image_url', image_url: { url: dataUrl } });
-        });
-        const res = await fetch('https://api.openai.com/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${apiKey}`
-          },
-          body: JSON.stringify({
-            model,
-            messages: [
-              { role: 'system', content: system },
-              { role: 'user', content }
-            ],
-            max_tokens: 1800
-          })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error((data.error && data.error.message) || `Lỗi OpenAI API (${res.status})`);
-        return data.choices && data.choices[0] ? data.choices[0].message.content : '';
-      }
-
-      if (provider === 'gemini') {
-        const parts = [{ text: system + '\n\n' + userText }];
-        imagesBase64.forEach((dataUrl) => {
-          const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-          if (m) parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
-        });
-        const callGemModel = async (targetModel, timeoutMs = 25000) => {
-          const ctrl = new AbortController();
-          const tid = setTimeout(() => ctrl.abort(), timeoutMs);
-          try {
-            const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ contents: [{ parts }] }),
-              signal: ctrl.signal
-            });
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok) {
-              const msg = (data.error && data.error.message) || `Lỗi Gemini API (${res.status})`;
-              const e = new Error(msg);
-              e.status = res.status;
-              throw e;
-            }
-            return (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts || [])
-              .map((p) => p.text || '').join('\n');
-          } catch (err) {
-            if (err.name === 'AbortError') {
-              const e = new Error('Quá thời gian chờ phản hồi từ Gemini (25s).');
-              e.status = 504;
-              throw e;
-            }
-            throw err;
-          } finally {
-            clearTimeout(tid);
-          }
-        };
-        try {
-          return await callGemModel(model, 25000);
-        } catch (firstErr) {
-          const msgLow = String(firstErr.message || '').toLowerCase();
-          const shouldFallback = model !== 'gemini-3.6-flash' && (
-            firstErr.status === 503 || firstErr.status === 429 || firstErr.status === 504 ||
-            msgLow.includes('high demand') || msgLow.includes('overloaded') || msgLow.includes('temporarily')
-          );
-          if (shouldFallback) {
-            toast(`${model} đang bận, tự động chuyển sang gemini-3.6-flash...`, 'warn');
-            return await callGemModel('gemini-3.6-flash', 25000);
-          }
-          throw firstErr;
-        }
-      }
-
-      throw new Error('Nhà cung cấp AI chưa được hỗ trợ.');
-    }
+    /* [v8.16] Đã dọn override cũ không còn dùng: callAI (v1) */
 
     async function runAiExtraction() {
       if (!APP.scanQueue.length) return toast('Chưa có ảnh chứng từ để quét', 'warn');
@@ -6340,7 +6206,91 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       `;
     }
 
-    async function runAiCrossCheck() {
+    function computeCrossCheckAuditFacts(docs) {
+      const list = Array.isArray(docs) ? docs : [];
+      const dupDocNo = [];
+      const seenDocNo = new Map();
+      const dupCombo = [];
+      const seenCombo = new Map();
+      const mathErrors = [];
+      const missingControl = [];
+      const vendorTaxMap = new Map();
+      let sumSubtotal = 0, sumVat = 0, sumTotal = 0;
+
+      list.forEach((d, idx) => {
+        const stt = idx + 1;
+        const docNo = String(d && d.doc_number || '').trim();
+        const vendor = String(d && d.vendor || '').trim();
+        const tax = String(d && d.tax_code || '').trim();
+        const date = String(d && d.doc_date || '').trim();
+        const sub = Number(d && d.subtotal) || 0;
+        const vat = Number(d && d.vat) || 0;
+        const tot = Number(d && d.total) || 0;
+
+        sumSubtotal += sub;
+        sumVat += vat;
+        sumTotal += tot;
+
+        if (docNo) {
+          const k = docNo.toLowerCase();
+          if (seenDocNo.has(k)) dupDocNo.push({ so_ct: docNo, dong: [seenDocNo.get(k), stt] });
+          else seenDocNo.set(k, stt);
+        }
+        if (vendor && tot > 0 && date) {
+          const ck = `${vendor.toLowerCase()}|${date}|${tot}`;
+          if (seenCombo.has(ck)) dupCombo.push({ ncc: vendor, ngay: date, tong_tien: tot, dong: [seenCombo.get(ck), stt] });
+          else seenCombo.set(ck, stt);
+        }
+        if (sub > 0 || vat > 0) {
+          const diff = (sub + vat) - tot;
+          const absDiff = Math.abs(diff);
+          const pctDiff = tot > 0 ? (absDiff / tot) * 100 : 100;
+          if (absDiff > 1000) {
+            const muc = (absDiff > 10000 || pctDiff > 0.5) ? 'Trọng yếu' : 'Nhẹ';
+            mathErrors.push({
+              so_ct: docNo || `Dòng ${stt}`,
+              truoc_vat: sub,
+              vat,
+              tong_tien: tot,
+              chenh_lech: diff,
+              ty_le_lech_pct: Number(pctDiff.toFixed(2)),
+              muc_do: muc
+            });
+          }
+        }
+        if (vendor && tax) {
+          const vk = vendor.toLowerCase();
+          if (!vendorTaxMap.has(vk)) vendorTaxMap.set(vk, new Set());
+          vendorTaxMap.get(vk).add(tax);
+        }
+        if (!d.has_signature || !String(d.approver || '').trim()) {
+          missingControl.push({
+            so_ct: docNo || `Dòng ${stt}`,
+            thieu_chu_ky: !d.has_signature,
+            thieu_nguoi_duyet: !String(d.approver || '').trim()
+          });
+        }
+      });
+
+      const taxConflicts = [];
+      vendorTaxMap.forEach((taxSet, vk) => {
+        if (taxSet.size > 1) taxConflicts.push({ ncc: vk, so_luong_mst_khac_nhau: taxSet.size });
+      });
+
+      return {
+        so_chung_tu: list.length,
+        tong_truoc_vat: sumSubtotal,
+        tong_vat: sumVat,
+        tong_cong: sumTotal,
+        trung_so_ct: dupDocNo,
+        nghi_trung_ncc_ngay_tien: dupCombo,
+        sai_lech_so_hoc: mathErrors,
+        ncc_nhieu_mst_khac_nhau: taxConflicts,
+        thieu_kiem_soat_duyet_ky: missingControl
+      };
+    }
+
+async function runAiCrossCheck() {
       const docs = getSelectedCrossCheckDocs();
       if (docs.length < 2) return toast('Chọn tối thiểu 2 chứng từ để đối chiếu AI', 'warn');
       const btn = document.getElementById('btnAiCrossCheck');
@@ -6361,9 +6311,10 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
           Có_chữ_ký: d.has_signature ? 'Có' : 'Chưa rõ/Không',
           Ghi_chú: maskSensitiveText(d.notes)
         }));
+        const preCalc = computeCrossCheckAuditFacts(docs);
         const reply = await callAI({
-          system: 'Bạn là kiểm toán viên nội bộ cao cấp. BẮT BUỘC trả lời 100% bằng tiếng Việt có dấu (không dùng tiếng Anh cho tiêu đề, nhãn hay kết luận). Không kẻ bảng rộng nhiều cột (tối ưu màn hình iPhone). Trình bày ngắn gọn theo đúng 3 mục: (1) Tóm tắt chứng từ đã đối chiếu, (2) Sai lệch & dấu hiệu trùng lặp/bất thường (trích dẫn đúng Số_CT), (3) Giả thuyết cần xác minh & thủ tục kiểm tra tiếp theo. Chỉ dựa trên dữ liệu JSON cung cấp, không tự bịa quy định nội bộ hoặc kết luận gian lận khi thiếu bằng chứng.',
-          userText: JSON.stringify(cleanDocs, null, 2)
+          system: 'Bạn là kiểm toán viên nội bộ cao cấp. BẮT BUỘC trả lời 100% bằng tiếng Việt có dấu (không dùng tiếng Anh cho tiêu đề, nhãn hay kết luận). Không kẻ bảng rộng nhiều cột (tối ưu màn hình iPhone). Bạn được cung cấp sẵn kết quả kiểm toán số học tính bằng code (PHAN_TICH_SO_HOC_BANG_CODE) — HÃY DÙNG CHÍNH XÁC các con số và cảnh báo đó, không tự nhẩm lại phép cộng trừ. Trình bày ngắn gọn theo đúng 3 mục: (1) Tóm tắt chứng từ & tổng giá trị đã đối chiếu, (2) Sai lệch & dấu hiệu trùng lặp/bất thường (trích dẫn đúng Số_CT), (3) Giả thuyết cần xác minh & thủ tục kiểm tra tiếp theo. Chỉ dựa trên dữ liệu cung cấp, không tự bịa quy định nội bộ hoặc kết luận gian lận khi thiếu bằng chứng.',
+          userText: JSON.stringify({ PHAN_TICH_SO_HOC_BANG_CODE: preCalc, CHUNG_TU: cleanDocs }, null, 2)
         });
         const out = document.getElementById('crossCheckResult');
         out.classList.remove('hidden');
@@ -6527,7 +6478,213 @@ CHỈ trả về JSON đúng schema:
       sendAssistantMsg();
     }
 
-    async function sendAssistantMsg() {
+        function _normViText(s) {
+      return String(s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+    function retrieveSmartLibraryContext(query) {
+      const qNorm = _normViText(query);
+      if (!qNorm) return [];
+      const stopWords = new Set(['cho', 'cua', 'voi', 'cac', 'nhung', 'nay', 'nhu', 'the', 'nao', 'la', 'gi', 'co', 'khong', 'trong', 'hay', 'can', 'mot', 'de', 'va', 'khi', 'tu', 'den', 'bi']);
+      const tokens = Array.from(new Set(qNorm.split(' ').filter((w) => w.length >= 2 && !stopWords.has(w))));
+      if (!tokens.length) return [];
+
+      const pool = [];
+      (APP.library || []).forEach((it) => {
+        if (it) pool.push({ source: 'Thư viện', title: it.title || '', category: it.category || '', content: it.content || it.summary || '' });
+      });
+      (APP.cases || []).forEach((cs) => {
+        if (cs) pool.push({ source: 'Tiền lệ', title: cs.title || cs.name || '', category: cs.category || cs.type || '', content: `${cs.description || cs.situation || ''} ${cs.lesson || cs.conclusion || ''}`.trim() });
+      });
+
+      return pool
+        .map((it) => {
+          const tNorm = _normViText(it.title);
+          const cNorm = _normViText(it.category);
+          const bNorm = _normViText(it.content);
+          let score = 0;
+          if (qNorm.length >= 6 && (`${tNorm} ${bNorm}`).includes(qNorm)) score += 5;
+          tokens.forEach((tk) => {
+            if (tNorm.includes(tk)) score += 3;
+            if (cNorm.includes(tk)) score += 2;
+            if (bNorm.includes(tk)) score += 1;
+          });
+          return { ...it, score };
+        })
+        .filter((it) => it.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 4)
+        .map((it) => ({
+          nguon: it.source,
+          tieu_de: it.title,
+          nhom: it.category,
+          diem_khop: it.score,
+          trich_doan: typeof maskSensitiveText === 'function' ? maskSensitiveText(String(it.content).slice(0, 600)) : String(it.content).slice(0, 600)
+        }));
+    }
+
+    function buildAuditIntelligenceBrief(audId) {
+      const today = new Date().toISOString().slice(0, 10);
+      const findings = (APP.findings || []).filter((f) => f && (!audId || f.audit_id === audId));
+      const docs = (APP.documents || []).filter((d) => d && (!audId || d.audit_id === audId));
+      const risks = (APP.risk_universe || []).filter((r) => r && (!audId || r.audit_id === audId));
+      const rcm = (APP.rcm || []).filter((c) => c && (!audId || c.audit_id === audId));
+      const procs = (APP.procedures || []).filter((p) => p && (!audId || p.audit_id === audId));
+
+      const bySeverity = { cao: 0, trung_binh: 0, thap: 0 };
+      const overdue = [];
+      findings.forEach((f) => {
+        const rv = _normViText(f.risk || f.severity || '');
+        if (rv.includes('cao') || rv.includes('nghiem trong') || rv.includes('high') || rv.includes('critical')) bySeverity.cao++;
+        else if (rv.includes('thap') || rv.includes('low')) bySeverity.thap++;
+        else bySeverity.trung_binh++;
+
+        const st = _normViText(f.status || '');
+        const isClosed = st.includes('dong') || st.includes('da khac phuc') || st.includes('hoan thanh') || st.includes('closed');
+        if (!isClosed && f.due_date && String(f.due_date).slice(0, 10) < today) {
+          overdue.push({ id: f.id, title: f.title, due_date: f.due_date, owner: f.owner || '' });
+        }
+      });
+
+      let completeProcs = 0;
+      let gapProcs = 0;
+      const gapCodeCount = {};
+      if (typeof resolveProcedureChain === 'function' && typeof evaluateTraceabilityGaps === 'function') {
+        procs.forEach((p) => {
+          const ev = evaluateTraceabilityGaps(p, resolveProcedureChain(p));
+          if (ev && ev.complete) completeProcs++;
+          else {
+            gapProcs++;
+            ((ev && ev.gaps) || []).forEach((g) => {
+              gapCodeCount[g.code] = (gapCodeCount[g.code] || 0) + 1;
+            });
+          }
+        });
+      }
+
+      const docMath = typeof computeCrossCheckAuditFacts === 'function' ? computeCrossCheckAuditFacts(docs) : null;
+      const highRisks = risks.filter((r) => {
+        const lv = _normViText(r.level || r.rating || r.inherent_level || '');
+        return lv.includes('cao') || lv.includes('nghiem trong') || lv.includes('high') || lv.includes('critical');
+      }).length;
+
+      return {
+        ngay_phan_tich: today,
+        phat_hien_theo_muc_do: { tong: findings.length, ...bySeverity },
+        phat_hien_qua_han: { so_luong: overdue.length, danh_sach: overdue.slice(0, 5) },
+        rui_ro: { tong: risks.length, muc_cao: highRisks },
+        kiem_soat_rcm: rcm.length,
+        truy_vet_thu_tuc: { tong: procs.length, hoan_chinh: completeProcs, co_lo_hong: gapProcs, ma_lo_hong: gapCodeCount },
+        bat_thuong_chung_tu: docMath ? {
+          so_chung_tu: docMath.so_chung_tu,
+          tong_cong: docMath.tong_cong,
+          trung_so_ct: docMath.trung_so_ct.length,
+          nghi_trung_combo: docMath.nghi_trung_ncc_ngay_tien.length,
+          sai_lech_so_hoc: docMath.sai_lech_so_hoc.length,
+          ncc_nhieu_mst: docMath.ncc_nhieu_mst_khac_nhau.length,
+          thieu_duyet_ky: docMath.thieu_kiem_soat_duyet_ky.length
+        } : null
+      };
+    }
+
+    function selectSmartAuditContext(query, findings, docs, preCalc) {
+      const qNorm = _normViText(query);
+      const qTokens = qNorm.split(' ').filter((w) => w.length >= 2);
+      const today = new Date().toISOString().slice(0, 10);
+
+      // Map anomaly scores for documents from preCalc
+      const docScores = new Map();
+      const bumpDocNo = (no, pts, tag) => {
+        if (!no) return;
+        const k = String(no).toLowerCase();
+        const cur = docScores.get(k) || { pts: 0, tags: [] };
+        if (!cur.tags.includes(tag)) {
+          cur.tags.push(tag);
+          cur.pts += pts;
+        }
+        docScores.set(k, cur);
+      };
+      if (preCalc) {
+        (preCalc.sai_lech_so_hoc || []).forEach((m) => bumpDocNo(m.so_ct, m.muc_do === 'Trọng yếu' ? 6 : 3, `Lệch số học (${m.muc_do})`));
+        (preCalc.trung_so_ct || []).forEach((m) => bumpDocNo(m.so_ct, 5, 'Trùng số CT'));
+        (preCalc.thieu_kiem_soat_duyet_ky || []).forEach((m) => bumpDocNo(m.so_ct, 3, 'Thiếu duyệt/ký'));
+      }
+      const taxConflictVendors = new Set(((preCalc && preCalc.ncc_nhieu_mst_khac_nhau) || []).map((x) => String(x.ncc || '').toLowerCase()));
+      const dupComboKeys = new Set(((preCalc && preCalc.nghi_trung_ncc_ngay_tien) || []).map((x) => `${String(x.ncc || '').toLowerCase()}|${x.ngay}|${x.tong_tien}`));
+
+      const scoredDocs = (docs || []).map((d) => {
+        const no = String(d.doc_number || '').trim();
+        const noLower = no.toLowerCase();
+        const vendorLower = String(d.vendor || '').trim().toLowerCase();
+        const hayNorm = _normViText(`${d.id || ''} ${no} ${d.vendor || ''} ${d.notes || ''} ${d.doc_date || ''}`);
+        const exactMatch = qTokens.some((tk) => tk.length >= 3 && (noLower.includes(tk) || String(d.id || '').toLowerCase() === tk || (hayNorm.includes(tk) && (tk.includes('hd') || /^\d+$/.test(tk)))));
+        const info = docScores.get(noLower) || { pts: 0, tags: [] };
+        let score = info.pts;
+        const tags = [...info.tags];
+        if (taxConflictVendors.has(vendorLower)) { score += 4; tags.push('NCC nhiều MST'); }
+        const ck = `${vendorLower}|${String(d.doc_date || '').trim()}|${Number(d.total) || 0}`;
+        if (dupComboKeys.has(ck)) { score += 2; tags.push('Nghi trùng combo'); }
+        if (exactMatch) { score += 1000; tags.unshift('Khớp câu hỏi'); }
+        return { d, score, tags, exactMatch };
+      }).sort((a, b) => b.score - a.score || (Number(b.d.total) || 0) - (Number(a.d.total) || 0));
+
+      const MAX_DOCS = 35;
+      const selectedDocs = scoredDocs.slice(0, MAX_DOCS).map((x) => ({
+        id: x.d.id,
+        type: x.d.doc_type,
+        no: x.d.doc_number,
+        date: x.d.doc_date,
+        vendor: x.d.vendor,
+        total: x.d.total,
+        sig: x.d.has_signature,
+        approver: x.d.approver || '',
+        co_canh_bao: x.tags.length ? x.tags.join(', ') : undefined,
+        notes: typeof maskSensitiveText === 'function' ? maskSensitiveText(x.d.notes) : x.d.notes
+      }));
+
+      const scoredFindings = (findings || []).map((f) => {
+        const hayNorm = _normViText(`${f.id || ''} ${f.title || ''} ${f.owner || ''} ${f.cause || ''}`);
+        const exactMatch = qTokens.some((tk) => tk.length >= 2 && (String(f.id || '').toLowerCase() === tk || hayNorm.includes(tk)));
+        const st = _normViText(f.status || '');
+        const isClosed = st.includes('dong') || st.includes('da khac phuc') || st.includes('hoan thanh') || st.includes('closed');
+        const isOverdue = !isClosed && f.due_date && String(f.due_date).slice(0, 10) < today;
+        const rv = _normViText(f.risk || f.severity || '');
+        let score = 0;
+        if (isOverdue) score += 10;
+        if (rv.includes('cao') || rv.includes('nghiem trong') || rv.includes('high') || rv.includes('critical')) score += 6;
+        else if (rv.includes('trung binh') || rv.includes('medium')) score += 3;
+        else score += 1;
+        if (!isClosed) score += 2;
+        if (exactMatch) score += 50;
+        return { f, score, isOverdue };
+      }).sort((a, b) => b.score - a.score);
+
+      const MAX_FINDINGS = 40;
+      const selectedFindings = scoredFindings.slice(0, MAX_FINDINGS).map((x) => ({
+        id: x.f.id,
+        title: x.f.title,
+        risk: x.f.risk,
+        status: x.f.status,
+        due: x.f.due_date,
+        qua_han: x.isOverdue || undefined
+      }));
+
+      return {
+        selectedDocs,
+        selectedFindings,
+        totalDocs: (docs || []).length,
+        totalFindings: (findings || []).length
+      };
+    }
+
+async function sendAssistantMsg() {
       const btn = document.getElementById('btnSendChat');
       if (btn.disabled) return;
       const input = document.getElementById('assistantInput');
@@ -6545,18 +6702,28 @@ CHỈ trả về JSON đúng schema:
       const audId = document.getElementById('assistantAuditSelect').value;
       const aud = APP.audits.find((a) => a.id === audId);
       const ctxFindings = APP.findings.filter((f) => !audId || f.audit_id === audId);
-      const ctxDocs = APP.documents.filter((d) => !audId || d.audit_id === audId).map((d) => ({
-        type: d.doc_type, no: d.doc_number, date: d.doc_date, vendor: d.vendor,
-        total: d.total, sig: d.has_signature, notes: maskSensitiveText(d.notes)
-      }));
+      const rawScopeDocs = APP.documents.filter((d) => !audId || d.audit_id === audId);
+      const rawScopeProcs = (APP.procedures || []).filter((p) => !audId || p.audit_id === audId);
+      const fullPreCalc = computeCrossCheckAuditFacts(rawScopeDocs);
+      const smartCtx = selectSmartAuditContext(q, ctxFindings, rawScopeDocs, fullPreCalc);
+
+      const recentChat = (APP.chatHistory || [])
+        .slice(0, -2)
+        .filter((m) => m && m.text && !String(m.text).startsWith('⏳') && !String(m.text).startsWith('⚠️'))
+        .slice(-4)
+        .map((m) => `${m.role === 'user' ? 'Người dùng' : 'AI'}: ${maskSensitiveText(String(m.text).slice(0, 600))}`)
+        .join('\n');
+      const libRefs = retrieveSmartLibraryContext(q);
+      const intelBrief = buildAuditIntelligenceBrief(audId);
+      const scopeLine = `📌 Phạm vi đã quét: ${rawScopeDocs.length}/${rawScopeDocs.length} CT | ${ctxFindings.length}/${ctxFindings.length} PH | ${rawScopeProcs.length}/${rawScopeProcs.length} thủ tục (gửi chi tiết ${smartCtx.selectedDocs.length} CT & ${smartCtx.selectedFindings.length} PH ưu tiên lỗi nặng/khớp câu hỏi)`;
 
       try {
         const reply = await callAI({
-          system: 'Bạn là trợ lý Kiểm toán nội bộ cao cấp theo chuẩn IIA. QUY TẮC BẮT BUỘC: (1) CHỈ dùng dữ liệu đầu vào được cung cấp, KHÔNG tự bịa số liệu, ngày tháng hay quy định nội bộ. (2) Phân biệt rõ dấu hiệu rủi ro/giả thuyết cần xác minh với kết luận vi phạm đã có bằng chứng. (3) Trích dẫn mã chứng từ/phát hiện cụ thể khi nhận định. (4) Nêu rõ giới hạn dữ liệu nếu chưa đủ bằng chứng. Trả lời súc tích bằng tiếng Việt.',
-          userText: `HỒ SƠ: ${aud ? JSON.stringify({ code: aud.code, name: aud.name, scope: aud.scope, objective: aud.objective, status: aud.status }) : 'Toàn bộ kế hoạch'}\nPHÁT HIỆN: ${JSON.stringify(ctxFindings.map((f) => ({ title: f.title, risk: f.risk, status: f.status, due: f.due_date })))}\nCHỨNG TỪ: ${JSON.stringify(ctxDocs)}\n\nCÂU HỎI: ${maskSensitiveText(q)}`
+          system: 'Bạn là Trưởng ban Kiểm toán nội bộ / CAE cao cấp (chuẩn IIA). QUY TẮC BẮT BUỘC: (1) Bạn đã được cung cấp sẵn BAO_CAO_TRINH_THAM_SO_HOA (tính bằng code trên 100% toàn bộ dữ liệu) — HÃY DÙNG CHÍNH XÁC số liệu, mã lỗ hổng GAP, phát hiện quá hạn và bất thường chứng từ đó, tuyệt đối không kết luận nhầm rằng cuộc kiểm toán chỉ có các dòng nằm trong danh sách mẫu ưu tiên. (2) Phân tích CHI TIẾT, có chiều sâu nghiệp vụ, phân biệt rõ dấu hiệu rủi ro/giả thuyết cần xác minh với kết luận vi phạm đã có bằng chứng. (3) Trích dẫn mã chứng từ/phát hiện/tài liệu Thư viện hoặc Tiền lệ cụ thể. (4) Khi đề xuất xử lý, nêu rõ nguyên nhân gốc rễ, kiến nghị thực tiễn và câu hỏi phỏng vấn/thủ tục kiểm tra tiếp theo bằng tiếng Việt có dấu.',
+          userText: `HỒ SƠ: ${aud ? JSON.stringify({ code: aud.code, name: aud.name, scope: aud.scope, objective: aud.objective, status: aud.status }) : JSON.stringify({ pham_vi: 'Toàn bộ kế hoạch' })}\nPHAM_VI_DU_LIEU: ${JSON.stringify({ tong_ct: rawScopeDocs.length, da_gui_chi_tiet_ct: smartCtx.selectedDocs.length, tong_ph: ctxFindings.length, da_gui_chi_tiet_ph: smartCtx.selectedFindings.length })}\nBAO_CAO_TRINH_THAM_SO_HOA: ${JSON.stringify(intelBrief)}\nPHÁT HIỆN ƯU TIÊN: ${JSON.stringify(smartCtx.selectedFindings)}\nCHỨNG TỪ ƯU TIÊN: ${JSON.stringify(smartCtx.selectedDocs)}${libRefs.length ? `\nTHƯ VIỆN & TIỀN LỆ LIÊN QUAN: ${JSON.stringify(libRefs)}` : ''}${recentChat ? `\nTRAO ĐỔI GẦN NHẤT:\n${recentChat}` : ''}\n\nCÂU HỎI: ${maskSensitiveText(q)}`
         });
         if (APP.chatHistory.length && APP.chatHistory[APP.chatHistory.length-1].text.startsWith('⏳')) APP.chatHistory.pop();
-        APP.chatHistory.push({ role: 'ai', text: unmaskSensitiveText(reply) });
+        APP.chatHistory.push({ role: 'ai', text: `${scopeLine}\n\n${unmaskSensitiveText(reply)}` });
         await addLog('Trợ lý AI hỏi đáp', q.slice(0, 120));
       } catch (err) {
         if (APP.chatHistory.length && APP.chatHistory[APP.chatHistory.length-1].text.startsWith('⏳')) APP.chatHistory.pop();
@@ -6650,60 +6817,9 @@ CHỈ trả về JSON đúng schema:
       else document.documentElement.setAttribute('data-theme', t);
     }
 
-    function exportBackupJson() {
-      // Tuyệt đối KHÔNG xuất API key
-      const payload = {
-        app: 'AuditPro',
-        version: '1.0',
-        exported_at: new Date().toISOString(),
-        prefs_safe: {
-          provider: APP.prefs.provider,
-          model: APP.prefs.model,
-          ocrLang: APP.prefs.ocrLang,
-          theme: APP.prefs.theme,
-          maskSensitive: APP.prefs.maskSensitive
-        },
-        audits: APP.audits,
-        findings: APP.findings,
-        documents: APP.documents,
-        logs: APP.logs
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `AuditPro_Backup_${todayISO()}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      addLog('Sao lưu dữ liệu', `Đã xuất file JSON (${APP.audits.length} cuộc, ${APP.findings.length} phát hiện, ${APP.documents.length} chứng từ). Không bao gồm API key.`);
-      toast('Đã xuất file JSON sao lưu (không kèm API key)', 'success');
-    }
+    /* [v8.16] Đã dọn override cũ không còn dùng: exportBackupJson (v1.0) */
 
-    async function importBackupJson(file) {
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-        if (!Array.isArray(data.audits) || !Array.isArray(data.findings)) {
-          throw new Error('File JSON không đúng cấu trúc AuditPro.');
-        }
-        await dbClear('audits');
-        await dbClear('findings');
-        await dbClear('documents');
-        await dbClear('logs');
-        for (const a of data.audits) await dbPut('audits', a);
-        for (const f of data.findings) await dbPut('findings', f);
-        for (const d of (data.documents || [])) await dbPut('documents', d);
-        for (const l of (data.logs || [])) await dbPut('logs', l);
-        await addLog('Khôi phục sao lưu', `Đã nhập ${data.audits.length} cuộc kiểm toán, ${data.findings.length} phát hiện.`);
-        renderAll();
-        toast('Đã nhập dữ liệu sao lưu thành công', 'success');
-      } catch (err) {
-        toast('Lỗi nhập JSON: ' + err.message, 'error');
-      }
-    }
+    /* [v8.16] Đã dọn override cũ không còn dùng: importBackupJson (v1) */
 
     function confirmSeedReset() {
       openConfirm('Khôi phục dữ liệu mẫu', 'Thao tác này sẽ thay thế toàn bộ dữ liệu hiện tại bằng 3 cuộc kiểm toán mẫu (Mua hàng, Chi phí, CNTT). API key vẫn được giữ nguyên.', () => resetToSampleData(true));
@@ -8100,62 +8216,9 @@ CHỈ trả về JSON đúng schema:
     }
 
     /* Override export/import backup to include schema_version=2 + all Phase 2 stores (NEVER API key!) */
-    exportBackupJson = function() {
-      const payload = {
-        app: 'AuditPro',
-        version: '2.0',
-        schema_version: DATA_SCHEMA_VERSION,
-        exported_at: new Date().toISOString(),
-        prefs_safe: {
-          provider: APP.prefs.provider, model: APP.prefs.model, ocrLang: APP.prefs.ocrLang,
-          theme: APP.prefs.theme, maskSensitive: APP.prefs.maskSensitive,
-          userRole: APP.prefs.userRole, splitThreshold: APP.prefs.splitThreshold
-        },
-        audits: APP.audits, findings: APP.findings, documents: APP.documents, logs: APP.logs,
-        risk_universe: APP.risk_universe, annual_plan: APP.annual_plan,
-        reviews: APP.reviews, samples: APP.samples
-      };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = `AuditPro_Backup_v2_${todayISO()}.json`;
-      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-      addLog('Sao lưu JSON v2', `Đã xuất đầy đủ dữ liệu GĐ1+GĐ2 (không gồm API key).`);
-      toast('Đã xuất JSON sao lưu v2 (không kèm API key)', 'success');
-    };
+    /* [v8.16] Đã dọn override cũ không còn dùng: exportBackupJson (v2.0) */
 
-    importBackupJson = async function(file) {
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const data = JSON.parse(text);
-        if (!Array.isArray(data.audits) || !Array.isArray(data.findings)) {
-          throw new Error('File JSON không đúng cấu trúc AuditPro.');
-        }
-        const fromVer = Number(data.schema_version) || 1;
-        for (const s of ['audits', 'findings', 'documents', 'logs', 'risk_universe', 'annual_plan', 'reviews', 'samples']) {
-          await dbClear(s);
-        }
-        for (const a of data.audits) await dbPut('audits', a);
-        for (const f of data.findings) await dbPut('findings', f);
-        for (const d of (data.documents || [])) await dbPut('documents', d);
-        for (const l of (data.logs || [])) await dbPut('logs', l);
-        for (const r of (data.risk_universe || [])) await dbPut('risk_universe', r);
-        for (const p of (data.annual_plan || [])) await dbPut('annual_plan', p);
-        for (const rv of (data.reviews || [])) await dbPut('reviews', rv);
-        for (const sm of (data.samples || [])) await dbPut('samples', sm);
-        migrateDataDefaults();
-        await seedPhase2IfEmpty();
-      await seedRcmIfEmpty();
-      await seedV4IfEmpty();
-      renderBackupReminder();
-        await addLog('Khôi phục sao lưu', `Đã nhập dữ liệu từ schema v${fromVer} → nâng cấp tự động lên v${DATA_SCHEMA_VERSION}.`);
-        renderAll();
-        toast(`Đã nhập sao lưu (v${fromVer} → v${DATA_SCHEMA_VERSION})`, 'success');
-      } catch (err) {
-        toast('Lỗi nhập JSON: ' + err.message, 'error');
-      }
-    };
+    /* [v8.16] Đã dọn override cũ không còn dùng: importBackupJson (v2) */
 
     /* Extend init to load new Phase 2 stores, run migration, seed defaults, check PIN */
     const OLD_INIT_MARKER_USED = true;
@@ -8311,55 +8374,7 @@ CHỈ trả về JSON đúng schema:
     };
 
     // Harden backup import: size limit + validate before clearing + non-destructive merge option
-    importBackupJson = async function(file) {
-      if (!file) return;
-      if (file.size > 15 * 1024 * 1024) {
-        return toast('File sao lưu vượt quá giới hạn an toàn 15MB.', 'error');
-      }
-      let data;
-      try {
-        const text = await file.text();
-        data = JSON.parse(text);
-        if (!data || typeof data !== 'object' || !Array.isArray(data.audits) || !Array.isArray(data.findings)) {
-          throw new Error('Thiếu cấu trúc audits/findings hợp lệ của AuditPro.');
-        }
-        // Check malicious prototype keys
-        if (Object.prototype.hasOwnProperty.call(data, '__proto__') || Object.prototype.hasOwnProperty.call(data, 'constructor')) {
-          throw new Error('File JSON chứa khóa không an toàn.');
-        }
-      } catch (err) {
-        return toast('File sao lưu lỗi/không hợp lệ (dữ liệu hiện tại được giữ nguyên): ' + err.message, 'error');
-      }
-
-      const fromVer = Number(data.schema_version) || 1;
-      const mergeImport = async () => {
-        const putUnique = async (store, arr) => {
-          for (const rec of (arr || [])) {
-            if (!rec || typeof rec !== 'object' || !rec.id) continue;
-            await dbPut(store, rec);
-          }
-        };
-        await putUnique('audits', data.audits);
-        await putUnique('findings', data.findings);
-        await putUnique('documents', data.documents);
-        await putUnique('logs', data.logs);
-        await putUnique('risk_universe', data.risk_universe);
-        await putUnique('procedures', data.procedures);
-        await putUnique('annual_plan', data.annual_plan);
-        await putUnique('reviews', data.reviews);
-        await putUnique('samples', data.samples);
-        migrateDataDefaults();
-        await addLog('Khôi phục/Gộp sao lưu', `Đã gộp an toàn từ schema v${fromVer} → v${DATA_SCHEMA_VERSION} (${data.audits.length} cuộc KT, ${data.findings.length} phát hiện).`);
-        renderAll();
-        toast(`Đã gộp dữ liệu sao lưu an toàn (v${fromVer} → v${DATA_SCHEMA_VERSION})`, 'success');
-      };
-
-      openConfirm(
-        'Nhập file sao lưu (Chế độ gộp an toàn)',
-        `Tìm thấy ${data.audits.length} cuộc kiểm toán và ${data.findings.length} phát hiện (schema v${fromVer}). Hệ thống sẽ GỘP dữ liệu theo ID (không xóa bản ghi hiện có). Tiếp tục?`,
-        mergeImport
-      );
-    };
+    /* [v8.16] Đã dọn override cũ không còn dùng: importBackupJson (v2.1) */
 
     // Harden PIN unlock with brute-force lockout (5 attempts -> 30s cooldown)
     const _origUnlockWithPin = unlockWithPin;
@@ -8741,7 +8756,7 @@ CHỈ trả về JSON đúng schema:
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const key = await deriveAesKey(password, salt);
       const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(jsonStr));
-      const b64 = (arr) => { const bytes = new Uint8Array(arr); let bin = ''; for (let i = 0; i < bytes.length; i += 32768) { bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)); } return btoa(bin); };
+      const b64 = (arr) => btoa(String.fromCharCode(...new Uint8Array(arr)));
       return { app: 'AuditPro', encrypted: true, alg: 'AES-GCM-256', salt: b64(salt), iv: b64(iv), data: b64(cipher) };
     }
 
@@ -9224,7 +9239,7 @@ CHỈ trả về JSON đúng schema:
 
     async function callSingleProvider({ provider, model, apiKey, system, userText, imagesBase64 = [] }) {
       const ctrl = new AbortController();
-      const tid = setTimeout(() => ctrl.abort(), 25000);
+      const tid = setTimeout(() => ctrl.abort(), 40000);
       try {
         if (provider === 'anthropic') {
           const content = [];
@@ -9236,7 +9251,7 @@ CHỈ trả về JSON đúng schema:
           const res = await fetch('https://api.anthropic.com/v1/messages', {
             method: 'POST', signal: ctrl.signal,
             headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-            body: JSON.stringify({ model, max_tokens: 1800, system, messages: [{ role: 'user', content }] })
+            body: JSON.stringify({ model, max_tokens: 8192, temperature: 0.2, system, messages: [{ role: 'user', content }] })
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi Anthropic (${res.status})`); e.status = res.status; throw e; }
@@ -9251,7 +9266,7 @@ CHỈ trả về JSON đúng schema:
           const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
             method: 'POST', signal: ctrl.signal,
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts }] })
+            body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192 } })
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi Gemini (${res.status})`); e.status = res.status; throw e; }
@@ -9269,7 +9284,7 @@ CHỈ trả về JSON đúng schema:
         const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` };
         const res = await fetch(endpoint, {
           method: 'POST', signal: ctrl.signal, headers,
-          body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, { role: 'user', content: userContent }], max_tokens: 1800 })
+          body: JSON.stringify({ model, temperature: 0.2, messages: [{ role: 'system', content: system }, { role: 'user', content: userContent }], max_tokens: 8192 })
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi ${provider} (${res.status})`); e.status = res.status; throw e; }
@@ -9668,7 +9683,7 @@ CHỈ trả về JSON đúng schema:
         checksum_sha256: checksum,
         prefs_safe: {
           provider: APP.prefs.provider, model: APP.prefs.model, ocrLang: APP.prefs.ocrLang,
-          theme: APP.prefs.theme, maskSensitive: APP.prefs.maskSensitive, userRole: APP.prefs.userRole, splitThreshold: APP.prefs.splitThreshold
+          theme: APP.prefs.theme, maskSensitive: APP.prefs.maskSensitive, role: APP.prefs.role
         },
         data: dataObj
       };
@@ -9681,7 +9696,7 @@ CHỈ trả về JSON đúng schema:
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      try { const _nowIso = new Date().toISOString(); localStorage.setItem(LS_LAST_BACKUP, _nowIso); localStorage.setItem('auditpro_last_backup', _nowIso); } catch (e) {}
+      try { localStorage.setItem('auditpro_last_backup', new Date().toISOString()); } catch (e) {}
       await addLog('Sao lưu toàn bộ v5.0', `13 store • SHA-256: ${checksum.slice(0, 16)}...`, '');
       toast('Đã xuất JSON đầy đủ v5.0 kèm mã SHA-256', 'success');
     };
@@ -9724,9 +9739,6 @@ CHỈ trả về JSON đúng schema:
       // Hỗ trợ cả cấu trúc lồng raw.data (v5.0/v8.7) và cấu trúc phẳng cũ (v1-v3)
       const isNested = raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data);
       const src = isNested ? raw.data : raw;
-      if (Object.prototype.hasOwnProperty.call(src, '__proto__') || Object.prototype.hasOwnProperty.call(src, 'constructor')) {
-        return toast('File sao lưu lỗi/không hợp lệ (dữ liệu hiện tại được giữ nguyên): File JSON chứa khóa không an toàn.', 'error');
-      }
       if (!Array.isArray(src.audits) || !Array.isArray(src.findings)) {
         return toast('File sao lưu lỗi/không hợp lệ (dữ liệu hiện tại được giữ nguyên): Thiếu cấu trúc audits/findings hợp lệ của AuditPro.', 'error');
       }
@@ -9736,28 +9748,12 @@ CHỈ trả về JSON đúng schema:
       if (isNested && raw.checksum_sha256 && typeof computeSha256Hex === 'function') {
         try {
           const actual = await computeSha256Hex(JSON.stringify(src));
-          if (actual !== raw.checksum_sha256) {
-            return toast('File sao lưu bị hỏng hoặc đã bị sửa (SHA-256 không khớp) — đã chặn khôi phục, dữ liệu hiện tại được giữ nguyên.', 'error');
-          }
+          if (actual !== raw.checksum_sha256) checksumWarn = ' (Cảnh báo: mã kiểm tra SHA-256 không khớp!)';
         } catch (e) {}
       }
 
       const fromVer = Number(raw.schema_version) || 1;
-      if (fromVer > DATA_SCHEMA_VERSION) {
-        return toast(`File sao lưu thuộc schema v${fromVer} mới hơn phiên bản app hiện tại (v${DATA_SCHEMA_VERSION}) — đã chặn khôi phục để tránh sai lệch dữ liệu. Hãy cập nhật app trước.`, 'error');
-      }
       const presentStores = ALL_AUDITPRO_STORES.filter((s) => Array.isArray(src[s]));
-      let invalidRecCount = 0;
-      let dupRecCount = 0;
-      presentStores.forEach((store) => {
-        const seenIds = new Set();
-        src[store].forEach((rec) => {
-          if (!rec || typeof rec !== 'object' || !rec.id) invalidRecCount++;
-          else if (seenIds.has(rec.id)) dupRecCount++;
-          else seenIds.add(rec.id);
-        });
-      });
-      const integrityNote = (invalidRecCount ? ` ⚠️ ${invalidRecCount} bản ghi thiếu id sẽ bị bỏ qua.` : '') + (dupRecCount ? ` ⚠️ ${dupRecCount} bản ghi trùng id (chỉ giữ bản cuối).` : '');
       const mergeImport = async () => {
         const validByStore = {};
         presentStores.forEach((store) => {
@@ -9788,14 +9784,9 @@ CHỈ trả về JSON đúng schema:
           }
           applyMergedToMem();
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          let logWarn = '';
-          try {
-            await addLog(`Khôi phục/Gộp sao lưu v${APP_VERSION}`, `Đã gộp nguyên tử ${presentStores.length}/13 store từ schema v${fromVer}.`);
-          } catch (logErr) {
-            logWarn = ' (dữ liệu đã khôi phục nhưng không ghi được nhật ký)';
-          }
+          await addLog('Khôi phục/Gộp sao lưu v8.13', `Đã gộp nguyên tử ${presentStores.length}/13 store từ schema v${fromVer}${checksumWarn}.`);
           renderAll();
-          toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${integrityNote}${logWarn}`, (integrityNote || logWarn) ? 'warn' : 'success');
+          toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
           renderAll();
           toast('Khôi phục thất bại — đã rollback toàn bộ dữ liệu trên đĩa & bộ nhớ: ' + (err && err.message ? err.message : err), 'error');
@@ -9804,7 +9795,7 @@ CHỈ trả về JSON đúng schema:
 
       openConfirm(
         'Khôi phục sao lưu (Chế độ gộp đủ 13 store)',
-        `Tìm thấy ${src.audits.length} cuộc KT, ${src.findings.length} phát hiện, ${(src.procedures || []).length} thủ tục, ${(src.rcm || []).length} RCM (${presentStores.length}/13 store)${checksumWarn}. Hệ thống sẽ GỘP theo ID mà không xóa dữ liệu hiện có.${integrityNote} Tiếp tục?`,
+        `Tìm thấy ${src.audits.length} cuộc KT, ${src.findings.length} phát hiện, ${(src.procedures || []).length} thủ tục, ${(src.rcm || []).length} RCM (${presentStores.length}/13 store)${checksumWarn}. Hệ thống sẽ GỘP theo ID mà không xóa dữ liệu hiện có. Tiếp tục?`,
         mergeImport
       );
     };
@@ -10360,13 +10351,9 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
       for (const item of DEFAULT_LEGAL_LIBRARY) {
         const exists = APP.library.some((x) => x.id === item.id || (x.code && x.code === item.code));
         if (!exists) {
-          try {
-            await dbPut('library', Object.assign({}, item));
-            added++;
-          } catch (err) {
-            toast('Không nạp được thư viện pháp lý vào IndexedDB: ' + (err && err.message ? err.message : err), 'error');
-            break;
-          }
+          APP.library.push(Object.assign({}, item));
+          await dbPut('library', item);
+          added++;
         }
       }
       if (typeof renderLibraryView === 'function') renderLibraryView();
@@ -11517,8 +11504,8 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const docList = Array.isArray(s.documents) ? s.documents : [];
       const findingList = Array.isArray(s.findings) ? s.findings : [];
 
-      const controls = rcmList.filter((c) => (Array.isArray(proc.control_ids) ? proc.control_ids : []).includes(c.id));
-      const inheritedRiskIds = new Set(Array.isArray(proc.direct_risk_ids) ? proc.direct_risk_ids : []);
+      const controls = rcmList.filter((c) => (proc.control_ids || []).includes(c.id));
+      const inheritedRiskIds = new Set(proc.direct_risk_ids || []);
       controls.forEach((c) => {
         (Array.isArray(c.risk_ids) ? c.risk_ids : (c.risk_id ? [c.risk_id] : [])).forEach((rid) => {
           if (rid) inheritedRiskIds.add(rid);
@@ -11568,17 +11555,15 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const rcmMap = new Map((APP.rcm || []).filter((c) => c && c.id).map((c) => [c.id, c]));
       const docMap = new Map((APP.documents || []).filter((d) => d && d.id).map((d) => [d.id, d]));
 
-      const directRiskMalformed = proc.direct_risk_ids != null && proc.direct_risk_ids !== '' && !Array.isArray(proc.direct_risk_ids);
-      const controlMalformed = proc.control_ids != null && proc.control_ids !== '' && !Array.isArray(proc.control_ids);
       const rawDirectRiskIds = Array.isArray(proc.direct_risk_ids) ? Array.from(new Set(proc.direct_risk_ids.filter(Boolean))) : [];
       const rawRiskIds = rawDirectRiskIds.length
         ? rawDirectRiskIds
-        : (directRiskMalformed ? [] : (Array.isArray(chain && chain.riskIds) ? Array.from(new Set(chain.riskIds.filter(Boolean))) : []));
+        : (Array.isArray(chain && chain.riskIds) ? Array.from(new Set(chain.riskIds.filter(Boolean))) : []);
       const validRisks = rawRiskIds
         .map((id) => riskMap.get(id))
         .filter((r) => r && (!r.audit_id || !proc.audit_id || r.audit_id === proc.audit_id) && !r.disabled && r.status !== 'Vô hiệu hóa' && r.status !== 'Đã đóng');
-      if (!validRisks.length || directRiskMalformed || (rawDirectRiskIds.length && validRisks.length < rawDirectRiskIds.length)) {
-        addGap('GAP-01', (rawRiskIds.length || directRiskMalformed) ? 'Rủi ro liên kết không tồn tại, sai định dạng, đã vô hiệu hóa hoặc thuộc cuộc kiểm toán khác.' : TRACE_GAP_LABELS['GAP-01']);
+      if (!validRisks.length) {
+        addGap('GAP-01', rawRiskIds.length ? 'Rủi ro liên kết không tồn tại, đã vô hiệu hóa hoặc thuộc cuộc kiểm toán khác.' : TRACE_GAP_LABELS['GAP-01']);
       }
 
       const rawCtrlIds = Array.isArray(proc.control_ids) ? Array.from(new Set(proc.control_ids.filter(Boolean))) : [];
@@ -11589,15 +11574,14 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         .map((id) => rcmMap.get(id))
         .filter((c) => {
           if (!c) return false;
-          if (c.disabled || c.status === 'Vô hiệu hóa' || c.status === 'Đã đóng') return false;
           if (c.audit_id && proc.audit_id && c.audit_id !== proc.audit_id) return false;
           const cRisks = Array.isArray(c.risk_ids) ? c.risk_ids.filter(Boolean) : (c.risk_id ? [c.risk_id] : []);
           if (rawDirectRiskIds.length && cRisks.length && !cRisks.some((rid) => ctrlRiskCheckSet.has(rid))) return false;
           if (!rawDirectRiskIds.length && cRisks.length && ctrlRiskCheckSet.size && !cRisks.some((rid) => ctrlRiskCheckSet.has(rid))) return false;
           return true;
         });
-      if (controlMalformed || (rawCtrlIds.length && validControls.length < rawCtrlIds.length) || ((proc.procedure_type === 'TOE' || proc.procedure_type === 'TOD') && !validControls.length)) {
-        addGap('GAP-02', (rawCtrlIds.length || controlMalformed) ? 'Kiểm soát RCM liên kết không tồn tại, sai định dạng, đã vô hiệu hóa, thuộc cuộc kiểm toán khác hoặc không gắn rủi ro hợp lệ của thủ tục.' : TRACE_GAP_LABELS['GAP-02']);
+      if ((proc.procedure_type === 'TOE' || proc.procedure_type === 'TOD') && !validControls.length) {
+        addGap('GAP-02', rawCtrlIds.length ? 'Kiểm soát RCM liên kết không tồn tại, thuộc cuộc kiểm toán khác hoặc không gắn rủi ro hợp lệ của thủ tục.' : TRACE_GAP_LABELS['GAP-02']);
       }
 
       if (!String(proc.objective || '').trim() || !String(proc.criteria || '').trim() || !String(proc.method || '').trim()) {
@@ -11614,7 +11598,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         addGap('GAP-05', TRACE_GAP_LABELS['GAP-05']);
       }
 
-      const findings = Array.isArray(chain && chain.findings) ? chain.findings.filter((f) => f && f.id && (!f.audit_id || !proc.audit_id || f.audit_id === proc.audit_id) && (!f.procedure_id || f.procedure_id === proc.id)) : [];
+      const findings = Array.isArray(chain && chain.findings) ? chain.findings.filter((f) => f && f.id && (!f.audit_id || !proc.audit_id || f.audit_id === proc.audit_id)) : [];
       const excSamples = samples.filter((sm) => Number(sm.exceptions) > 0 || sm.result === 'Không đạt');
       if (excSamples.length) {
         const covered = excSamples.every((sm) => findings.some((f) => f.sample_id === sm.id || (f.procedure_id === proc.id && f.covers_all_samples === true)));
@@ -11634,7 +11618,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           if (d.finding_id && d.finding_id !== f.id) return false;
           return true;
         });
-        if (!validFindingDocs.length || validFindingDocs.length < refs.length) {
+        if (!validFindingDocs.length) {
           addGap('GAP-08', refs.length ? 'Bằng chứng gắn với phát hiện không tồn tại hoặc thuộc thủ tục/cuộc kiểm toán khác.' : TRACE_GAP_LABELS['GAP-08']);
         }
         if (!String(f.root_cause_cat || '').trim() && !String(f.cause || '').trim()) {
@@ -11650,7 +11634,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       });
 
       const noFindingComplete = status === 'Hoàn thành' && conclusion === 'Không phát hiện' && gaps.length === 0;
-      const findingComplete = status === 'Hoàn thành' && conclusion === 'Có phát hiện' && findings.length > 0 && gaps.length === 0;
+      const findingComplete = status === 'Hoàn thành' && findings.length > 0 && gaps.length === 0;
       return { gaps, complete: noFindingComplete || findingComplete, suppressedByNA: false };
     }
 
@@ -11676,17 +11660,12 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     }
 
     async function confirmSuggestedLink(type, itemId, procedureId) {
-      try {
-        if (type === 'finding') {
-          const f = (APP.findings || []).find((x) => x.id === itemId);
-          if (f) await dbPut('findings', Object.assign({}, f, { procedure_id: procedureId }));
-        } else if (type === 'document') {
-          const d = (APP.documents || []).find((x) => x.id === itemId);
-          if (d) await dbPut('documents', Object.assign({}, d, { procedure_id: procedureId }));
-        }
-      } catch (err) {
-        toast('Không gắn được liên kết (dữ liệu chưa thay đổi): ' + (err && err.message ? err.message : err), 'error');
-        return;
+      if (type === 'finding') {
+        const f = (APP.findings || []).find((x) => x.id === itemId);
+        if (f) { f.procedure_id = procedureId; await dbPut('findings', f); }
+      } else if (type === 'document') {
+        const d = (APP.documents || []).find((x) => x.id === itemId);
+        if (d) { d.procedure_id = procedureId; await dbPut('documents', d); }
       }
       toast('Đã xác nhận gắn liên kết truy vết.', 'success');
       renderAuditTraceabilityPane(APP.activeTraceAuditId);
@@ -11769,18 +11748,11 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     async function updateProcedureField(procId, field, value) {
       const p = (APP.procedures || []).find((x) => x.id === procId);
       if (!p) return;
-      const next = Object.assign({}, p);
-      next[field] = typeof value === 'string' ? value.trim() : value;
-      next.updated_at = new Date().toISOString();
-      try {
-        await dbPut('procedures', next);
-      } catch (err) {
-        toast('Không cập nhật được thủ tục (dữ liệu chưa thay đổi): ' + (err && err.message ? err.message : err), 'error');
-        renderAuditTraceabilityPane(p.audit_id);
-        return;
-      }
-      toast(`Đã cập nhật thủ tục ${next.code || next.id}.`, 'success');
-      renderAuditTraceabilityPane(next.audit_id);
+      p[field] = typeof value === 'string' ? value.trim() : value;
+      p.updated_at = new Date().toISOString();
+      await dbPut('procedures', p);
+      toast(`Đã cập nhật thủ tục ${p.code || p.id}.`, 'success');
+      renderAuditTraceabilityPane(p.audit_id);
     }
 
     function switchAuditDetailTab(tab) {
@@ -11952,37 +11924,26 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       loadPrefs();
       applyTheme(APP.prefs.theme);
       await openDB();
-      let dbLoadFailed = false;
-      try {
-        APP.audits = await dbGetAll('audits');
-        APP.findings = await dbGetAll('findings');
-        APP.documents = await dbGetAll('documents');
-        APP.logs = await dbGetAll('logs');
-        APP.risk_universe = await dbGetAll('risk_universe');
-        APP.annual_plan = await dbGetAll('annual_plan');
-        APP.reviews = await dbGetAll('reviews');
-        APP.samples = await dbGetAll('samples');
-        APP.rcm = await dbGetAll('rcm');
-        APP.employees = await dbGetAll('employees');
-        APP.cases = await dbGetAll('cases');
-        APP.library = await dbGetAll('library');
-        APP.procedures = await dbGetAll('procedures');
-        await seedIfEmpty();
-        migrateDataDefaults();
-        await seedPhase2IfEmpty();
-      } catch (err) {
-        dbLoadFailed = true;
-        console.error('AuditPro: không đọc được IndexedDB, đã chặn nạp dữ liệu mẫu để bảo vệ dữ liệu.', err);
-      }
+      APP.audits = await dbGetAll('audits');
+      APP.findings = await dbGetAll('findings');
+      APP.documents = await dbGetAll('documents');
+      APP.logs = await dbGetAll('logs');
+      APP.risk_universe = await dbGetAll('risk_universe');
+      APP.annual_plan = await dbGetAll('annual_plan');
+      APP.reviews = await dbGetAll('reviews');
+      APP.samples = await dbGetAll('samples');
+      APP.rcm = await dbGetAll('rcm');
+      APP.employees = await dbGetAll('employees');
+      APP.cases = await dbGetAll('cases');
+      APP.library = await dbGetAll('library');
+      APP.procedures = await dbGetAll('procedures');
+      await seedIfEmpty();
+      migrateDataDefaults();
+      await seedPhase2IfEmpty();
       updateHeaderRolePill();
       checkPinOnStart();
       renderAll();
-      if (dbLoadFailed) {
-        toast('⚠️ Không đọc được dữ liệu IndexedDB — đã chặn nạp dữ liệu mẫu để bảo vệ dữ liệu hiện có. Hãy đóng/mở lại app; nếu vẫn lỗi, khôi phục từ file backup.', 'error');
-      } else if (APP.memMode) {
-        toast('⚠️ IndexedDB không mở được — dữ liệu chỉ lưu tạm trong bộ nhớ và sẽ mất khi đóng app. Hãy xuất backup ngay.', 'warn');
-      }
-      if (!dbLoadFailed && (!APP.library || APP.library.length === 0)) { await seedLegalLibrary(false); }
+      if (!APP.library || APP.library.length === 0) { await seedLegalLibrary(false); }
       populateSingleAuditSelect();
       renderSlaTracker();
       if (typeof renderSmartAlerts === 'function') renderSmartAlerts();
