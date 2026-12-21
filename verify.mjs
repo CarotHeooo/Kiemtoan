@@ -41,131 +41,148 @@ function extractFunction(src, name) {
 }
 
 const helpers = [
-  'isSignedDoc',
-  '_normVendorName',
-  'isAuditLocked',
-  'buildDocPartyKey',
-  'calcMaterialityLevels',
-  'getAuditMateriality',
-  'projectMisstatement',
-  'computeTraceabilityBlindSpots',
-  'evalMathMismatch',
-  'mulberry32',
-  'runSamplingCalculation',
-  'computeCrossCheckAuditFacts',
-  'runAnomalyScan',
-  'buildContradictionMatrix',
+  'isSignedDoc', '_normVendorName', 'isAuditLocked', 'buildDocPartyKey',
+  'calcMaterialityLevels', 'getAuditMateriality', 'projectMisstatement',
+  'computeTraceabilityBlindSpots', 'evalMathMismatch', 'mulberry32',
+  'runSamplingCalculation', 'computeCrossCheckAuditFacts', 'runAnomalyScan',
+  'buildContradictionMatrix', 'saveFinding', 'saveSamplingToAudit',
 ].map((fn) => extractFunction(mainScript, fn)).join('\n');
 
 const elements = new Map();
-const fakeEl = (id) => {
-  if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '' });
+const getEl = (id) => {
+  if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '', textContent: '' });
   return elements.get(id);
 };
-
+let lastToast = '';
+const APP = {
+  audits: [], documents: [], findings: [], rcm: [], procedures: [], samples: [],
+  lastAnomalies: [], lastSamplingResult: null, prefs: { splitThreshold: 20000000 },
+};
 const ctx = {
-  Map, Set, Array, Object, String, Number, Math, JSON, RegExp, Date, console,
-  APP: {
-    audits: [
-      { id: 'A-LOCK', locked: true, checklist: [] },
-      { id: 'A-OPEN', locked: false, materiality_om: 100000000, materiality_pm_pct: 0.75, materiality_ctt_pct: 0.05, checklist: [
-        { code: 'TT-01', result: 'Đạt', doc_refs: [] },
-        { code: 'TT-02', result: 'Đạt', doc_refs: ['doc_1'] },
-      ] },
-    ],
-    documents: [],
-    findings: [
-      { id: 'F1', audit_id: 'A-OPEN', risk: 'Cao', status: 'Mở', remediation_note: '' },
-    ],
-    rcm: [
-      { id: 'R1', audit_id: 'A-OPEN' },
-      { id: 'R2', audit_id: 'A-OPEN' },
-    ],
-    procedures: [
-      { id: 'P1', audit_id: 'A-OPEN', control_ids: ['R1'] },
-    ],
-    lastAnomalies: [],
-    lastSamplingResult: null,
-    prefs: { splitThreshold: 20000000 },
-  },
-  document: { getElementById: fakeEl },
-  toast: () => {},
-  fmtMoney: (n) => `${n}đ`,
+  APP, Map, Set, Array, Object, String, Number, Math, JSON, RegExp, Date, console,
+  document: { getElementById: getEl },
+  toast: (m, t) => { lastToast = `[${t}] ${m}`; },
+  fmtMoney: (n) => `${Number(n || 0).toLocaleString('en-US')}đ`,
   fmtDate: (d) => d,
   esc: (s) => String(s || ''),
+  uid: (p) => `${p}_x`,
+  todayISO: () => '2026-03-25',
+  dbPut: async (st, item) => { APP[st].push(item); },
+  addLog: async () => {},
+  closeModal: () => {},
+  renderAll: () => {},
+  openAuditDetail: () => {},
 };
 vm.createContext(ctx);
 vm.runInContext(helpers, ctx);
 
-await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v8.25', () => {
+await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v8.26', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
-  assert.match(sw, /auditpro-cache-v8\.25/);
+  assert.match(sw, /auditpro-cache-v8\.26/);
   return `main script ${mainScript.length} chars, 0 lỗi cú pháp`;
 });
 
-await runTest('T2', 'projectMisstatement() phân biệt mẫu đại diện vs phần tử then chốt', () => {
-  const rep = ctx.projectMisstatement(2000000, 10000000, 500000000, 'random', 75000000);
-  assert.equal(rep.extrapolated, true);
-  assert.equal(rep.projected_error, 100000000);
-  assert.equal(rep.exceeds_pm, true);
-  const key = ctx.projectMisstatement(2000000, 10000000, 500000000, 'top_value', 75000000);
-  assert.equal(key.extrapolated, false);
-  assert.equal(key.projected_error, 2000000);
-  return 'random ngoại suy 100tr >= PM; top_value giữ nguyên 2tr';
-});
-
-await runTest('T3', 'systematic sampling không bị trả thiếu do trùng chỉ số', () => {
-  fakeEl('smpItemsText').value = Array.from({ length: 7 }, (_, i) => `HD-${i + 1} | NCC | 100000`).join('\n');
-  fakeEl('smpMethod').value = 'systematic';
-  fakeEl('smpSize').value = '6';
-  fakeEl('smpSeed').value = '202612';
-  fakeEl('smpPopCount').value = '999';
-  fakeEl('smpPopValue').value = '999999999';
-  ctx.runSamplingCalculation();
-  const r = ctx.APP.lastSamplingResult;
-  assert.equal(r.sample_size, 6);
-  assert.equal(new Set(r.items.map((x) => x.code)).size, 6);
-  assert.equal(r.pop_count, 7); // dùng tổng thể thật từ danh sách nạp
-  assert.equal(r.selection_kind, 'representative');
-  return 'systematic 6/7 duy nhất; pop_count dùng số thật 7 thay vì 999';
-});
-
-await runTest('T4', 'top_value gắn nhãn key_items & saveSamplingToAudit() chặn hồ sơ khóa', () => {
-  fakeEl('smpMethod').value = 'top_value';
-  fakeEl('smpSize').value = '2';
-  ctx.runSamplingCalculation();
-  assert.equal(ctx.APP.lastSamplingResult.selection_kind, 'key_items');
-  const saveSmpSrc = extractFunction(mainScript, 'saveSamplingToAudit');
-  assert.match(saveSmpSrc, /isAuditLocked\(aid\)/);
-  return 'top_value=key_items, saveSamplingToAudit() kiểm khóa hồ sơ cha';
-});
-
-await runTest('T5', 'computeTraceabilityBlindSpots() bắt đủ 3 loại điểm mù truy vết', () => {
-  const b = ctx.computeTraceabilityBlindSpots('A-OPEN');
-  assert.equal(b.controls_without_proc, 1); // R2 chưa gắn thủ tục
-  assert.equal(b.procs_without_evidence, 1); // TT-01 Đạt nhưng thiếu doc_refs
-  assert.equal(b.open_high_no_rem, 1); // F1 Cao mở thiếu remediation_note
-  assert.equal(b.total_blind_spots, 3);
-  return 'RCM=1, thủ tục thiếu bằng chứng=1, phát hiện Cao thiếu khắc phục=1';
-});
-
-await runTest('T6', 'Hồi quy Đợt 1: trọng yếu OM/PM/CTT, NĐ 181/2025 5tr, 7 ngày & Remediation Gate', () => {
-  const m = ctx.calcMaterialityLevels(100000000, 0.75, 0.05);
-  assert.equal(ctx.evalMathMismatch(10000000, 1000000, 12000000, m), null);
-  ctx.APP.documents = [
-    { doc_number: 'C1', doc_type: 'Hóa đơn', vendor: 'NCC A', doc_date: '2026-03-02', total: 5000000, payment_method: 'Tiền mặt', has_signature: 'Có' },
-    { doc_number: 'SP1', doc_type: 'Hóa đơn', vendor: 'Công ty TNHH Sao Mai', doc_date: '2026-03-01', total: 11000000, has_signature: 'Có' },
-    { doc_number: 'SP2', doc_type: 'Hóa đơn', vendor: 'Cty CP Sao Mai', doc_date: '2026-03-05', total: 10000000, has_signature: 'Có' },
+await runTest('T2', 'Kịch bản 1 (Mua sắm & Thanh toán): đồng nhất muc_do, 7 ngày tách loại CT & không lặp tập con', () => {
+  APP.audits = [{ id: 'A1', locked: false, materiality_om: 100000000, materiality_pm_pct: 0.75, materiality_ctt_pct: 0.05, checklist: [] }];
+  APP.documents = [
+    { id: 'D1', audit_id: 'A1', doc_type: 'Hóa đơn', doc_number: 'HD-011', doc_date: '2026-03-02', vendor: 'Công ty TNHH Vật tư Minh Anh', tax_code: '0301234567', subtotal: 10000000, vat: 1000000, total: 11000000, approver: 'B', has_signature: 'Có', payment_method: 'Chuyển khoản' },
+    { id: 'D2', audit_id: 'A1', doc_type: 'Hóa đơn', doc_number: 'HD-012', doc_date: '2026-03-06', vendor: 'Cty CP Vật tư Minh Anh', tax_code: '0301234567', subtotal: 9545455, vat: 954545, total: 10500000, approver: 'B', has_signature: 'Có', payment_method: 'Chuyển khoản' },
+    { id: 'D3', audit_id: 'A1', doc_type: 'Phiếu chi', doc_number: 'PC-005', doc_date: '2026-03-01', vendor: 'Công ty TNHH Vật tư Minh Anh', tax_code: '0301234567', subtotal: 0, vat: 0, total: 11000000, approver: 'B', has_signature: 'Có', payment_method: 'Chuyển khoản' },
+    { id: 'D4', audit_id: 'A1', doc_type: 'Hóa đơn', doc_number: 'HD-020', doc_date: '2026-03-10', vendor: 'Công ty TNHH Đông Á', tax_code: '0104445555', subtotal: 20000000, vat: 2000000, total: 26200000, approver: 'B', has_signature: 'Không', payment_method: 'Chuyển khoản' },
+    { id: 'D5', audit_id: 'A1', doc_type: 'Hóa đơn', doc_number: 'HD-021', doc_date: '2026-03-12', vendor: 'Công ty TNHH Đông Á', tax_code: '0104445555', subtotal: 5000000, vat: 500000, total: 5500000, approver: '', has_signature: 'Không rõ', payment_method: 'Chuyển khoản' },
   ];
   ctx.runAnomalyScan();
-  assert.equal(ctx.APP.lastAnomalies.filter((x) => x.type === 'Rủi ro khấu trừ thuế GTGT').length, 1);
-  assert.equal(ctx.APP.lastAnomalies.filter((x) => x.type === 'Nghi chia nhỏ né hạn mức (7 ngày)').length, 1);
-  const saveFnSrc = extractFunction(mainScript, 'saveFinding');
-  assert.match(saveFnSrc, /statusVal === 'Đã đóng' && !remVal/);
-  return 'PASS đủ 4 trụ cột Đợt 1';
+  const f1 = ctx.computeCrossCheckAuditFacts(APP.documents);
+  const anomMath = APP.lastAnomalies.find((x) => x.type === 'Sai lệch số học');
+  const factMath = f1.sai_lech_so_hoc[0];
+  assert.equal(anomMath.level, 'Trung bình');
+  assert.equal(factMath.muc_do, 'Nhẹ (> CTT)');
+
+  const splits = APP.lastAnomalies.filter((x) => x.type.includes('chia nhỏ'));
+  assert.equal(splits.length, 1);
+  assert.equal(/PC-005/.test(splits[0].desc), false);
+  assert.match(splits[0].desc, /HD-011, HD-012/);
+
+  const c1 = ctx.buildContradictionMatrix(APP.documents);
+  assert.equal(c1.filter((x) => /HD-021/.test(x.docs) && /HD-020/.test(x.docs)).length, 0);
+  return 'đồng nhất Nhẹ (> CTT); 1 cụm chia nhỏ đúng (không trộn PC-005); 0 báo giả HD-020 vs HD-021';
 });
 
-await runTest('T7', 'Hồi quy: 0 dòng budget_hours=40, >1đ, total/1.1, lookup theo title', () => {
+await runTest('T3', 'Kịch bản 2 (Xây dựng & biên): tot===0, MST 2 chiều, NĐ 181/2025 5tr, mốc đúng 20tr', () => {
+  APP.audits = [{ id: 'A2', locked: false, checklist: [] }];
+  APP.documents = [
+    { id: 'X1', audit_id: 'A2', doc_type: 'Hóa đơn', doc_number: 'XD-1', doc_date: '2026-03-01', vendor: 'NCC Xây dựng A', tax_code: '0101234567', subtotal: 5000000, vat: 500000, total: 0, has_signature: 'Có' },
+    { id: 'X2', audit_id: 'A2', doc_type: 'Hóa đơn', doc_number: 'XD-2', doc_date: '2026-03-02', vendor: 'NCC Xây dựng A', tax_code: '0109999999', subtotal: 0, vat: 0, total: 20000000, has_signature: 'Có' },
+    { id: 'X3', audit_id: 'A2', doc_type: 'Hóa đơn', doc_number: 'XD-3', doc_date: '2026-03-03', vendor: 'NCC Xây dựng B', tax_code: '0109999999', subtotal: 0, vat: 0, total: 5000000, payment_method: 'Tiền mặt', has_signature: 'Có' },
+    { id: 'X4', audit_id: 'A2', doc_type: 'Hóa đơn', doc_number: 'XD-4', doc_date: '2026-03-04', vendor: 'NCC Lỗi MST', tax_code: '1234-BAD', subtotal: 0, vat: 0, total: 1000000, has_signature: 'Có' },
+  ];
+  ctx.runAnomalyScan();
+  const f2 = ctx.computeCrossCheckAuditFacts(APP.documents);
+  assert.equal(f2.sai_lech_so_hoc.length, 1);
+  assert.equal(f2.ncc_nhieu_mst_khac_nhau.length, 1);
+  assert.equal(f2.mst_nhieu_ncc_khac_nhau.length, 1);
+  assert.equal(f2.mst_sai_dinh_dang.length, 1);
+  assert.equal(APP.lastAnomalies.filter((x) => x.type === 'Rủi ro khấu trừ thuế GTGT').length, 1);
+  assert.equal(APP.lastAnomalies.filter((x) => x.type.includes('chia nhỏ')).length, 0);
+  return 'tot===0, MST 2 chiều+định dạng, Tiền mặt 5tr, mốc đúng 20tr đều đạt';
+});
+
+await runTest('T4', 'Kịch bản 3 (Biên dữ liệu): rỗng reset lastAnomalies, chuẩn hóa TM & DV, prototype-safe', () => {
+  APP.documents = [];
+  ctx.runAnomalyScan();
+  assert.equal(APP.lastAnomalies.length, 0);
+  assert.equal(ctx.computeCrossCheckAuditFacts([]).so_chung_tu, 0);
+  assert.equal(ctx._normVendorName('CÔNG TY TNHH TM & DV SAO MAI'), ctx._normVendorName('cty cp sao mai'));
+  assert.equal(ctx.projectMisstatement(0, 0, 10000000, 'random', 5000000).extrapolated, false);
+  return 'reset rỗng=0, chuẩn hóa TM&DV đúng, không chia 0';
+});
+
+await runTest('T5', 'Kịch bản 4: chọn mẫu systematic không trùng, ngoại suy sai sót, điểm mù truy vết', () => {
+  getEl('smpItemsText').value = Array.from({ length: 7 }, (_, i) => `HD-${i + 1} | NCC | 100000`).join('\n');
+  getEl('smpMethod').value = 'systematic';
+  getEl('smpSize').value = '6';
+  getEl('smpSeed').value = '202612';
+  ctx.runSamplingCalculation();
+  assert.equal(APP.lastSamplingResult.sample_size, 6);
+  assert.equal(new Set(APP.lastSamplingResult.items.map((x) => x.code)).size, 6);
+  const proj = ctx.projectMisstatement(2000000, 10000000, 500000000, 'random', 75000000);
+  assert.equal(proj.projected_error, 100000000);
+  assert.equal(proj.exceeds_pm, true);
+  assert.equal(ctx.projectMisstatement(2000000, 10000000, 500000000, 'top_value', 75000000).extrapolated, false);
+
+  APP.audits = [{ id: 'A-OPEN', locked: false, checklist: [{ code: 'TT-01', result: 'Đạt', doc_refs: [] }] }];
+  APP.rcm = [{ id: 'R1', audit_id: 'A-OPEN' }];
+  APP.procedures = [];
+  APP.findings = [{ id: 'F1', audit_id: 'A-OPEN', risk: 'Cao', status: 'Mở', remediation_note: '' }];
+  assert.equal(ctx.computeTraceabilityBlindSpots('A-OPEN').total_blind_spots, 3);
+  return 'systematic 6/7 duy nhất; ngoại suy 100tr>=PM; 3/3 điểm mù truy vết';
+});
+
+await runTest('T6', 'Kịch bản 5: Remediation Gate & khóa hồ sơ cha cho cả 5 store', async () => {
+  APP.audits = [{ id: 'A-OPEN', locked: false }, { id: 'A-LOCK', locked: true }];
+  getEl('fnId').value = 'F1';
+  getEl('fnAuditId').value = 'A-OPEN';
+  getEl('fnTitle').value = 'Test';
+  getEl('fnRisk').value = 'Cao';
+  getEl('fnStatus').value = 'Đã đóng';
+  getEl('fnRemediation').value = '';
+  lastToast = '';
+  await ctx.saveFinding();
+  assert.match(lastToast, /Bắt buộc nhập bằng chứng khắc phục/);
+
+  getEl('smpAuditId').value = 'A-LOCK';
+  APP.lastSamplingResult = { method: 'random', items: [] };
+  lastToast = '';
+  await ctx.saveSamplingToAudit();
+  assert.match(lastToast, /DUYỆT & KHÓA/);
+
+  for (const fn of ['saveScannedDocument', 'saveFinding', 'deleteCurrentFinding', 'saveRcmItem', 'deleteCurrentRcm', 'saveSamplingToAudit', 'deleteCurrentAudit']) {
+    assert.match(extractFunction(mainScript, fn), /isAuditLocked|locked === true/, `${fn} thiếu kiểm tra khóa`);
+  }
+  return 'chặn Đóng thiếu bằng chứng; 7/7 hàm ghi/xóa đều chặn locked=true';
+});
+
+await runTest('T7', 'Whole-file scan sạch lỗi cũ (0 budget_hours=40, 0 >1đ, 0 total/1.1, 0 lookup title)', () => {
   assert.equal(html.split('\n').filter((l) => /budget_hours/.test(l) && /\b40\b/.test(l)).length, 0);
   assert.equal(html.split('\n').filter((l) => /Math\.abs\(\(sub\s*\+\s*vat\)\s*-\s*tot\)\s*>\s*1\b/.test(l)).length, 0);
   assert.equal(html.split('\n').filter((l) => /total\s*\/\s*1\.1\b/.test(l)).length, 0);

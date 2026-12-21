@@ -6426,7 +6426,7 @@ function computeCrossCheckAuditFacts(docs) {
           if (seenCombo.has(ck)) dupCombo.push({ ncc: vendor, ngay: date, tong_tien: tot, dong: [seenCombo.get(ck), stt] });
           else seenCombo.set(ck, stt);
         }
-        const mm = evalMathMismatch(sub, vat, tot);
+        const mm = evalMathMismatch(sub, vat, tot, getAuditMateriality(d.audit_id));
         if (mm) {
           mathErrors.push({
             so_ct: docNo || `Dòng ${stt}`,
@@ -6589,19 +6589,26 @@ async function runAiCrossCheck() {
         }
       });
 
-      // 7. Chia nhỏ giao dịch cùng NCC (cửa sổ trượt 7 ngày) < hạn mức nội bộ nhưng tổng >= hạn mức
+      // 7. Chia nhỏ giao dịch cùng NCC & CÙNG NHÓM LOẠI CT (không cộng trùng Phiếu chi + Hóa đơn; bỏ cửa sổ tập con)
       const thr = Number(APP.prefs.splitThreshold) || 20000000;
-      const byParty = new Map();
+      const getDocSplitGroup = (d) => {
+        const dt = String(d.doc_type || '').toLowerCase();
+        if (dt.includes('hóa đơn') || dt.includes('hoa don')) return 'invoice';
+        if (/phiếu chi|phieu chi|unc|giải ngân|chuyển khoản/.test(dt)) return 'payment';
+        return 'other';
+      };
+      const byPartyType = new Map();
       docs.forEach((d) => {
         const pk = buildDocPartyKey(d);
         if (pk === 'unknown' || !d.doc_date) return;
         const tot = Number(d.total) || 0;
         if (tot <= 0 || tot >= thr) return;
-        if (!byParty.has(pk)) byParty.set(pk, []);
-        byParty.get(pk).push(d);
+        const gKey = `${pk}|${getDocSplitGroup(d)}`;
+        if (!byPartyType.has(gKey)) byPartyType.set(gKey, []);
+        byPartyType.get(gKey).push(d);
       });
-      const reportedWindows = new Set();
-      byParty.forEach((grp) => {
+      const candidateWins = [];
+      byPartyType.forEach((grp) => {
         if (grp.length < 2) return;
         const sorted = grp.slice().sort((a, b) => String(a.doc_date).localeCompare(String(b.doc_date)));
         for (let i = 0; i < sorted.length; i++) {
@@ -6616,21 +6623,29 @@ async function runAiCrossCheck() {
             } else break;
           }
           if (win.length >= 2 && sum >= thr) {
-            const sig = win.map((x) => x.doc_number || x.id).sort().join('|');
-            if (!reportedWindows.has(sig)) {
-              reportedWindows.add(sig);
-              findings.push({
-                level: 'Cao',
-                type: 'Nghi chia nhỏ né hạn mức (7 ngày)',
-                desc: `${win[0].vendor} từ ${fmtDate(win[0].doc_date)} đến ${fmtDate(win[win.length - 1].doc_date)} có ${win.length} chứng từ < ${fmtMoney(thr)} cộng dồn ${fmtMoney(sum)} (${win.map((g) => g.doc_number).join(', ')}).`
-              });
-            }
+            const idSet = new Set(win.map((x, idx) => x.id || `${x.doc_number}_${x.doc_date}_${idx}`));
+            candidateWins.push({ win, sum, idSet });
           }
         }
+      });
+      const isSubset = (small, big) => small.size < big.size && [...small].every((x) => big.has(x));
+      const seenWinSig = new Set();
+      candidateWins.forEach((cw, idx) => {
+        if (candidateWins.some((other, j) => j !== idx && isSubset(cw.idSet, other.idSet))) return;
+        const sig = [...cw.idSet].sort().join('|');
+        if (seenWinSig.has(sig)) return;
+        seenWinSig.add(sig);
+        const w = cw.win;
+        findings.push({
+          level: 'Cao',
+          type: 'Nghi chia nhỏ né hạn mức (7 ngày)',
+          desc: `${w[0].vendor} từ ${fmtDate(w[0].doc_date)} đến ${fmtDate(w[w.length - 1].doc_date)} có ${w.length} chứng từ < ${fmtMoney(thr)} cộng dồn ${fmtMoney(cw.sum)} (${w.map((g) => g.doc_number).join(', ')}).`
+        });
       });
 
       const el = document.getElementById('anomalyResults');
       if (!findings.length) {
+        APP.lastAnomalies = [];
         el.innerHTML = '<div class="alert alert-success">Chưa phát hiện bất thường nào trên bộ chứng từ hiện tại.</div>';
         return;
       }
@@ -11014,29 +11029,26 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
         });
       });
 
-      // 2. Amount mismatch (> 1,000 VND) within same-party invoice/payment groups (not globally across unrelated docs)
-      const groupedAmt = new Map();
-      list.filter((d) => Number(d.total) > 0 && !String(d.doc_type || '').toLowerCase().includes('hợp đồng')).forEach((d) => {
-        const pk = buildDocPartyKey(d);
-        if (pk === 'unknown') return;
-        if (!groupedAmt.has(pk)) groupedAmt.set(pk, []);
-        groupedAmt.get(pk).push(d);
-      });
-      groupedAmt.forEach((grp) => {
-        if (grp.length < 2) return;
-        const minD = grp.reduce((a, b) => Number(a.total) < Number(b.total) ? a : b);
-        const maxD = grp.reduce((a, b) => Number(a.total) > Number(b.total) ? a : b);
-        const diff = Number(maxD.total) - Number(minD.total);
-        const pct = (diff / Number(maxD.total)) * 100;
-        if (diff > 1000) {
-          const isMaterial = diff > 10000 || pct > 0.5;
-          contradictions.push({
-            severity: isMaterial ? 'Cao' : 'Trung bình',
-            category: 'Lệch số tiền',
-            docs: `${minD.doc_number || minD.id} ↔ ${maxD.doc_number || maxD.id}`,
-            detail: `Cùng đối tượng: chênh lệch ${fmtMoney(diff)} (${pct.toFixed(2)}%): ${fmtMoney(minD.total)} vs ${fmtMoney(maxD.total)}.`
-          });
-        }
+      // 2. Amount mismatch (> 1,000 VND): compare Payment vs Invoice of same party ONLY (avoid flagging 2 separate invoices as contradiction)
+      payments.forEach((p) => {
+        const pTot = Number(p.total) || 0;
+        if (pTot <= 0) return;
+        invoices.forEach((h) => {
+          if (!sameParty(p, h)) return;
+          const hTot = Number(h.total) || 0;
+          if (hTot <= 0) return;
+          const diff = Math.abs(pTot - hTot);
+          const pct = (diff / Math.max(pTot, hTot)) * 100;
+          if (diff > 1000) {
+            const isMaterial = diff > 10000 || pct > 0.5;
+            contradictions.push({
+              severity: isMaterial ? 'Cao' : 'Trung bình',
+              category: 'Lệch số tiền (Chi ↔ HĐ)',
+              docs: `${p.doc_number || p.id} ↔ ${h.doc_number || h.id}`,
+              detail: `Cùng đối tượng: chứng từ chi ${fmtMoney(pTot)} ≠ hóa đơn ${fmtMoney(hTot)}, chênh lệch ${fmtMoney(diff)} (${pct.toFixed(2)}%).`
+            });
+          }
+        });
       });
 
       // 3. MST / Tax Code conflict (only conflict when same vendor has >1 MST or same MST has >1 vendor)
