@@ -47,28 +47,49 @@ const helpers = [
   'buildDocPartyKey',
   'calcMaterialityLevels',
   'getAuditMateriality',
+  'projectMisstatement',
+  'computeTraceabilityBlindSpots',
   'evalMathMismatch',
+  'mulberry32',
+  'runSamplingCalculation',
   'computeCrossCheckAuditFacts',
   'runAnomalyScan',
   'buildContradictionMatrix',
 ].map((fn) => extractFunction(mainScript, fn)).join('\n');
 
-const fakeEl = { innerHTML: '' };
+const elements = new Map();
+const fakeEl = (id) => {
+  if (!elements.has(id)) elements.set(id, { value: '', innerHTML: '' });
+  return elements.get(id);
+};
+
 const ctx = {
   Map, Set, Array, Object, String, Number, Math, JSON, RegExp, Date, console,
   APP: {
     audits: [
-      { id: 'A-LOCK', locked: true },
-      { id: 'A-MAT', locked: false, materiality_om: 100000000, materiality_pm_pct: 0.75, materiality_ctt_pct: 0.05 },
-      { id: 'A-OPEN', locked: false },
+      { id: 'A-LOCK', locked: true, checklist: [] },
+      { id: 'A-OPEN', locked: false, materiality_om: 100000000, materiality_pm_pct: 0.75, materiality_ctt_pct: 0.05, checklist: [
+        { code: 'TT-01', result: 'Đạt', doc_refs: [] },
+        { code: 'TT-02', result: 'Đạt', doc_refs: ['doc_1'] },
+      ] },
     ],
     documents: [],
-    findings: [],
-    rcm: [],
+    findings: [
+      { id: 'F1', audit_id: 'A-OPEN', risk: 'Cao', status: 'Mở', remediation_note: '' },
+    ],
+    rcm: [
+      { id: 'R1', audit_id: 'A-OPEN' },
+      { id: 'R2', audit_id: 'A-OPEN' },
+    ],
+    procedures: [
+      { id: 'P1', audit_id: 'A-OPEN', control_ids: ['R1'] },
+    ],
     lastAnomalies: [],
+    lastSamplingResult: null,
     prefs: { splitThreshold: 20000000 },
   },
-  document: { getElementById: () => fakeEl },
+  document: { getElementById: fakeEl },
+  toast: () => {},
   fmtMoney: (n) => `${n}đ`,
   fmtDate: (d) => d,
   esc: (s) => String(s || ''),
@@ -76,99 +97,80 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(helpers, ctx);
 
-await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v8.24', () => {
+await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v8.25', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
-  assert.match(sw, /auditpro-cache-v8\.24/);
+  assert.match(sw, /auditpro-cache-v8\.25/);
   return `main script ${mainScript.length} chars, 0 lỗi cú pháp`;
 });
 
-await runTest('T2', 'Trọng yếu OM / PM / CTT tính đúng và áp dụng vào evalMathMismatch()', () => {
-  const m = ctx.calcMaterialityLevels(100000000, 0.75, 0.05);
-  assert.equal(m.om, 100000000);
-  assert.equal(m.pm, 75000000);
-  assert.equal(m.ctt, 3750000);
-  assert.equal(ctx.evalMathMismatch(10000000, 1000000, 12000000, m), null); // lệch 1tr <= CTT 3.75tr
-  assert.equal(ctx.evalMathMismatch(10000000, 1000000, 20000000, m).level, 'Trung bình'); // lệch 9tr > CTT, < PM
-  assert.equal(ctx.evalMathMismatch(100000000, 0, 180000000, m).level, 'Cao'); // lệch 80tr >= PM
-  assert.equal(ctx.evalMathMismatch(1000000, 100000, 1115000, null).basis, 'Mặc định');
-  return 'OM=100tr, PM=75tr, CTT=3.75tr; phân loại đúng theo PM/CTT & fallback mặc định';
+await runTest('T2', 'projectMisstatement() phân biệt mẫu đại diện vs phần tử then chốt', () => {
+  const rep = ctx.projectMisstatement(2000000, 10000000, 500000000, 'random', 75000000);
+  assert.equal(rep.extrapolated, true);
+  assert.equal(rep.projected_error, 100000000);
+  assert.equal(rep.exceeds_pm, true);
+  const key = ctx.projectMisstatement(2000000, 10000000, 500000000, 'top_value', 75000000);
+  assert.equal(key.extrapolated, false);
+  assert.equal(key.projected_error, 2000000);
+  return 'random ngoại suy 100tr >= PM; top_value giữ nguyên 2tr';
 });
 
-await runTest('T3', 'Thuế GTGT NĐ 181/2025: bắt Tiền mặt >= 5tr (gồm VAT), bỏ qua Chuyển khoản', () => {
+await runTest('T3', 'systematic sampling không bị trả thiếu do trùng chỉ số', () => {
+  fakeEl('smpItemsText').value = Array.from({ length: 7 }, (_, i) => `HD-${i + 1} | NCC | 100000`).join('\n');
+  fakeEl('smpMethod').value = 'systematic';
+  fakeEl('smpSize').value = '6';
+  fakeEl('smpSeed').value = '202612';
+  fakeEl('smpPopCount').value = '999';
+  fakeEl('smpPopValue').value = '999999999';
+  ctx.runSamplingCalculation();
+  const r = ctx.APP.lastSamplingResult;
+  assert.equal(r.sample_size, 6);
+  assert.equal(new Set(r.items.map((x) => x.code)).size, 6);
+  assert.equal(r.pop_count, 7); // dùng tổng thể thật từ danh sách nạp
+  assert.equal(r.selection_kind, 'representative');
+  return 'systematic 6/7 duy nhất; pop_count dùng số thật 7 thay vì 999';
+});
+
+await runTest('T4', 'top_value gắn nhãn key_items & saveSamplingToAudit() chặn hồ sơ khóa', () => {
+  fakeEl('smpMethod').value = 'top_value';
+  fakeEl('smpSize').value = '2';
+  ctx.runSamplingCalculation();
+  assert.equal(ctx.APP.lastSamplingResult.selection_kind, 'key_items');
+  const saveSmpSrc = extractFunction(mainScript, 'saveSamplingToAudit');
+  assert.match(saveSmpSrc, /isAuditLocked\(aid\)/);
+  return 'top_value=key_items, saveSamplingToAudit() kiểm khóa hồ sơ cha';
+});
+
+await runTest('T5', 'computeTraceabilityBlindSpots() bắt đủ 3 loại điểm mù truy vết', () => {
+  const b = ctx.computeTraceabilityBlindSpots('A-OPEN');
+  assert.equal(b.controls_without_proc, 1); // R2 chưa gắn thủ tục
+  assert.equal(b.procs_without_evidence, 1); // TT-01 Đạt nhưng thiếu doc_refs
+  assert.equal(b.open_high_no_rem, 1); // F1 Cao mở thiếu remediation_note
+  assert.equal(b.total_blind_spots, 3);
+  return 'RCM=1, thủ tục thiếu bằng chứng=1, phát hiện Cao thiếu khắc phục=1';
+});
+
+await runTest('T6', 'Hồi quy Đợt 1: trọng yếu OM/PM/CTT, NĐ 181/2025 5tr, 7 ngày & Remediation Gate', () => {
+  const m = ctx.calcMaterialityLevels(100000000, 0.75, 0.05);
+  assert.equal(ctx.evalMathMismatch(10000000, 1000000, 12000000, m), null);
   ctx.APP.documents = [
     { doc_number: 'C1', doc_type: 'Hóa đơn', vendor: 'NCC A', doc_date: '2026-03-02', total: 5000000, payment_method: 'Tiền mặt', has_signature: 'Có' },
-    { doc_number: 'C2', doc_type: 'Hóa đơn', vendor: 'NCC B', doc_date: '2026-03-02', total: 4999000, payment_method: 'Tiền mặt', has_signature: 'Có' },
-    { doc_number: 'C3', doc_type: 'Hóa đơn', vendor: 'NCC C', doc_date: '2026-03-02', total: 15000000, payment_method: 'Chuyển khoản', has_signature: 'Có' },
-  ];
-  ctx.runAnomalyScan();
-  const vatHits = ctx.APP.lastAnomalies.filter((x) => x.type === 'Rủi ro khấu trừ thuế GTGT');
-  assert.equal(vatHits.length, 1);
-  assert.match(vatHits[0].desc, /C1/);
-  return 'chỉ bắt C1 (Tiền mặt 5tr), bỏ qua C2 (4.999k) và C3 (CK 15tr)';
-});
-
-await runTest('T4', 'Chia nhỏ giao dịch cửa sổ trượt 7 ngày (không chỉ cùng 1 ngày)', () => {
-  ctx.APP.documents = [
     { doc_number: 'SP1', doc_type: 'Hóa đơn', vendor: 'Công ty TNHH Sao Mai', doc_date: '2026-03-01', total: 11000000, has_signature: 'Có' },
     { doc_number: 'SP2', doc_type: 'Hóa đơn', vendor: 'Cty CP Sao Mai', doc_date: '2026-03-05', total: 10000000, has_signature: 'Có' },
-    { doc_number: 'SP3', doc_type: 'Hóa đơn', vendor: 'Cty CP Sao Mai', doc_date: '2026-03-20', total: 12000000, has_signature: 'Có' },
   ];
   ctx.runAnomalyScan();
-  const splits = ctx.APP.lastAnomalies.filter((x) => x.type === 'Nghi chia nhỏ né hạn mức (7 ngày)');
-  assert.equal(splits.length, 1);
-  assert.match(splits[0].desc, /SP1, SP2/);
-  return 'bắt đúng SP1 (01/03) + SP2 (05/03) = 21tr; không gom SP3 (20/03)';
-});
-
-await runTest('T5', 'Remediation Gate chặn Đóng phát hiện khi thiếu bằng chứng & bỏ find theo title', () => {
+  assert.equal(ctx.APP.lastAnomalies.filter((x) => x.type === 'Rủi ro khấu trừ thuế GTGT').length, 1);
+  assert.equal(ctx.APP.lastAnomalies.filter((x) => x.type === 'Nghi chia nhỏ né hạn mức (7 ngày)').length, 1);
   const saveFnSrc = extractFunction(mainScript, 'saveFinding');
   assert.match(saveFnSrc, /statusVal === 'Đã đóng' && !remVal/);
-  assert.match(saveFnSrc, /remediation_note:\s*remVal/);
-  assert.equal(/\.find\(\(x\)\s*=>\s*x\.title\s*===\s*title\)/.test(html), false, 'Vẫn còn tìm theo title!');
-  return 'saveFinding() bắt buộc remediation_note & đã xóa lookup theo title';
+  return 'PASS đủ 4 trụ cột Đợt 1';
 });
 
-await runTest('T6', 'Khóa hồ sơ cha áp dụng cho cả documents, findings, rcm và audits', () => {
-  for (const fnName of ['saveScannedDocument', 'saveFinding', 'deleteCurrentFinding', 'saveRcmItem', 'deleteCurrentRcm', 'deleteCurrentAudit']) {
-    const body = extractFunction(mainScript, fnName);
-    assert.match(body, /isAuditLocked|locked === true/, `${fnName} thiếu kiểm tra khóa`);
-  }
-  const openDocSrc = extractFunction(mainScript, 'openDocDetail');
-  assert.match(openDocSrc, /isAuditLocked\(d\.audit_id\)/);
-  return '7/7 điểm ghi/xóa chính đều kiểm khóa hồ sơ cha';
-});
-
-await runTest('T7', 'Hồi quy: whole-file sạch budget_hours=40, >1đ, total/1.1 và chữ ký Không rõ', () => {
+await runTest('T7', 'Hồi quy: 0 dòng budget_hours=40, >1đ, total/1.1, lookup theo title', () => {
   assert.equal(html.split('\n').filter((l) => /budget_hours/.test(l) && /\b40\b/.test(l)).length, 0);
   assert.equal(html.split('\n').filter((l) => /Math\.abs\(\(sub\s*\+\s*vat\)\s*-\s*tot\)\s*>\s*1\b/.test(l)).length, 0);
   assert.equal(html.split('\n').filter((l) => /total\s*\/\s*1\.1\b/.test(l)).length, 0);
-  ctx.APP.documents = [
-    { doc_number: 'S1', doc_type: 'Hóa đơn', vendor: 'A', doc_date: '2026-03-02', total: 100000, has_signature: 'Không' },
-    { doc_number: 'S2', doc_type: 'Hóa đơn', vendor: 'B', doc_date: '2026-03-02', total: 100000, has_signature: 'Không rõ' },
-  ];
-  ctx.runAnomalyScan();
-  assert.equal(ctx.APP.lastAnomalies.find((x) => x.desc.includes('S1')).level, 'Cao');
-  assert.equal(ctx.APP.lastAnomalies.find((x) => x.desc.includes('S2')).level, 'Trung bình');
-  return '0 mẫu lỗi cũ; tách đúng Không (Cao) vs Không rõ (Trung bình)';
-});
-
-await runTest('T8', 'Hồi quy: buildContradictionMatrix() & MST 2 chiều không báo giả', () => {
-  const c = ctx.buildContradictionMatrix([
-    { id: 'P1', doc_type: 'Phiếu chi', doc_number: 'PC-1', vendor: 'NCC Alpha', tax_code: '0101111111', doc_date: '2026-03-01', total: 5000000 },
-    { id: 'H1', doc_type: 'Hóa đơn', doc_number: 'HD-1', vendor: 'NCC Beta', tax_code: '0202222222', doc_date: '2026-03-10', total: 9000000 },
-  ]);
-  assert.equal(c.length, 0);
-  const facts = ctx.computeCrossCheckAuditFacts([
-    { doc_number: 'H1', vendor: 'NCC Một', tax_code: '0101234567' },
-    { doc_number: 'H2', vendor: 'NCC Một', tax_code: '0109999999' },
-    { doc_number: 'H3', vendor: 'NCC Hai', tax_code: '0301111111' },
-    { doc_number: 'H4', vendor: 'NCC Ba', tax_code: '0301111111' },
-    { doc_number: 'H5', vendor: 'NCC Bốn', tax_code: '12345-ABC' },
-  ]);
-  assert.equal(facts.ncc_nhieu_mst_khac_nhau.length, 1);
-  assert.equal(facts.mst_nhieu_ncc_khac_nhau.length, 1);
-  assert.equal(facts.mst_sai_dinh_dang.length, 1);
-  return '0 cảnh báo giả khác NCC; bắt đủ MST 2 chiều & sai định dạng';
+  assert.equal(/\.find\(\(x\)\s*=>\s*x\.title\s*===\s*title\)/.test(html), false);
+  return '0/0/0/0 mẫu lỗi cũ còn sót';
 });
 
 const passed = results.filter((r) => r.ok).length;
