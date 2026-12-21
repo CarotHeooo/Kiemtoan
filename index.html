@@ -4503,6 +4503,11 @@
     function deleteCurrentAudit() {
       const id = document.getElementById('aId').value;
       if (!id) return;
+      const targetAudit = (APP.audits || []).find((a) => a && a.id === id);
+      if (targetAudit && targetAudit.locked === true) {
+        toast('Hồ sơ đã được DUYỆT & KHÓA. Không thể xóa khi đang khóa (hãy mở lại hồ sơ nếu có thẩm quyền).', 'error');
+        return;
+      }
       const childStores = ['findings', 'documents', 'procedures', 'rcm', 'samples', 'reviews'];
       const childCounts = childStores.map((st) => ({
         st,
@@ -6215,7 +6220,27 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       `;
     }
 
-    function computeCrossCheckAuditFacts(docs) {
+        function isSignedDoc(d) {
+      const v = d && d.has_signature;
+      if (v === true) return true;
+      if (typeof v !== 'string') return false;
+      const n = v.trim().toLowerCase();
+      return n === 'có' || n === 'co' || n === 'đã ký' || n === 'da ky' || n === 'true';
+    }
+
+    function _normVendorName(name) {
+      return String(name || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/\b(cong\s*ty|cty|tnhh|co\s*phan|cp|mtv|thuong\s*mai|tm|dich\s*vu|dv)\b/g, ' ')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+
+function computeCrossCheckAuditFacts(docs) {
       const list = Array.isArray(docs) ? docs : [];
       const dupDocNo = [];
       const seenDocNo = new Map();
@@ -6224,6 +6249,8 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       const mathErrors = [];
       const missingControl = [];
       const vendorTaxMap = new Map();
+      const taxVendorMap = new Map();
+      const invalidTaxCodes = [];
       let sumSubtotal = 0, sumVat = 0, sumTotal = 0;
 
       list.forEach((d, idx) => {
@@ -6240,13 +6267,16 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
         sumVat += vat;
         sumTotal += tot;
 
+        const vendorNorm = _normVendorName(vendor);
+        const taxClean = tax.replace(/\s+/g, '');
         if (docNo) {
-          const k = docNo.toLowerCase();
-          if (seenDocNo.has(k)) dupDocNo.push({ so_ct: docNo, dong: [seenDocNo.get(k), stt] });
+          const partyKey = taxClean || vendorNorm || 'unknown';
+          const k = `${partyKey}|${docNo.toLowerCase()}`;
+          if (seenDocNo.has(k)) dupDocNo.push({ so_ct: docNo, ncc: vendor || taxClean, dong: [seenDocNo.get(k), stt] });
           else seenDocNo.set(k, stt);
         }
         if (vendor && tot > 0 && date) {
-          const ck = `${vendor.toLowerCase()}|${date}|${tot}`;
+          const ck = `${vendorNorm || vendor.toLowerCase()}|${date}|${tot}`;
           if (seenCombo.has(ck)) dupCombo.push({ ncc: vendor, ngay: date, tong_tien: tot, dong: [seenCombo.get(ck), stt] });
           else seenCombo.set(ck, stt);
         }
@@ -6267,15 +6297,21 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
             });
           }
         }
-        if (vendor && tax) {
-          const vk = vendor.toLowerCase();
+        if (vendor && taxClean) {
+          const vk = vendorNorm || vendor.toLowerCase();
           if (!vendorTaxMap.has(vk)) vendorTaxMap.set(vk, new Set());
-          vendorTaxMap.get(vk).add(tax);
+          vendorTaxMap.get(vk).add(taxClean);
+          if (!taxVendorMap.has(taxClean)) taxVendorMap.set(taxClean, new Set());
+          taxVendorMap.get(taxClean).add(vk);
         }
-        if (!d.has_signature || !String(d.approver || '').trim()) {
+        if (taxClean && !/^\d{10}(?:-\d{3})?$/.test(taxClean)) {
+          invalidTaxCodes.push({ so_ct: docNo || `Dòng ${stt}`, mst: taxClean });
+        }
+        const signed = isSignedDoc(d);
+        if (!signed || !String(d.approver || '').trim()) {
           missingControl.push({
             so_ct: docNo || `Dòng ${stt}`,
-            thieu_chu_ky: !d.has_signature,
+            thieu_chu_ky: !signed,
             thieu_nguoi_duyet: !String(d.approver || '').trim()
           });
         }
@@ -6284,6 +6320,11 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       const taxConflicts = [];
       vendorTaxMap.forEach((taxSet, vk) => {
         if (taxSet.size > 1) taxConflicts.push({ ncc: vk, so_luong_mst_khac_nhau: taxSet.size });
+      });
+
+      const mstMultiVendor = [];
+      taxVendorMap.forEach((vSet, mst) => {
+        if (vSet.size > 1) mstMultiVendor.push({ mst, so_ten_ncc_khac_nhau: vSet.size });
       });
 
       return {
@@ -6295,6 +6336,8 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
         nghi_trung_ncc_ngay_tien: dupCombo,
         sai_lech_so_hoc: mathErrors,
         ncc_nhieu_mst_khac_nhau: taxConflicts,
+        mst_nhieu_ncc_khac_nhau: mstMultiVendor,
+        mst_sai_dinh_dang: invalidTaxCodes,
         thieu_kiem_soat_duyet_ky: missingControl
       };
     }
@@ -6317,7 +6360,7 @@ async function runAiCrossCheck() {
           Thuế_VAT: d.vat,
           Tổng_tiền: d.total,
           Người_duyệt: d.approver,
-          Có_chữ_ký: d.has_signature ? 'Có' : 'Chưa rõ/Không',
+          Có_chữ_ký: isSignedDoc(d) ? 'Có' : (String(d.has_signature || '').trim() || 'Chưa rõ/Không'),
           Ghi_chú: maskSensitiveText(d.notes)
         }));
         const preCalc = computeCrossCheckAuditFacts(docs);
@@ -6345,7 +6388,10 @@ async function runAiCrossCheck() {
       // 1. Trùng số hóa đơn + MST/NCC
       const seenKey = {};
       docs.forEach((d) => {
-        const k = `${(d.doc_number || '').trim().toLowerCase()}|${(d.tax_code || d.vendor || '').trim().toLowerCase()}`;
+        const taxClean = (d.tax_code || '').replace(/\s+/g, '').toLowerCase();
+        const vendorNorm = _normVendorName(d.vendor);
+        const partyKey = taxClean || vendorNorm || 'unknown';
+        const k = `${partyKey}|${(d.doc_number || '').trim().toLowerCase()}`;
         if (!d.doc_number) return;
         if (seenKey[k]) {
           findings.push({ level: 'Cao', type: 'Trùng hóa đơn', desc: `Chứng từ ${d.doc_number} (${d.vendor}) xuất hiện trùng lặp với số tiền ${fmtMoney(d.total)}.` });
@@ -6357,14 +6403,17 @@ async function runAiCrossCheck() {
       // 2. Sai cộng tổng VAT
       docs.forEach((d) => {
         const sub = Number(d.subtotal) || 0, vat = Number(d.vat) || 0, tot = Number(d.total) || 0;
-        if (tot > 0 && (sub > 0 || vat > 0) && Math.abs((sub + vat) - tot) > 1) {
-          findings.push({ level: 'Trung bình', type: 'Sai lệch số học', desc: `${d.doc_number}: Tiền hàng (${fmtMoney(sub)}) + VAT (${fmtMoney(vat)}) ≠ Tổng (${fmtMoney(tot)}).` });
+        const absDiff = Math.abs((sub + vat) - tot);
+        const pctDiff = tot > 0 ? (absDiff / tot) * 100 : 100;
+        if (tot > 0 && (sub > 0 || vat > 0) && absDiff > 1000) {
+          const isMaterial = absDiff > 10000 || pctDiff > 0.5;
+          findings.push({ level: isMaterial ? 'Cao' : 'Trung bình', type: 'Sai lệch số học', desc: `${d.doc_number}: Tiền hàng (${fmtMoney(sub)}) + VAT (${fmtMoney(vat)}) ≠ Tổng (${fmtMoney(tot)}), lệch ${fmtMoney(absDiff)} (${pctDiff.toFixed(2)}%, ${isMaterial ? 'Trọng yếu' : 'Nhẹ'}).` });
         }
       });
 
       // 3. Thiếu chữ ký
       docs.forEach((d) => {
-        if (d.has_signature === 'Không') {
+        if (!isSignedDoc(d)) {
           findings.push({ level: 'Cao', type: 'Thiếu chữ ký duyệt', desc: `${d.doc_type} ${d.doc_number} (${fmtMoney(d.total)}) chưa có chữ ký phê duyệt.` });
         }
       });
@@ -6916,7 +6965,7 @@ async function sendAssistantMsg() {
     /* -------------------- Schema Migration v1 → v2 -------------------- */
     function migrateDataDefaults() {
       APP.audits.forEach((a) => {
-        if (typeof a.budget_hours !== 'number') a.budget_hours = 40;
+        if (typeof a.budget_hours !== 'number' || a.budget_hours <= 0) a.budget_hours = null;
         if (typeof a.actual_hours !== 'number') a.actual_hours = 0;
         if (!a.review_status) a.review_status = 'Đang thực hiện'; // Đang thực hiện | Chờ soát xét | Trả lại | Đã duyệt
         if (!Array.isArray(a.review_history)) a.review_history = [];
@@ -7119,14 +7168,14 @@ async function sendAssistantMsg() {
         <div class="card mt-2" style="background:var(--surface-2);">
           <div class="card-title">
             <span>Giờ công thực tế / Ngân sách</span>
-            <span class="badge ${hourPct >= 100 ? 'badge-cao' : 'badge-navy'}">${a.actual_hours || 0}h / ${a.budget_hours || 40}h</span>
+            <span class="badge ${hourPct >= 100 ? 'badge-cao' : 'badge-navy'}">${a.actual_hours || 0}h / ${Number(a.budget_hours) > 0 ? a.budget_hours + 'h' : 'Chưa đặt'}</span>
           </div>
           <div class="progress-wrap"><div class="progress-bar" style="width:${hourPct}%; ${hourPct>=100?'background:var(--danger);':''}"></div></div>
           ${!a.locked ? `
           <div class="flex-gap mt-2">
             <input type="number" id="detActualHrs" inputmode="numeric" value="${a.actual_hours || 0}" style="width:96px; min-height:38px;" />
             <span class="text-xs text-muted">/ ngân sách</span>
-            <input type="number" id="detBudgetHrs" inputmode="numeric" value="${a.budget_hours || 40}" style="width:96px; min-height:38px;" />
+            <input type="number" id="detBudgetHrs" inputmode="numeric" value="${Number(a.budget_hours) > 0 ? a.budget_hours : ''}" placeholder="Chưa đặt" style="width:96px; min-height:38px;" />
             <button class="btn-secondary btn-sm" onclick="saveAuditHours('${esc(a.id)}')">Lưu giờ</button>
           </div>` : ''}
         </div>
@@ -7181,9 +7230,10 @@ async function sendAssistantMsg() {
       const a = APP.audits.find((x) => x.id === auditId);
       if (!a || a.locked) return;
       a.actual_hours = Math.max(0, Number(document.getElementById('detActualHrs').value) || 0);
-      a.budget_hours = Math.max(1, Number(document.getElementById('detBudgetHrs').value) || 40);
+      const rawBudget = String(document.getElementById('detBudgetHrs').value || '').trim();
+      a.budget_hours = rawBudget !== '' && Number(rawBudget) > 0 ? Number(rawBudget) : null;
       await dbPut('audits', a);
-      await addLog('Cập nhật giờ công', `${a.code}: ${a.actual_hours}h / ${a.budget_hours}h`);
+      await addLog('Cập nhật giờ công', `${a.code}: ${a.actual_hours}h / ${a.budget_hours ? a.budget_hours + 'h' : 'Chưa đặt'}`);
       openAuditDetail(auditId);
       toast('Đã cập nhật giờ công', 'success');
     }
@@ -7647,7 +7697,7 @@ CHỈ trả về JSON đúng schema:
         <p><strong>Phạm vi:</strong> ${esc(a.scope || '—')}</p>
         <p><strong>Mục tiêu:</strong> ${esc(a.objective || '—')}</p>
         <h2>3. Phương pháp & chọn mẫu</h2>
-        <p>Áp dụng chuẩn mực thực hành kiểm toán nội bộ IIA. Giờ công thực tế: <strong>${a.actual_hours||0}h / ${a.budget_hours||40}h</strong>.</p>
+        <p>Áp dụng chuẩn mực thực hành kiểm toán nội bộ IIA. Giờ công thực tế: <strong>${a.actual_hours||0}h / ${Number(a.budget_hours)>0?a.budget_hours+'h':'Chưa đặt'}</strong>.</p>
         ${smps.length ? `<p>Thông tin mẫu đã lưu: ${smps.map((s) => `${esc(s.method)} (seed=${esc(s.seed)}, n=${esc(s.sample_size)})`).join('; ')}.</p>` : '<p class="text-muted">Chưa ghi nhận mẫu thống kê riêng.</p>'}
         <h2>4. Kết quả thử nghiệm thủ tục</h2>
         <table>
@@ -7910,7 +7960,7 @@ CHỈ trả về JSON đúng schema:
         scope: `Theo kế hoạch năm 2026 (${p.quarter}) — điểm rủi ro ${p.score}/25.`,
         objective: 'Đánh giá thiết kế và hiệu lực vận hành các kiểm soát trọng yếu.',
         start_date: todayISO(), end_date: '', team: '', status: 'Lập kế hoạch', progress: 10,
-        budget_hours: 40, actual_hours: 0, review_status: 'Đang thực hiện', review_history: [], locked: false,
+        budget_hours: null, actual_hours: 0, review_status: 'Đang thực hiện', review_history: [], locked: false,
         checklist: [{ id: uid('chk'), code: 'TT-01', text: 'Thu thập quy chế và hồ sơ mẫu', objective: '', assignee: '', date: todayISO(), result: 'Chưa test', note: '', doc_refs: [] }]
       };
       await dbPut('audits', newAudit);
