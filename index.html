@@ -1985,6 +1985,15 @@
                   <option value="Không rõ">Không rõ</option>
                 </select>
               </div>
+              <div class="field" data-field="payment_method">
+                <label>Phương thức thanh toán</label>
+                <select id="fPayMethod">
+                  <option value="Không rõ">Không rõ</option>
+                  <option value="Tiền mặt">Tiền mặt</option>
+                  <option value="Chuyển khoản">Chuyển khoản</option>
+                  <option value="Thẻ/Khác">Thẻ / Khác</option>
+                </select>
+              </div>
               <div class="field" data-field="audit_id">
                 <label>Gắn vào cuộc kiểm toán</label>
                 <select id="fDocAudit"></select>
@@ -4685,6 +4694,12 @@
       if (isAuditLocked(targetAuditId) || (existingFn && isAuditLocked(existingFn.audit_id))) {
         return toast('Hồ sơ kiểm toán cha đang DUYỆT & KHÓA. Không thể lưu phát hiện.', 'error');
       }
+      const statusVal = document.getElementById('fnStatus').value;
+      const remEl = document.getElementById('fnRemediation');
+      const remVal = remEl ? remEl.value.trim() : '';
+      if (statusVal === 'Đã đóng' && !remVal) {
+        return toast('Bắt buộc nhập bằng chứng khắc phục trước khi chuyển phát hiện sang Đã đóng.', 'error');
+      }
       const item = {
         id: existingId || uid('fn'),
         audit_id: targetAuditId,
@@ -4698,6 +4713,7 @@
         cause: document.getElementById('fnCause').value.trim(),
         effect: document.getElementById('fnEffect').value.trim(),
         recommendation: document.getElementById('fnRecommendation').value.trim(),
+        remediation_note: remVal,
         created_at: existingId ? ((APP.findings.find((x) => x.id === existingId) || {}).created_at || todayISO()) : todayISO()
       };
       await dbPut('findings', item);
@@ -6038,10 +6054,15 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
     }
 
     async function saveScannedDocument() {
+      const targetAuditId = document.getElementById('fDocAudit').value;
+      if (isAuditLocked(targetAuditId)) {
+        return toast('Hồ sơ kiểm toán cha đang DUYỆT & KHÓA. Không thể lưu chứng từ mới.', 'error');
+      }
       const page = APP.scanQueue[APP.activePageIdx];
+      const payEl = document.getElementById('fPayMethod');
       const doc = {
         id: uid('doc'),
-        audit_id: document.getElementById('fDocAudit').value,
+        audit_id: targetAuditId,
         doc_type: document.getElementById('fDocType').value,
         doc_number: document.getElementById('fDocNumber').value.trim() || 'Chưa rõ số',
         doc_date: document.getElementById('fDocDate').value,
@@ -6052,6 +6073,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
         total: Number(document.getElementById('fTotal').value) || 0,
         approver: document.getElementById('fApprover').value.trim(),
         has_signature: document.getElementById('fSignature').value,
+        payment_method: payEl ? payEl.value : 'Không rõ',
         notes: document.getElementById('fDocNotes').value.trim(),
         source: document.getElementById('extractSourceBadge').textContent,
         image_data: page ? page.curDataUrl : '',
@@ -6145,6 +6167,9 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       const d = APP.documents.find((x) => x.id === id);
       if (!d) return;
       document.getElementById('btnDelDoc').onclick = () => {
+        if (isAuditLocked(d.audit_id)) {
+          return toast('Hồ sơ kiểm toán cha đang DUYỆT & KHÓA. Không thể xóa chứng từ.', 'error');
+        }
         openConfirm('Xóa chứng từ', 'Xóa chứng từ và ảnh bằng chứng đính kèm?', async () => {
           await dbDelete('documents', id);
           closeModal('docDetailModal');
@@ -6165,6 +6190,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
           <tr><th>Tổng tiền</th><td><strong>${fmtMoney(d.total)}</strong></td></tr>
           <tr><th>Người duyệt</th><td>${esc(d.approver || '—')}</td></tr>
           <tr><th>Chữ ký</th><td>${esc(d.has_signature)}</td></tr>
+          <tr><th>Thanh toán</th><td>${esc(d.payment_method || 'Không rõ')}</td></tr>
           <tr><th>Nguồn trích xuất</th><td>${esc(d.source || '—')}</td></tr>
           <tr><th>Ghi chú / Nghi vấn</th><td>${esc(d.notes || '—')}</td></tr>
         </table>
@@ -6262,21 +6288,46 @@ function isAuditLocked(auditId) {
       return taxClean || vendorNorm || 'unknown';
     }
 
-    function evalMathMismatch(sub, vat, tot) {
+    function calcMaterialityLevels(omAmount, pmPct = 0.75, cttPct = 0.05) {
+      const om = Number(omAmount) || 0;
+      if (om <= 0) return null;
+      const pPct = Math.min(0.95, Math.max(0.1, Number(pmPct) || 0.75));
+      const cPct = Math.min(0.25, Math.max(0.01, Number(cttPct) || 0.05));
+      const pm = Math.round(om * pPct);
+      const ctt = Math.round(pm * cPct);
+      return { om: Math.round(om), pm, ctt, pmPct: pPct, cttPct: cPct };
+    }
+
+    function getAuditMateriality(auditId) {
+      if (!auditId) return null;
+      const a = (APP.audits || []).find((x) => x && x.id === auditId);
+      if (!a || !(Number(a.materiality_om) > 0)) return null;
+      return calcMaterialityLevels(a.materiality_om, a.materiality_pm_pct || 0.75, a.materiality_ctt_pct || 0.05);
+    }
+
+    function evalMathMismatch(sub, vat, tot, mat = null) {
       const s = Number(sub) || 0;
       const v = Number(vat) || 0;
       const t = Number(tot) || 0;
       if (!(s > 0 || v > 0)) return null;
       const diff = (s + v) - t;
       const absDiff = Math.abs(diff);
-      if (absDiff <= 1000) return null;
       const pctDiff = t > 0 ? (absDiff / t) * 100 : 100;
+      if (mat && mat.pm > 0 && mat.ctt >= 0) {
+        if (absDiff <= mat.ctt) return null;
+        const isMaterial = absDiff >= mat.pm;
+        return {
+          diff, absDiff, pctDiff: Number(pctDiff.toFixed(2)), isMaterial,
+          basis: 'PM/CTT',
+          muc_do: isMaterial ? 'Trọng yếu (≥ PM)' : 'Nhẹ (> CTT)',
+          level: isMaterial ? 'Cao' : 'Trung bình'
+        };
+      }
+      if (absDiff <= 1000) return null;
       const isMaterial = absDiff > 10000 || pctDiff > 0.5;
       return {
-        diff,
-        absDiff,
-        pctDiff: Number(pctDiff.toFixed(2)),
-        isMaterial,
+        diff, absDiff, pctDiff: Number(pctDiff.toFixed(2)), isMaterial,
+        basis: 'Mặc định',
         muc_do: isMaterial ? 'Trọng yếu' : 'Nhẹ',
         level: isMaterial ? 'Cao' : 'Trung bình'
       };
@@ -6437,7 +6488,7 @@ async function runAiCrossCheck() {
       // 2. Sai cộng tổng VAT (dùng chung evalMathMismatch — bắt cả tot === 0)
       docs.forEach((d) => {
         const sub = Number(d.subtotal) || 0, vat = Number(d.vat) || 0, tot = Number(d.total) || 0;
-        const mm = evalMathMismatch(sub, vat, tot);
+        const mm = evalMathMismatch(sub, vat, tot, getAuditMateriality(d.audit_id));
         if (mm) {
           findings.push({ level: mm.level, type: 'Sai lệch số học', desc: `${d.doc_number}: Tiền hàng (${fmtMoney(sub)}) + VAT (${fmtMoney(vat)}) ≠ Tổng (${fmtMoney(tot)}), lệch ${fmtMoney(mm.absDiff)} (${mm.pctDiff.toFixed(2)}%, ${mm.muc_do}).` });
         }
@@ -6471,25 +6522,56 @@ async function runAiCrossCheck() {
         }
       });
 
-      // 6. Chia nhỏ giao dịch cùng NCC trong ngày < 20tr nhưng tổng >= 20tr
-      const byVendorDay = {};
+      // 6. Rủi ro thuế GTGT (NĐ 181/2025): thanh toán tiền mặt >= 5 triệu (gồm VAT)
+      const cashVatThr = 5000000;
       docs.forEach((d) => {
-        const key = `${(d.vendor || '').toLowerCase()}|${d.doc_date || ''}`;
-        if (!d.vendor || !d.doc_date) return;
-        if (!byVendorDay[key]) byVendorDay[key] = [];
-        byVendorDay[key].push(d);
+        const pm = String(d.payment_method || '').trim().toLowerCase();
+        const tot = Number(d.total) || 0;
+        if (pm === 'tiền mặt' && tot >= cashVatThr) {
+          findings.push({
+            level: 'Cao',
+            type: 'Rủi ro khấu trừ thuế GTGT',
+            desc: `${d.doc_number} (${d.vendor}) thanh toán Tiền mặt ${fmtMoney(tot)} (≥ 5.000.000đ gồm VAT — kiểm tra điều kiện thanh toán không dùng tiền mặt theo NĐ 181/2025).`
+          });
+        }
       });
-      Object.values(byVendorDay).forEach((grp) => {
-        if (grp.length >= 2) {
-          const thr = Number(APP.prefs.splitThreshold) || 20000000;
-          const allUnder = grp.every((x) => (Number(x.total) || 0) < thr);
-          const sum = grp.reduce((s, x) => s + (Number(x.total) || 0), 0);
-          if (allUnder && sum >= thr) {
-            findings.push({
-              level: 'Cao',
-              type: 'Nghi chia nhỏ né hạn mức',
-              desc: `${grp[0].vendor} ngày ${fmtDate(grp[0].doc_date)} có ${grp.length} giao dịch < ${fmtMoney(thr)} nhưng cộng dồn ${fmtMoney(sum)} (${grp.map((g) => g.doc_number).join(', ')}).`
-            });
+
+      // 7. Chia nhỏ giao dịch cùng NCC (cửa sổ trượt 7 ngày) < hạn mức nội bộ nhưng tổng >= hạn mức
+      const thr = Number(APP.prefs.splitThreshold) || 20000000;
+      const byParty = new Map();
+      docs.forEach((d) => {
+        const pk = buildDocPartyKey(d);
+        if (pk === 'unknown' || !d.doc_date) return;
+        const tot = Number(d.total) || 0;
+        if (tot <= 0 || tot >= thr) return;
+        if (!byParty.has(pk)) byParty.set(pk, []);
+        byParty.get(pk).push(d);
+      });
+      const reportedWindows = new Set();
+      byParty.forEach((grp) => {
+        if (grp.length < 2) return;
+        const sorted = grp.slice().sort((a, b) => String(a.doc_date).localeCompare(String(b.doc_date)));
+        for (let i = 0; i < sorted.length; i++) {
+          const t0 = new Date(sorted[i].doc_date + 'T00:00:00').getTime();
+          const win = [sorted[i]];
+          let sum = Number(sorted[i].total) || 0;
+          for (let j = i + 1; j < sorted.length; j++) {
+            const tj = new Date(sorted[j].doc_date + 'T00:00:00').getTime();
+            if ((tj - t0) <= 6 * 86400000) {
+              win.push(sorted[j]);
+              sum += Number(sorted[j].total) || 0;
+            } else break;
+          }
+          if (win.length >= 2 && sum >= thr) {
+            const sig = win.map((x) => x.doc_number || x.id).sort().join('|');
+            if (!reportedWindows.has(sig)) {
+              reportedWindows.add(sig);
+              findings.push({
+                level: 'Cao',
+                type: 'Nghi chia nhỏ né hạn mức (7 ngày)',
+                desc: `${win[0].vendor} từ ${fmtDate(win[0].doc_date)} đến ${fmtDate(win[win.length - 1].doc_date)} có ${win.length} chứng từ < ${fmtMoney(thr)} cộng dồn ${fmtMoney(sum)} (${win.map((g) => g.doc_number).join(', ')}).`
+              });
+            }
           }
         }
       });
@@ -7203,6 +7285,19 @@ async function sendAssistantMsg() {
 
         <div class="card mt-2" style="background:var(--surface-2);">
           <div class="card-title">
+            <span>Mức trọng yếu (OM / PM / CTT)</span>
+            ${(() => { const m = getAuditMateriality(a.id); return m ? `<span class="badge badge-navy">OM ${fmtMoney(m.om)}</span>` : `<span class="badge badge-thap">Chưa đặt</span>`; })()}
+          </div>
+          ${(() => { const m = getAuditMateriality(a.id); return m ? `<div class="text-xs text-muted">PM (75% OM): <strong>${fmtMoney(m.pm)}</strong> • CTT (5% PM): <strong>${fmtMoney(m.ctt)}</strong></div>` : `<div class="text-xs text-muted">Chưa đặt OM → app tạm dùng ngưỡng mặc định 1.000đ / 10.000đ / 0,5%.</div>`; })()}
+          ${!a.locked ? `
+          <div class="flex-gap mt-2">
+            <input type="number" id="detMatOm" inputmode="numeric" value="${Number(a.materiality_om) > 0 ? a.materiality_om : ''}" placeholder="Nhập OM (VNĐ)" style="flex:1; min-height:38px;" />
+            <button class="btn-secondary btn-sm" onclick="saveAuditMateriality('${a.id}')">Lưu trọng yếu</button>
+          </div>` : ''}
+        </div>
+
+        <div class="card mt-2" style="background:var(--surface-2);">
+          <div class="card-title">
             <span>Giờ công thực tế / Ngân sách</span>
             <span class="badge ${hourPct >= 100 ? 'badge-cao' : 'badge-navy'}">${a.actual_hours || 0}h / ${Number(a.budget_hours) > 0 ? a.budget_hours + 'h' : 'Chưa đặt'}</span>
           </div>
@@ -7261,6 +7356,23 @@ async function sendAssistantMsg() {
       `;
       document.getElementById('auditDetailModal').classList.add('open');
     };
+
+    async function saveAuditMateriality(auditId) {
+      const a = APP.audits.find((x) => x.id === auditId);
+      if (!a || a.locked) return toast('Hồ sơ đã khóa, không thể sửa mức trọng yếu.', 'error');
+      const raw = String(document.getElementById('detMatOm').value || '').trim();
+      const om = raw !== '' && Number(raw) > 0 ? Math.round(Number(raw)) : null;
+      a.materiality_om = om;
+      a.materiality_pm_pct = 0.75;
+      a.materiality_ctt_pct = 0.05;
+      const m = om ? calcMaterialityLevels(om, 0.75, 0.05) : null;
+      a.materiality_pm = m ? m.pm : null;
+      a.materiality_ctt = m ? m.ctt : null;
+      await dbPut('audits', a);
+      await addLog('Cập nhật trọng yếu', m ? `${a.code}: OM ${fmtMoney(m.om)}, PM ${fmtMoney(m.pm)}, CTT ${fmtMoney(m.ctt)}` : `${a.code}: Chưa đặt`);
+      openAuditDetail(auditId);
+      toast('Đã cập nhật mức trọng yếu', 'success');
+    }
 
     async function saveAuditHours(auditId) {
       const a = APP.audits.find((x) => x.id === auditId);
@@ -8940,18 +9052,7 @@ CHỈ trả về JSON đúng schema:
       const rem = document.getElementById('fnRemediation');
       if (rem) rem.value = (f && f.remediation_note) ? f.remediation_note : '';
     };
-    const _v2SaveFn = saveFinding;
-    saveFinding = async function() {
-      const status = document.getElementById('fnStatus').value;
-      const rem = (document.getElementById('fnRemediation') ? document.getElementById('fnRemediation').value.trim() : '');
-      if (status === 'Đã đóng' && !rem) {
-        toast('Lưu ý hậu kiểm: nên ghi bằng chứng khắc phục trước khi Đóng phát hiện.', 'warn');
-      }
-      await _v2SaveFn();
-      const title = document.getElementById('fnTitle').value.trim();
-      const f = [...APP.findings].reverse().find((x) => x.title === title);
-      if (f && rem) { f.remediation_note = rem; await dbPut('findings', f); }
-    };
+    // saveFinding() in core now enforces remediation_note and saves by exact item.id (no title lookup).
 
     /* ---- 6. Seed default RCM rows + Load v3 store on init ---- */
     async function seedRcmIfEmpty() {
