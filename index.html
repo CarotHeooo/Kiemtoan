@@ -2057,6 +2057,12 @@
             <button class="btn-primary btn-sm" onclick="runAnomalyScan()">Quét lại toàn bộ</button>
           </div>
           <p class="text-sm text-muted" style="margin-top:0;">Tự kiểm tra: trùng số hóa đơn, số tiền tròn đáng ngờ, ngày cuối tuần/bất hợp lý, thiếu chữ ký phê duyệt, sai cộng tổng VAT, chia nhỏ giao dịch né hạn mức 20.000.000đ.</p>
+          <div class="flex-gap mt-2" style="flex-wrap:wrap; margin-bottom:10px;">
+            <button class="btn-secondary btn-sm" onclick="openAuditIntelModal('overview')">Trung tâm AI</button>
+            <button class="btn-secondary btn-sm" onclick="openAuditIntelModal('dq')">Chất lượng dữ liệu</button>
+            <button class="btn-secondary btn-sm" onclick="openAuditIntelModal('fin')">Phân tích tài chính</button>
+            <button class="btn-secondary btn-sm" onclick="openAuditIntelModal('recon')">Đối chiếu HĐ ↔ Chi</button>
+          </div>
           <div id="anomalyResults"></div>
         </div>
       </div>
@@ -3052,6 +3058,24 @@
   </div>
 
   <!-- ==================== MODAL: SAMPLING TOOL ==================== -->
+  <div class="modal-backdrop" id="auditIntelModal">
+    <div class="modal" style="max-width:640px;">
+      <div class="modal-head">
+        <strong id="auditIntelTitle">Audit Intelligence Center</strong>
+        <button class="btn-secondary btn-sm" onclick="closeModal('auditIntelModal')">Đóng</button>
+      </div>
+      <div class="modal-body">
+        <div class="flex-gap" style="flex-wrap:wrap; margin-bottom:10px;">
+          <button class="btn-secondary btn-sm" onclick="openAuditIntelModal('overview')">Tổng quan</button>
+          <button class="btn-secondary btn-sm" onclick="openAuditIntelModal('dq')">Chất lượng DL</button>
+          <button class="btn-secondary btn-sm" onclick="openAuditIntelModal('fin')">Phân tích TC</button>
+          <button class="btn-secondary btn-sm" onclick="openAuditIntelModal('recon')">Đối chiếu</button>
+        </div>
+        <div id="auditIntelBody" class="text-sm"></div>
+      </div>
+    </div>
+  </div>
+
   <div class="modal-backdrop" id="samplingModal">
     <div class="modal">
       <div class="modal-head">
@@ -6706,6 +6730,77 @@ function isAuditLocked(auditId) {
         traceability_blind_spots: blindSpots,
         suggested_priorities: priorities
       };
+    }
+
+    function openAuditIntelModal(tab = 'overview', auditId = null) {
+      const modal = document.getElementById('auditIntelModal');
+      const titleEl = document.getElementById('auditIntelTitle');
+      const bodyEl = document.getElementById('auditIntelBody');
+      if (!bodyEl) return;
+      const docs = auditId ? (APP.documents || []).filter((d) => d && d.audit_id === auditId) : (APP.documents || []);
+      let htmlOut = '';
+
+      if (tab === 'dq') {
+        if (titleEl) titleEl.textContent = 'Kiểm soát Chất lượng Dữ liệu (8 tiêu chí)';
+        const dq = runDataQualityAudit(docs);
+        htmlOut = `
+          <div class="alert ${dq.pass ? 'alert-success' : 'alert-warn'}">
+            Điểm chất lượng: <strong>${dq.score}/100</strong> • ${dq.total_rows} dòng • Lỗi Cao: <strong>${dq.counts.cao}</strong>, TB: <strong>${dq.counts.trung_binh}</strong>
+          </div>
+          ${dq.issues.length ? dq.issues.slice(0, 30).map((it) => `
+            <div class="card" style="padding:8px 10px; margin-bottom:6px; background:var(--surface-2);">
+              <span class="badge ${it.severity === 'Cao' ? 'badge-cao' : 'badge-tb'}">${esc(it.severity)}</span>
+              <strong>${esc(it.check)}</strong>${it.row ? ` (dòng ${it.row})` : ''}<br/>
+              <span>${esc(it.message)}</span><br/>
+              <span class="text-xs text-muted">Hướng sửa: ${esc(it.repair_hint)}</span>
+            </div>`).join('') : '<div class="alert alert-info">Không phát hiện lỗi chất lượng dữ liệu.</div>'}`;
+      } else if (tab === 'fin') {
+        if (titleEl) titleEl.textContent = 'Phân tích Dữ liệu Tài chính';
+        const fin = runFinancialAnalysis(docs);
+        htmlOut = `
+          <div class="card" style="padding:10px; background:var(--surface-2); margin-bottom:8px;">
+            <div>Số chứng từ: <strong>${fin.doc_count}</strong> • Tổng chi: <strong>${fmtMoney(fin.total_spend)}</strong></div>
+            <div>TB/chứng từ: <strong>${fmtMoney(fin.avg_spend)}</strong> • Min: <strong>${fmtMoney(fin.min_spend)}</strong> • Max: <strong>${fmtMoney(fin.max_spend)}</strong></div>
+            <div>Tiền mặt: <strong>${fmtMoney(fin.cash_total)}</strong> (${fin.cash_ratio_pct}%) • Cuối tuần: <strong>${fin.weekend_count}</strong> • Tiền tròn: <strong>${fin.round_amount_count}</strong></div>
+            <div class="text-xs text-muted" style="margin-top:4px;">Phân bổ VAT: 0% (${fin.vat_rate_buckets['0%']}) • 5% (${fin.vat_rate_buckets['5%']}) • 8% (${fin.vat_rate_buckets['8%']}) • 10% (${fin.vat_rate_buckets['10%']}) • Khác (${fin.vat_rate_buckets['Khác']})</div>
+          </div>
+          <div class="card" style="padding:10px; margin-bottom:8px;">
+            <strong>Top nhà cung cấp</strong>
+            ${fin.top_vendors.length ? `<ul style="margin:6px 0 0; padding-left:18px;">${fin.top_vendors.map((v) => `<li><strong>${esc(v.vendor)}</strong>: ${fmtMoney(v.amount)} (${v.share_pct}%)</li>`).join('')}</ul>` : '<div class="text-muted">Chưa có dữ liệu.</div>'}
+          </div>
+          <div class="card" style="padding:10px;">
+            <strong>Xu hướng theo tháng</strong>
+            ${fin.monthly_trend.length ? `<ul style="margin:6px 0 0; padding-left:18px;">${fin.monthly_trend.map((m) => `<li>${esc(m.month)}: <strong>${fmtMoney(m.amount)}</strong></li>`).join('')}</ul>` : '<div class="text-muted">Chưa có dữ liệu.</div>'}
+          </div>`;
+      } else if (tab === 'recon') {
+        if (titleEl) titleEl.textContent = 'Đối chiếu Thông minh (Hóa đơn ↔ Chứng từ chi)';
+        const invs = docs.filter((d) => String(d.doc_type || '').toLowerCase().includes('hóa đơn') || String(d.doc_type || '').toLowerCase().includes('hoa don'));
+        const pays = docs.filter((d) => /phiếu chi|phieu chi|unc|giải ngân|chuyển khoản/i.test(String(d.doc_type || '')));
+        const rec = runSmartReconciliation(invs, pays);
+        htmlOut = `
+          <div class="alert alert-info">
+            Tỷ lệ khớp: <strong>${rec.match_rate_pct}%</strong> • Khớp tuyệt đối: <strong>${rec.exact_matches.length}</strong> • Khớp dung sai: <strong>${rec.tolerance_matches.length}</strong><br/>
+            HĐ chưa có chi: <strong>${rec.unmatched_ledger.length}</strong> • Chi chưa có HĐ: <strong>${rec.unmatched_bank.length}</strong>
+          </div>
+          ${rec.unmatched_ledger.length ? `<div class="card" style="padding:10px; margin-bottom:8px;"><strong>Hóa đơn chưa khớp chứng từ chi</strong><ul style="margin:6px 0 0; padding-left:18px;">${rec.unmatched_ledger.slice(0, 20).map((u) => `<li>${esc(u.ref)} — ${esc(u.vendor)} (${fmtMoney(u.total)})</li>`).join('')}</ul></div>` : ''}
+          ${rec.unmatched_bank.length ? `<div class="card" style="padding:10px;"><strong>Chứng từ chi chưa khớp hóa đơn</strong><ul style="margin:6px 0 0; padding-left:18px;">${rec.unmatched_bank.slice(0, 20).map((u) => `<li>${esc(u.ref)} — ${esc(u.vendor)} (${fmtMoney(u.total)})</li>`).join('')}</ul></div>` : ''}`;
+      } else {
+        if (titleEl) titleEl.textContent = 'Audit Intelligence Center';
+        const s = buildAuditIntelligenceSummary(auditId);
+        htmlOut = `
+          <div class="card" style="padding:10px; background:var(--surface-2); margin-bottom:8px;">
+            <div>Chất lượng dữ liệu: <strong>${s.data_quality.score}/100</strong> • Độ phủ vị trí nguồn: <strong>${s.evidence_provenance.coverage_pct}%</strong> (${s.evidence_provenance.with_source_locations}/${s.evidence_provenance.total_docs})</div>
+            <div>Sai lệch số học: <strong>${s.discrepancy_summary.math_errors}</strong> • Trùng CT: <strong>${s.discrepancy_summary.duplicates}</strong> • Lệch MST: <strong>${s.discrepancy_summary.mst_conflicts}</strong> • Mâu thuẫn: <strong>${s.discrepancy_summary.contradictions}</strong></div>
+            <div>Phát hiện Cao mở: <strong>${s.remediation_progress.open_high}</strong> • Đã đóng có bằng chứng: <strong>${s.remediation_progress.closed_with_evidence}/${s.remediation_progress.total_findings}</strong> (${s.remediation_progress.closure_rate_pct}%)</div>
+          </div>
+          <div class="card" style="padding:10px;">
+            <strong>Đề xuất ưu tiên xem xét</strong>
+            ${s.suggested_priorities.length ? `<ul style="margin:6px 0 0; padding-left:18px;">${s.suggested_priorities.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : '<div class="text-muted">Chưa có cảnh báo ưu tiên.</div>'}
+          </div>`;
+      }
+
+      bodyEl.innerHTML = htmlOut;
+      if (modal && modal.classList) modal.classList.add('open');
     }
 
 function computeCrossCheckAuditFacts(docs) {
