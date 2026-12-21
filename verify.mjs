@@ -75,9 +75,9 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(helpers, ctx);
 
-await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v8.30', () => {
+await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v8.31', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
-  assert.match(sw, /auditpro-cache-v8\.30/);
+  assert.match(sw, /auditpro-cache-v8\.31/);
   return `main script ${mainScript.length} chars, 0 lỗi cú pháp`;
 });
 
@@ -365,6 +365,103 @@ await runTest('T13', 'Gemini API key đi qua header x-goog-api-key (0 còn ?key=
 await runTest('T14', 'PDF.js tắt isEvalSupported (isEvalSupported: false)', async () => {
   assert.match(html, /pdfjsLib\.getDocument\(\{\s*data:\s*new Uint8Array\(buf\),\s*isEvalSupported:\s*false\s*\}\)/);
   return 'isEvalSupported: false đã bật';
+});
+
+
+
+// ====== R2 Evidence Upload/Download + Misstatement Projection UI (v8.31) ======
+await runTest('T15', 'uploadEvidenceBlobToR2() gửi base64 lên /api/files/upload, lưu lịch sử & chặn file rỗng / >18MB', async () => {
+  assert.match(html, /id="r2EvidenceFileInput"/);
+  assert.match(html, /id="r2FilesList"/);
+  const sent = [];
+  const sbx = makeCloudSandbox(async (url, opts) => {
+    sent.push({ url, opts });
+    if (url.endsWith('/api/files/upload')) {
+      const b = JSON.parse(opts.body);
+      assert.equal(b.name, 'hoa-don-01.pdf');
+      assert.equal(b.contentType, 'application/pdf');
+      assert.equal(Buffer.from(b.base64, 'base64').toString('utf8'), 'PDF_CONTENT_OK');
+      return { ok: true, status: 201, json: async () => ({ ok: true, key: 'evidence/123_hoa-don-01.pdf', size: 14 }) };
+    }
+    return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
+  });
+  sbx.btoa = (s) => Buffer.from(s, 'binary').toString('base64');
+  sbx.Uint8Array = Uint8Array;
+  sbx.String.fromCharCode = String.fromCharCode;
+  sbx.__getEl('cloudWorkerUrl').value = 'https://auditpro-api.maxtnoob.workers.dev';
+  sbx.__getEl('cloudAuthToken').value = 'tok-r2-secret';
+  sbx.saveCloudSyncConfig();
+
+  const buf = Buffer.from('PDF_CONTENT_OK', 'utf8');
+  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  const entry = await sbx.uploadEvidenceBlobToR2('hoa-don-01.pdf', 'application/pdf', ab);
+  assert.equal(entry.key, 'evidence/123_hoa-don-01.pdf');
+  assert.equal(sbx.getR2FilesHistory().length, 1);
+  assert.match(sbx.__getEl('r2FilesList').innerHTML, /hoa-don-01\.pdf/);
+  assert.equal(sent[0].opts.headers.Authorization, 'Bearer tok-r2-secret');
+
+  await assert.rejects(() => sbx.uploadEvidenceBlobToR2('empty.pdf', 'application/pdf', new ArrayBuffer(0)), /rỗng/);
+  await assert.rejects(() => sbx.uploadEvidenceBlobToR2('huge.pdf', 'application/pdf', new ArrayBuffer(19 * 1024 * 1024)), /18MB/);
+  return 'POST /api/files/upload OK, base64 khớp 100%, chặn rỗng & >18MB';
+});
+
+await runTest('T16', 'downloadEvidenceFromR2() gọi GET /api/files/:key kèm Bearer AUTH_TOKEN', async () => {
+  const seen = [];
+  const sbx = makeCloudSandbox(async (url, opts) => {
+    seen.push({ url, opts });
+    return { ok: true, status: 200, blob: async () => ({ size: 14 }) };
+  });
+  sbx.URL = { createObjectURL: () => 'blob:mock', revokeObjectURL: () => {} };
+  sbx.document.createElement = () => ({ href: '', download: '', click() {}, remove() {} });
+  sbx.document.body = { appendChild() {} };
+  sbx.__getEl('cloudWorkerUrl').value = 'https://auditpro-api.maxtnoob.workers.dev';
+  sbx.__getEl('cloudAuthToken').value = 'tok-r2-dl';
+  sbx.saveCloudSyncConfig();
+  await sbx.downloadEvidenceFromR2('evidence/123_hoa-don-01.pdf', 'hoa-don-01.pdf');
+  assert.ok(seen[0].url.includes('/api/files/evidence%2F123_hoa-don-01.pdf'));
+  assert.equal(seen[0].opts.headers.Authorization, 'Bearer tok-r2-dl');
+  assert.match(sbx.__getEl('r2UploadStatus').textContent, /hoa-don-01\.pdf/);
+  return 'GET /api/files/:key mã hóa URI & Bearer OK';
+});
+
+await runTest('T17', 'renderProjectionUI() nối projectMisstatement() (random & top_value) + tự lấy PM cuộc KT', async () => {
+  assert.match(html, /id="projSampleError"/);
+  assert.match(html, /id="projSampleValue"/);
+  assert.match(html, /id="projPmInput"/);
+  assert.match(html, /id="projResultBox"/);
+  const projFn = extractFunction(mainScript, 'projectMisstatement');
+  const uiFn = extractFunction(mainScript, 'renderProjectionUI');
+  const els = new Map();
+  const getEl = (id) => {
+    if (!els.has(id)) els.set(id, { id, value: '', innerHTML: '', className: '' });
+    return els.get(id);
+  };
+  const sbx = {
+    Number, Math, String,
+    document: { getElementById: getEl },
+    esc: (s) => String(s ?? ''),
+    fmtMoney: (n) => `${Math.round(Number(n) || 0)}đ`,
+    getAuditMateriality: (id) => (id === 'aud_1' ? { pm: 100000000 } : null)
+  };
+  vm.createContext(sbx);
+  vm.runInContext(projFn + '\n' + uiFn, sbx);
+
+  getEl('smpAuditId').value = 'aud_1';
+  getEl('smpPopValue').value = '1000000000';
+  getEl('smpMethod').value = 'random';
+  getEl('projSampleError').value = '20000000';
+  getEl('projSampleValue').value = '100000000';
+  const r1 = sbx.renderProjectionUI();
+  assert.equal(r1.projected_error, 200000000);
+  assert.equal(r1.exceeds_pm, true);
+  assert.equal(getEl('projPmInput').value, '100000000');
+  assert.match(getEl('projResultBox').innerHTML, /VƯỢT\/BẰNG PM/);
+
+  getEl('smpMethod').value = 'top_value';
+  const r2 = sbx.renderProjectionUI();
+  assert.equal(r2.extrapolated, false);
+  assert.equal(r2.projected_error, 20000000);
+  return 'random -> 200tr (>= PM 100tr), top_value -> KHÔNG ngoại suy (20tr)';
 });
 
 const passed = results.filter((r) => r.ok).length;
