@@ -5809,9 +5809,19 @@ CHỈ trả về duy nhất một JSON hợp lệ (không thêm giải thích ng
   "anomalies": [
     "Ghi rõ các điểm bất thường kiểm toán phát hiện được: (1) Sai lệch số học (Tạm tính + VAT != Tổng tiền), (2) Thiếu chữ ký/con dấu/người phê duyệt, (3) Thiếu/sai định dạng MST, (4) Dấu hiệu sửa xóa, (5) Nội dung chi mơ hồ hoặc số tiền tròn bất thường, (6) Ngày lập cuối tuần/bất thường."
   ],
+  "source_locations": [
+    {
+      "doc_name": "Tên/số tài liệu",
+      "page": 1,
+      "region": "Vị trí cụ thể trên trang (VD: Góc phải dưới - mục Tổng thanh toán) hoặc Chưa xác định vùng",
+      "field": "total",
+      "value": 0,
+      "extracted_text": "Chuỗi gốc đọc được tại vị trí đó"
+    }
+  ],
   "raw_text": "Tóm tắt ngắn gọn nội dung nghiệp vụ, mục đích chi/giao dịch và các bên liên quan phục vụ lưu bằng chứng kiểm toán"
 }
-Lưu ý: số tiền là số nguyên VNĐ (không dấu phẩy, không chữ đ). Độ tin cậy từ 0 đến 1.`;
+Lưu ý: số tiền là số nguyên VNĐ (không dấu phẩy, không chữ đ). Độ tin cậy từ 0 đến 1. KHÔNG tự tạo số liệu, KHÔNG tự xác nhận chứng từ là hợp lệ. Với mọi con số chính (subtotal, vat, total, doc_number, tax_code), hãy ghi vị trí nguồn vào source_locations; nếu không thấy rõ vùng, ghi "Chưa xác định vùng".`;
 
       try {
         const imgs = APP.scanQueue.map((p) => p.curDataUrl);
@@ -6077,6 +6087,16 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
         notes: document.getElementById('fDocNotes').value.trim(),
         source: document.getElementById('extractSourceBadge').textContent,
         image_data: page ? page.curDataUrl : '',
+        source_locations: normalizeSourceLocations(
+          (page && page.extractResult && page.extractResult.source_locations) || [],
+          {
+            doc_name: (document.getElementById('fDocNumber').value.trim() || (page && page.name) || 'Chứng từ quét'),
+            page: (APP.activePageIdx || 0) + 1,
+            field: 'total',
+            value: Number(document.getElementById('fTotal').value) || 0,
+            extracted_text: (page && page.extractResult && page.extractResult.raw_text ? String(page.extractResult.raw_text).slice(0, 200) : '')
+          }
+        ),
         procedure_id: (APP.pendingDocLink && APP.pendingDocLink.procedure_id) || null,
         sample_id: (APP.pendingDocLink && APP.pendingDocLink.sample_id) || null,
         created_at: new Date().toISOString()
@@ -6383,6 +6403,308 @@ function isAuditLocked(auditId) {
         basis: 'Mặc định',
         muc_do: isMaterial ? 'Trọng yếu' : 'Nhẹ',
         level: isMaterial ? 'Cao' : 'Trung bình'
+      };
+    }
+
+    function normalizeSourceLocations(rawList, fallbackMeta = null) {
+      const clean = [];
+      if (Array.isArray(rawList)) {
+        rawList.forEach((it) => {
+          if (!it || typeof it !== 'object') return;
+          clean.push({
+            doc_name: String(it.doc_name || (fallbackMeta && fallbackMeta.doc_name) || 'Chưa rõ tài liệu').trim(),
+            page: Math.max(1, Number(it.page) || (fallbackMeta && Number(fallbackMeta.page)) || 1),
+            region: String(it.region || 'Chưa xác định vùng').trim(),
+            field: String(it.field || '').trim(),
+            value: it.value !== undefined && it.value !== null ? it.value : '',
+            extracted_text: String(it.extracted_text || '').trim().slice(0, 300)
+          });
+        });
+      }
+      if (!clean.length && fallbackMeta) {
+        clean.push({
+          doc_name: String(fallbackMeta.doc_name || 'Chưa rõ tài liệu').trim(),
+          page: Math.max(1, Number(fallbackMeta.page) || 1),
+          region: 'Chưa xác định vùng (cần đối chiếu ảnh gốc)',
+          field: String(fallbackMeta.field || 'total').trim(),
+          value: fallbackMeta.value !== undefined && fallbackMeta.value !== null ? fallbackMeta.value : '',
+          extracted_text: String(fallbackMeta.extracted_text || '').trim().slice(0, 300)
+        });
+      }
+      return clean;
+    }
+
+    function runDataQualityAudit(rows, options = {}) {
+      const list = Array.isArray(rows) ? rows : [];
+      const requiredCols = Array.isArray(options.requiredCols) ? options.requiredCols : ['doc_number', 'doc_date', 'vendor', 'total'];
+      const periodStart = options.periodStart || '';
+      const periodEnd = options.periodEnd || '';
+      const expectedRowCount = typeof options.expectedRowCount === 'number' ? options.expectedRowCount : null;
+      const expectedTotal = typeof options.expectedTotal === 'number' ? options.expectedTotal : null;
+      const allowNegative = !!options.allowNegative;
+      const issues = [];
+      const seenTx = new Map();
+      let sumTotal = 0;
+
+      const addIssue = (severity, check, row, message, fixable, repair_hint) => {
+        issues.push({ severity, check, row, message, fixable, repair_hint });
+      };
+
+      // Check 3: Missing / dropped rows
+      if (expectedRowCount !== null && list.length !== expectedRowCount) {
+        addIssue('Cao', 'Số dòng đầy đủ', null, `Số dòng thực tế (${list.length}) khác số dòng kỳ vọng (${expectedRowCount}).`, false, 'Kiểm tra lại file nguồn/phân tách dòng khi nhập.');
+      }
+
+      list.forEach((r, idx) => {
+        const rowNo = idx + 1;
+        if (!r || typeof r !== 'object') {
+          addIssue('Cao', 'Dòng rỗng/lỗi', rowNo, 'Dòng không hợp lệ hoặc bị rỗng.', true, 'Loại bỏ hoặc khôi phục từ file gốc.');
+          return;
+        }
+        // Check 1: Required columns
+        requiredCols.forEach((col) => {
+          const val = r[col];
+          if (val === undefined || val === null || String(val).trim() === '') {
+            addIssue('Cao', 'Đủ cột bắt buộc', rowNo, `Thiếu giá trị cột bắt buộc "${col}".`, true, `Bổ sung "${col}" từ chứng từ gốc.`);
+          }
+        });
+        // Check 2 & 4: Date & numeric amount format
+        const dt = String(r.doc_date || '').trim();
+        if (dt && !/^\d{4}-\d{2}-\d{2}$/.test(dt)) {
+          addIssue('Trung bình', 'Đúng kiểu dữ liệu', rowNo, `Ngày "${dt}" không đúng chuẩn ISO YYYY-MM-DD.`, true, 'Chuẩn hóa định dạng ngày sang YYYY-MM-DD.');
+        }
+        ['subtotal', 'vat', 'total'].forEach((amtKey) => {
+          if (r[amtKey] === undefined || r[amtKey] === null || r[amtKey] === '') return;
+          const num = Number(r[amtKey]);
+          if (!Number.isFinite(num)) {
+            addIssue('Cao', 'Định dạng số tiền', rowNo, `Trường "${amtKey}" có giá trị không phải số ("${r[amtKey]}").`, true, 'Loại bỏ ký tự chữ/dấu phân cách sai trước khi chuyển số.');
+          } else if (!allowNegative && num < 0) {
+            addIssue('Cao', 'Định dạng số tiền', rowNo, `Trường "${amtKey}" bị âm (${num}).`, false, 'Xác minh xem đây có phải hóa đơn điều chỉnh giảm/hoàn tiền.');
+          }
+        });
+        const totNum = Number(r.total);
+        if (Number.isFinite(totNum)) sumTotal += totNum;
+
+        // Check 5: Duplicate transaction key
+        const txKey = `${buildDocPartyKey(r)}|${String(r.doc_number || '').trim().toLowerCase()}|${dt}|${Number.isFinite(totNum) ? totNum : 'NaN'}`;
+        if (r.doc_number && seenTx.has(txKey)) {
+          addIssue('Cao', 'Trùng khóa giao dịch', rowNo, `Trùng giao dịch với dòng ${seenTx.get(txKey)} (${r.doc_number}).`, false, 'Kiểm tra và loại bỏ bản ghi trùng hoặc xác nhận 2 giao dịch độc lập.');
+        } else if (r.doc_number) {
+          seenTx.set(txKey, rowNo);
+        }
+
+        // Check 6: Out-of-period date
+        if (dt && /^\d{4}-\d{2}-\d{2}$/.test(dt)) {
+          if (periodStart && dt < periodStart) {
+            addIssue('Trung bình', 'Ngày ngoài kỳ', rowNo, `Ngày ${dt} trước đầu kỳ (${periodStart}).`, false, 'Kiểm tra ghi nhận đúng kỳ kế toán (cut-off).');
+          }
+          if (periodEnd && dt > periodEnd) {
+            addIssue('Trung bình', 'Ngày ngoài kỳ', rowNo, `Ngày ${dt} sau cuối kỳ (${periodEnd}).`, false, 'Kiểm tra ghi nhận đúng kỳ kế toán (cut-off).');
+          }
+        }
+
+        // Check 7 (row-level): subtotal + vat vs total
+        const mm = evalMathMismatch(r.subtotal, r.vat, r.total, getAuditMateriality(r.audit_id));
+        if (mm) {
+          addIssue(mm.level, 'Cân đối số học', rowNo, `Lệch Tiền hàng + VAT vs Tổng: ${mm.absDiff} (${mm.pctDiff}%, ${mm.muc_do}).`, false, 'Đối chiếu lại ảnh/file gốc.');
+        }
+
+        // Check 8: Traceability back to source
+        const hasSource = !!(r.id || r.source_row || r.source_file || (Array.isArray(r.source_locations) && r.source_locations.length));
+        if (!hasSource) {
+          addIssue('Trung bình', 'Truy ngược nguồn gốc', rowNo, 'Bản ghi thiếu định danh nguồn (id / source_row / source_file / source_locations).', true, 'Gắn mã chứng từ, tên file và số trang/dòng gốc.');
+        }
+      });
+
+      // Check 7 (dataset-level): expected total control sum
+      if (expectedTotal !== null && Math.abs(sumTotal - expectedTotal) > 1000) {
+        addIssue('Cao', 'Tổng kiểm soát', null, `Tổng cộng (${Math.round(sumTotal)}) lệch tổng kỳ vọng (${Math.round(expectedTotal)}): chênh ${Math.round(sumTotal - expectedTotal)}.`, false, 'Đối chiếu lại tổng phát sinh/số dư với bảng cân đối nguồn.');
+      }
+
+      const highCnt = issues.filter((x) => x.severity === 'Cao').length;
+      const medCnt = issues.filter((x) => x.severity === 'Trung bình').length;
+      const score = Math.max(0, 100 - highCnt * 12 - medCnt * 5);
+      return {
+        pass: highCnt === 0,
+        score,
+        total_rows: list.length,
+        sum_total: Math.round(sumTotal),
+        counts: { cao: highCnt, trung_binh: medCnt, thap: issues.filter((x) => x.severity === 'Thấp').length, total: issues.length },
+        issues,
+        checks: [
+          'Đủ cột bắt buộc', 'Đúng kiểu dữ liệu', 'Không mất dòng', 'Định dạng số tiền',
+          'Không trùng khóa giao dịch', 'Không có ngày ngoài kỳ', 'Tổng số dư/phát sinh hợp lý', 'Truy ngược dữ liệu gốc'
+        ]
+      };
+    }
+
+    function runFinancialAnalysis(docs) {
+      const list = Array.isArray(docs) ? docs : [];
+      const totals = list.map((d) => Number(d && d.total) || 0).filter((n) => n > 0);
+      const totalSpend = totals.reduce((s, n) => s + n, 0);
+      const vendorMap = new Map();
+      const monthMap = new Map();
+      const vatBuckets = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
+      let cashTotal = 0, nonCashTotal = 0, weekendCount = 0, roundCount = 0;
+
+      list.forEach((d) => {
+        if (!d) return;
+        const tot = Number(d.total) || 0;
+        const sub = Number(d.subtotal) || 0;
+        const vat = Number(d.vat) || 0;
+        const vKey = String(d.vendor || 'Chưa rõ NCC').trim();
+        vendorMap.set(vKey, (vendorMap.get(vKey) || 0) + tot);
+        const dt = String(d.doc_date || '');
+        if (/^\d{4}-\d{2}/.test(dt)) {
+          const ym = dt.slice(0, 7);
+          monthMap.set(ym, (monthMap.get(ym) || 0) + tot);
+        }
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dt)) {
+          const day = new Date(dt + 'T00:00:00').getDay();
+          if (day === 0 || day === 6) weekendCount++;
+        }
+        if (tot >= 10000000 && tot % 1000000 === 0) roundCount++;
+        const pm = String(d.payment_method || '').trim().toLowerCase();
+        if (pm === 'tiền mặt') cashTotal += tot;
+        else if (pm) nonCashTotal += tot;
+        if (sub > 0) {
+          const rate = Math.round((vat / sub) * 100);
+          if (rate === 0) vatBuckets['0%']++;
+          else if (rate === 5) vatBuckets['5%']++;
+          else if (rate === 8) vatBuckets['8%']++;
+          else if (rate === 10) vatBuckets['10%']++;
+          else vatBuckets['Khác']++;
+        }
+      });
+
+      const topVendors = Array.from(vendorMap.entries())
+        .map(([vendor, amount]) => ({ vendor, amount: Math.round(amount), share_pct: totalSpend > 0 ? Number(((amount / totalSpend) * 100).toFixed(1)) : 0 }))
+        .sort((a, b) => b.amount - a.amount)
+        .slice(0, 5);
+      const monthlyTrend = Array.from(monthMap.entries())
+        .map(([month, amount]) => ({ month, amount: Math.round(amount) }))
+        .sort((a, b) => a.month.localeCompare(b.month));
+
+      return {
+        doc_count: list.length,
+        total_spend: Math.round(totalSpend),
+        avg_spend: totals.length ? Math.round(totalSpend / totals.length) : 0,
+        min_spend: totals.length ? Math.min(...totals) : 0,
+        max_spend: totals.length ? Math.max(...totals) : 0,
+        cash_total: Math.round(cashTotal),
+        non_cash_total: Math.round(nonCashTotal),
+        cash_ratio_pct: totalSpend > 0 ? Number(((cashTotal / totalSpend) * 100).toFixed(1)) : 0,
+        vat_rate_buckets: vatBuckets,
+        top_vendors: topVendors,
+        monthly_trend: monthlyTrend,
+        weekend_count: weekendCount,
+        round_amount_count: roundCount
+      };
+    }
+
+    function runSmartReconciliation(ledgerDocs, bankDocs, options = {}) {
+      const ledger = Array.isArray(ledgerDocs) ? ledgerDocs : [];
+      const bank = Array.isArray(bankDocs) ? bankDocs : [];
+      const amtTol = typeof options.amountTolerance === 'number' ? options.amountTolerance : 1000;
+      const dayTol = typeof options.dateToleranceDays === 'number' ? options.dateToleranceDays : 3;
+      const usedBank = new Set();
+      const exactMatches = [];
+      const toleranceMatches = [];
+      const unmatchedLedger = [];
+
+      const dayDiff = (d1, d2) => {
+        if (!d1 || !d2) return 9999;
+        return Math.abs((new Date(d1 + 'T00:00:00').getTime() - new Date(d2 + 'T00:00:00').getTime()) / 86400000);
+      };
+
+      ledger.forEach((l) => {
+        const lk = buildDocPartyKey(l);
+        const lAmt = Number(l && l.total) || 0;
+        let hitIdx = -1;
+        let kind = '';
+        for (let i = 0; i < bank.length; i++) {
+          if (usedBank.has(i)) continue;
+          const b = bank[i];
+          if (lk !== 'unknown' && buildDocPartyKey(b) !== lk) continue;
+          const bAmt = Number(b && b.total) || 0;
+          if (Math.abs(lAmt - bAmt) === 0 && l.doc_date && b.doc_date && l.doc_date === b.doc_date) {
+            hitIdx = i; kind = 'exact'; break;
+          }
+        }
+        if (hitIdx === -1) {
+          for (let i = 0; i < bank.length; i++) {
+            if (usedBank.has(i)) continue;
+            const b = bank[i];
+            if (lk !== 'unknown' && buildDocPartyKey(b) !== lk) continue;
+            const bAmt = Number(b && b.total) || 0;
+            if (Math.abs(lAmt - bAmt) <= amtTol && dayDiff(l.doc_date, b.doc_date) <= dayTol) {
+              hitIdx = i; kind = 'tolerance'; break;
+            }
+          }
+        }
+        if (hitIdx >= 0) {
+          usedBank.add(hitIdx);
+          const pair = { ledger_ref: l.doc_number || l.id, bank_ref: bank[hitIdx].doc_number || bank[hitIdx].id, diff_amount: lAmt - (Number(bank[hitIdx].total) || 0) };
+          if (kind === 'exact') exactMatches.push(pair);
+          else toleranceMatches.push(pair);
+        } else {
+          unmatchedLedger.push({ ref: l.doc_number || l.id, vendor: l.vendor || '', total: lAmt, doc_date: l.doc_date || '' });
+        }
+      });
+
+      const unmatchedBank = bank.filter((_, i) => !usedBank.has(i)).map((b) => ({ ref: b.doc_number || b.id, vendor: b.vendor || '', total: Number(b.total) || 0, doc_date: b.doc_date || '' }));
+      const matchedCount = exactMatches.length + toleranceMatches.length;
+      return {
+        exact_matches: exactMatches,
+        tolerance_matches: toleranceMatches,
+        unmatched_ledger: unmatchedLedger,
+        unmatched_bank: unmatchedBank,
+        match_rate_pct: ledger.length ? Number(((matchedCount / ledger.length) * 100).toFixed(1)) : 0
+      };
+    }
+
+    function buildAuditIntelligenceSummary(auditId = null) {
+      const docs = auditId ? (APP.documents || []).filter((d) => d && d.audit_id === auditId) : (APP.documents || []);
+      const findings = auditId ? (APP.findings || []).filter((f) => f && f.audit_id === auditId) : (APP.findings || []);
+      const dq = runDataQualityAudit(docs);
+      const fin = runFinancialAnalysis(docs);
+      const facts = computeCrossCheckAuditFacts(docs);
+      const contradictions = buildContradictionMatrix(docs);
+      const blindSpots = auditId ? computeTraceabilityBlindSpots(auditId) : null;
+      const withProv = docs.filter((d) => Array.isArray(d.source_locations) && d.source_locations.length > 0).length;
+      const closedWithEv = findings.filter((f) => f.status === 'Đã đóng' && String(f.remediation_note || '').trim()).length;
+      const openHigh = findings.filter((f) => f.risk === 'Cao' && f.status !== 'Đã đóng').length;
+      const priorities = [];
+      if (dq.counts.cao > 0) priorities.push(`Xử lý ${dq.counts.cao} lỗi chất lượng dữ liệu mức Cao (điểm DQ: ${dq.score}/100).`);
+      if (facts.sai_lech_so_hoc.length > 0) priorities.push(`Đối chiếu ${facts.sai_lech_so_hoc.length} chứng từ sai lệch số học.`);
+      if (facts.trung_so_ct.length > 0) priorities.push(`Xác minh ${facts.trung_so_ct.length} cặp chứng từ nghi trùng lặp.`);
+      if (openHigh > 0) priorities.push(`Theo dõi ${openHigh} phát hiện mức Cao chưa đóng.`);
+      if (blindSpots && blindSpots.total_blind_spots > 0) priorities.push(`Bịt ${blindSpots.total_blind_spots} điểm mù truy vết (RCM/thủ tục/khắc phục).`);
+      if (withProv < docs.length) priorities.push(`Bổ sung vị trí nguồn (trang/vùng) cho ${docs.length - withProv}/${docs.length} chứng từ.`);
+
+      return {
+        scope: auditId || 'ALL',
+        evidence_provenance: {
+          with_source_locations: withProv,
+          total_docs: docs.length,
+          coverage_pct: docs.length ? Number(((withProv / docs.length) * 100).toFixed(1)) : 0
+        },
+        data_quality: { pass: dq.pass, score: dq.score, counts: dq.counts },
+        financial_analysis: fin,
+        discrepancy_summary: {
+          math_errors: facts.sai_lech_so_hoc.length,
+          duplicates: facts.trung_so_ct.length,
+          mst_conflicts: facts.ncc_nhieu_mst_khac_nhau.length + facts.mst_nhieu_ncc_khac_nhau.length,
+          contradictions: contradictions.length
+        },
+        remediation_progress: {
+          total_findings: findings.length,
+          open_high: openHigh,
+          closed_with_evidence: closedWithEv,
+          closure_rate_pct: findings.length ? Number(((closedWithEv / findings.length) * 100).toFixed(1)) : 0
+        },
+        traceability_blind_spots: blindSpots,
+        suggested_priorities: priorities
       };
     }
 
@@ -6959,12 +7281,13 @@ async function sendAssistantMsg() {
         .join('\n');
       const libRefs = retrieveSmartLibraryContext(q);
       const intelBrief = buildAuditIntelligenceBrief(audId);
+      const intelCenter = buildAuditIntelligenceSummary(audId);
       const scopeLine = `📌 Phạm vi đã quét: ${rawScopeDocs.length}/${rawScopeDocs.length} CT | ${ctxFindings.length}/${ctxFindings.length} PH | ${rawScopeProcs.length}/${rawScopeProcs.length} thủ tục (gửi chi tiết ${smartCtx.selectedDocs.length} CT & ${smartCtx.selectedFindings.length} PH ưu tiên lỗi nặng/khớp câu hỏi)`;
 
       try {
         const reply = await callAI({
-          system: 'Bạn là Trưởng ban Kiểm toán nội bộ / CAE cao cấp (chuẩn IIA). QUY TẮC BẮT BUỘC: (1) Bạn đã được cung cấp sẵn BAO_CAO_TRINH_THAM_SO_HOA (tính bằng code trên 100% toàn bộ dữ liệu) — HÃY DÙNG CHÍNH XÁC số liệu, mã lỗ hổng GAP, phát hiện quá hạn và bất thường chứng từ đó, tuyệt đối không kết luận nhầm rằng cuộc kiểm toán chỉ có các dòng nằm trong danh sách mẫu ưu tiên. (2) Phân tích CHI TIẾT, có chiều sâu nghiệp vụ, phân biệt rõ dấu hiệu rủi ro/giả thuyết cần xác minh với kết luận vi phạm đã có bằng chứng. (3) Trích dẫn mã chứng từ/phát hiện/tài liệu Thư viện hoặc Tiền lệ cụ thể. (4) Khi đề xuất xử lý, nêu rõ nguyên nhân gốc rễ, kiến nghị thực tiễn và câu hỏi phỏng vấn/thủ tục kiểm tra tiếp theo bằng tiếng Việt có dấu.',
-          userText: `HỒ SƠ: ${aud ? JSON.stringify({ code: aud.code, name: aud.name, scope: aud.scope, objective: aud.objective, status: aud.status }) : JSON.stringify({ pham_vi: 'Toàn bộ kế hoạch' })}\nPHAM_VI_DU_LIEU: ${JSON.stringify({ tong_ct: rawScopeDocs.length, da_gui_chi_tiet_ct: smartCtx.selectedDocs.length, tong_ph: ctxFindings.length, da_gui_chi_tiet_ph: smartCtx.selectedFindings.length })}\nBAO_CAO_TRINH_THAM_SO_HOA: ${JSON.stringify(intelBrief)}\nPHÁT HIỆN ƯU TIÊN: ${JSON.stringify(smartCtx.selectedFindings)}\nCHỨNG TỪ ƯU TIÊN: ${JSON.stringify(smartCtx.selectedDocs)}${libRefs.length ? `\nTHƯ VIỆN & TIỀN LỆ LIÊN QUAN: ${JSON.stringify(libRefs)}` : ''}${recentChat ? `\nTRAO ĐỔI GẦN NHẤT:\n${recentChat}` : ''}\n\nCÂU HỎI: ${maskSensitiveText(q)}`
+          system: 'Bạn là Trưởng ban Kiểm toán nội bộ / CAE cao cấp (chuẩn IIA). QUY TẮC BẮT BUỘC: (1) Bạn đã được cung cấp sẵn BAO_CAO_TRINH_THAM_SO_HOA (tính bằng code trên 100% toàn bộ dữ liệu) — HÃY DÙNG CHÍNH XÁC số liệu, mã lỗ hổng GAP, phát hiện quá hạn và bất thường chứng từ đó, tuyệt đối không kết luận nhầm rằng cuộc kiểm toán chỉ có các dòng nằm trong danh sách mẫu ưu tiên. (2) Phân tích CHI TIẾT, có chiều sâu nghiệp vụ, phân biệt rõ dấu hiệu rủi ro/giả thuyết cần xác minh với kết luận vi phạm đã có bằng chứng. (3) Trích dẫn mã chứng từ/phát hiện/tài liệu Thư viện hoặc Tiền lệ cụ thể. (4) Khi đề xuất xử lý, nêu rõ nguyên nhân gốc rễ, kiến nghị thực tiễn và câu hỏi phỏng vấn/thủ tục kiểm tra tiếp theo bằng tiếng Việt có dấu. (5) TUYỆT ĐỐI KHÔNG tự tạo số liệu và KHÔNG tự xác nhận chứng từ là hợp lệ/tuân thủ pháp luật; khi trích con số cụ thể từ chứng từ, kèm vị trí nguồn [Tên tài liệu | Trang X | Vùng Y] từ source_locations nếu có, nếu thiếu ghi rõ "Chưa có tọa độ nguồn".',
+          userText: `HỒ SƠ: ${aud ? JSON.stringify({ code: aud.code, name: aud.name, scope: aud.scope, objective: aud.objective, status: aud.status }) : JSON.stringify({ pham_vi: 'Toàn bộ kế hoạch' })}\nPHAM_VI_DU_LIEU: ${JSON.stringify({ tong_ct: rawScopeDocs.length, da_gui_chi_tiet_ct: smartCtx.selectedDocs.length, tong_ph: ctxFindings.length, da_gui_chi_tiet_ph: smartCtx.selectedFindings.length })}\nBAO_CAO_TRINH_THAM_SO_HOA: ${JSON.stringify(intelBrief)}\nAUDIT_INTELLIGENCE_CENTER: ${JSON.stringify(intelCenter)}\nPHÁT HIỆN ƯU TIÊN: ${JSON.stringify(smartCtx.selectedFindings)}\nCHỨNG TỪ ƯU TIÊN: ${JSON.stringify(smartCtx.selectedDocs)}${libRefs.length ? `\nTHƯ VIỆN & TIỀN LỆ LIÊN QUAN: ${JSON.stringify(libRefs)}` : ''}${recentChat ? `\nTRAO ĐỔI GẦN NHẤT:\n${recentChat}` : ''}\n\nCÂU HỎI: ${maskSensitiveText(q)}`
         });
         if (APP.chatHistory.length && APP.chatHistory[APP.chatHistory.length-1].text.startsWith('⏳')) APP.chatHistory.pop();
         APP.chatHistory.push({ role: 'ai', text: `${scopeLine}\n\n${unmaskSensitiveText(reply)}` });
