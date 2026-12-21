@@ -75,9 +75,9 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(helpers, ctx);
 
-await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v8.28', () => {
+await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v8.29', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
-  assert.match(sw, /auditpro-cache-v8\.28/);
+  assert.match(sw, /auditpro-cache-v8\.29/);
   return `main script ${mainScript.length} chars, 0 lỗi cú pháp`;
 });
 
@@ -119,6 +119,171 @@ await runTest('T5', 'Hồi quy whole-file sạch lỗi cũ (0 budget_hours=40, 0
   assert.equal(html.split('\n').filter((l) => /total\s*\/\s*1\.1\b/.test(l)).length, 0);
   assert.equal(/\.find\(\(x\)\s*=>\s*x\.title\s*===\s*title\)/.test(html), false);
   return '0/0/0/0 mẫu lỗi cũ còn sót';
+});
+
+
+
+
+// ====== Cloud Sync v8.29 real execution tests ======
+const cloudBlock = html.slice(
+  html.indexOf('const LS_CLOUD_CFG'),
+  html.indexOf('/* ==================== END CLOUD SYNC v8.29 ==================== */')
+);
+
+function makeCloudSandbox(mockFetchImpl, initialStoreData = {}) {
+  const lsMap = new Map();
+  const dbMap = new Map();
+  const stores = [
+    'audits', 'findings', 'documents', 'logs', 'risk_universe',
+    'annual_plan', 'reviews', 'samples', 'rcm', 'procedures',
+    'employees', 'cases', 'library'
+  ];
+  for (const s of stores) {
+    dbMap.set(s, Array.isArray(initialStoreData[s]) ? initialStoreData[s].map((x) => ({ ...x })) : []);
+  }
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) {
+      elements.set(id, { id, value: '', textContent: '', innerHTML: '', className: '', addEventListener() {}, _boundCloudRestore: false });
+    }
+    return elements.get(id);
+  };
+  const ctx = {
+    console,
+    Math, Date, JSON, Array, Object, Number, String, Boolean, Map, Set, RegExp, Error, Promise, encodeURIComponent,
+    ALL_AUDITPRO_STORES: stores,
+    DATA_SCHEMA_VERSION: 4,
+    APP: Object.fromEntries(stores.map((s) => [s, []])),
+    localStorage: {
+      getItem: (k) => (lsMap.has(k) ? lsMap.get(k) : null),
+      setItem: (k, v) => lsMap.set(k, String(v)),
+      removeItem: (k) => lsMap.delete(k)
+    },
+    document: { getElementById: getEl },
+    esc: (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])),
+    todayISO: () => '2026-12-21',
+    toast: () => {},
+    addLog: async () => {},
+    confirm: () => true,
+    renderAll: () => {},
+    populateSingleAuditSelect: () => {},
+    migrateDataDefaults: () => {},
+    dbGetAll: async (s) => (dbMap.get(s) || []).map((x) => ({ ...x })),
+    dbPut: async (s, item) => {
+      const arr = dbMap.get(s) || [];
+      const idx = arr.findIndex((x) => String(x.id) === String(item.id));
+      if (idx >= 0) arr[idx] = { ...item };
+      else arr.push({ ...item });
+      dbMap.set(s, arr);
+    },
+    fetch: mockFetchImpl,
+    __dbMap: dbMap,
+    __lsMap: lsMap,
+    __getEl: getEl
+  };
+  vm.createContext(ctx);
+  vm.runInContext(cloudBlock, ctx);
+  return ctx;
+}
+
+await runTest('T6', 'Cloud Sync HTML card + saveCloudSyncConfig() chuẩn hóa URL & chặn URL sai', async () => {
+  assert.match(html, /id="cloudSyncCard"/);
+  assert.match(html, /id="cloudWorkerUrl"/);
+  assert.match(html, /id="cloudAuthToken"/);
+  const sbx = makeCloudSandbox(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+  sbx.__getEl('cloudWorkerUrl').value = 'ftp://bad-url.com/';
+  assert.equal(sbx.saveCloudSyncConfig(), false);
+  sbx.__getEl('cloudWorkerUrl').value = 'https://auditpro-api.maxtnoob.workers.dev///';
+  sbx.__getEl('cloudAuthToken').value = '  secret-token-1234567890  ';
+  assert.equal(sbx.saveCloudSyncConfig(), true);
+  const saved = sbx.getCloudSyncConfig();
+  assert.equal(saved.url, 'https://auditpro-api.maxtnoob.workers.dev');
+  assert.equal(saved.token, 'secret-token-1234567890');
+  return 'chuẩn hóa URL bỏ /// và chặn ftp://';
+});
+
+await runTest('T7', 'testCloudSyncConnection() & cloudBackupNow() gửi đúng Bearer token, đủ 13 kho & bắt lỗi 401', async () => {
+  const calls = [];
+  const sbx = makeCloudSandbox(async (url, opts) => {
+    calls.push({ url, opts });
+    if (url.endsWith('/health')) return { ok: true, status: 200, json: async () => ({ ok: true, service: 'auditpro-backend', version: '1.0', stores: 13 }) };
+    if (url.endsWith('/api/backups')) return { ok: true, status: 200, json: async () => ({ ok: true, backups: [{ id: 'bk_1', record_count: 2, checksum_sha256: 'abcdef123456', created_at: '2026-12-21T09:00:00Z' }] }) };
+    if (url.endsWith('/api/backup')) {
+      const parsed = JSON.parse(opts.body);
+      assert.equal(Object.keys(parsed.data).length, 13);
+      assert.equal(parsed.data.audits.length, 1);
+      assert.ok(!opts.body.includes('secret-token-1234567890'));
+      return { ok: true, status: 201, json: async () => ({ ok: true, id: 'bk_2', record_count: 2, checksum_sha256: '9876543210ab', created_at: '2026-12-21T09:05:00Z' }) };
+    }
+    return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
+  }, { audits: [{ id: 'a1', title: 'KT 2026' }], findings: [{ id: 'f1', title: 'PH 1' }] });
+  sbx.__getEl('cloudWorkerUrl').value = 'https://auditpro-api.maxtnoob.workers.dev';
+  sbx.__getEl('cloudAuthToken').value = 'secret-token-1234567890';
+  assert.equal(await sbx.testCloudSyncConnection(), true);
+  assert.equal(calls[1].opts.headers.Authorization, 'Bearer secret-token-1234567890');
+  const bkRes = await sbx.cloudBackupNow('test note');
+  assert.equal(bkRes.id, 'bk_2');
+
+  // Test 401 handling
+  const sbx401 = makeCloudSandbox(async (url) => {
+    if (url.endsWith('/health')) return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    return { ok: false, status: 401, json: async () => ({ error: 'Unauthorized' }) };
+  });
+  sbx401.__getEl('cloudWorkerUrl').value = 'https://auditpro-api.maxtnoob.workers.dev';
+  sbx401.__getEl('cloudAuthToken').value = 'wrong';
+  assert.equal(await sbx401.testCloudSyncConnection(), false);
+  assert.match(sbx401.__getEl('cloudSyncStatus').textContent, /401/);
+  return 'Bearer OK, đủ 13 kho, không rò AUTH_TOKEN, bắt lỗi 401';
+});
+
+await runTest('T8', 'cloudSyncPush() chia batch <= 400 (650 bản ghi -> 2 lượt)', async () => {
+  const pushBatches = [];
+  const docs = Array.from({ length: 650 }, (_, i) => ({ id: `doc_${i}`, title: `CT ${i}`, updated_at: '2026-12-21T01:00:00Z' }));
+  const sbx = makeCloudSandbox(async (url, opts) => {
+    if (url.endsWith('/api/sync/push')) {
+      const body = JSON.parse(opts.body);
+      pushBatches.push(body.items.length);
+      return { ok: true, status: 200, json: async () => ({ ok: true, upserted: body.items.length, server_time: '2026-12-21T09:10:00Z' }) };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  }, { documents: docs });
+  sbx.__getEl('cloudWorkerUrl').value = 'https://auditpro-api.maxtnoob.workers.dev';
+  sbx.__getEl('cloudAuthToken').value = 'tok-123';
+  sbx.saveCloudSyncConfig();
+  const res = await sbx.cloudSyncPush();
+  assert.equal(res.ok, true);
+  assert.equal(res.upserted, 650);
+  assert.deepEqual(pushBatches, [400, 250]);
+  return '650 bản ghi -> 2 batch [400, 250]';
+});
+
+await runTest('T9', 'cloudSyncPull() gộp bản mới hơn, bỏ qua bản cũ hơn & bỏ qua deleted', async () => {
+  const sbx = makeCloudSandbox(async (url) => {
+    assert.ok(url.includes('/api/sync/pull?since='));
+    return {
+      ok: true, status: 200,
+      json: async () => ({
+        ok: true, server_time: '2026-12-21T10:00:00Z',
+        items: [
+          { store: 'audits', id: 'a1', data: { id: 'a1', title: 'Cũ hơn' }, updated_at: '2026-12-20T00:00:00Z', deleted: false },
+          { store: 'audits', id: 'a2', data: { id: 'a2', title: 'Mới từ Cloud' }, updated_at: '2026-12-21T09:00:00Z', deleted: false },
+          { store: 'audits', id: 'a3', data: { id: 'a3', title: 'Đã xóa' }, updated_at: '2026-12-21T09:30:00Z', deleted: true }
+        ]
+      })
+    };
+  }, { audits: [{ id: 'a1', title: 'Bản mới trên máy', updated_at: '2026-12-21T08:00:00Z' }] });
+  sbx.__getEl('cloudWorkerUrl').value = 'https://auditpro-api.maxtnoob.workers.dev';
+  sbx.__getEl('cloudAuthToken').value = 'tok-123';
+  sbx.saveCloudSyncConfig();
+  const res = await sbx.cloudSyncPull();
+  assert.equal(res.ok, true);
+  assert.equal(res.applied, 1);
+  assert.equal(res.skippedOlder, 1);
+  const audits = sbx.__dbMap.get('audits');
+  assert.equal(audits.find((x) => x.id === 'a1').title, 'Bản mới trên máy');
+  assert.equal(audits.find((x) => x.id === 'a2').title, 'Mới từ Cloud');
+  assert.equal(audits.find((x) => x.id === 'a3'), undefined);
+  return 'applied=1, skippedOlder=1, giữ nguyên a1 & không tự xóa';
 });
 
 const passed = results.filter((r) => r.ok).length;
