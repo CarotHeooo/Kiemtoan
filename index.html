@@ -4680,9 +4680,14 @@
       const title = document.getElementById('fnTitle').value.trim();
       if (!title) return toast('Vui lòng nhập tiêu đề phát hiện', 'warn');
       const existingId = document.getElementById('fnId').value;
+      const targetAuditId = document.getElementById('fnAuditId').value;
+      const existingFn = existingId ? (APP.findings || []).find((x) => x.id === existingId) : null;
+      if (isAuditLocked(targetAuditId) || (existingFn && isAuditLocked(existingFn.audit_id))) {
+        return toast('Hồ sơ kiểm toán cha đang DUYỆT & KHÓA. Không thể lưu phát hiện.', 'error');
+      }
       const item = {
         id: existingId || uid('fn'),
-        audit_id: document.getElementById('fnAuditId').value,
+        audit_id: targetAuditId,
         title,
         risk: document.getElementById('fnRisk').value,
         status: document.getElementById('fnStatus').value,
@@ -4705,6 +4710,10 @@
     function deleteCurrentFinding() {
       const id = document.getElementById('fnId').value;
       if (!id) return;
+      const existingFn = (APP.findings || []).find((x) => x.id === id);
+      if (existingFn && isAuditLocked(existingFn.audit_id)) {
+        return toast('Hồ sơ kiểm toán cha đang DUYỆT & KHÓA. Không thể xóa phát hiện.', 'error');
+      }
       openConfirm('Xóa phát hiện', 'Bạn chắc chắn muốn xóa phát hiện này?', async () => {
         await dbDelete('findings', id);
         await addLog('Xóa phát hiện', id);
@@ -5922,18 +5931,18 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
           doc_date: isoDate,
           vendor: '',
           tax_code: mstMatch ? mstMatch[1] : '',
-          subtotal: total ? Math.round(total / 1.1) : 0,
-          vat: total ? total - Math.round(total / 1.1) : 0,
+          subtotal: 0,
+          vat: 0,
           total,
           approver: '',
           has_signature: 'Không rõ'
         },
         confidence: {
           doc_type: 0.7, doc_number: noMatch ? 0.65 : 0.3, doc_date: isoDate ? 0.7 : 0.3,
-          vendor: 0.3, tax_code: mstMatch ? 0.78 : 0.3, subtotal: 0.5, vat: 0.5, total: total ? 0.65 : 0.3,
+          vendor: 0.3, tax_code: mstMatch ? 0.78 : 0.3, subtotal: 0.2, vat: 0.2, total: total ? 0.55 : 0.3,
           approver: 0.3, has_signature: 0.4
         },
-        anomalies: ['Kết quả từ OCR ngoại tuyến — cần đối chiếu kỹ với ảnh gốc.'],
+        anomalies: ['OCR ngoại tuyến không tự suy ngược Tiền hàng/VAT (tránh giả định cứng VAT 10%). Vui lòng nhập Tiền hàng, VAT và kiểm tra lại Tổng tiền theo ảnh gốc.'],
         raw_text: t
       };
     }
@@ -6004,8 +6013,9 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       const sub = Number(document.getElementById('fSubtotal').value) || 0;
       const vat = Number(document.getElementById('fVat').value) || 0;
       const tot = Number(document.getElementById('fTotal').value) || 0;
-      if (tot > 0 && (sub > 0 || vat > 0) && Math.abs((sub + vat) - tot) > 1) {
-        alerts.push(`Sai lệch cộng tổng: Tiền hàng (${fmtMoney(sub)}) + VAT (${fmtMoney(vat)}) = ${fmtMoney(sub + vat)} ≠ Tổng tiền (${fmtMoney(tot)}).`);
+      const mm = evalMathMismatch(sub, vat, tot);
+      if (mm) {
+        alerts.push(`Sai lệch cộng tổng (${mm.muc_do}): Tiền hàng (${fmtMoney(sub)}) + VAT (${fmtMoney(vat)}) = ${fmtMoney(sub + vat)} ≠ Tổng tiền (${fmtMoney(tot)}), lệch ${fmtMoney(mm.absDiff)} (${mm.pctDiff.toFixed(2)}%).`);
       }
       const dt = document.getElementById('fDocDate').value;
       if (dt && dt > todayISO()) {
@@ -6240,6 +6250,38 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
         .trim();
     }
 
+function isAuditLocked(auditId) {
+      if (!auditId) return false;
+      const a = (APP.audits || []).find((x) => x && x.id === auditId);
+      return !!(a && a.locked === true);
+    }
+
+    function buildDocPartyKey(d) {
+      const taxClean = String(d && d.tax_code || '').replace(/\s+/g, '').toLowerCase();
+      const vendorNorm = _normVendorName(d && d.vendor);
+      return taxClean || vendorNorm || 'unknown';
+    }
+
+    function evalMathMismatch(sub, vat, tot) {
+      const s = Number(sub) || 0;
+      const v = Number(vat) || 0;
+      const t = Number(tot) || 0;
+      if (!(s > 0 || v > 0)) return null;
+      const diff = (s + v) - t;
+      const absDiff = Math.abs(diff);
+      if (absDiff <= 1000) return null;
+      const pctDiff = t > 0 ? (absDiff / t) * 100 : 100;
+      const isMaterial = absDiff > 10000 || pctDiff > 0.5;
+      return {
+        diff,
+        absDiff,
+        pctDiff: Number(pctDiff.toFixed(2)),
+        isMaterial,
+        muc_do: isMaterial ? 'Trọng yếu' : 'Nhẹ',
+        level: isMaterial ? 'Cao' : 'Trung bình'
+      };
+    }
+
 function computeCrossCheckAuditFacts(docs) {
       const list = Array.isArray(docs) ? docs : [];
       const dupDocNo = [];
@@ -6270,7 +6312,7 @@ function computeCrossCheckAuditFacts(docs) {
         const vendorNorm = _normVendorName(vendor);
         const taxClean = tax.replace(/\s+/g, '');
         if (docNo) {
-          const partyKey = taxClean || vendorNorm || 'unknown';
+          const partyKey = buildDocPartyKey(d);
           const k = `${partyKey}|${docNo.toLowerCase()}`;
           if (seenDocNo.has(k)) dupDocNo.push({ so_ct: docNo, ncc: vendor || taxClean, dong: [seenDocNo.get(k), stt] });
           else seenDocNo.set(k, stt);
@@ -6280,22 +6322,17 @@ function computeCrossCheckAuditFacts(docs) {
           if (seenCombo.has(ck)) dupCombo.push({ ncc: vendor, ngay: date, tong_tien: tot, dong: [seenCombo.get(ck), stt] });
           else seenCombo.set(ck, stt);
         }
-        if (sub > 0 || vat > 0) {
-          const diff = (sub + vat) - tot;
-          const absDiff = Math.abs(diff);
-          const pctDiff = tot > 0 ? (absDiff / tot) * 100 : 100;
-          if (absDiff > 1000) {
-            const muc = (absDiff > 10000 || pctDiff > 0.5) ? 'Trọng yếu' : 'Nhẹ';
-            mathErrors.push({
-              so_ct: docNo || `Dòng ${stt}`,
-              truoc_vat: sub,
-              vat,
-              tong_tien: tot,
-              chenh_lech: diff,
-              ty_le_lech_pct: Number(pctDiff.toFixed(2)),
-              muc_do: muc
-            });
-          }
+        const mm = evalMathMismatch(sub, vat, tot);
+        if (mm) {
+          mathErrors.push({
+            so_ct: docNo || `Dòng ${stt}`,
+            truoc_vat: sub,
+            vat,
+            tong_tien: tot,
+            chenh_lech: mm.diff,
+            ty_le_lech_pct: mm.pctDiff,
+            muc_do: mm.muc_do
+          });
         }
         if (vendor && taxClean) {
           const vk = vendorNorm || vendor.toLowerCase();
@@ -6385,36 +6422,35 @@ async function runAiCrossCheck() {
       const findings = [];
       const docs = APP.documents;
 
-      // 1. Trùng số hóa đơn + MST/NCC
-      const seenKey = {};
+      // 1. Trùng số hóa đơn + MST/NCC (dùng Map tránh đụng prototype)
+      const seenKey = new Map();
       docs.forEach((d) => {
-        const taxClean = (d.tax_code || '').replace(/\s+/g, '').toLowerCase();
-        const vendorNorm = _normVendorName(d.vendor);
-        const partyKey = taxClean || vendorNorm || 'unknown';
-        const k = `${partyKey}|${(d.doc_number || '').trim().toLowerCase()}`;
         if (!d.doc_number) return;
-        if (seenKey[k]) {
+        const k = `${buildDocPartyKey(d)}|${d.doc_number.trim().toLowerCase()}`;
+        if (seenKey.has(k)) {
           findings.push({ level: 'Cao', type: 'Trùng hóa đơn', desc: `Chứng từ ${d.doc_number} (${d.vendor}) xuất hiện trùng lặp với số tiền ${fmtMoney(d.total)}.` });
         } else {
-          seenKey[k] = d;
+          seenKey.set(k, d);
         }
       });
 
-      // 2. Sai cộng tổng VAT
+      // 2. Sai cộng tổng VAT (dùng chung evalMathMismatch — bắt cả tot === 0)
       docs.forEach((d) => {
         const sub = Number(d.subtotal) || 0, vat = Number(d.vat) || 0, tot = Number(d.total) || 0;
-        const absDiff = Math.abs((sub + vat) - tot);
-        const pctDiff = tot > 0 ? (absDiff / tot) * 100 : 100;
-        if (tot > 0 && (sub > 0 || vat > 0) && absDiff > 1000) {
-          const isMaterial = absDiff > 10000 || pctDiff > 0.5;
-          findings.push({ level: isMaterial ? 'Cao' : 'Trung bình', type: 'Sai lệch số học', desc: `${d.doc_number}: Tiền hàng (${fmtMoney(sub)}) + VAT (${fmtMoney(vat)}) ≠ Tổng (${fmtMoney(tot)}), lệch ${fmtMoney(absDiff)} (${pctDiff.toFixed(2)}%, ${isMaterial ? 'Trọng yếu' : 'Nhẹ'}).` });
+        const mm = evalMathMismatch(sub, vat, tot);
+        if (mm) {
+          findings.push({ level: mm.level, type: 'Sai lệch số học', desc: `${d.doc_number}: Tiền hàng (${fmtMoney(sub)}) + VAT (${fmtMoney(vat)}) ≠ Tổng (${fmtMoney(tot)}), lệch ${fmtMoney(mm.absDiff)} (${mm.pctDiff.toFixed(2)}%, ${mm.muc_do}).` });
         }
       });
 
-      // 3. Thiếu chữ ký
+      // 3. Thiếu chữ ký (tách riêng 'Không' mức Cao vs 'Không rõ'/trống mức Trung bình)
       docs.forEach((d) => {
-        if (!isSignedDoc(d)) {
+        if (isSignedDoc(d)) return;
+        const sigText = String(d.has_signature || '').trim();
+        if (sigText.toLowerCase() === 'không' || sigText.toLowerCase() === 'khong') {
           findings.push({ level: 'Cao', type: 'Thiếu chữ ký duyệt', desc: `${d.doc_type} ${d.doc_number} (${fmtMoney(d.total)}) chưa có chữ ký phê duyệt.` });
+        } else {
+          findings.push({ level: 'Trung bình', type: 'Chưa xác minh chữ ký', desc: `${d.doc_type} ${d.doc_number} (${fmtMoney(d.total)}) chưa xác minh được chữ ký (${sigText || 'trống'}).` });
         }
       });
 
@@ -8750,9 +8786,15 @@ CHỈ trả về JSON đúng schema:
       const risk = document.getElementById('rcmRisk').value.trim();
       const control = document.getElementById('rcmControl').value.trim();
       if (!risk || !control) return toast('Nhập mô tả rủi ro và hoạt động kiểm soát', 'warn');
-      const id = document.getElementById('rcmId').value || uid('rcm');
+      const existingId = document.getElementById('rcmId').value;
+      const targetAuditId = document.getElementById('rcmAuditId').value;
+      const existingRcm = existingId ? (APP.rcm || []).find((x) => x.id === existingId) : null;
+      if (isAuditLocked(targetAuditId) || (existingRcm && isAuditLocked(existingRcm.audit_id))) {
+        return toast('Hồ sơ kiểm toán cha đang DUYỆT & KHÓA. Không thể lưu RCM.', 'error');
+      }
+      const id = existingId || uid('rcm');
       await dbPut('rcm', {
-        id, audit_id: document.getElementById('rcmAuditId').value,
+        id, audit_id: targetAuditId,
         code: document.getElementById('rcmCode').value.trim(),
         risk, control,
         tod: document.getElementById('rcmTod').value,
@@ -8766,6 +8808,10 @@ CHỈ trả về JSON đúng schema:
     async function deleteCurrentRcm() {
       const id = document.getElementById('rcmId').value;
       if (!id) return;
+      const existingRcm = (APP.rcm || []).find((x) => x.id === id);
+      if (existingRcm && isAuditLocked(existingRcm.audit_id)) {
+        return toast('Hồ sơ kiểm toán cha đang DUYỆT & KHÓA. Không thể xóa RCM.', 'error');
+      }
       const linkedProcs = (APP.procedures || []).filter((p) => Array.isArray(p.control_ids) && p.control_ids.includes(id));
       openConfirm('Xóa dòng RCM', linkedProcs.length ? `Có ${linkedProcs.length} thủ tục đang liên kết kiểm soát này. Xóa sẽ gỡ liên kết khỏi các thủ tục đó. Tiếp tục?` : 'Bạn chắc chắn muốn xóa dòng RCM này?', async () => {
         for (const p of linkedProcs) {
@@ -9582,7 +9628,7 @@ CHỈ trả về JSON đúng schema:
       const auditRows = (APP.audits || []).map((a) => ({
         Ma_KT: a.code || '', Tieu_De: a.name || a.title || '', Don_Vi_Pham_Vi: a.unit || a.scope || '',
         Trang_Thai: a.status || '', Tu_Ngay: a.start_date || '', Den_Ngay: a.end_date || '',
-        Nhom_Phu_Trach: a.team || a.lead || '', Tien_Do_Pct: a.progress || 0, Gio_Du_Kien: a.budget_hours || 0, Gio_Thuc_Te: a.actual_hours || 0
+        Nhom_Phu_Trach: a.team || a.lead || '', Tien_Do_Pct: a.progress || 0, Gio_Du_Kien: Number(a.budget_hours) > 0 ? a.budget_hours : '', Gio_Thuc_Te: a.actual_hours || 0
       }));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(auditRows.length ? auditRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'Cuoc_Kiem_Toan');
 
@@ -10761,70 +10807,101 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
       const payments = list.filter((d) => /phiếu chi|unc|giải ngân|chuyển khoản/i.test(String(d.doc_type || '')));
       const contracts = byType('hợp đồng');
 
-      // 1. Chronology check: Payment before Invoice or Contract
+      // 1. Chronology check: only pair documents sharing the same party (MST or normalized vendor)
+      const sameParty = (a, b) => {
+        const ka = buildDocPartyKey(a);
+        const kb = buildDocPartyKey(b);
+        return ka !== 'unknown' && kb !== 'unknown' && ka === kb;
+      };
       payments.forEach((p) => {
         invoices.forEach((h) => {
-          if (p.doc_date && h.doc_date && p.doc_date < h.doc_date) {
+          if (sameParty(p, h) && p.doc_date && h.doc_date && p.doc_date < h.doc_date) {
             contradictions.push({
-              severity: 'Cao',
+              severity: 'Trung bình',
               category: 'Mâu thuẫn thời gian',
               docs: `${p.doc_number || p.id} ↔ ${h.doc_number || h.id}`,
-              detail: `Chứng từ thanh toán/chi (${p.doc_date}) lập TRƯỚC ngày hóa đơn (${h.doc_date}).`
+              detail: `Cùng đối tượng: thanh toán/chi (${p.doc_date}) lập TRƯỚC ngày hóa đơn (${h.doc_date}) — kiểm tra xem có phải tạm ứng/trả trước hợp lệ.`
             });
           }
         });
         contracts.forEach((c) => {
-          if (p.doc_date && c.doc_date && p.doc_date < c.doc_date) {
+          if (sameParty(p, c) && p.doc_date && c.doc_date && p.doc_date < c.doc_date) {
             contradictions.push({
               severity: 'Cao',
               category: 'Mâu thuẫn thời gian',
               docs: `${p.doc_number || p.id} ↔ ${c.doc_number || c.id}`,
-              detail: `Thanh toán/giải ngân (${p.doc_date}) diễn ra TRƯỚC ngày ký hợp đồng (${c.doc_date}).`
+              detail: `Cùng đối tượng: thanh toán/giải ngân (${p.doc_date}) diễn ra TRƯỚC ngày ký hợp đồng (${c.doc_date}).`
             });
           }
         });
       });
 
-      // 2. Amount mismatch (> 1,000 VND tolerance)
-      const amounts = list.filter((d) => Number(d.total) > 0);
-      if (amounts.length >= 2) {
-        const minD = amounts.reduce((a, b) => Number(a.total) < Number(b.total) ? a : b);
-        const maxD = amounts.reduce((a, b) => Number(a.total) > Number(b.total) ? a : b);
+      // 2. Amount mismatch (> 1,000 VND) within same-party invoice/payment groups (not globally across unrelated docs)
+      const groupedAmt = new Map();
+      list.filter((d) => Number(d.total) > 0 && !String(d.doc_type || '').toLowerCase().includes('hợp đồng')).forEach((d) => {
+        const pk = buildDocPartyKey(d);
+        if (pk === 'unknown') return;
+        if (!groupedAmt.has(pk)) groupedAmt.set(pk, []);
+        groupedAmt.get(pk).push(d);
+      });
+      groupedAmt.forEach((grp) => {
+        if (grp.length < 2) return;
+        const minD = grp.reduce((a, b) => Number(a.total) < Number(b.total) ? a : b);
+        const maxD = grp.reduce((a, b) => Number(a.total) > Number(b.total) ? a : b);
         const diff = Number(maxD.total) - Number(minD.total);
+        const pct = (diff / Number(maxD.total)) * 100;
         if (diff > 1000) {
-          const pct = ((diff / Number(maxD.total)) * 100).toFixed(1);
+          const isMaterial = diff > 10000 || pct > 0.5;
           contradictions.push({
-            severity: diff >= 5000000 ? 'Cao' : 'Trung bình',
+            severity: isMaterial ? 'Cao' : 'Trung bình',
             category: 'Lệch số tiền',
             docs: `${minD.doc_number || minD.id} ↔ ${maxD.doc_number || maxD.id}`,
-            detail: `Chênh lệch ${fmtMoney(diff)} (${pct}%): ${fmtMoney(minD.total)} vs ${fmtMoney(maxD.total)}.`
+            detail: `Cùng đối tượng: chênh lệch ${fmtMoney(diff)} (${pct.toFixed(2)}%): ${fmtMoney(minD.total)} vs ${fmtMoney(maxD.total)}.`
           });
         }
-      }
-
-      // 3. MST / Tax Code conflict
-      const msts = new Map();
-      list.forEach((d) => {
-        const mst = String(d.tax_code || '').trim();
-        if (mst) msts.set(mst, (msts.get(mst) || []).concat(d.doc_number || d.doc_type || d.id));
       });
-      if (msts.size > 1) {
-        const summary = Array.from(msts.entries()).map(([k, v]) => `${k} (${v.join(', ')})`).join(' | ');
-        contradictions.push({
-          severity: 'Cao',
-          category: 'Lệch MST',
-          docs: 'Nhiều chứng từ',
-          detail: `Tồn tại ${msts.size} mã số thuế khác nhau: ${summary}.`
-        });
-      }
 
-      // 4. Duplicate invoice number with different date or total
-      const seenInv = {};
+      // 3. MST / Tax Code conflict (only conflict when same vendor has >1 MST or same MST has >1 vendor)
+      const vToMst = new Map();
+      const mstToV = new Map();
+      list.forEach((d) => {
+        const mst = String(d.tax_code || '').replace(/\s+/g, '').toLowerCase();
+        const vn = _normVendorName(d.vendor);
+        if (!mst || !vn) return;
+        if (!vToMst.has(vn)) vToMst.set(vn, new Set());
+        vToMst.get(vn).add(mst);
+        if (!mstToV.has(mst)) mstToV.set(mst, new Set());
+        mstToV.get(mst).add(vn);
+      });
+      vToMst.forEach((set, vn) => {
+        if (set.size > 1) {
+          contradictions.push({
+            severity: 'Cao',
+            category: 'Lệch MST cùng NCC',
+            docs: vn,
+            detail: `Cùng nhà cung cấp "${vn}" nhưng có ${set.size} MST khác nhau: ${Array.from(set).join(', ')}.`
+          });
+        }
+      });
+      mstToV.forEach((set, mst) => {
+        if (set.size > 1) {
+          contradictions.push({
+            severity: 'Cao',
+            category: '1 MST nhiều NCC',
+            docs: mst,
+            detail: `Cùng MST "${mst}" nhưng gắn với ${set.size} tên NCC khác nhau: ${Array.from(set).join(', ')}.`
+          });
+        }
+      });
+
+      // 4. Duplicate invoice number scoped by same party (using Map)
+      const seenInv = new Map();
       invoices.forEach((h) => {
-        const num = String(h.doc_number || '').trim().toLowerCase();
-        if (!num) return;
-        if (seenInv[num]) {
-          const prev = seenInv[num];
+        const rawNum = String(h.doc_number || '').trim().toLowerCase();
+        if (!rawNum) return;
+        const num = `${buildDocPartyKey(h)}|${rawNum}`;
+        if (seenInv.has(num)) {
+          const prev = seenInv.get(num);
           if (prev.doc_date !== h.doc_date || Number(prev.total) !== Number(h.total)) {
             contradictions.push({
               severity: 'Cao',
@@ -10834,7 +10911,7 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
             });
           }
         } else {
-          seenInv[num] = h;
+          seenInv.set(num, h);
         }
       });
 
