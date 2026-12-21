@@ -75,9 +75,9 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(helpers, ctx);
 
-await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v8.29', () => {
+await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v8.30', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
-  assert.match(sw, /auditpro-cache-v8\.29/);
+  assert.match(sw, /auditpro-cache-v8\.30/);
   return `main script ${mainScript.length} chars, 0 lỗi cú pháp`;
 });
 
@@ -284,6 +284,87 @@ await runTest('T9', 'cloudSyncPull() gộp bản mới hơn, bỏ qua bản cũ 
   assert.equal(audits.find((x) => x.id === 'a2').title, 'Mới từ Cloud');
   assert.equal(audits.find((x) => x.id === 'a3'), undefined);
   return 'applied=1, skippedOlder=1, giữ nguyên a1 & không tự xóa';
+});
+
+
+
+// ====== Security & Sync Hardening v8.30 tests ======
+await runTest('T10', 'escJs() chặn thoát chuỗi JS/HTML và 0 còn inline on* dùng esc()', async () => {
+  const escJsFn = extractFunction(mainScript, 'escJs');
+  const sbx = { String };
+  vm.createContext(sbx);
+  vm.runInContext(escJsFn, sbx);
+  const out = sbx.escJs("a'b\\c\"d<e>\nf");
+  assert.equal(out.includes("\\'"), true);
+  assert.equal(out.includes('\\\\'), true);
+  assert.equal(out.includes('&quot;'), true);
+  assert.equal(out.includes('&lt;'), true);
+  assert.equal(out.includes('\\n'), true);
+  assert.equal((html.match(/on(?:click|change|input|submit)="[^"]*esc\(/g) || []).length, 0);
+  return 'escJs() OK, 0/45 inline on* còn dùng esc()';
+});
+
+await runTest('T11', 'PBKDF2 PIN (100k vòng + salt ngẫu nhiên) & tương thích ngược SHA-256 cũ', async () => {
+  const { webcrypto } = await import('node:crypto');
+  const pinStart = html.indexOf('const PIN_PBKDF2_ITERS');
+  const pinEnd = html.indexOf('async function savePinCode()');
+  const pinBlock = html.slice(pinStart, pinEnd);
+  const sbx = {
+    crypto: webcrypto,
+    TextEncoder,
+    Uint8Array,
+    Number,
+    String,
+    Math,
+    btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
+    atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    sha256Hex: async (t) => {
+      const buf = await webcrypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+  };
+  vm.createContext(sbx);
+  vm.runInContext(pinBlock, sbx);
+  const h1 = await sbx.hashPinPbkdf2('2468');
+  const h2 = await sbx.hashPinPbkdf2('2468');
+  assert.match(h1, /^pbkdf2\$100000\$/);
+  assert.notEqual(h1, h2); // Salt ngẫu nhiên khác nhau mỗi lần
+  assert.equal((await sbx.verifyPinHash('2468', h1)).ok, true);
+  assert.equal((await sbx.verifyPinHash('9999', h1)).ok, false);
+  const legacy = await sbx.sha256Hex('auditpro_salt_1357');
+  const legacyCheck = await sbx.verifyPinHash('1357', legacy);
+  assert.equal(legacyCheck.ok, true);
+  assert.equal(legacyCheck.legacy, true);
+  return 'PBKDF2 salt ngẫu nhiên OK, verify đúng/sai & legacy auto-detect OK';
+});
+
+await runTest('T12', 'dbPut() tự gán updated_at và hỗ trợ preserveTimestamp=true', async () => {
+  const fnCode = extractFunction(mainScript, 'dbPut');
+  const sbx = {
+    APP: { audits: [], db: null, memMode: true },
+    Array, Date, Promise, Error,
+    console
+  };
+  vm.createContext(sbx);
+  vm.runInContext(fnCode, sbx);
+  const rec1 = { id: 'a1', title: 'Test' };
+  await sbx.dbPut('audits', rec1);
+  assert.ok(rec1.updated_at && rec1.updated_at.includes('T'));
+  const rec2 = { id: 'a2', title: 'Cloud', updated_at: '2025-05-01T00:00:00.000Z' };
+  await sbx.dbPut('audits', rec2, true);
+  assert.equal(rec2.updated_at, '2025-05-01T00:00:00.000Z');
+  return 'auto updated_at OK, preserveTimestamp=true giữ nguyên mốc Cloud';
+});
+
+await runTest('T13', 'Gemini API key đi qua header x-goog-api-key (0 còn ?key= trên URL)', async () => {
+  assert.equal((html.match(/\?key=\$\{/g) || []).length, 0);
+  assert.match(html, /'x-goog-api-key':\s*apiKey/);
+  return '0 ?key= trên URL, dùng header x-goog-api-key';
+});
+
+await runTest('T14', 'PDF.js tắt isEvalSupported (isEvalSupported: false)', async () => {
+  assert.match(html, /pdfjsLib\.getDocument\(\{\s*data:\s*new Uint8Array\(buf\),\s*isEvalSupported:\s*false\s*\}\)/);
+  return 'isEvalSupported: false đã bật';
 });
 
 const passed = results.filter((r) => r.ok).length;

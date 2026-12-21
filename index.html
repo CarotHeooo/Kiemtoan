@@ -3745,6 +3745,19 @@
       }[c]));
     }
 
+    function escJs(s) {
+      return String(s ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/\r/g, '\\r')
+        .replace(/\n/g, '\\n')
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
     function todayISO() {
       const d = new Date();
       return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -3900,11 +3913,14 @@
       });
     }
 
-    function dbPut(store, item) {
+    function dbPut(store, item, preserveTimestamp) {
       return new Promise((resolve, reject) => {
         if (!Array.isArray(APP[store])) APP[store] = [];
         if (!item || typeof item !== 'object' || !item.id) {
           return reject(new Error(`dbPut(${store}): bản ghi thiếu id hợp lệ.`));
+        }
+        if (!preserveTimestamp && store !== 'logs') {
+          item.updated_at = new Date().toISOString();
         }
         const applyMem = () => {
           const idx = APP[store].findIndex((x) => x.id === item.id);
@@ -4440,7 +4456,7 @@
         const od = isOverdue(f);
         const rClass = f.risk === 'Cao' ? 'badge-cao' : f.risk === 'Trung bình' ? 'badge-tb' : 'badge-thap';
         return `
-          <div class="chk-row" style="cursor:pointer;" onclick="openFindingModal('${esc(f.id)}')">
+          <div class="chk-row" style="cursor:pointer;" onclick="openFindingModal('${escJs(f.id)}')">
             <div>
               <div style="font-weight:700; font-size:14px;">${esc(f.title)}</div>
               <div class="text-xs text-muted mt-2">${esc(f.owner || 'Chưa phân công')} • Hạn: ${fmtDate(f.due_date)}</div>
@@ -4490,7 +4506,7 @@
         const fnCount = APP.findings.filter((f) => f.audit_id === a.id).length;
         const docCount = APP.documents.filter((d) => d.audit_id === a.id).length;
         return `
-          <div class="item-card" onclick="openAuditDetail('${esc(a.id)}')">
+          <div class="item-card" onclick="openAuditDetail('${escJs(a.id)}')">
             <div class="item-top">
               <div>
                 <div class="text-xs text-muted mono">${esc(a.code || '—')}</div>
@@ -4609,7 +4625,7 @@
             <div class="text-sm" style="font-weight:600;">${esc(c.text)}</div>
             ${c.note ? `<div class="text-xs text-muted">${esc(c.note)}</div>` : ''}
           </div>
-          <select style="width:128px; min-height:38px; padding:4px 8px;" onchange="updateChecklistResult('${esc(a.id)}','${esc(c.id)}', this.value)">
+          <select style="width:128px; min-height:38px; padding:4px 8px;" onchange="updateChecklistResult('${escJs(a.id)}','${escJs(c.id)}', this.value)">
             <option value="Chưa test" ${c.result === 'Chưa test' ? 'selected' : ''}>Chưa test</option>
             <option value="Đạt" ${c.result === 'Đạt' ? 'selected' : ''}>Đạt</option>
             <option value="Không đạt" ${c.result === 'Không đạt' ? 'selected' : ''}>Không đạt</option>
@@ -4634,9 +4650,9 @@
         </div>
 
         <div class="flex-gap mt-2">
-          <button class="btn-primary btn-sm" onclick="closeModal('auditDetailModal'); switchTab('scan'); switchScanTab('assistant'); document.getElementById('assistantAuditSelect').value='${esc(a.id)}'; renderAssistantChat();">💬 Hỏi đáp AI hồ sơ này</button>
-          <button class="btn-secondary btn-sm" onclick="closeModal('auditDetailModal'); openFindingModal(null, '${esc(a.id)}');">+ Thêm phát hiện</button>
-          <button class="btn-secondary btn-sm" onclick="exportExitMeetingMinutes('${esc(a.id)}')">📝 Biên bản họp kết thúc</button>
+          <button class="btn-primary btn-sm" onclick="closeModal('auditDetailModal'); switchTab('scan'); switchScanTab('assistant'); document.getElementById('assistantAuditSelect').value='${escJs(a.id)}'; renderAssistantChat();">💬 Hỏi đáp AI hồ sơ này</button>
+          <button class="btn-secondary btn-sm" onclick="closeModal('auditDetailModal'); openFindingModal(null, '${escJs(a.id)}');">+ Thêm phát hiện</button>
+          <button class="btn-secondary btn-sm" onclick="exportExitMeetingMinutes('${escJs(a.id)}')">📝 Biên bản họp kết thúc</button>
         </div>
 
         <div class="mt-3">
@@ -4697,7 +4713,7 @@
         const od = isOverdue(f);
         const rClass = f.risk === 'Cao' ? 'badge-cao' : f.risk === 'Trung bình' ? 'badge-tb' : 'badge-thap';
         return `
-          <div class="item-card" onclick="openFindingModal('${esc(f.id)}')">
+          <div class="item-card" onclick="openFindingModal('${escJs(f.id)}')">
             <div class="item-top">
               <h3 class="item-title">${esc(f.title)}</h3>
               <span class="badge ${rClass}">${esc(f.risk)}</span>
@@ -6213,7 +6229,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       el.innerHTML = list.map((d) => {
         const aud = APP.audits.find((a) => a.id === d.audit_id);
         return `
-          <div class="item-card" onclick="openDocDetail('${esc(d.id)}')">
+          <div class="item-card" onclick="openDocDetail('${escJs(d.id)}')">
             <div class="item-top">
               <div>
                 <div class="text-xs text-muted">${esc(d.doc_type)} • ${fmtDate(d.doc_date)}</div>
@@ -7756,7 +7772,7 @@ async function sendAssistantMsg() {
       const lockBanner = a.locked ? `
         <div class="locked-banner">
           <span>🔒 Hồ sơ đã được DUYỆT và khóa chỉnh sửa.</span>
-          <button class="btn-secondary btn-sm" onclick="openReviewAction('${esc(a.id)}','reopen')">Mở lại hồ sơ</button>
+          <button class="btn-secondary btn-sm" onclick="openReviewAction('${escJs(a.id)}','reopen')">Mở lại hồ sơ</button>
         </div>` : '';
 
       const chkHtml = (a.checklist || []).map((c) => {
@@ -7776,8 +7792,8 @@ async function sendAssistantMsg() {
               </div>
               <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
                 <span class="badge ${c.result === 'Đạt' ? 'badge-thap' : c.result === 'Không đạt' ? 'badge-cao' : 'badge-muted'}">${esc(c.result)}</span>
-                ${!a.locked ? `<button class="btn-ghost btn-sm" onclick="openProcModal('${esc(a.id)}','${esc(c.id)}')">Sửa</button>` : ''}
-                ${c.result === 'Không đạt' ? `<button class="btn-danger-soft btn-sm" onclick="createFindingFromProc('${esc(a.id)}','${esc(c.id)}')">+ Phát hiện</button>` : ''}
+                ${!a.locked ? `<button class="btn-ghost btn-sm" onclick="openProcModal('${escJs(a.id)}','${escJs(c.id)}')">Sửa</button>` : ''}
+                ${c.result === 'Không đạt' ? `<button class="btn-danger-soft btn-sm" onclick="createFindingFromProc('${escJs(a.id)}','${escJs(c.id)}')">+ Phát hiện</button>` : ''}
               </div>
             </div>
           </div>`;
@@ -7826,7 +7842,7 @@ async function sendAssistantMsg() {
             <input type="number" id="detActualHrs" inputmode="numeric" value="${a.actual_hours || 0}" style="width:96px; min-height:38px;" />
             <span class="text-xs text-muted">/ ngân sách</span>
             <input type="number" id="detBudgetHrs" inputmode="numeric" value="${Number(a.budget_hours) > 0 ? a.budget_hours : ''}" placeholder="Chưa đặt" style="width:96px; min-height:38px;" />
-            <button class="btn-secondary btn-sm" onclick="saveAuditHours('${esc(a.id)}')">Lưu giờ</button>
+            <button class="btn-secondary btn-sm" onclick="saveAuditHours('${escJs(a.id)}')">Lưu giờ</button>
           </div>` : ''}
         </div>
 
@@ -7835,17 +7851,17 @@ async function sendAssistantMsg() {
             <span>Chương trình kiểm toán (${(a.checklist || []).length} thủ tục)</span>
             ${!a.locked ? `
             <div class="flex-gap">
-              <button class="btn-accent btn-sm" onclick="suggestProceduresAI('${esc(a.id)}')">✨ AI gợi ý</button>
-              <button class="btn-primary btn-sm" onclick="openProcModal('${esc(a.id)}')">+ Thủ tục</button>
+              <button class="btn-accent btn-sm" onclick="suggestProceduresAI('${escJs(a.id)}')">✨ AI gợi ý</button>
+              <button class="btn-primary btn-sm" onclick="openProcModal('${escJs(a.id)}')">+ Thủ tục</button>
             </div>` : ''}
           </div>
           ${chkHtml || '<div class="text-sm text-muted">Chưa có thủ tục nào.</div>'}
         </div>
 
         <div class="flex-gap mt-2">
-          <button class="btn-secondary btn-sm" onclick="openSamplingModal('${esc(a.id)}')">🎲 Chọn mẫu (${auditSamples.length})</button>
-          <button class="btn-secondary btn-sm" onclick="closeModal('auditDetailModal'); switchTab('reports'); document.getElementById('reportAuditSelect').value='${esc(a.id)}'; renderReportPreview();">📄 Xem báo cáo</button>
-          <button class="btn-primary btn-sm" onclick="closeModal('auditDetailModal'); switchTab('scan'); switchScanTab('assistant'); document.getElementById('assistantAuditSelect').value='${esc(a.id)}'; renderAssistantChat();">💬 Hỏi đáp AI</button>
+          <button class="btn-secondary btn-sm" onclick="openSamplingModal('${escJs(a.id)}')">🎲 Chọn mẫu (${auditSamples.length})</button>
+          <button class="btn-secondary btn-sm" onclick="closeModal('auditDetailModal'); switchTab('reports'); document.getElementById('reportAuditSelect').value='${escJs(a.id)}'; renderReportPreview();">📄 Xem báo cáo</button>
+          <button class="btn-primary btn-sm" onclick="closeModal('auditDetailModal'); switchTab('scan'); switchScanTab('assistant'); document.getElementById('assistantAuditSelect').value='${escJs(a.id)}'; renderAssistantChat();">💬 Hỏi đáp AI</button>
         </div>
 
         <div class="mt-3">
@@ -7853,11 +7869,11 @@ async function sendAssistantMsg() {
             <strong style="font-size:14px;">Soát xét & Lịch sử nhận xét (${revHistory.length})</strong>
             <div class="flex-gap">
               ${!a.locked && APP.prefs.userRole === 'Người soát xét' ? `
-                <button class="btn-primary btn-sm" onclick="openReviewAction('${esc(a.id)}','approve')">Duyệt</button>
-                <button class="btn-danger-soft btn-sm" onclick="openReviewAction('${esc(a.id)}','return')">Trả lại</button>
+                <button class="btn-primary btn-sm" onclick="openReviewAction('${escJs(a.id)}','approve')">Duyệt</button>
+                <button class="btn-danger-soft btn-sm" onclick="openReviewAction('${escJs(a.id)}','return')">Trả lại</button>
               ` : ''}
               ${!a.locked && APP.prefs.userRole !== 'Người soát xét' ? `
-                <button class="btn-secondary btn-sm" onclick="submitForReview('${esc(a.id)}')">Gửi soát xét</button>
+                <button class="btn-secondary btn-sm" onclick="submitForReview('${escJs(a.id)}')">Gửi soát xét</button>
               ` : ''}
             </div>
           </div>
@@ -8167,13 +8183,13 @@ CHỈ trả về JSON đúng schema:
             <span class="badge ${a.review_status==='Đã duyệt'?'badge-thap':a.review_status==='Trả lại'?'badge-cao':'badge-info'}">${a.locked ? '🔒 ' : ''}${esc(a.review_status)}</span>
           </div>
           <div class="flex-gap mt-2">
-            <button class="btn-secondary btn-sm" onclick="openAuditDetail('${esc(a.id)}')">Mở hồ sơ</button>
+            <button class="btn-secondary btn-sm" onclick="openAuditDetail('${escJs(a.id)}')">Mở hồ sơ</button>
             ${!a.locked && APP.prefs.userRole === 'Người soát xét' ? `
-              <button class="btn-primary btn-sm" onclick="openReviewAction('${esc(a.id)}','approve')">✓ Duyệt</button>
-              <button class="btn-danger-soft btn-sm" onclick="openReviewAction('${esc(a.id)}','return')">↩ Trả lại</button>
+              <button class="btn-primary btn-sm" onclick="openReviewAction('${escJs(a.id)}','approve')">✓ Duyệt</button>
+              <button class="btn-danger-soft btn-sm" onclick="openReviewAction('${escJs(a.id)}','return')">↩ Trả lại</button>
             ` : ''}
-            ${a.locked ? `<button class="btn-secondary btn-sm" onclick="openReviewAction('${esc(a.id)}','reopen')">Mở lại (ghi lý do)</button>` : ''}
-            ${!a.locked && APP.prefs.userRole !== 'Người soát xét' ? `<button class="btn-secondary btn-sm" onclick="submitForReview('${esc(a.id)}')">Gửi soát xét</button>` : ''}
+            ${a.locked ? `<button class="btn-secondary btn-sm" onclick="openReviewAction('${escJs(a.id)}','reopen')">Mở lại (ghi lý do)</button>` : ''}
+            ${!a.locked && APP.prefs.userRole !== 'Người soát xét' ? `<button class="btn-secondary btn-sm" onclick="submitForReview('${escJs(a.id)}')">Gửi soát xét</button>` : ''}
           </div>
         </div>
       `).join('') || '<div class="empty">Không có hồ sơ phù hợp bộ lọc.</div>';
@@ -8195,7 +8211,7 @@ CHỈ trả về JSON đúng schema:
             </div>
             <div class="flex-gap">
               <span class="badge ${t.priority==='Cao'?'badge-cao':t.priority==='Trung bình'?'badge-tb':'badge-thap'}">${esc(t.priority)}</span>
-              <select style="width:128px; min-height:36px; padding:4px 8px;" onchange="updateTaskStatus('${esc(t.id)}', this.value)">
+              <select style="width:128px; min-height:36px; padding:4px 8px;" onchange="updateTaskStatus('${escJs(t.id)}', this.value)">
                 <option value="Đang làm" ${t.status==='Đang làm'?'selected':''}>Đang làm</option>
                 <option value="Chờ soát xét" ${t.status==='Chờ soát xét'?'selected':''}>Chờ soát xét</option>
                 <option value="Hoàn thành" ${t.status==='Hoàn thành'?'selected':''}>Hoàn thành</option>
@@ -8497,7 +8513,7 @@ CHỈ trả về JSON đúng schema:
       el.innerHTML = list.map((r, i) => {
         const tier = riskTier(r.score || (r.prob * r.impact));
         return `
-          <div class="item-card" onclick="openRiskModal('${esc(r.id)}')">
+          <div class="item-card" onclick="openRiskModal('${escJs(r.id)}')">
             <div class="item-top">
               <div>
                 <div class="text-xs text-muted">#${i+1} • ${esc(r.type)} • ${esc(r.owner || '—')}</div>
@@ -8584,14 +8600,14 @@ CHỈ trả về JSON đúng schema:
                   <div style="font-weight:700;">${esc(p.name)}</div>
                   <div class="flex-gap mt-2" style="justify-content:space-between;">
                     <span class="badge ${tier.badge}">${p.score || 0}đ</span>
-                    <select style="width:70px; min-height:30px; padding:2px 4px; font-size:13px !important;" onchange="movePlanToQuarter('${esc(p.id)}', this.value)">
+                    <select style="width:70px; min-height:30px; padding:2px 4px; font-size:13px !important;" onchange="movePlanToQuarter('${escJs(p.id)}', this.value)">
                       ${quarters.map((qq) => `<option value="${qq}" ${qq===q?'selected':''}>${qq}</option>`).join('')}
                     </select>
                   </div>
                   <div class="mt-2">
                     ${p.audit_id
-                      ? `<button class="btn-ghost btn-sm" style="padding:0;" onclick="openAuditDetail('${esc(p.audit_id)}')">Đã tạo cuộc KT →</button>`
-                      : `<button class="btn-secondary btn-sm" style="width:100%;" onclick="createAuditFromPlan('${esc(p.id)}')">+ Tạo cuộc kiểm toán</button>`}
+                      ? `<button class="btn-ghost btn-sm" style="padding:0;" onclick="openAuditDetail('${escJs(p.audit_id)}')">Đã tạo cuộc KT →</button>`
+                      : `<button class="btn-secondary btn-sm" style="width:100%;" onclick="createAuditFromPlan('${escJs(p.id)}')">+ Tạo cuộc kiểm toán</button>`}
                   </div>
                 </div>`;
             }).join('') || '<div class="text-xs text-muted">Trống — kéo thẻ vào đây</div>'}
@@ -8911,15 +8927,67 @@ CHỈ trả về JSON đúng schema:
       savePrefsLocal();
     };
 
+    const PIN_PBKDF2_ITERS = 100000;
+
+    function _bytesToB64(bytes) {
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    function _b64ToBytes(b64) {
+      const bin = atob(String(b64 || ''));
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function _timingSafeEq(a, b) {
+      const sa = String(a || ''), sb = String(b || '');
+      let diff = sa.length ^ sb.length;
+      const n = Math.max(sa.length, sb.length);
+      for (let i = 0; i < n; i++) diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+      return diff === 0;
+    }
+
+    async function hashPinPbkdf2(pin, saltBytes, iters) {
+      const salt = saltBytes || crypto.getRandomValues(new Uint8Array(16));
+      const rounds = Number(iters) || PIN_PBKDF2_ITERS;
+      const baseKey = await crypto.subtle.importKey(
+        'raw', new TextEncoder().encode(String(pin)), 'PBKDF2', false, ['deriveBits']
+      );
+      const bits = await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, baseKey, 256
+      );
+      const hashB64 = _bytesToB64(new Uint8Array(bits));
+      return `pbkdf2$${rounds}$${_bytesToB64(salt)}$${hashB64}`;
+    }
+
+    async function verifyPinHash(pin, saved) {
+      const s = String(saved || '');
+      if (!s) return { ok: false, legacy: false };
+      if (s.startsWith('pbkdf2$')) {
+        const parts = s.split('$');
+        if (parts.length !== 4) return { ok: false, legacy: false };
+        const rounds = Number(parts[1]) || PIN_PBKDF2_ITERS;
+        const salt = _b64ToBytes(parts[2]);
+        const computed = await hashPinPbkdf2(pin, salt, rounds);
+        return { ok: _timingSafeEq(computed, s), legacy: false };
+      }
+      // Tương thích ngược với mã PIN SHA-256 cũ
+      const legacyHash = await sha256Hex('auditpro_salt_' + pin);
+      return { ok: _timingSafeEq(legacyHash, s), legacy: true };
+    }
+
     async function savePinCode() {
       const pin = document.getElementById('setNewPin').value.trim();
       if (!/^\d{4,8}$/.test(pin)) return toast('Mã PIN phải gồm 4 đến 8 chữ số', 'warn');
-      const h = await sha256Hex('auditpro_salt_' + pin);
+      const h = await hashPinPbkdf2(pin);
       try { localStorage.setItem(LS_PIN_HASH, h); } catch (e) {}
       document.getElementById('setNewPin').value = '';
       renderPhase2Settings();
-      await addLog('Bảo mật PIN', 'Đã bật/cập nhật mã PIN (chỉ lưu băm SHA-256 cục bộ).');
-      toast('Đã bật khóa PIN cho ứng dụng', 'success');
+      await addLog('Bảo mật PIN', 'Đã bật/cập nhật mã PIN (PBKDF2-SHA256, 100.000 vòng + salt ngẫu nhiên).');
+      toast('Đã bật khóa PIN (PBKDF2) cho ứng dụng', 'success');
     }
 
     function removePinCode() {
@@ -8938,8 +9006,15 @@ CHỈ trả về JSON đúng schema:
       const pin = document.getElementById('pinUnlockInput').value.trim();
       let saved = '';
       try { saved = localStorage.getItem(LS_PIN_HASH) || ''; } catch (e) {}
-      const h = await sha256Hex('auditpro_salt_' + pin);
-      if (h === saved) {
+      const res = await verifyPinHash(pin, saved);
+      if (res.ok) {
+        if (res.legacy) {
+          // Tự nâng cấp mã PIN SHA-256 cũ lên PBKDF2 ngay khi mở khóa đúng
+          try {
+            const upgraded = await hashPinPbkdf2(pin);
+            localStorage.setItem(LS_PIN_HASH, upgraded);
+          } catch (e) {}
+        }
         document.getElementById('pinOverlay').classList.add('hidden');
         document.getElementById('pinUnlockInput').value = '';
         document.getElementById('pinUnlockErr').textContent = '';
@@ -9403,13 +9478,13 @@ CHỈ trả về JSON đúng schema:
       });
       document.getElementById('rcmList').innerHTML = list.map((r) => {
         const a = APP.audits.find((x) => x.id === r.audit_id);
-        return `<div class="item-card" onclick="openRcmModal('${esc(r.id)}')">
+        return `<div class="item-card" onclick="openRcmModal('${escJs(r.id)}')">
           <div class="item-top">
             <div><span class="text-xs text-muted mono">${esc(r.code)} • ${esc(a?a.code:'—')}</span><h3 class="item-title">${esc(r.risk)}</h3></div>
             <span class="badge ${r.toe==='Hiệu quả'?'badge-thap':r.toe==='Không hiệu quả'?'badge-cao':'badge-tb'}">TOE: ${esc(r.toe)}</span>
           </div>
           <div class="text-sm text-muted">Kiểm soát: ${esc(r.control)}</div>
-          <div class="item-meta"><span>TOD: <strong>${esc(r.tod)}</strong></span>${r.ref?`<span>📎 ${esc(r.ref)}</span>`:''}${r.audit_id?`<button type="button" class="btn btn-sm btn-ghost" style="margin-left:auto;padding:3px 8px;font-size:11px" onclick="event.stopPropagation();createProcedureFromRcm('${esc(r.audit_id)}','${esc(r.id)}')">+ Thủ tục</button>`:''}</div>
+          <div class="item-meta"><span>TOD: <strong>${esc(r.tod)}</strong></span>${r.ref?`<span>📎 ${esc(r.ref)}</span>`:''}${r.audit_id?`<button type="button" class="btn btn-sm btn-ghost" style="margin-left:auto;padding:3px 8px;font-size:11px" onclick="event.stopPropagation();createProcedureFromRcm('${escJs(r.audit_id)}','${escJs(r.id)}')">+ Thủ tục</button>`:''}</div>
         </div>`;
       }).join('') || '<div class="card empty">Chưa có dòng RCM nào. Bấm <strong>+ Thêm dòng RCM</strong> để tạo ma trận kiểm soát.</div>';
     }
@@ -9770,7 +9845,7 @@ CHỈ trả về JSON đúng schema:
         <div class="item-card">
           <div class="item-top">
             <h3 class="item-title">${esc(t.code)} — ${esc(t.name)}</h3>
-            <button class="btn-primary btn-sm" onclick="applyProgramTemplate('${esc(t.code)}')">+ Áp dụng</button>
+            <button class="btn-primary btn-sm" onclick="applyProgramTemplate('${escJs(t.code)}')">+ Áp dụng</button>
           </div>
           <ul class="text-xs text-muted" style="margin:6px 0 0; padding-left:18px;">
             ${t.procs.map((p) => `<li>${esc(p)}</li>`).join('')}
@@ -9801,7 +9876,7 @@ CHỈ trả về JSON đúng schema:
       document.getElementById('staffList').innerHTML = APP.employees.map((e) => {
         const loadAudits = APP.audits.filter((a) => (a.team || '').toLowerCase().includes((e.name || '').toLowerCase()) && a.status !== 'Hoàn thành').length;
         const loadTasks = APP.reviews.filter((t) => (t.assignee || '').toLowerCase().includes((e.name || '').toLowerCase()) && t.status !== 'Hoàn thành').length;
-        return `<div class="item-card" onclick="openStaffModal('${esc(e.id)}')">
+        return `<div class="item-card" onclick="openStaffModal('${escJs(e.id)}')">
           <div class="item-top"><div><span class="text-xs text-muted mono">${esc(e.code)} • ${esc(e.role)}</span><h3 class="item-title">${esc(e.name)}</h3></div><span class="badge badge-navy">${loadAudits} cuộc • ${loadTasks} việc</span></div>
           <div class="text-xs text-muted">Chuyên môn: ${esc(e.spec || '—')} • KN: ${e.exp || 0} năm • Xung đột lợi ích: ${esc(e.coi || 'Không có')}</div>
         </div>`;
@@ -9840,7 +9915,7 @@ CHỈ trả về JSON đúng schema:
     // Module 13: Fraud Investigation Cases
     function renderCasesView() {
       document.getElementById('caseList').innerHTML = APP.cases.map((c) => `
-        <div class="item-card" onclick="openCaseModal('${esc(c.id)}')">
+        <div class="item-card" onclick="openCaseModal('${escJs(c.id)}')">
           <div class="item-top"><div><span class="text-xs text-muted mono">${esc(c.code)} • ${esc(c.type)}</span><h3 class="item-title">${esc(c.title)}</h3></div><span class="badge ${c.status==='Đã đóng'?'badge-thap':'badge-cao'}">${esc(c.status)}</span></div>
           <div class="text-xs text-muted">Phụ trách: ${esc(c.owner||'—')} • ${esc((c.plan||'').slice(0,110))}</div>
         </div>`).join('') || '<div class="card empty">Chưa có hồ sơ vụ việc điều tra.</div>';
@@ -9884,7 +9959,7 @@ CHỈ trả về JSON đúng schema:
       const q = (document.getElementById('libSearch').value || '').toLowerCase().trim();
       const list = APP.library.filter((l) => !q || [l.title, l.code, l.issuer, l.notes].join(' ').toLowerCase().includes(q));
       document.getElementById('libraryList').innerHTML = list.map((l) => `
-        <div class="item-card" onclick="openLibModal('${esc(l.id)}')">
+        <div class="item-card" onclick="openLibModal('${escJs(l.id)}')">
           <div class="item-top"><div><span class="text-xs text-muted mono">${esc(l.code)} • ${esc(l.issuer)}</span><h3 class="item-title">${esc(l.title)}</h3></div><span class="badge ${l.status==='Còn hiệu lực'?'badge-thap':'badge-tb'}">${esc(l.status)}</span></div>
           <div class="text-xs text-muted" style="margin-top:4px;">${l.effective ? `<strong>Hiệu lực:</strong> ${esc(l.effective)} • ` : ''}${esc(l.notes || '')}</div>
           ${l.url ? `<div style="margin-top:6px;"><a href="${esc(l.url)}" target="_blank" rel="noopener" class="text-xs" style="color:var(--accent); font-weight:600;" onclick="event.stopPropagation()">Xem nguồn chính thức ↗</a></div>` : ''}
@@ -9992,7 +10067,7 @@ CHỈ trả về JSON đúng schema:
             <strong class="text-xs">#${idx+1} • ${esc(it.provider.toUpperCase())}</strong>
             <div class="text-xs text-muted mono" style="overflow:hidden; text-overflow:ellipsis;">${esc(it.model)} • ••••${esc(it.key.slice(-4))}</div>
           </div>
-          <button class="btn-danger-soft btn-sm" onclick="removePoolKey('${esc(it.id)}')">Xóa</button>
+          <button class="btn-danger-soft btn-sm" onclick="removePoolKey('${escJs(it.id)}')">Xóa</button>
         </div>`).join('');
     }
 
@@ -10022,9 +10097,9 @@ CHỈ trả về JSON đúng schema:
             const m = d.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
             if (m) parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
           });
-          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
             method: 'POST', signal: ctrl.signal,
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
             body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192 } })
           });
           const data = await res.json().catch(() => ({}));
@@ -10625,7 +10700,7 @@ importBackupJson = async function(file) {
 
       try {
         const buf = await file.arrayBuffer();
-        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
         const maxPages = Math.min(pdf.numPages, 10);
         let fullText = '';
 
@@ -12682,7 +12757,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       let html = `
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
           <strong class="text-sm">Chuỗi truy vết dọc (tối ưu iPhone)</strong>
-          <button type="button" class="btn-secondary btn-sm" onclick="exportTraceMatrixExcel('${esc(auditId)}')">📊 Xuất Trace_Matrix (.xlsx)</button>
+          <button type="button" class="btn-secondary btn-sm" onclick="exportTraceMatrixExcel('${escJs(auditId)}')">📊 Xuất Trace_Matrix (.xlsx)</button>
         </div>
 
         <details style="margin-bottom:10px; padding:9px; border-radius:10px; background:var(--surface-2); border:1px solid var(--border);">
@@ -12709,7 +12784,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
               <select id="qpConclusion" style="min-height:36px;"><option>Chưa kết luận</option><option>Không phát hiện</option><option>Có phát hiện</option><option>Không áp dụng</option></select>
               <input type="text" id="qpNaReason" placeholder="Lý do N/A (nếu Không áp dụng)" style="min-height:36px;" />
             </div>
-            <button type="button" class="btn-primary btn-sm" onclick="submitQuickProcedure('${esc(auditId)}')">Lưu thủ tục</button>
+            <button type="button" class="btn-primary btn-sm" onclick="submitQuickProcedure('${escJs(auditId)}')">Lưu thủ tục</button>
           </div>
         </details>`;
 
@@ -12718,7 +12793,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           <strong>Gợi ý liên kết cho dữ liệu cũ (chưa tự gắn — bấm để xác nhận):</strong>
           ${sugg.slice(0, 5).map((sg) => `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:5px;">
             <span>${sg.type === 'finding' ? 'Phát hiện' : 'Chứng từ'}: <strong>${esc(sg.itemLabel)}</strong> → ${esc(sg.procedureLabel)}</span>
-            <button type="button" class="btn-secondary btn-sm" style="padding:3px 8px; min-height:28px;" onclick="confirmSuggestedLink('${sg.type}','${esc(sg.itemId)}','${esc(sg.procedureId)}')">Gắn</button>
+            <button type="button" class="btn-secondary btn-sm" style="padding:3px 8px; min-height:28px;" onclick="confirmSuggestedLink('${escJs(sg.type)}','${escJs(sg.itemId)}','${escJs(sg.procedureId)}')">Gắn</button>
           </div>`).join('')}
         </div>`;
       }
@@ -12741,15 +12816,15 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
             ${step('🛡️', 'Kiểm soát', ch.controls.length ? esc(ch.controls.map((c) => c.code || c.control_name).join(', ')) : '<span class="text-muted">Chưa gắn</span>')}
             ${step('📋', 'Thủ tục', esc(p.objective || 'Chưa nhập mục tiêu'))}
             <div style="display:flex; gap:6px; flex-wrap:wrap; margin:4px 0 6px;">
-              <select style="width:auto; min-height:30px; padding:2px 6px; font-size:11px;" onchange="updateProcedureField('${esc(p.id)}','status', this.value)">
+              <select style="width:auto; min-height:30px; padding:2px 6px; font-size:11px;" onchange="updateProcedureField('${escJs(p.id)}','status', this.value)">
                 ${['Chưa bắt đầu','Đang thực hiện','Hoàn thành','Không áp dụng'].map((st) => `<option value="${st}" ${p.status===st?'selected':''}>${st}</option>`).join('')}
               </select>
-              <select style="width:auto; min-height:30px; padding:2px 6px; font-size:11px;" onchange="updateProcedureField('${esc(p.id)}','conclusion', this.value)">
+              <select style="width:auto; min-height:30px; padding:2px 6px; font-size:11px;" onchange="updateProcedureField('${escJs(p.id)}','conclusion', this.value)">
                 ${['Chưa kết luận','Không phát hiện','Có phát hiện','Không áp dụng'].map((cl) => `<option value="${cl}" ${p.conclusion===cl?'selected':''}>${cl}</option>`).join('')}
               </select>
             </div>
-            ${step('🎲', 'Mẫu', `${ch.samples.length} mẫu`, ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px;" onclick="createSampleFromProcedure('${esc(p.id)}')">+ Mẫu</button>` + ch.samples.filter((sm) => Number(sm.exceptions) > 0 || sm.result === 'Không đạt').map((sm) => ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px; color:#dc2626;" onclick="createFindingFromSampleException('${esc(sm.id)}')">+ Phát hiện (${esc(sm.title || sm.id)})</button>`).join(''))}
-            ${step('📎', 'Bằng chứng', `${ch.docs.length} chứng từ`, ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px;" onclick="scanDocForProcedure('${esc(p.id)}')">+ Quét</button>`)}
+            ${step('🎲', 'Mẫu', `${ch.samples.length} mẫu`, ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px;" onclick="createSampleFromProcedure('${escJs(p.id)}')">+ Mẫu</button>` + ch.samples.filter((sm) => Number(sm.exceptions) > 0 || sm.result === 'Không đạt').map((sm) => ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px; color:#dc2626;" onclick="createFindingFromSampleException('${escJs(sm.id)}')">+ Phát hiện (${esc(sm.title || sm.id)})</button>`).join(''))}
+            ${step('📎', 'Bằng chứng', `${ch.docs.length} chứng từ`, ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px;" onclick="scanDocForProcedure('${escJs(p.id)}')">+ Quét</button>`)}
             ${step('⚠️', 'Phát hiện', ch.findings.length ? esc(ch.findings.map((f) => f.title || f.id).join(', ')) : (p.conclusion === 'Không phát hiện' ? '<span style="color:var(--success);">Không phát hiện (đạt)</span>' : '<span class="text-muted">0</span>'))}
             ${step('✅', 'Khắc phục', ch.findings.length ? esc(ch.findings.map((f) => (f.status || 'Mở')).join(', ')) : '<span class="text-muted">—</span>')}
             ${ev.gaps.length ? `<div class="alert alert-warn text-xs mt-2 mb-0">${ev.gaps.map((g) => `<strong>${g.code}</strong>: ${esc(g.msg)}`).join('<br/>')}</div>` : ''}
@@ -12988,7 +13063,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           if (!Array.isArray(arr)) continue;
           for (const item of arr) {
             if (item && typeof item === 'object' && item.id) {
-              await dbPut(store, item);
+              await dbPut(store, item, true);
               restored++;
             }
           }
@@ -13082,7 +13157,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           }
           const rec = (it.data && typeof it.data === 'object') ? Object.assign({}, it.data, { id: String(it.id) }) : null;
           if (rec) {
-            await dbPut(it.store, rec);
+            await dbPut(it.store, rec, true);
             localCache[it.store].set(String(it.id), rec);
             applied++;
           }
