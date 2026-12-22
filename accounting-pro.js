@@ -1289,6 +1289,35 @@
     return { ok: true, cm, cmRatio, bepQty: qty, bepRevenue: rev };
   }
 
+  function crossCheckSubledgers() {
+    if (!state) loadState();
+    const bal = computeAccountBalances();
+    const leafBal = bal.filter((a) => a && !state.accounts.some((x) => x && x.code !== a.code && String(x.code).startsWith(a.code)));
+    const netByRegex = (re, side) => {
+      let s = 0;
+      leafBal.forEach((a) => {
+        if (re.test(String(a.code))) s += side === 'D' ? ((Number(a.closeD) || 0) - (Number(a.closeC) || 0)) : ((Number(a.closeC) || 0) - (Number(a.closeD) || 0));
+      });
+      return Math.round(s);
+    };
+    const ar = computeAging('AR');
+    const ap = computeAging('AP');
+    const invSummary = computeInventorySummary();
+    const invSub = Math.round(invSummary.reduce((s, i) => s + (Number(i.value) || 0), 0));
+    const faAccumSub = Math.round((state.fixedAssets || []).reduce((s, a) => s + (Number(a && (a.accumulated ?? a.accumDep)) || 0), 0));
+    const checks = [
+      { key: 'AR_131', label: 'Công nợ phải thu ↔ TK 131', sub: Math.round((ar.buckets && ar.buckets.total) || 0), gl: netByRegex(/^131/, 'D') },
+      { key: 'AP_331', label: 'Công nợ phải trả ↔ TK 331', sub: Math.round((ap.buckets && ap.buckets.total) || 0), gl: netByRegex(/^331/, 'C') },
+      { key: 'INV_15x', label: 'Tồn kho ↔ TK 151/152/153/155/156/157', sub: invSub, gl: netByRegex(/^(151|152|153|155|156|157)/, 'D') },
+      { key: 'FA_214', label: 'Hao mòn lũy kế TSCĐ ↔ TK 214', sub: faAccumSub, gl: netByRegex(/^214/, 'C') }
+    ].map((c) => {
+      const diff = c.sub - c.gl;
+      const mismatched = (c.sub !== 0 || c.gl !== 0) && Math.abs(diff) > 1;
+      return Object.assign({}, c, { diff, ok: !mismatched });
+    });
+    return { ok: checks.every((c) => c.ok), checks, mismatches: checks.filter((c) => !c.ok) };
+  }
+
   function runDiagnostics() {
     if (!state) loadState();
     const fs = computeFinancialStatements();
@@ -1348,6 +1377,10 @@
     if (strangeJe.length) findings.push({ sev: 'warn', msg: `${strangeJe.length} bút toán có trạng thái không phải 'posted' (${strangeJe.map((j) => j.code || j.id).slice(0, 5).join(', ')}) — không tính vào sổ cái/BCTC/đối chiếu NH.` });
     const parentChild = Array.from(postedCodes).filter((c) => Array.from(postedCodes).some((o) => o !== c && o.startsWith(c)));
     if (parentChild.length) findings.push({ sev: 'warn', msg: `Đã ghi sổ cả TK tổng hợp và TK chi tiết (${parentChild.join(', ')}) — nguy cơ cộng trùng trên BCTC, cần rà soát.` });
+    const xchk = crossCheckSubledgers();
+    xchk.mismatches.forEach((m) => {
+      findings.push({ sev: 'warn', msg: `Lệch sổ chi tiết & sổ cái (${m.label}): Sổ chi tiết ${fmt(m.sub)} vs Sổ cái ${fmt(m.gl)} (chênh ${fmt(m.diff)}).` });
+    });
     if (!findings.length) {
       findings.push({ sev: 'ok', msg: 'Chưa phát hiện bất thường kế toán nào trên dữ liệu hiện có.' });
     }
@@ -1419,8 +1452,9 @@
 
 
   // ==================== v9.42: NHẬP BACKUP JSON, MẪU MUA/BÁN TÁCH VAT & NGHIỆP VỤ KHÉP KÍN ====================
-  function importJsonBackup(input) {
+  function importJsonBackup(input, opts) {
     if (!state) loadState();
+    const o = (opts && typeof opts === 'object') ? opts : {};
     let payload = input;
     if (typeof input === 'string') {
       try { payload = JSON.parse(input); }
@@ -1433,13 +1467,26 @@
     if (!Array.isArray(rawData.accounts) || !Array.isArray(rawData.journalEntries)) {
       return { ok: false, error: 'Thiếu dữ liệu accounts hoặc journalEntries hợp lệ của Accounting Pro.' };
     }
-    if (payload.checksum) {
+    const optionalArrays = ['vouchers', 'inventoryItems', 'inventoryTxns', 'arApItems', 'fixedAssets', 'employees', 'lockedPeriods', 'logs'];
+    for (const k of optionalArrays) {
+      if (rawData[k] !== undefined && !Array.isArray(rawData[k])) {
+        return { ok: false, error: `Trường dữ liệu "${k}" trong file backup không đúng định dạng mảng.` };
+      }
+    }
+    if (!payload.checksum) {
+      if (!o.allowMissingChecksum) {
+        return { ok: false, error: 'File backup thiếu mã kiểm tra checksum — đã chặn nhập để bảo vệ sổ sách. Dùng allowMissingChecksum nếu là file cũ đã kiểm tra.' };
+      }
+    } else {
       const actual = checksumString(JSON.stringify(rawData));
       if (actual !== payload.checksum) {
         return { ok: false, error: 'Mã kiểm tra checksum không khớp — file backup đã bị sửa đổi hoặc hỏng.' };
       }
     }
     const activeWs = getActiveWorkspaceId();
+    if (o.requireWorkspaceId && !payload.workspaceId) {
+      return { ok: false, error: 'File backup thiếu workspaceId — không xác định được hồ sơ công ty.' };
+    }
     if (payload.workspaceId && payload.workspaceId !== activeWs) {
       return { ok: false, error: `File backup thuộc hồ sơ "${payload.workspaceId}", không khớp hồ sơ đang mở "${activeWs}". Hãy chuyển đúng hồ sơ trước khi khôi phục.` };
     }
@@ -1707,18 +1754,28 @@
     const expLines = [];
     let totalRev = 0;
     let totalExp = 0;
+    let existing911Credit = 0;
 
     leafBal.forEach((a) => {
       const code = String(a.code);
-      if (/^(511|515|711)/.test(code) && a.closeC > 0) {
-        revLines.push({ account: code, debit: Math.round(a.closeC), credit: 0 });
-        totalRev += Math.round(a.closeC);
-      } else if (/^521/.test(code) && a.closeD > 0) {
-        expLines.push({ account: code, debit: 0, credit: Math.round(a.closeD) });
-        totalExp += Math.round(a.closeD);
-      } else if (/^(632|635|641|642|811|821)/.test(code) && a.closeD > 0) {
-        expLines.push({ account: code, debit: 0, credit: Math.round(a.closeD) });
-        totalExp += Math.round(a.closeD);
+      if (code === acc911) {
+        existing911Credit += Math.round((Number(a.closeC) || 0) - (Number(a.closeD) || 0));
+      } else if (/^(511|515|711)/.test(code)) {
+        if (a.closeC > 0) {
+          revLines.push({ account: code, debit: Math.round(a.closeC), credit: 0 });
+          totalRev += Math.round(a.closeC);
+        } else if (a.closeD > 0) {
+          expLines.push({ account: code, debit: 0, credit: Math.round(a.closeD) });
+          totalExp += Math.round(a.closeD);
+        }
+      } else if (/^(521|632|635|641|642|811|821)/.test(code)) {
+        if (a.closeD > 0) {
+          expLines.push({ account: code, debit: 0, credit: Math.round(a.closeD) });
+          totalExp += Math.round(a.closeD);
+        } else if (a.closeC > 0) {
+          revLines.push({ account: code, debit: Math.round(a.closeC), credit: 0 });
+          totalRev += Math.round(a.closeC);
+        }
       }
     });
 
@@ -1739,7 +1796,7 @@
         lines: [{ account: acc911, debit: totalExp, credit: 0 }, ...expLines]
       });
     }
-    const net911 = totalRev - totalExp;
+    const net911 = totalRev - totalExp + existing911Credit;
     if (net911 > 0) {
       entries.push({
         date: dt,
@@ -1756,7 +1813,7 @@
         lines: [{ account: acc421, debit: loss, credit: 0 }, { account: acc911, debit: 0, credit: loss }]
       });
     }
-    return { date: dt, period: state.periodLabel, totalRev, totalExp, netProfit: net911, acc911, acc421, entries };
+    return { date: dt, period: state.periodLabel, totalRev, totalExp, existing911Credit, netProfit: net911, acc911, acc421, entries };
   }
 
   function postClosingEntries(closingDate) {
@@ -1765,15 +1822,33 @@
     if (!preview.entries.length) return { ok: false, error: 'Không có số dư doanh thu/chi phí nào cần kết chuyển.' };
     if (isPeriodLocked(preview.date)) return { ok: false, error: `Kỳ ${preview.date.slice(0, 7)} ĐÃ KHÓA — không thể ghi bút toán kết chuyển.` };
     createAutoBackup(`Trước khi kết chuyển kỳ ${state.periodLabel}`);
+    const prevJournalEntries = JSON.parse(JSON.stringify(state.journalEntries || []));
+    const prevLogs = JSON.parse(JSON.stringify(state.logs || []));
     let posted = 0;
     const errors = [];
     for (const e of preview.entries) {
-      const r = postJournalEntry(e);
-      if (r && r.ok) posted++;
-      else errors.push((r && r.errors && r.errors.join('; ')) || (r && r.error) || 'Lỗi ghi bút toán kết chuyển');
+      let r;
+      try {
+        r = postJournalEntry(e);
+      } catch (err) {
+        r = { ok: false, error: (err && err.message) || 'Lỗi ngoại lệ khi ghi bút toán kết chuyển' };
+      }
+      if (r && r.ok) {
+        posted++;
+      } else {
+        errors.push((r && r.errors && r.errors.join('; ')) || (r && r.error) || 'Lỗi ghi bút toán kết chuyển');
+        break;
+      }
+    }
+    if (errors.length > 0 || posted !== preview.entries.length) {
+      state.journalEntries = prevJournalEntries;
+      state.logs = prevLogs;
+      saveState();
+      closingPreviewEntries = null;
+      return { ok: false, rolledBack: true, posted: 0, errors, netProfit: preview.netProfit };
     }
     closingPreviewEntries = null;
-    return { ok: errors.length === 0 && posted > 0, posted, errors, netProfit: preview.netProfit };
+    return { ok: true, rolledBack: false, posted, errors: [], netProfit: preview.netProfit };
   }
 
   function computeMateriality(benchmarkType, overallPct, pmPct) {
@@ -3426,6 +3501,7 @@
     reverseJournalEntry,
     runFourLayerReview,
     runDiagnostics,
+    crossCheckSubledgers,
     createAutoBackup,
     listAutoBackups,
     restoreAutoBackup,
