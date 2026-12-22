@@ -279,16 +279,16 @@
           <button type="button" class="btn-secondary btn-sm" data-cloud-restore-id="${id}">↓ Khôi phục</button>
         </div>`;
       }).join('');
-      box.innerHTML = `<div class="text-xs" style="font-weight:700;margin-top:6px;">Bản sao lưu trên Cloud (${backups.length}):</div>${rows}`;
+      box.innerHTML = `<div class="text-xs" style="font-weight:700;margin-top:6px;">Các bản sao lưu đã tạo (${backups.length}):</div>${rows}`;
     }
 
     async function loadCloudBackupsList() {
-      setCloudSyncStatus('Đang tải danh sách sao lưu...', 'info');
+      setCloudSyncStatus('Đang xem các bản sao lưu...', 'info');
       try {
         const res = await cloudApiFetch('/api/backups', { method: 'GET' });
         const backups = Array.isArray(res && res.backups) ? res.backups : [];
         renderCloudBackupsList(backups);
-        setCloudSyncStatus(`Đã tải ${backups.length} bản sao lưu từ Cloud.`, 'ok');
+        setCloudSyncStatus(`Đã xem ${backups.length} bản sao lưu đã tạo.`, 'ok');
         return backups;
       } catch (err) {
         setCloudSyncStatus('Không tải được danh sách: ' + (err && err.message ? err.message : String(err)), 'err');
@@ -666,7 +666,7 @@
         return { ok: true, upserted: total, conflicts: allConflicts, server_time: lastServerTime };
       } catch (err) {
         setCloudSyncStatus('Đẩy dữ liệu thất bại: ' + (err && err.message ? err.message : String(err)), 'err');
-        if (typeof toast === 'function') toast('Lưu trên Cloud thất bại', 'error');
+        if (typeof toast === 'function') toast('Gửi dữ liệu mới thất bại', 'error');
         return { ok: false, error: err && err.message ? err.message : String(err) };
       }
     }
@@ -757,7 +757,7 @@
         return { ok: true, applied, skippedOlder, count: items.length };
       } catch (err) {
         setCloudSyncStatus('Kéo dữ liệu thất bại: ' + (err && err.message ? err.message : String(err)), 'err');
-        if (typeof toast === 'function') toast('Tải trên Cloud thất bại', 'error');
+        if (typeof toast === 'function') toast('Nhận dữ liệu mới thất bại', 'error');
         return { ok: false, error: err && err.message ? err.message : String(err) };
       }
     }

@@ -36,10 +36,10 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
-    <link rel="stylesheet" href="./app-main.css?v=9592" />
-  <link rel="stylesheet" href="./accounting-pro.css?v=9592" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=9592" />
-  <link rel="stylesheet" href="./app-responsive.css?v=9592" />
+    <link rel="stylesheet" href="./app-main.css?v=9593" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=9593" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=9593" />
+  <link rel="stylesheet" href="./app-responsive.css?v=9593" />
 </head>
 <body>
   <!-- v9.36: Khung đăng nhập bắt buộc khi mở site -->
@@ -922,25 +922,26 @@
           </div>
         </div>
         <details style="margin-bottom:8px;">
-          <summary class="text-xs text-muted" style="cursor:pointer;">Cấu hình kỹ thuật cũ (AUTH_TOKEN — chỉ dùng khi cài webhook/tạo admin đầu)</summary>
+          <summary class="text-xs text-muted" style="cursor:pointer;">Mã kỹ thuật cũ (chỉ dùng khi nối bot Telegram/tạo admin đầu)</summary>
           <div class="field mt-2">
-            <label for="cloudAuthToken">AUTH_TOKEN (tùy chọn)</label>
+            <label for="cloudAuthToken">Mã kỹ thuật AUTH_TOKEN (tùy chọn)</label>
             <input type="password" id="cloudAuthToken" placeholder="Chỉ dùng cho thao tác kỹ thuật" autocomplete="off" />
           </div>
-          <button type="button" class="btn-secondary btn-sm mt-2" onclick="saveCloudSyncConfig()">Lưu AUTH_TOKEN</button>
+          <button type="button" class="btn-secondary btn-sm mt-2" onclick="saveCloudSyncConfig()">Lưu mã kỹ thuật</button>
         </details>
         <div class="flex-gap mt-2">
-          <button type="button" class="btn-secondary" onclick="testCloudSyncConnection()">🔌 Kiểm tra kết nối</button>
-          <button type="button" class="btn-accent" onclick="cloudBackupNow()">☁ Sao lưu lên Cloud</button>
-          <button type="button" class="btn-secondary" onclick="cloudSyncPush()">☁️ Lưu trên Cloud</button>
-          <button type="button" class="btn-secondary" onclick="cloudSyncPull()">⬇️ Tải trên Cloud</button>
-          <button type="button" class="btn-secondary" onclick="loadCloudBackupsList()">↻ Danh sách sao lưu</button>
+          <button type="button" class="btn-secondary" onclick="testCloudSyncConnection()">🔌 Kiểm tra máy chủ</button>
+          <button type="button" class="btn-accent" onclick="cloudBackupNow()">📸 Tạo bản sao lưu</button>
+          <button type="button" class="btn-secondary" onclick="cloudSyncPush()">⬆️ Gửi dữ liệu mới lên</button>
+          <button type="button" class="btn-secondary" onclick="cloudSyncPull()">⬇️ Nhận dữ liệu mới về</button>
+          <button type="button" class="btn-secondary" onclick="loadCloudBackupsList()">↻ Xem các bản sao lưu</button>
           <button type="button" class="btn-primary" onclick="sendTelegramReport()">📨 Gửi báo cáo Telegram</button>
-          <button type="button" class="btn-secondary" onclick="copyTelegramReport()">📋 Copy tóm tắt (Zalo/Tele)</button>
-          <button type="button" class="btn-secondary" onclick="setupTelegramWebhookFromApp()">🔗 Cài lại Webhook Telegram</button>
-          <button type="button" class="btn-secondary" onclick="checkTelegramWebhookInfo()">ℹ️ Kiểm tra Webhook</button>
+          <button type="button" class="btn-secondary" onclick="copyTelegramReport()">📋 Sao chép tóm tắt (Zalo/Telegram)</button>
+          <button type="button" class="btn-secondary" onclick="setupTelegramWebhookFromApp()">🔗 Nối lại bot Telegram</button>
+          <button type="button" class="btn-secondary" onclick="checkTelegramWebhookInfo()">ℹ️ Kiểm tra bot Telegram</button>
         </div>
-        <div id="cloudSyncStatus" class="alert alert-info text-xs mt-2">Chưa kết nối Cloud Sync. Nhập Worker URL và AUTH_TOKEN rồi bấm Lưu cấu hình.</div>
+        <div class="text-xs mt-2" style="opacity:.88;line-height:1.55"><b>Tạo bản sao lưu</b>: chụp toàn bộ dữ liệu thành một bản riêng để khôi phục khi cần.<br><b>Gửi/Nhận dữ liệu mới</b>: đồng bộ dữ liệu đang dùng giữa các máy, không tạo bản sao lưu.</div>
+        <div id="cloudSyncStatus" class="alert alert-info text-xs mt-2">Chưa kiểm tra máy chủ. Đăng nhập rồi bấm Kiểm tra máy chủ.</div>
         <div id="cloudBackupList" class="mt-2"></div>
         <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
           <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Lưu trữ file chứng từ gốc (Cloudflare R2 — tối đa 10 MB/file gốc)</div>
@@ -2400,28 +2401,28 @@
     </div>
   </div>
 
-  <script src="./audit-01-core-state-storage.js?v=9592"></script>
-  <script src="./audit-02-navigation-dashboard-audits-findings.js?v=9592"></script>
-  <script src="./audit-03-camera-ocr.js?v=9592"></script>
-  <script src="./audit-04-masking-ai.js?v=9592"></script>
-  <script src="./audit-05-documents-crosscheck-anomalies.js?v=9592"></script>
-  <script src="./audit-06-assistant-settings.js?v=9592"></script>
-  <script src="./audit-07-workpapers-sampling.js?v=9592"></script>
-  <script src="./audit-08-reviews-reports-risk-contract.js?v=9592"></script>
-  <script src="./audit-09-crop-search-security.js?v=9592"></script>
-  <script src="./audit-10-analytics-rcm-evidence.js?v=9592"></script>
-  <script src="./audit-11-finance-ai-pool.js?v=9592"></script>
-  <script src="./audit-12-excel-pdf-zip-sla.js?v=9592"></script>
-  <script src="./audit-13-root-cause-legal-enterprise.js?v=9592"></script>
-  <script src="./audit-14-intelligence-traceability.js?v=9592"></script>
-  <script src="./audit-15-cloud-sync-r2.js?v=9592"></script>
-  <script src="./audit-16-guide-auto-backup.js?v=9592"></script>
-  <script src="./audit-17-all-in-one-backup.js?v=9592"></script>
-  <script src="./audit-18-telegram-report.js?v=9592"></script>
-  <script src="./audit-19-cloud-account-admin.js?v=9592"></script>
-  <script src="./audit-20-bootstrap.js?v=9592"></script>
+  <script src="./audit-01-core-state-storage.js?v=9593"></script>
+  <script src="./audit-02-navigation-dashboard-audits-findings.js?v=9593"></script>
+  <script src="./audit-03-camera-ocr.js?v=9593"></script>
+  <script src="./audit-04-masking-ai.js?v=9593"></script>
+  <script src="./audit-05-documents-crosscheck-anomalies.js?v=9593"></script>
+  <script src="./audit-06-assistant-settings.js?v=9593"></script>
+  <script src="./audit-07-workpapers-sampling.js?v=9593"></script>
+  <script src="./audit-08-reviews-reports-risk-contract.js?v=9593"></script>
+  <script src="./audit-09-crop-search-security.js?v=9593"></script>
+  <script src="./audit-10-analytics-rcm-evidence.js?v=9593"></script>
+  <script src="./audit-11-finance-ai-pool.js?v=9593"></script>
+  <script src="./audit-12-excel-pdf-zip-sla.js?v=9593"></script>
+  <script src="./audit-13-root-cause-legal-enterprise.js?v=9593"></script>
+  <script src="./audit-14-intelligence-traceability.js?v=9593"></script>
+  <script src="./audit-15-cloud-sync-r2.js?v=9593"></script>
+  <script src="./audit-16-guide-auto-backup.js?v=9593"></script>
+  <script src="./audit-17-all-in-one-backup.js?v=9593"></script>
+  <script src="./audit-18-telegram-report.js?v=9593"></script>
+  <script src="./audit-19-cloud-account-admin.js?v=9593"></script>
+  <script src="./audit-20-bootstrap.js?v=9593"></script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=9592" defer></script>
-<script src="./accounting-pro.js?v=9592" defer></script>
+    <script src="./smart-scan-accounting.js?v=9593" defer></script>
+<script src="./accounting-pro.js?v=9593" defer></script>
 </body>
 </html>
