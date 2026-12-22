@@ -161,6 +161,10 @@
       if (listEl && !listEl._boundCloudRestore) {
         listEl._boundCloudRestore = true;
         listEl.addEventListener('click', (ev) => {
+          const delBtn = ev.target && ev.target.closest ? ev.target.closest('[data-cloud-delete-id]') : null;
+          if (delBtn) { cloudDeleteBackup(delBtn.getAttribute('data-cloud-delete-id')); return; }
+          const delAllBtn = ev.target && ev.target.closest ? ev.target.closest('[data-cloud-delete-all]') : null;
+          if (delAllBtn) { cloudDeleteAllBackups(); return; }
           const btn = ev.target && ev.target.closest ? ev.target.closest('[data-cloud-restore-id]') : null;
           if (!btn) return;
           const id = btn.getAttribute('data-cloud-restore-id');
@@ -276,10 +280,10 @@
         const note = b.note ? ` • ${esc(b.note)}` : '';
         return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;margin-top:6px;flex-wrap:wrap;">
           <div class="text-xs"><strong>${id}</strong><br/><span class="text-muted">${when} • ${cnt} bản ghi • SHA ${sha}…${note}</span></div>
-          <button type="button" class="btn-secondary btn-sm" data-cloud-restore-id="${id}">↓ Khôi phục</button>
+          <span style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn-secondary btn-sm" data-cloud-restore-id="${id}">↓ Khôi phục</button><button type="button" class="btn-secondary btn-sm" data-cloud-delete-id="${id}">🗑 Xóa bản này</button></span>
         </div>`;
       }).join('');
-      box.innerHTML = `<div class="text-xs" style="font-weight:700;margin-top:6px;">Các bản sao lưu đã tạo (${backups.length}):</div>${rows}`;
+      box.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:6px;"><span class="text-xs" style="font-weight:700;">Các bản sao lưu đã tạo (${backups.length}):</span><button type="button" class="btn-secondary btn-sm" data-cloud-delete-all="1">🗑 Xóa tất cả bản sao lưu</button></div>${rows}`;
     }
 
     async function loadCloudBackupsList() {
@@ -296,6 +300,50 @@
       }
     }
 
+    async function cloudDeleteBackup(id) {
+      if (!id) return false;
+      if (!confirm('Xóa bản sao lưu này trên đám mây?\n\nDữ liệu trên máy này không bị xóa. Bản đã xóa không khôi phục được.')) return false;
+      try {
+        await cloudApiFetch('/api/backup/' + encodeURIComponent(id), { method: 'DELETE' });
+        setCloudSyncStatus('Đã xóa 1 bản sao lưu trên đám mây. Dữ liệu trên máy vẫn còn.', 'ok');
+        if (typeof toast === 'function') toast('Đã xóa bản sao lưu', 'success');
+        await loadCloudBackupsList();
+        return true;
+      } catch (err) {
+        setCloudSyncStatus('Xóa bản sao lưu thất bại: ' + (err && err.message ? err.message : String(err)), 'err');
+        return false;
+      }
+    }
+    async function cloudDeleteAllBackups() {
+      if (!confirm('Xóa TẤT CẢ bản sao lưu trên đám mây của tài khoản này?\n\nDữ liệu trên máy và dữ liệu đồng bộ không bị xóa.')) return false;
+      if (prompt('Gõ XOA để xác nhận xóa tất cả bản sao lưu:') !== 'XOA') return false;
+      try {
+        const res = await cloudApiFetch('/api/backups', { method: 'DELETE' });
+        setCloudSyncStatus(`Đã xóa ${Number(res.deleted_backups) || 0} bản sao lưu trên đám mây. Dữ liệu trên máy vẫn còn.`, 'ok');
+        if (typeof toast === 'function') toast('Đã xóa tất cả bản sao lưu', 'success');
+        await loadCloudBackupsList();
+        return true;
+      } catch (err) {
+        setCloudSyncStatus('Xóa tất cả bản sao lưu thất bại: ' + (err && err.message ? err.message : String(err)), 'err');
+        return false;
+      }
+    }
+    async function cloudDeleteCloudData() {
+      if (!confirm('Xóa dữ liệu đồng bộ trên đám mây của tài khoản này?\n\nGồm dữ liệu đã Gửi lên và file chứng từ trên đám mây.\nKHÔNG xóa dữ liệu trên máy này.\nKHÔNG xóa các bản sao lưu.')) return false;
+      if (prompt('Gõ XOA để xác nhận xóa dữ liệu trên đám mây:') !== 'XOA') return false;
+      try {
+        const res = await cloudApiFetch('/api/cloud-data', { method: 'DELETE' });
+        const cfg = getCloudSyncConfig(); cfg.lastPullAt = ''; cfg.lastSyncAt = ''; persistCloudSyncConfig(cfg);
+        try { localStorage.removeItem(LS_CLOUD_BASE_TS); localStorage.removeItem(LS_CLOUD_TOMBSTONES); localStorage.removeItem(LS_R2_FILES); } catch (e) {}
+        if (typeof renderR2FilesList === 'function') renderR2FilesList();
+        setCloudSyncStatus(`Đã xóa dữ liệu trên đám mây: ${Number(res.deleted_records) || 0} bản ghi, ${Number(res.deleted_files) || 0} file. Dữ liệu trên máy và bản sao lưu vẫn còn.`, 'ok');
+        if (typeof toast === 'function') toast('Đã xóa dữ liệu trên đám mây', 'success');
+        return true;
+      } catch (err) {
+        setCloudSyncStatus('Xóa dữ liệu trên đám mây thất bại: ' + (err && err.message ? err.message : String(err)), 'err');
+        return false;
+      }
+    }
     async function cloudBackupNow(note) {
       setCloudSyncStatus('Đang đóng gói 13 kho dữ liệu và tải lên Cloud...', 'info');
       try {

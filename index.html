@@ -36,10 +36,10 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
-    <link rel="stylesheet" href="./app-main.css?v=9593" />
-  <link rel="stylesheet" href="./accounting-pro.css?v=9593" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=9593" />
-  <link rel="stylesheet" href="./app-responsive.css?v=9593" />
+    <link rel="stylesheet" href="./app-main.css?v=9594" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=9594" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=9594" />
+  <link rel="stylesheet" href="./app-responsive.css?v=9594" />
 </head>
 <body>
   <!-- v9.36: Khung đăng nhập bắt buộc khi mở site -->
@@ -935,6 +935,7 @@
           <button type="button" class="btn-secondary" onclick="cloudSyncPush()">⬆️ Gửi dữ liệu mới lên</button>
           <button type="button" class="btn-secondary" onclick="cloudSyncPull()">⬇️ Nhận dữ liệu mới về</button>
           <button type="button" class="btn-secondary" onclick="loadCloudBackupsList()">↻ Xem các bản sao lưu</button>
+          <button type="button" class="btn-secondary" onclick="cloudDeleteCloudData()">🗑 Xóa dữ liệu trên đám mây</button>
           <button type="button" class="btn-primary" onclick="sendTelegramReport()">📨 Gửi báo cáo Telegram</button>
           <button type="button" class="btn-secondary" onclick="copyTelegramReport()">📋 Sao chép tóm tắt (Zalo/Telegram)</button>
           <button type="button" class="btn-secondary" onclick="setupTelegramWebhookFromApp()">🔗 Nối lại bot Telegram</button>
@@ -2401,28 +2402,28 @@
     </div>
   </div>
 
-  <script src="./audit-01-core-state-storage.js?v=9593"></script>
-  <script src="./audit-02-navigation-dashboard-audits-findings.js?v=9593"></script>
-  <script src="./audit-03-camera-ocr.js?v=9593"></script>
-  <script src="./audit-04-masking-ai.js?v=9593"></script>
-  <script src="./audit-05-documents-crosscheck-anomalies.js?v=9593"></script>
-  <script src="./audit-06-assistant-settings.js?v=9593"></script>
-  <script src="./audit-07-workpapers-sampling.js?v=9593"></script>
-  <script src="./audit-08-reviews-reports-risk-contract.js?v=9593"></script>
-  <script src="./audit-09-crop-search-security.js?v=9593"></script>
-  <script src="./audit-10-analytics-rcm-evidence.js?v=9593"></script>
-  <script src="./audit-11-finance-ai-pool.js?v=9593"></script>
-  <script src="./audit-12-excel-pdf-zip-sla.js?v=9593"></script>
-  <script src="./audit-13-root-cause-legal-enterprise.js?v=9593"></script>
-  <script src="./audit-14-intelligence-traceability.js?v=9593"></script>
-  <script src="./audit-15-cloud-sync-r2.js?v=9593"></script>
-  <script src="./audit-16-guide-auto-backup.js?v=9593"></script>
-  <script src="./audit-17-all-in-one-backup.js?v=9593"></script>
-  <script src="./audit-18-telegram-report.js?v=9593"></script>
-  <script src="./audit-19-cloud-account-admin.js?v=9593"></script>
-  <script src="./audit-20-bootstrap.js?v=9593"></script>
+  <script src="./audit-01-core-state-storage.js?v=9594"></script>
+  <script src="./audit-02-navigation-dashboard-audits-findings.js?v=9594"></script>
+  <script src="./audit-03-camera-ocr.js?v=9594"></script>
+  <script src="./audit-04-masking-ai.js?v=9594"></script>
+  <script src="./audit-05-documents-crosscheck-anomalies.js?v=9594"></script>
+  <script src="./audit-06-assistant-settings.js?v=9594"></script>
+  <script src="./audit-07-workpapers-sampling.js?v=9594"></script>
+  <script src="./audit-08-reviews-reports-risk-contract.js?v=9594"></script>
+  <script src="./audit-09-crop-search-security.js?v=9594"></script>
+  <script src="./audit-10-analytics-rcm-evidence.js?v=9594"></script>
+  <script src="./audit-11-finance-ai-pool.js?v=9594"></script>
+  <script src="./audit-12-excel-pdf-zip-sla.js?v=9594"></script>
+  <script src="./audit-13-root-cause-legal-enterprise.js?v=9594"></script>
+  <script src="./audit-14-intelligence-traceability.js?v=9594"></script>
+  <script src="./audit-15-cloud-sync-r2.js?v=9594"></script>
+  <script src="./audit-16-guide-auto-backup.js?v=9594"></script>
+  <script src="./audit-17-all-in-one-backup.js?v=9594"></script>
+  <script src="./audit-18-telegram-report.js?v=9594"></script>
+  <script src="./audit-19-cloud-account-admin.js?v=9594"></script>
+  <script src="./audit-20-bootstrap.js?v=9594"></script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=9593" defer></script>
-<script src="./accounting-pro.js?v=9593" defer></script>
+    <script src="./smart-scan-accounting.js?v=9594" defer></script>
+<script src="./accounting-pro.js?v=9594" defer></script>
 </body>
 </html>
