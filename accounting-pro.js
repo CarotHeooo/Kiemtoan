@@ -54,6 +54,43 @@
     return switchWorkspace(id);
   }
 
+  const WS_TOMBSTONES_KEY = 'auditpro_acc_ws_tombstones_v1';
+  function getDeletedWorkspaces() {
+    try {
+      const ls = getStorage();
+      const raw = ls && ls.getItem(WS_TOMBSTONES_KEY);
+      const obj = raw ? JSON.parse(raw) : {};
+      return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+    } catch (_) {
+      return {};
+    }
+  }
+  function deleteWorkspace(wsId) {
+    const id = String(wsId || '').trim();
+    if (!id || id === 'default') return { ok: false, error: 'Không thể xóa hồ sơ mặc định.' };
+    const list = listWorkspaces();
+    const idx = list.findIndex((w) => w && w.id === id);
+    if (idx < 0) return { ok: false, error: 'Không tìm thấy hồ sơ cần xóa.' };
+    const active = getActiveWorkspaceId();
+    if (active === id) {
+      const swRes = switchWorkspace('default');
+      if (!swRes || !swRes.ok) return swRes || { ok: false, error: 'Không chuyển được về hồ sơ mặc định.' };
+    }
+    const nextList = list.filter((w) => w && w.id !== id);
+    saveWorkspacesList(nextList);
+    try {
+      const ls = getStorage();
+      if (ls) {
+        const tombs = getDeletedWorkspaces();
+        tombs[id] = new Date().toISOString();
+        ls.setItem(WS_TOMBSTONES_KEY, JSON.stringify(tombs));
+        ls.removeItem(storageKeyForWorkspace(id));
+      }
+    } catch (_) {}
+    render();
+    return { ok: true, deletedId: id };
+  }
+
   function switchWorkspace(wsId) {
     const list = listWorkspaces();
     const target = list.find((w) => w && w.id === wsId);
@@ -3514,6 +3551,8 @@
     getActiveWorkspaceId,
     switchWorkspace,
     createWorkspace,
+    deleteWorkspace,
+    getDeletedWorkspaces,
     buildClosingEntries,
     postClosingEntries,
     computeMateriality,
