@@ -612,6 +612,7 @@
   }
 
   function computeAccountBalances(opts) {
+    if (!state) loadState();
     const includeAll = !!(opts && opts.includeAllDates);
     const map = new Map();
     state.accounts.forEach((a) => {
@@ -1002,6 +1003,7 @@
   }
 
   function computeInventorySummary(methodOverride) {
+    if (!state) loadState();
     const activeMethod = methodOverride || state.invMethod;
     const items = state.inventoryItems.map((it) => {
       const txns = state.inventoryTxns.filter((t) => t.itemId === it.id).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
@@ -1119,6 +1121,7 @@
   }
 
   function computeTaxSummary() {
+    if (!state) loadState();
     let vatIn = 0, vatOut = 0, invalidCount = 0, ignoredTypeCount = 0, outOfPeriodCount = 0;
     const byRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     const vatInByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
@@ -1161,6 +1164,7 @@
   }
 
   function computeFinancialStatements() {
+    if (!state) loadState();
     const tb = computeAccountBalances();
     const sumGrpClose = (prefixes, side) => tb
       .filter((r) => prefixes.some((p) => r.code === p || (r.level === 1 && r.code.startsWith(p))))
