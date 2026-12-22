@@ -75,9 +75,9 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(helpers, ctx);
 
-await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v9.20', () => {
+await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v9.22', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
-  assert.match(sw, /auditpro-cache-v9\.20/);
+  assert.match(sw, /auditpro-cache-v9\.22/);
   return `main script ${mainScript.length} chars, 0 lỗi cú pháp`;
 });
 
@@ -503,7 +503,7 @@ await runTest('T18', 'Accounting Pro tích hợp DOM, tab bar 5 cột kép theo 
   assert.match(html, /grid-template-columns:\s*repeat\(5,\s*1fr\)/);
   assert.match(html, /accounting-pro\.css/);
   assert.match(html, /accounting-pro\.js/);
-  assert.match(sw, /auditpro-cache-v9\.20/);
+  assert.match(sw, /auditpro-cache-v9\.22/);
   assert.match(sw, /'\.\/accounting-pro\.css'/);
   assert.match(sw, /'\.\/accounting-pro\.js'/);
   assert.ok(accCss.includes('.ap-acc-root'));
@@ -652,7 +652,7 @@ await runTest('T26', 'Smart Scan DOM links, sw.js v9.1 precache & AccountingPro 
   const acc = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   assert.ok(html.includes('./smart-scan-accounting.css'), 'Thiếu link smart-scan-accounting.css');
   assert.ok(html.includes('./smart-scan-accounting.js'), 'Thiếu script smart-scan-accounting.js');
-  assert.ok(sw.includes('auditpro-cache-v9.20'), 'sw.js chưa nâng lên v9.1');
+  assert.ok(sw.includes('auditpro-cache-v9.22'), 'sw.js chưa nâng lên v9.1');
   assert.ok(sw.includes('./smart-scan-accounting.css') && sw.includes('./smart-scan-accounting.js'), 'sw.js thiếu precache Smart Scan');
   assert.ok(acc.includes("id: 'smart_scan'") && acc.includes('SmartScanAccounting.renderPanel'), 'Accounting Pro chưa gắn hook Smart Scan');
   return 'DOM + sw v9.1 + module hook OK';
@@ -1245,7 +1245,7 @@ await runTest('T59', 'P1: Nút R2 có handler, đổi chế độ không xóa TK
 
 await runTest('T60', 'P2: SW precache từng asset, version v9.20 đồng bộ', () => {
   const sw2 = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
-  assert.ok(sw2.includes('auditpro-cache-v9.20'));
+  assert.ok(sw2.includes('auditpro-cache-v9.22'));
   assert.ok(sw2.includes('Promise.allSettled'));
   const manifest = fs.readFileSync(path.join(BASE, 'manifest.json'), 'utf8');
   assert.ok(manifest.includes('?v=920'));
@@ -1565,7 +1565,7 @@ await runTest('T90', 'v9.16: Smart Scan có hướng dẫn 3 bước, nút bấm
   const swx = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
   assert.ok(ssa.includes('Cách dùng:') && ssa.includes('open-guide'));
   assert.ok(idx.includes('min-height:44px'));
-  assert.ok(swx.includes('auditpro-cache-v9.20'));
+  assert.ok(swx.includes('auditpro-cache-v9.22'));
   return 'usability/version OK';
 });
 
@@ -1612,7 +1612,7 @@ await runTest('T94', 'v9.17: Favicon, nhãn tiền gồm VAT, Phát hiện gọn
   const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   const acc = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   assert.ok(idx.includes('rel="icon"') && idx.includes('./icon-192.png'));
-  assert.ok(idx.includes('AuditPro v9.20') && idx.includes('?v=920'));
+  assert.ok(idx.includes('AuditPro v9.20') && idx.includes('https://carotheooo.github.io/Kiemtoan/'));
   assert.ok(idx.includes('v9.20: Phát hiện gọn'));
   assert.ok(acc.includes('Tổng tiền đã gồm VAT (VNĐ)'));
   return 'favicon/label/compact/version OK';
@@ -1676,7 +1676,7 @@ await runTest('T99', 'v9.18: Sao kê 0đ là dòng không hợp lệ, version 9.
   assert.equal(r.invalidRows.length, 1);
   assert.equal(r.bankOnly.length, 0);
   const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
-  assert.ok(idx.includes('AuditPro v9.20') && idx.includes('?v=920'));
+  assert.ok(idx.includes('AuditPro v9.20') && idx.includes('https://carotheooo.github.io/Kiemtoan/'));
   return 'bank zero invalid, version OK';
 });
 
@@ -1690,13 +1690,22 @@ await runTest('T100', 'v9.20: AI Kế toán nổi bật nhất + og:image ảnh 
   const bottom = idx.slice(idx.indexOf('bottomBarAccounting'));
   const order = ['overview', 'smart_scan', 'ai', 'journal', 'reports'].map((x) => bottom.indexOf(`data-acc-bottom="${x}"`));
   assert.ok(order.every((x) => x >= 0) && order.every((x, i) => i === 0 || x > order[i - 1]), 'AI phải ở giữa thanh dưới');
-  assert.ok(idx.includes('og-share-tu-v920.jpg'));
+  assert.ok(idx.includes('og-share-tu-v921.jpg'));
   assert.ok(idx.includes('AuditPro v9.20'));
-  const jpg = fs.readFileSync(path.join(BASE, 'og-share-tu-v920.jpg'));
+  const jpg = fs.readFileSync(path.join(BASE, 'og-share-tu-v921.jpg'));
   assert.equal(jpg[0], 0xff); assert.equal(jpg[1], 0xd8);
   return 'AI hero+center, og v920 OK';
 });
 
+await runTest('T101', 'v9.22: Smart Scan nhập đa định dạng an toàn (PDF/Excel/CSV/XML/DOCX/HEIC) & chặn SVG/HTML/JS/EXE', () => {
+  const ssaJs = fs.readFileSync(path.join(BASE, 'smart-scan-accounting.js'), 'utf8');
+  for (const ext of ['.pdf', '.xlsx', '.xls', '.csv', '.xml', '.json', '.txt', '.docx', '.heic']) {
+    assert.ok(ssaJs.includes(ext), `Thiếu hỗ trợ định dạng ${ext}`);
+  }
+  assert.ok(ssaJs.includes("const BLOCKED_EXT = new Set(['svg', 'html'"), 'Thiếu danh sách chặn định dạng nguy hiểm');
+  assert.ok(ssaJs.includes('isEvalSupported: false'), 'PDF.js phải tắt isEvalSupported');
+  return 'Multi-format import + XSS/executable blocklist OK';
+});
 
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);

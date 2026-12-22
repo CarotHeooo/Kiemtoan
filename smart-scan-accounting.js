@@ -1769,7 +1769,7 @@
         <button class="ssa-action-tile" data-ssa-act="upload-device">
           <span class="ssa-tile-ico">📁</span>
           <span class="ssa-tile-title">TẢI TỪ THIẾT BỊ</span>
-          <span class="ssa-tile-sub">Chọn ảnh hóa đơn / sao kê</span>
+          <span class="ssa-tile-sub">Ảnh, PDF, Excel, CSV, XML, Word, TXT...</span>
         </button>
         <button class="ssa-action-tile" data-ssa-act="capture-multi">
           <span class="ssa-tile-ico">🗂️</span>
@@ -2059,7 +2059,7 @@
         ${statusMessage ? `<div class="ssa-status">${esc(statusMessage)}</div>` : ''}
 
         <input type="file" id="ssaInputCamera" accept="image/*" capture="environment" style="display:none" />
-        <input type="file" id="ssaInputMulti" accept="image/*" multiple style="display:none" />
+        <input type="file" id="ssaInputMulti" accept="image/*,.heic,.heif,.pdf,.xlsx,.xls,.csv,.tsv,.txt,.json,.xml,.doc,.docx,.odt,.ods,.rtf,.zip" multiple style="display:none" />
 
         ${uiView === 'home' ? renderHome() : ''}
         ${uiView === 'scan' ? renderScanWorkspace() : ''}
@@ -2124,17 +2124,81 @@
         statusMessage = `Đang xử lý ${files.length} trang...`;
         render();
         const rec = ensureActiveRecord();
+        if (!Array.isArray(rec.attachments)) rec.attachments = [];
+        const BLOCKED_EXT = new Set(['svg', 'html', 'htm', 'xhtml', 'js', 'mjs', 'cjs', 'php', 'exe', 'bat', 'cmd', 'sh', 'scr', 'msi', 'vbs']);
+        const IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif']);
+        const TEXT_EXT = new Set(['txt', 'csv', 'tsv', 'json', 'xml']);
+        const importedNotes = [];
+        const blockedNames = [];
         for (const f of files) {
-          const page = await processImageFileToPage(f);
-          rec.pages.push(page);
+          const name = String(f.name || 'file');
+          const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+          const mime = String(f.type || '').toLowerCase();
+          if (BLOCKED_EXT.has(ext) || mime.includes('svg') || mime.includes('html') || mime.includes('javascript')) {
+            blockedNames.push(name);
+            continue;
+          }
+          const isImg = mime.startsWith('image/') || IMAGE_EXT.has(ext);
+          if (isImg) {
+            try {
+              const page = await processImageFileToPage(f);
+              rec.pages.push(page);
+              if (!rec.fileHash) rec.fileHash = page.fileHash;
+              if (!rec.dHash) rec.dHash = page.dHash;
+              importedNotes.push(`Ảnh: ${name}`);
+            } catch (imgErr) {
+              rec.attachments.push({ name, ext, mime, size: f.size || 0, addedAt: new Date().toISOString(), note: 'Không giải mã được ảnh (VD: HEIC không hỗ trợ trên trình duyệt này) — đã giữ thông tin tệp.' });
+              importedNotes.push(`Tệp ảnh: ${name}`);
+            }
+            continue;
+          }
+          let extracted = '';
+          let note = 'Đã đính kèm tệp gốc để đối chiếu (không tự ghi sổ).';
+          try {
+            if (TEXT_EXT.has(ext) || mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml') {
+              extracted = (await f.text()).slice(0, 60000);
+              note = `Đã đọc văn bản (${extracted.length} ký tự).`;
+            } else if (ext === 'pdf' && window.pdfjsLib && typeof window.pdfjsLib.getDocument === 'function') {
+              const buf = await f.arrayBuffer();
+              const pdf = await window.pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
+              const maxP = Math.min(pdf.numPages || 1, 10);
+              const chunks = [];
+              for (let p = 1; p <= maxP; p++) {
+                const pg = await pdf.getPage(p);
+                const tc = await pg.getTextContent();
+                chunks.push(tc.items.map((it) => it.str || '').join(' '));
+              }
+              extracted = chunks.join('\n').slice(0, 60000);
+              note = extracted.trim() ? `PDF (${pdf.numPages} trang): đã trích lớp chữ.` : `PDF ảnh quét (${pdf.numPages} trang): cần xác nhận/nhập OCR.`;
+            } else if ((ext === 'xlsx' || ext === 'xls') && window.XLSX && typeof window.XLSX.read === 'function') {
+              const buf = await f.arrayBuffer();
+              const wb = window.XLSX.read(buf, { type: 'array' });
+              const chunks = [];
+              (wb.SheetNames || []).slice(0, 3).forEach((sn) => {
+                const csv = window.XLSX.utils.sheet_to_csv(wb.Sheets[sn]);
+                chunks.push(`[Sheet: ${sn}]\n` + csv.slice(0, 20000));
+              });
+              extracted = chunks.join('\n\n').slice(0, 60000);
+              note = `Excel (${(wb.SheetNames || []).length} sheet): đã đọc dữ liệu bảng.`;
+            }
+          } catch (parseErr) {
+            note = 'Đã đính kèm tệp gốc (chưa trích được chữ tự động khi ngoại tuyến).';
+          }
+          rec.attachments.push({ name, ext, mime, size: f.size || 0, addedAt: new Date().toISOString(), note, previewText: extracted.slice(0, 500) });
+          if (extracted && extracted.trim()) {
+            rec.ocrText = (rec.ocrText ? rec.ocrText + '\n\n' : '') + `[Tệp: ${name}]\n` + extracted;
+          }
+          importedNotes.push(`${name}`);
         }
-        rec.activePageIdx = rec.pages.length - 1;
-        if (!rec.fileHash && rec.pages[0]) rec.fileHash = rec.pages[0].fileHash;
-        if (!rec.dHash && rec.pages[0]) rec.dHash = rec.pages[0].dHash;
-        saveStore();
-        logAudit('upload_multi', rec.id, `added=${files.length} total=${rec.pages.length}`);
-        statusMessage = `Đã thêm ${files.length} trang (tổng ${rec.pages.length} trang).`;
-        uiView = 'scan';
+        rec.activePageIdx = Math.max(0, rec.pages.length - 1);
+        if (importedNotes.length) {
+          rec.step = 2;
+          saveStore();
+          logAudit('upload_multi', rec.id, `added=${importedNotes.length} pages=${rec.pages.length} attachments=${rec.attachments.length}`);
+        }
+        statusMessage = (blockedNames.length ? `Đã chặn định dạng không an toàn: ${blockedNames.join(', ')}. ` : '')
+          + (importedNotes.length ? `Đã nhập ${importedNotes.length} tệp (${rec.pages.length} trang ảnh, ${rec.attachments.length} tệp đính kèm).` : 'Không có tệp hợp lệ được nhập.');
+        if (importedNotes.length) uiView = 'scan';
         render();
       });
     }
