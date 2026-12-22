@@ -1773,8 +1773,8 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=951" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=951" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=952" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=952" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 
@@ -1934,7 +1934,7 @@
       .auth-gate-overlay { display: none !important; }
     }
 
-    /* ==================== v9.51: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
+    /* ==================== v9.52: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
     html, body {
       overflow-x: clip;
       max-width: 100vw;
@@ -1992,7 +1992,7 @@
       <p class="text-xs text-muted" style="margin:12px 0 0; line-height:1.45;">Không có đăng ký công khai. Liên hệ <strong>Admin</strong> để được cấp tài khoản riêng.</p>
     </div>
   </div>
-  <!-- v9.51: Màn hình bắt buộc đổi mật khẩu tạm -->
+  <!-- v9.52: Màn hình bắt buộc đổi mật khẩu tạm -->
   <div id="cloudForcePassOverlay" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="forcePassTitle" style="display:none; z-index:10050;">
     <div class="auth-gate-card">
       <div id="forcePassTitle" style="font-size:18px; font-weight:800; margin-bottom:6px;">🔐 Đổi mật khẩu bắt buộc</div>
@@ -2068,7 +2068,7 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.51 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.52 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -2861,7 +2861,7 @@
         <div id="cloudSyncStatus" class="alert alert-info text-xs mt-2">Chưa kết nối Cloud Sync. Nhập Worker URL và AUTH_TOKEN rồi bấm Lưu cấu hình.</div>
         <div id="cloudBackupList" class="mt-2"></div>
         <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
-          <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Lưu trữ file chứng từ gốc (Cloudflare R2 — tối đa 18MB/file gốc)</div>
+          <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Lưu trữ file chứng từ gốc (Cloudflare R2 — tối đa 10 MB/file gốc)</div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <input type="file" id="r2EvidenceFileInput" multiple accept="image/*,.pdf,.xlsx,.xls,.csv,.doc,.docx,.txt" style="flex:1; min-width:190px; font-size:12px;" />
             <button type="button" class="btn-accent btn-sm" onclick="uploadSelectedEvidenceToR2()">↑ Đẩy file lên Cloud</button>
@@ -11566,7 +11566,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.51' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.52' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -13857,6 +13857,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           }
         }
       } catch (e) {}
+      if (!cfg.token && globalThis._ephemeralAuthToken) cfg.token = String(globalThis._ephemeralAuthToken).trim();
       const ses = getCloudSession();
       if (ses && ses.token) cfg.token = String(ses.token).trim();
       return cfg;
@@ -13866,7 +13867,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       try {
         localStorage.setItem(LS_CLOUD_CFG, JSON.stringify({
           url: normalizeCloudUrl(cfg.url),
-          token: String(cfg.token || '').trim(),
+          token: '',
           lastPullAt: String(cfg.lastPullAt || ''),
           lastSyncAt: String(cfg.lastSyncAt || '')
         }));
@@ -13921,7 +13922,8 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         return false;
       }
       const prev = getCloudSyncConfig();
-      persistCloudSyncConfig({ url, token, lastPullAt: prev.lastPullAt, lastSyncAt: prev.lastSyncAt });
+      globalThis._ephemeralAuthToken = token || '';
+      persistCloudSyncConfig({ url, token: '', lastPullAt: prev.lastPullAt, lastSyncAt: prev.lastSyncAt });
       if (urlEl) urlEl.value = url;
       setCloudSyncStatus(token ? `Đã lưu cấu hình Cloud Sync (${url}).` : 'Đã lưu Worker URL — vui lòng nhập thêm AUTH_TOKEN để dùng /api/*.', token ? 'ok' : 'warn');
       if (typeof toast === 'function') toast('Đã lưu cấu hình Cloud Sync', 'success');
@@ -14482,7 +14484,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
 
     /* ==================== R2 EVIDENCE FILES + PROJECTION UI (v8.31) ==================== */
     const LS_R2_FILES = 'auditpro_r2_files_v1';
-    const R2_MAX_RAW_BYTES = 18 * 1024 * 1024; // Sau khi mã hóa base64 (~+33%) vẫn dưới trần 25MB của Worker
+    const R2_MAX_RAW_BYTES = 10 * 1024 * 1024; // Đồng bộ trần 10 MB với worker.js v2.3.0
 
     function getR2FilesHistory() {
       try {
@@ -14552,7 +14554,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         throw new Error('File rỗng.');
       }
       if (arrayBuffer.byteLength > R2_MAX_RAW_BYTES) {
-        throw new Error(`File vượt quá giới hạn 18MB (base64 < 25MB của Worker): ${_fmtBytes(arrayBuffer.byteLength)}.`);
+        throw new Error(`File vượt quá giới hạn 10 MB của Worker: ${_fmtBytes(arrayBuffer.byteLength)}.`);
       }
       const b64 = _arrayBufToBase64(arrayBuffer);
       const res = await cloudApiFetch('/api/files/upload', {
@@ -14951,7 +14953,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.51`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.52`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
@@ -15670,7 +15672,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     })();
   </script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=951" defer></script>
-<script src="./accounting-pro.js?v=951" defer></script>
+    <script src="./smart-scan-accounting.js?v=952" defer></script>
+<script src="./accounting-pro.js?v=952" defer></script>
 </body>
 </html>
