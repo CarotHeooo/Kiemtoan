@@ -59,10 +59,14 @@
     const target = list.find((w) => w && w.id === wsId);
     if (!target) return { ok: false, error: 'Không tìm thấy hồ sơ công ty.' };
     try {
-      if (state) saveState();
+      if (state && !saveState()) {
+        return { ok: false, error: 'Không lưu được dữ liệu hồ sơ cũ (bộ nhớ đầy) — đã hủy chuyển hồ sơ để tránh mất dữ liệu.' };
+      }
       const ls = getStorage();
       if (ls) ls.setItem(WS_ACTIVE_KEY, target.id);
-    } catch (e) {}
+    } catch (e) {
+      return { ok: false, error: 'Không thể cập nhật mã hồ sơ đang mở: ' + (e && e.message ? e.message : String(e)) };
+    }
     state = null;
     loadState();
     render();
@@ -423,7 +427,7 @@
 
   function quarantineCorrupt(raw) {
     try {
-      const key = STORAGE_KEY + '_corrupt_' + new Date().toISOString().replace(/[:.]/g, '-');
+      const key = storageKeyForWorkspace(getActiveWorkspaceId()) + '_corrupt_' + new Date().toISOString().replace(/[:.]/g, '-');
       getStorage().setItem(key, raw);
       return key;
     } catch (e) { return ''; }
@@ -535,9 +539,13 @@
     if (checksumString(dataJson) !== snap.checksum) return { ok: false, error: 'Bản sao lưu tự động đã hỏng (checksum không khớp), không khôi phục.' };
     const before = createAutoBackup('Trước khi khôi phục sao lưu tự động');
     if (!before.ok) return before;
+    const prevState = state;
     state = migrateState(Object.assign(defaultState(), JSON.parse(dataJson)));
     addAccLog('Khôi phục sao lưu tự động', `Bản ${snap.at} • ${snap.reason || ''}`);
-    if (!saveState()) return { ok: false, error: 'Không lưu được dữ liệu sau khôi phục (bộ nhớ đầy).' };
+    if (!saveState()) {
+      state = prevState;
+      return { ok: false, error: 'Không lưu được dữ liệu sau khôi phục (bộ nhớ đầy) — đã hoàn tác về trạng thái trước.' };
+    }
     return { ok: true, at: snap.at, workspaceId: wsId };
   }
 
@@ -790,6 +798,7 @@
     if (!state) loadState();
     const orig = (state.journalEntries || []).find((j) => j.id === jeId || j.code === jeId);
     if (!orig) return { ok: false, error: 'Không tìm thấy bút toán gốc cần đảo.' };
+    if (!isPostedJE(orig)) return { ok: false, error: `Chỉ đảo được bút toán đã ghi sổ. Bút toán ${orig.code} đang ở trạng thái "${orig.status || 'nháp'}".` };
     if (orig.reversesId) return { ok: false, error: `Không thể đảo ngược lại chính bút toán đảo (${orig.code}) — hãy lập bút toán điều chỉnh mới nếu cần.` };
     if (orig.voided || orig.reversedById) return { ok: false, error: `Bút toán ${orig.code} đã được đảo/hủy trước đó (${orig.reversedById || 'voided'}).` };
     const cleanReason = String(reason || '').trim();
@@ -1206,19 +1215,22 @@
       .filter((r) => prefixes.some((p) => r.code === p || (r.level === 1 && r.code.startsWith(p))))
       .reduce((s, r) => s + (side === 'D' ? r.closeD : r.closeC), 0);
 
-    // Avoid double-counting parent + child: use all leaf-like balances by summing per-account closeD/closeC for level 1 where no level 2 has postings, or simply sum level 1 accounts + posted standalone
-    const totalOpenD = tb.reduce((s, r) => s + r.openD, 0);
-    const totalOpenC = tb.reduce((s, r) => s + r.openC, 0);
-    const totalPerD = tb.reduce((s, r) => s + r.perD, 0);
-    const totalPerC = tb.reduce((s, r) => s + r.perC, 0);
-    const totalCloseD = tb.reduce((s, r) => s + r.closeD, 0);
-    const totalCloseC = tb.reduce((s, r) => s + r.closeC, 0);
+    // BCTC-01: Chỉ cộng TK chi tiết (lá) để tuyệt đối không cộng trùng TK cha–con
+    const allCodes = tb.map((r) => String(r.code || ''));
+    const leafTb = tb.filter((r) => !allCodes.some((c) => c !== r.code && c.startsWith(r.code)));
+    const totalOpenD = leafTb.reduce((s, r) => s + r.openD, 0);
+    const totalOpenC = leafTb.reduce((s, r) => s + r.openC, 0);
+    const totalPerD = leafTb.reduce((s, r) => s + r.perD, 0);
+    const totalPerC = leafTb.reduce((s, r) => s + r.perC, 0);
+    const totalCloseD = leafTb.reduce((s, r) => s + r.closeD, 0);
+    const totalCloseC = leafTb.reduce((s, r) => s + r.closeC, 0);
 
-    const assets = tb.filter((r) => r.group === '1' || r.group === '2').reduce((s, r) => s + (r.closeD - r.closeC), 0);
-    const liabilities = tb.filter((r) => r.group === '3').reduce((s, r) => s + (r.closeC - r.closeD), 0);
-    const equity = tb.filter((r) => r.group === '4').reduce((s, r) => s + (r.closeC - r.closeD), 0);
-    // ACC-01: Tính DT/CP/LN kỳ loại trừ bút toán kết chuyển qua TK 911 (để sau kết chuyển không bị về 0)
+    const assets = leafTb.filter((r) => r.group === '1' || r.group === '2').reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const liabilities = leafTb.filter((r) => r.group === '3').reduce((s, r) => s + (r.closeC - r.closeD), 0);
+    const equity = leafTb.filter((r) => r.group === '4').reduce((s, r) => s + (r.closeC - r.closeD), 0);
+    // ACC-01 & BCTC-01: Loại trừ bút toán kết chuyển 911 và không đưa 621/622/627 (chi phí SX dở dang) vào CP KQKD
     const isClosingEntry = (e) => !!(e && (e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))));
+    const isWipCostAcc = (code) => code.startsWith('621') || code.startsWith('622') || code.startsWith('627');
     let revenue = 0, expenses = 0, hasClosingInPeriod = false;
     (state.journalEntries || []).forEach((e) => {
       if (!isPostedJE(e)) return;
@@ -1230,18 +1242,16 @@
         const d = Number(ln.debit) || 0;
         const c = Number(ln.credit) || 0;
         if (grp === '5' || grp === '7') revenue += (c - d);
-        else if (grp === '6' || grp === '8') expenses += (d - c);
+        else if ((grp === '6' && !isWipCostAcc(code)) || grp === '8') expenses += (d - c);
       });
     });
     const netProfit = revenue - expenses;
-    // Lợi nhuận chưa kết chuyển vào 421: số dư cuối kỳ nhóm 5/7/9 (Có-Nợ) trừ nhóm 6/8 (Nợ-Có).
-    // Gồm cả số dư đầu kỳ P&L và trạng thái đã kết chuyển qua 911 nhưng chưa sang 421.
-    const unclosedProfit = tb.filter((r) => ['5', '7', '9'].includes(r.group)).reduce((s, r) => s + (r.closeC - r.closeD), 0)
-      - tb.filter((r) => ['6', '8'].includes(r.group)).reduce((s, r) => s + (r.closeD - r.closeC), 0);
-    const cash111 = tb.filter((r) => r.code.startsWith('111')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
-    const bank112 = tb.filter((r) => r.code.startsWith('112')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
-    const ar131 = tb.filter((r) => r.code.startsWith('131')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
-    const ap331 = tb.filter((r) => r.code.startsWith('331')).reduce((s, r) => s + (r.closeC - r.closeD), 0);
+    const unclosedProfit = leafTb.filter((r) => ['5', '7', '9'].includes(r.group)).reduce((s, r) => s + (r.closeC - r.closeD), 0)
+      - leafTb.filter((r) => ['6', '8'].includes(r.group)).reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const cash111 = leafTb.filter((r) => r.code.startsWith('111')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const bank112 = leafTb.filter((r) => r.code.startsWith('112')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const ar131 = leafTb.filter((r) => r.code.startsWith('131')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const ap331 = leafTb.filter((r) => r.code.startsWith('331')).reduce((s, r) => s + (r.closeC - r.closeD), 0);
 
     return {
       tb,
@@ -1547,7 +1557,17 @@
     if ((state.journalEntries || []).some((j) => isPostedJE(j) && String(j.desc || '').includes(tag))) {
       return { ok: false, error: `Kỳ ${ym} đã ghi bút toán khấu hao TSCĐ trước đó.` };
     }
-    const total = (state.fixedAssets || []).reduce((s, a) => s + (Number(computeMonthlyDepreciation(a)) || 0), 0);
+    const total = (state.fixedAssets || []).reduce((s, a) => {
+      if (!a) return s;
+      const st = String(a.status || '').toLowerCase();
+      if (['disposed', 'liquidated', 'sold', 'inactive', 'thanh lý', 'đã thanh lý'].includes(st)) return s;
+      const cost = Number(a.cost) || 0;
+      const accum = Number(a.accumulated || a.accumDep) || 0;
+      if (cost > 0 && accum >= cost) return s;
+      const monthly = Math.max(0, Number(computeMonthlyDepreciation(a)) || 0);
+      const remain = cost > 0 ? Math.max(0, cost - accum) : monthly;
+      return s + Math.min(monthly, remain);
+    }, 0);
     if (total <= 0) return { ok: false, error: 'Không có số khấu hao phát sinh trong kỳ.' };
     const expAcc = expenseAccCode || pickLeafAccount(['6424', '6421', '642']);
     const acc214 = pickLeafAccount(['2141', '214']);
@@ -1564,8 +1584,14 @@
   function postPayrollEntry(dateStr, gross, dependents, bonus, deduction) {
     if (!state) loadState();
     const dt = isValidIsoDate(dateStr) ? dateStr : (state.periodEnd || lastDayOfMonth(state.periodLabel));
-    if (isPeriodLocked(dt)) return { ok: false, error: `Kỳ ${dt.slice(0, 7)} ĐÃ KHÓA — không thể ghi lương.` };
-    const p = computePayroll(gross, dependents, bonus, deduction);
+    const ym = dt.slice(0, 7);
+    if (isPeriodLocked(dt)) return { ok: false, error: `Kỳ ${ym} ĐÃ KHÓA — không thể ghi lương.` };
+    const tag = `Ghi nhận lương & bảo hiểm kỳ ${ym}`;
+    if ((state.journalEntries || []).some((j) => isPostedJE(j) && String(j.desc || '').includes(tag))) {
+      return { ok: false, error: `Kỳ ${ym} đã ghi bút toán lương & bảo hiểm trước đó.` };
+    }
+    const safeDed = Math.max(0, Number(deduction) || 0);
+    const p = computePayroll(gross, dependents, bonus, safeDed);
     if (!p || p.totalIncome <= 0) return { ok: false, error: 'Tổng thu nhập lương phải > 0.' };
     const expAcc = pickLeafAccount(['6421', '642']);
     const acc334 = pickLeafAccount(['3341', '334']);
@@ -1573,13 +1599,14 @@
     const acc3335 = pickLeafAccount(['3335', '333']);
     const totalExp = p.totalIncome + p.orgIns;
     const total338 = p.orgIns + p.empIns;
+    const credit334 = Math.max(0, p.totalIncome - p.empIns - p.pit);
     const lines = [
       { account: expAcc, debit: totalExp, credit: 0, note: 'CP lương & BH phần DN' },
-      { account: acc334, debit: 0, credit: p.net + (Number(deduction) || 0), note: 'Phải trả NLĐ' },
+      { account: acc334, debit: 0, credit: credit334, note: 'Phải trả NLĐ' },
     ];
     if (total338 > 0) lines.push({ account: acc338, debit: 0, credit: total338, note: 'BHXH/BHYT/BHTN phải nộp' });
     if (p.pit > 0) lines.push({ account: acc3335, debit: 0, credit: p.pit, note: 'Thuế TNCN khấu trừ' });
-    return postJournalEntry({ date: dt, desc: `Ghi nhận lương & bảo hiểm kỳ ${dt.slice(0, 7)}`, lines });
+    return postJournalEntry({ date: dt, desc: tag, lines });
   }
 
   function updateArApPayment(id, paidAmount) {
@@ -1816,8 +1843,8 @@
     if (!state) loadState();
     const fs = computeFinancialStatements();
     const tax = computeTaxSummary();
-    const ar = computeAging('ar');
-    const ap = computeAging('ap');
+    const ar = computeAging('AR');
+    const ap = computeAging('AP');
     const invArr = computeInventorySummary();
     const invList = Array.isArray(invArr) ? invArr : [];
     const invTotalVal = invList.reduce((s, it) => s + (Number(it.value) || 0), 0);
@@ -1833,11 +1860,11 @@
       .filter((a) => a && (a.openD || a.openC || a.perD || a.perC || a.closeD || a.closeC))
       .slice(0, 40)
       .map((a) => `${a.code} (${a.name}): Dư Nợ ${Math.round(a.closeD)} / Dư Có ${Math.round(a.closeC)}`);
-    const recentJes = (state.journalEntries || []).slice(-12).map((j) => {
+    const recentJes = (state.journalEntries || []).slice(0, 12).map((j) => {
       const lines = (j.lines || []).map((l) => `TK ${l.account}: Nợ ${l.debit || 0}/Có ${l.credit || 0}`).join('; ');
-      return `${j.code || j.id} | ${j.date} | ${j.desc || ''} | ${lines}${j.reversedBy ? ' [ĐÃ ĐẢO]' : ''}`;
+      return `${j.code || j.id} | ${j.date} | ${j.desc || ''} | ${lines}${j.reversedById ? ' [ĐÃ ĐẢO]' : ''}`;
     });
-    const recentVcs = (state.vouchers || []).slice(-12).map((v) =>
+    const recentVcs = (state.vouchers || []).slice(0, 12).map((v) =>
       `${v.type} | ${v.docNo} | ${v.docDate} | ${v.party || ''} | ${Math.round(v.amount || 0)}đ | VAT ${v.vatRate || 0}%`
     );
     const auditCount = (global.APP && Array.isArray(global.APP.audits)) ? global.APP.audits.length : 0;
@@ -1895,7 +1922,7 @@
             `🧮 Tính thuế TNCN năm 2026 (áp dụng NQ 110/2025 & Luật TNCN 109/2025):`,
             `• Lương Gross: ${fmt(gross)} | Người phụ thuộc: ${deps}`,
             `• BH bắt buộc NLĐ (10,5%, có áp trần): ${fmt(pr.empIns)}`,
-            `• Giảm trừ bản thân: ${fmt(state.taxPolicy.personalDeduction)} | NPT: ${fmt(deps * state.taxPolicy.dependentDeduction)}`,
+            `• Giảm trừ bản thân: ${fmt(state.payrollPolicy.personalDeduction)} | NPT: ${fmt(deps * state.payrollPolicy.dependentDeduction)}`,
             `• Thu nhập tính thuế: ${fmt(pr.taxable)}`,
             `• Thuế TNCN phải nộp: ${fmt(pr.pit)}`,
             `• Thực lĩnh (Net): ${fmt(pr.net)}`
@@ -1918,7 +1945,7 @@
       } else {
         const related = (state.journalEntries || []).filter((j) =>
           (j.lines || []).some((l) => String(l.account) === code)
-        ).slice(-5);
+        ).slice(0, 5);
         parts.push(
           `📘 Tài khoản ${code} — ${info.name}:`,
           `• Dư đầu kỳ: Nợ ${fmt(info.openD)} | Có ${fmt(info.openC)}`,
@@ -1935,8 +1962,8 @@
 
     // 3. Cash, bank, AR/AP & aging
     if (/(tiền|ngân hàng|sao kê|công nợ|phải thu|phải trả|quá hạn|131|331|111|112)/.test(q)) {
-      const ar = computeAging('ar');
-      const ap = computeAging('ap');
+      const ar = computeAging('AR');
+      const ap = computeAging('AP');
       const arB = (ar && ar.buckets) || {};
       const apB = (ap && ap.buckets) || {};
       const arOver = (Number(arB.d1) || 0) + (Number(arB.d2) || 0) + (Number(arB.d3) || 0) + (Number(arB.over) || 0);
@@ -1947,7 +1974,7 @@
         `• Phải thu khách hàng (131): ${fmt(fs.ar131)} (theo dõi tuổi nợ: ${fmt(Number(arB.total) || 0)}, quá hạn: ${fmt(arOver)})`,
         `• Phải trả NCC (331): ${fmt(fs.ap331)} (theo dõi tuổi nợ: ${fmt(Number(apB.total) || 0)}, quá hạn: ${fmt(apOver)})`
       );
-      links.push({ label: 'Mở Tiền & NH →', mod: 'cash_bank' }, { label: 'Mở Công nợ →', mod: 'ar_ap' });
+      links.push({ label: 'Mở Tiền & NH →', mod: 'cashbank' }, { label: 'Mở Công nợ →', mod: 'arap' });
       return { text: parts.join('\n'), mode: 'local', source: 'Số dư thực tế kỳ ' + state.periodLabel, links };
     }
 
@@ -1973,7 +2000,7 @@
         `• GTGT đầu ra: ${fmt(tax.vatOut)}`,
         `• GTGT tạm tính phải nộp: ${fmt(tax.vatPayable)}`,
         `• Chứng từ thuế không hợp lệ đã loại: ${tax.invalidCount || 0}`,
-        `• Mốc 2026: Giảm trừ BT ${fmt(state.taxPolicy.personalDeduction)} / NPT ${fmt(state.taxPolicy.dependentDeduction)} (NQ 110/2025). TNDN ${state.taxPolicy.citRatePct}% phổ thông (Luật TNDN 67/2025: 15% ≤3 tỷ, 17% >3–50 tỷ).`
+        `• Mốc 2026: Giảm trừ BT ${fmt(state.payrollPolicy.personalDeduction)} / NPT ${fmt(state.payrollPolicy.dependentDeduction)} (NQ 110/2025). TNDN ${state.taxPolicy.citRatePct}% phổ thông (Luật TNDN 67/2025: 15% ≤3 tỷ, 17% >3–50 tỷ).`
       );
       links.push({ label: 'Mở Thuế →', mod: 'tax' }, { label: 'Mở Chứng từ →', mod: 'vouchers' });
       return { text: parts.join('\n'), mode: 'local', source: 'Phân hệ Thuế trong máy', links };
@@ -2015,7 +2042,7 @@
     if (/(bút toán|but toan|nkc|chứng từ|chung tu|kiểm toán|audit|phát hiện|finding|bt-)/.test(q)) {
       const jes = state.journalEntries || [];
       const vcs = state.vouchers || [];
-      const recent = jes.slice(-5);
+      const recent = jes.slice(0, 5);
       const aCount = (global.APP && Array.isArray(global.APP.audits)) ? global.APP.audits.length : 0;
       const fCount = (global.APP && Array.isArray(global.APP.findings)) ? global.APP.findings.length : 0;
       const dCount = (global.APP && Array.isArray(global.APP.documents)) ? global.APP.documents.length : 0;
@@ -3283,6 +3310,8 @@
     };
     const payload = JSON.stringify(envelope);
     const base = String(cfg.apiUrl).replace(/\/+$/, '');
+    const safeWs = /^[a-zA-Z0-9_-]{1,48}$/.test(wsId) ? wsId : 'default';
+    const fileName = `accounting_${safeWs}.json`;
     const res = await fetch(base + '/api/files/upload', {
       method: 'POST',
       headers: {
@@ -3290,14 +3319,19 @@
         'Authorization': 'Bearer ' + cfg.authToken
       },
       body: JSON.stringify({
-        key: r2Key,
+        name: fileName,
         contentType: 'application/json',
-        dataBase64: utf8ToB64(payload)
+        base64: utf8ToB64(payload)
       })
     });
     if (!res.ok) return { ok: false, error: 'Cloudflare R2 trả về HTTP ' + res.status };
     const data = await res.json().catch(() => ({}));
-    return { ok: true, key: data.key || r2Key, workspaceId: wsId, bytes: payload.length };
+    const savedKey = data.key || r2Key;
+    try {
+      const ls0 = getStorage();
+      if (ls0) ls0.setItem('auditpro_acc_r2_lastkey_ws_' + safeWs, savedKey);
+    } catch (e) {}
+    return { ok: true, key: savedKey, workspaceId: wsId, bytes: payload.length };
   }
 
   async function restoreAccountingFromR2(opts) {
@@ -3306,7 +3340,13 @@
       return { ok: false, error: 'Chưa cấu hình Cloudflare Worker URL & AUTH_TOKEN trong Cài đặt AuditPro → Đồng bộ Cloud.' };
     }
     const wsId = getActiveWorkspaceId();
-    const r2Key = r2KeyForWorkspace(wsId);
+    const safeWs = /^[a-zA-Z0-9_-]{1,48}$/.test(wsId) ? wsId : 'default';
+    let r2Key = r2KeyForWorkspace(wsId);
+    try {
+      const ls0 = getStorage();
+      const cached = ls0 && ls0.getItem('auditpro_acc_r2_lastkey_ws_' + safeWs);
+      if (cached) r2Key = cached;
+    } catch (e) {}
     const force = !!(opts && opts.force);
     const base = String(cfg.apiUrl).replace(/\/+$/, '');
     const key = encodeURIComponent(r2Key);

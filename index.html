@@ -1773,8 +1773,8 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=948" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=948" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=951" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=951" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 
@@ -1934,7 +1934,7 @@
       .auth-gate-overlay { display: none !important; }
     }
 
-    /* ==================== v9.48: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
+    /* ==================== v9.51: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
     html, body {
       overflow-x: clip;
       max-width: 100vw;
@@ -1992,6 +1992,32 @@
       <p class="text-xs text-muted" style="margin:12px 0 0; line-height:1.45;">Không có đăng ký công khai. Liên hệ <strong>Admin</strong> để được cấp tài khoản riêng.</p>
     </div>
   </div>
+  <!-- v9.51: Màn hình bắt buộc đổi mật khẩu tạm -->
+  <div id="cloudForcePassOverlay" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="forcePassTitle" style="display:none; z-index:10050;">
+    <div class="auth-gate-card">
+      <div id="forcePassTitle" style="font-size:18px; font-weight:800; margin-bottom:6px;">🔐 Đổi mật khẩu bắt buộc</div>
+      <p class="text-xs text-muted" style="margin:0 0 12px; line-height:1.45;">Tài khoản đang dùng mật khẩu tạm do Admin cấp/reset. Bạn cần đặt mật khẩu mới (tối thiểu 8 ký tự) trước khi sử dụng dữ liệu.</p>
+      <form id="cloudForcePassForm" onsubmit="return submitForceChangePassword(event);">
+        <div class="field">
+          <label for="forceCurPass">Mật khẩu tạm hiện tại</label>
+          <input type="password" id="forceCurPass" autocomplete="current-password" required />
+        </div>
+        <div class="field mt-2">
+          <label for="forceNewPass">Mật khẩu mới (≥ 8 ký tự)</label>
+          <input type="password" id="forceNewPass" autocomplete="new-password" minlength="8" required />
+        </div>
+        <div class="field mt-2">
+          <label for="forceConfirmPass">Nhập lại mật khẩu mới</label>
+          <input type="password" id="forceConfirmPass" autocomplete="new-password" minlength="8" required />
+        </div>
+        <div id="forcePassMsg" class="text-xs mt-2" style="display:none; color:#dc2626;"></div>
+        <div class="flex-gap mt-2">
+          <button type="submit" id="forcePassSubmitBtn" class="btn-primary">Lưu mật khẩu mới</button>
+          <button type="button" class="btn-secondary" onclick="hideForceChangePassword(); cloudLogoutAccount();">Đăng xuất</button>
+        </div>
+      </form>
+    </div>
+  </div>
   <!-- Header -->
   <header class="app-header">
     <div class="header-inner">
@@ -2042,7 +2068,7 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.48 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.51 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -2768,6 +2794,27 @@
               <button type="button" class="btn-secondary btn-sm" onclick="cloudLogoutAccount()">🚪 Đăng xuất</button>
             </div>
             <div id="cloudTgLinkResult" class="text-xs mt-2" style="display:none;"></div>
+            <details id="cloudChangePassBox" style="margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
+              <summary class="text-xs" style="font-weight:700; cursor:pointer;">🔐 Đổi mật khẩu tài khoản</summary>
+              <div class="field mt-2">
+                <label for="settingsCurPass">Mật khẩu hiện tại</label>
+                <input type="password" id="settingsCurPass" autocomplete="current-password" placeholder="Nhập mật khẩu hiện tại" />
+              </div>
+              <div class="form-grid form-grid-2 mt-2">
+                <div class="field">
+                  <label for="settingsNewPass">Mật khẩu mới (≥ 8 ký tự)</label>
+                  <input type="password" id="settingsNewPass" autocomplete="new-password" placeholder="Mật khẩu mới" />
+                </div>
+                <div class="field">
+                  <label for="settingsConfirmPass">Xác nhận mật khẩu mới</label>
+                  <input type="password" id="settingsConfirmPass" autocomplete="new-password" placeholder="Nhập lại mật khẩu mới" />
+                </div>
+              </div>
+              <div class="flex-gap mt-2">
+                <button type="button" class="btn-primary btn-sm" onclick="submitSettingsChangePassword()">Đổi mật khẩu</button>
+              </div>
+              <div id="settingsChangePassMsg" class="text-xs mt-2" style="display:none;"></div>
+            </details>
             <details id="cloudAdminUsersBox" style="display:none; margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
               <summary class="text-xs" style="font-weight:700; cursor:pointer;">👥 Quản lý tài khoản (Chỉ Admin)</summary>
               <div class="form-grid form-grid-2 mt-2">
@@ -2808,6 +2855,8 @@
           <button type="button" class="btn-secondary" onclick="loadCloudBackupsList()">↻ Danh sách sao lưu</button>
           <button type="button" class="btn-primary" onclick="sendTelegramReport()">📨 Gửi báo cáo Telegram</button>
           <button type="button" class="btn-secondary" onclick="copyTelegramReport()">📋 Copy tóm tắt (Zalo/Tele)</button>
+          <button type="button" class="btn-secondary" onclick="setupTelegramWebhookFromApp()">🔗 Cài lại Webhook Telegram</button>
+          <button type="button" class="btn-secondary" onclick="checkTelegramWebhookInfo()">ℹ️ Kiểm tra Webhook</button>
         </div>
         <div id="cloudSyncStatus" class="alert alert-info text-xs mt-2">Chưa kết nối Cloud Sync. Nhập Worker URL và AUTH_TOKEN rồi bấm Lưu cấu hình.</div>
         <div id="cloudBackupList" class="mt-2"></div>
@@ -4573,11 +4622,14 @@
       });
     }
 
-    function dbDelete(store, id) {
+    function dbDelete(store, id, fromCloud) {
       return new Promise((resolve, reject) => {
         if (!Array.isArray(APP[store])) APP[store] = [];
         const applyMem = () => {
           APP[store] = APP[store].filter((x) => x.id !== id);
+          if (!fromCloud && typeof recordCloudTombstone === 'function') {
+            recordCloudTombstone(store, id);
+          }
         };
         if (!APP.db || APP.memMode) {
           applyMem();
@@ -11505,7 +11557,7 @@ importBackupJson = async function(file) {
               }
               if (raw.bundle.smart_scan !== null && raw.bundle.smart_scan !== undefined) {
                 const ssaVal = typeof raw.bundle.smart_scan === 'string' ? raw.bundle.smart_scan : JSON.stringify(raw.bundle.smart_scan);
-                localStorage.setItem('auditpro_smart_scan_accounting_v1', ssaVal);
+                localStorage.setItem('auditpro_smart_scan_v1', ssaVal);
                 aioRestoredParts.push('Smart Scan');
               }
             } catch (aioErr) {
@@ -11514,7 +11566,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.48' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.51' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -14090,7 +14142,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         }
       } catch (e) {}
       try {
-        const ssaRaw = localStorage.getItem('auditpro_smart_scan_accounting_v1');
+        const ssaRaw = localStorage.getItem('auditpro_smart_scan_v1');
         if (ssaRaw) {
           const parsedSsa = JSON.parse(ssaRaw);
           out.push({
@@ -14105,7 +14157,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       return out;
     }
 
-    function applyAppStateItemFromCloud(it, forceFull) {
+    function applyAppStateItemFromCloud(it, forceOverwrite) {
       if (!it || it.store !== 'app_state' || !it.data || typeof it.data !== 'object') return { applied: 0, skippedOlder: 0 };
       if (it.id === 'accounting_state_v1') {
         const d = it.data;
@@ -14126,7 +14178,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
                 localTs = String((existing && (existing.updatedAt || existing.lastAutoBackupAt)) || '');
               } catch (e) {}
             }
-            if (!forceFull && existingRaw && localTs && remoteTs && remoteTs < localTs) {
+            if (!forceOverwrite && existingRaw && localTs && remoteTs && remoteTs < localTs) {
               skippedOlder++;
               return;
             }
@@ -14154,7 +14206,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       }
       if (it.id === 'smart_scan_queue_v1' && it.data.queue !== undefined) {
         const val = typeof it.data.queue === 'string' ? it.data.queue : JSON.stringify(it.data.queue);
-        localStorage.setItem('auditpro_smart_scan_accounting_v1', val);
+        localStorage.setItem('auditpro_smart_scan_v1', val);
         return { applied: 1, skippedOlder: 0 };
       }
       return { applied: 0, skippedOlder: 0 };
@@ -14187,7 +14239,13 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
             k === 'auditpro_acc_workspaces_v1' ||
             k === 'auditpro_acc_active_ws_v1' ||
             k.startsWith('auditpro_accounting_v1_ws_') ||
-            k === 'auditpro_smart_scan_accounting_v1' ||
+            k === 'auditpro_smart_scan_v1' ||
+            k.startsWith('auditpro_accounting_auto_backups_v1') ||
+            k.startsWith('auditpro_acc_r2_lastkey_ws_') ||
+            k === 'auditpro_cloud_tombstones_v1' ||
+            k === 'auditpro_cloud_base_ts_v1' ||
+            k.includes('_pre_restore_backup') ||
+            k.includes('_corrupt_') ||
             k === 'auditpro_r2_files_v1'
           ) {
             toRemove.push(k);
@@ -14213,47 +14271,126 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       }
     }
 
-    async function cloudSyncPush() {
+    const LS_CLOUD_TOMBSTONES = 'auditpro_cloud_tombstones_v1';
+    const LS_CLOUD_BASE_TS = 'auditpro_cloud_base_ts_v1';
+
+    function getCloudTombstones() {
+      try {
+        const raw = localStorage.getItem(LS_CLOUD_TOMBSTONES);
+        const obj = raw ? JSON.parse(raw) : {};
+        return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+      } catch (e) { return {}; }
+    }
+    function saveCloudTombstones(map) {
+      try { localStorage.setItem(LS_CLOUD_TOMBSTONES, JSON.stringify(map || {})); } catch (e) {}
+    }
+    function recordCloudTombstone(store, id) {
+      if (!store || !id) return;
+      const map = getCloudTombstones();
+      map[store + ':' + String(id)] = { store, id: String(id), updated_at: new Date().toISOString() };
+      saveCloudTombstones(map);
+    }
+    function getCloudBaseTsMap() {
+      try {
+        const raw = localStorage.getItem(LS_CLOUD_BASE_TS);
+        const obj = raw ? JSON.parse(raw) : {};
+        return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+      } catch (e) { return {}; }
+    }
+    function saveCloudBaseTsMap(map) {
+      try { localStorage.setItem(LS_CLOUD_BASE_TS, JSON.stringify(map || {})); } catch (e) {}
+    }
+
+    async function cloudSyncPush(fullPush) {
       setCloudSyncStatus('Đang chuẩn bị dữ liệu đẩy lên D1...', 'info');
       try {
         const items = [];
         const fallbackTs = new Date().toISOString();
+        const baseTsMap = getCloudBaseTsMap();
+        const tombstones = getCloudTombstones();
+        const pushedKeys = new Set();
+        const cfg0 = getCloudSyncConfig();
+        const lastSyncAt = String(cfg0.lastSyncAt || '');
         for (const store of ALL_AUDITPRO_STORES) {
           const arr = await dbGetAll(store);
           for (const rec of arr) {
             if (!rec || !rec.id) continue;
+            const k = store + ':' + String(rec.id);
+            const recTs = String(rec.updated_at || rec.created_at || fallbackTs);
+            const baseTs = baseTsMap[k] ? String(baseTsMap[k]) : '';
+            if (!fullPush && baseTs && lastSyncAt && recTs <= baseTs && !rec._deleted) continue;
             items.push({
               store,
               id: String(rec.id),
               data: rec,
-              updated_at: String(rec.updated_at || rec.created_at || fallbackTs),
+              updated_at: recTs,
+              base_updated_at: baseTs || undefined,
               deleted: Boolean(rec._deleted)
             });
+            pushedKeys.add(k);
           }
         }
+        // Push pending local delete tombstones
+        const sentTombKeys = [];
+        Object.keys(tombstones).forEach((k) => {
+          const tb = tombstones[k];
+          if (!tb || !tb.store || !tb.id || pushedKeys.has(k)) return;
+          const baseTs = baseTsMap[k] ? String(baseTsMap[k]) : '';
+          items.push({
+            store: tb.store,
+            id: String(tb.id),
+            data: { id: String(tb.id), _deleted: true },
+            updated_at: String(tb.updated_at || fallbackTs),
+            base_updated_at: baseTs || undefined,
+            deleted: true
+          });
+          sentTombKeys.push(k);
+        });
         const appStateItems = collectAppStateItemsForCloud(fallbackTs);
-        appStateItems.forEach((x) => items.push(x));
+        appStateItems.forEach((x) => {
+          const k = 'app_state:' + String(x.id);
+          const baseTs = baseTsMap[k] ? String(baseTsMap[k]) : '';
+          if (baseTs) x.base_updated_at = baseTs;
+          items.push(x);
+        });
         if (!items.length) {
-          setCloudSyncStatus('Không có bản ghi nào để đẩy lên Cloud.', 'info');
-          return { ok: true, upserted: 0 };
+          setCloudSyncStatus('Không có thay đổi mới nào cần đẩy lên Cloud.', 'ok');
+          return { ok: true, upserted: 0, conflicts: [] };
         }
         let total = 0;
         let lastServerTime = fallbackTs;
+        const allConflicts = [];
+        const conflictKeySet = new Set();
         for (let i = 0; i < items.length; i += CLOUD_SYNC_BATCH_SIZE) {
           const batch = items.slice(i, i + CLOUD_SYNC_BATCH_SIZE);
           const res = await cloudApiFetch('/api/sync/push', {
             method: 'POST',
             body: JSON.stringify({ items: batch })
           });
-          total += Number(res && res.upserted) || batch.length;
-          if (res && res.server_time) lastServerTime = res.server_time;
+          const batchConflicts = Array.isArray(res && res.conflicts) ? res.conflicts : [];
+          batchConflicts.forEach((c) => {
+            allConflicts.push(c);
+            conflictKeySet.add(c.store + ':' + String(c.id));
+          });
+          const srvTime = (res && res.server_time) ? res.server_time : fallbackTs;
+          lastServerTime = srvTime;
+          batch.forEach((it) => {
+            const k = it.store + ':' + String(it.id);
+            if (conflictKeySet.has(k)) return;
+            baseTsMap[k] = srvTime;
+          });
+          total += Number(res && res.upserted) || Math.max(0, batch.length - batchConflicts.length);
         }
+        sentTombKeys.forEach((k) => { if (!conflictKeySet.has(k)) delete tombstones[k]; });
+        saveCloudTombstones(tombstones);
+        saveCloudBaseTsMap(baseTsMap);
         const cfg = getCloudSyncConfig();
         cfg.lastSyncAt = lastServerTime;
         persistCloudSyncConfig(cfg);
-        setCloudSyncStatus(`Đã lưu trên Cloud: ${total} bản ghi (Cloudflare D1).`, 'ok');
-        if (typeof toast === 'function') toast(`Đã đẩy ${total} bản ghi lên Cloud`, 'success');
-        return { ok: true, upserted: total, server_time: lastServerTime };
+        const cMsg = allConflicts.length ? ` • ⚠️ ${allConflicts.length} bản ghi xung đột (giữ bản trên máy — hãy tải Cloud kiểm tra)` : '';
+        setCloudSyncStatus(`Đã lưu trên Cloud: ${total} bản ghi (Cloudflare D1)${cMsg}.`, allConflicts.length ? 'err' : 'ok');
+        if (typeof toast === 'function') toast(allConflicts.length ? `Đã đẩy ${total} bản ghi, có ${allConflicts.length} xung đột!` : `Đã đẩy ${total} bản ghi lên Cloud`, allConflicts.length ? 'warn' : 'success');
+        return { ok: true, upserted: total, conflicts: allConflicts, server_time: lastServerTime };
       } catch (err) {
         setCloudSyncStatus('Đẩy dữ liệu thất bại: ' + (err && err.message ? err.message : String(err)), 'err');
         if (typeof toast === 'function') toast('Lưu trên Cloud thất bại', 'error');
@@ -14261,7 +14398,8 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       }
     }
 
-    async function cloudSyncPull(forceFull) {
+    async function cloudSyncPull(forceFull, opts) {
+      const forceOverwrite = Boolean(opts && opts.forceOverwrite);
       setCloudSyncStatus('Đang kéo thay đổi mới từ Cloud...', 'info');
       try {
         const cfg = getCloudSyncConfig();
@@ -14269,12 +14407,17 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         const res = await cloudApiFetch('/api/sync/pull?since=' + encodeURIComponent(since), { method: 'GET' });
         const items = Array.isArray(res && res.items) ? res.items : [];
         let applied = 0;
+        let deletedApplied = 0;
         let skippedOlder = 0;
         const localCache = {};
+        const baseTsMap = getCloudBaseTsMap();
+        const tombstones = getCloudTombstones();
         let appStateApplied = 0;
         for (const it of items) {
           if (it && it.store === 'app_state' && !it.deleted) {
-            const resState = applyAppStateItemFromCloud(it, forceFull);
+            const resState = applyAppStateItemFromCloud(it, forceOverwrite);
+            const kApp = 'app_state:' + String(it.id);
+            if (it.updated_at) baseTsMap[kApp] = String(it.updated_at);
             if (resState && typeof resState === 'object') {
               if (resState.applied > 0) appStateApplied += resState.applied;
               if (resState.skippedOlder > 0) skippedOlder += resState.skippedOlder;
@@ -14284,7 +14427,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
             continue;
           }
           if (!it || !ALL_AUDITPRO_STORES.includes(it.store) || !it.id) continue;
-          if (it.deleted) continue; // Chưa xóa cứng tự động để tránh mất dữ liệu ngoài ý muốn
+          const kRec = it.store + ':' + String(it.id);
           if (!localCache[it.store]) {
             const arr = await dbGetAll(it.store);
             localCache[it.store] = new Map(arr.map((r) => [String(r.id), r]));
@@ -14292,7 +14435,21 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           const existing = localCache[it.store].get(String(it.id));
           const remoteTs = String(it.updated_at || '');
           const localTs = existing ? String(existing.updated_at || existing.created_at || '') : '';
-          if (existing && localTs && remoteTs && remoteTs < localTs) {
+          if (it.deleted) {
+            if (!forceOverwrite && existing && localTs && remoteTs && remoteTs < localTs) {
+              skippedOlder++;
+              continue;
+            }
+            if (existing) {
+              await dbDelete(it.store, String(it.id), true);
+              localCache[it.store].delete(String(it.id));
+              deletedApplied++;
+            }
+            delete tombstones[kRec];
+            if (remoteTs) baseTsMap[kRec] = remoteTs;
+            continue;
+          }
+          if (!forceOverwrite && existing && localTs && remoteTs && remoteTs < localTs) {
             skippedOlder++;
             continue;
           }
@@ -14300,10 +14457,14 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           if (rec) {
             await dbPut(it.store, rec, true);
             localCache[it.store].set(String(it.id), rec);
+            delete tombstones[kRec];
+            if (remoteTs) baseTsMap[kRec] = remoteTs;
             applied++;
           }
         }
-        if (applied > 0) await refreshAppFromIndexedDB();
+        saveCloudBaseTsMap(baseTsMap);
+        saveCloudTombstones(tombstones);
+        if (applied > 0 || deletedApplied > 0) await refreshAppFromIndexedDB();
         applied += appStateApplied;
         const newCfg = getCloudSyncConfig();
         newCfg.lastPullAt = (res && res.server_time) ? res.server_time : new Date().toISOString();
@@ -14729,7 +14890,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           : null;
         let smartScanRaw = null;
         try {
-          const ssaKey = 'auditpro_smart_scan_accounting_v1';
+          const ssaKey = 'auditpro_smart_scan_v1';
           const raw = localStorage.getItem(ssaKey);
           if (raw) smartScanRaw = JSON.parse(raw);
         } catch (e) {}
@@ -14790,7 +14951,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.48`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.51`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
@@ -14845,6 +15006,46 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       toast('Đã tạo báo cáo tóm tắt (không truy cập được clipboard)', 'warn');
       return { ok: false, text };
     }
+
+    async function setupTelegramWebhookFromApp() {
+      setCloudSyncStatus('Đang cài lại Webhook Telegram...', 'info');
+      try {
+        const res = await cloudApiFetch('/api/telegram/set-webhook', { method: 'POST' });
+        if (res && res.ok) {
+          setCloudSyncStatus('Đã cài lại Webhook Telegram thành công: ' + (res.webhook || ''), 'ok');
+          if (typeof toast === 'function') toast('Đã cài lại Webhook Telegram — hãy gõ /menu trong Telegram', 'success');
+        } else {
+          setCloudSyncStatus('Cài Webhook chưa thành công: ' + ((res && res.error) || 'kiểm tra quyền admin / AUTH_TOKEN'), 'err');
+        }
+        return res;
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        setCloudSyncStatus('Lỗi cài Webhook Telegram: ' + msg, 'err');
+        if (typeof toast === 'function') toast('Lỗi cài Webhook Telegram', 'error');
+        return { ok: false, error: msg };
+      }
+    }
+    window.setupTelegramWebhookFromApp = setupTelegramWebhookFromApp;
+
+    async function checkTelegramWebhookInfo() {
+      setCloudSyncStatus('Đang kiểm tra trạng thái Webhook Telegram...', 'info');
+      try {
+        const res = await cloudApiFetch('/api/telegram/info', { method: 'GET' });
+        const hook = (res && res.webhook) || {};
+        const pending = Number(hook.pending_update_count) || 0;
+        const lastErr = hook.last_error_message ? String(hook.last_error_message) : 'Không có';
+        const urlStr = hook.url ? String(hook.url) : '(chưa cài)';
+        const botName = (res && res.bot && res.bot.username) ? '@' + res.bot.username : 'bot';
+        const summary = `Bot ${botName} • URL: ${urlStr} • Chờ xử lý: ${pending} • Lỗi gần nhất: ${lastErr}`;
+        setCloudSyncStatus(summary, hook.last_error_message ? 'err' : 'ok');
+        return { ok: true, summary, webhook: hook };
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        setCloudSyncStatus('Không kiểm tra được Webhook: ' + msg, 'err');
+        return { ok: false, error: msg };
+      }
+    }
+    window.checkTelegramWebhookInfo = checkTelegramWebhookInfo;
 
     async function sendTelegramReport() {
       const text = buildTelegramSummaryReport();
@@ -14925,7 +15126,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       try {
         if (window.AccountingPro && typeof window.AccountingPro.getState === 'function') {
           const st = window.AccountingPro.getState() || {};
-          accCount = (Array.isArray(st.journal) ? st.journal.length : 0) + (Array.isArray(st.vouchers) ? st.vouchers.length : 0);
+          accCount = (Array.isArray(st.journalEntries) ? st.journalEntries.length : 0) + (Array.isArray(st.vouchers) ? st.vouchers.length : 0);
         }
       } catch (e) {}
       const cfg = getCloudSyncConfig();
@@ -15075,6 +15276,10 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         if (tgBtn) tgBtn.textContent = 'Hiện';
         if (msgEl) msgEl.style.display = 'none';
         hideCloudAuthGate();
+        if (data.user && data.user.must_change_password) {
+          showForceChangePassword();
+          return;
+        }
         await cloudRefreshAccount();
         if (typeof cloudSyncPull === 'function') await cloudSyncPull(true);
         if (data.user && data.user.role === 'admin' && typeof adminLoadUsersList === 'function') adminLoadUsersList();
@@ -15179,6 +15384,11 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         if (passEl) { passEl.value = ''; passEl.type = 'password'; }
         const tgBtn = document.getElementById('cloudLoginPassToggle');
         if (tgBtn) tgBtn.textContent = 'Hiện';
+        if (data.user && data.user.must_change_password) {
+          showForceChangePassword();
+          toast('Vui lòng đổi mật khẩu tạm trước khi sử dụng dữ liệu', 'warn');
+          return;
+        }
         await cloudRefreshAccount();
         if (typeof cloudSyncPull === 'function') {
           setCloudSyncStatus(`Đang tải toàn bộ dữ liệu riêng của @${data.user.username} từ Cloudflare...`, 'info');
@@ -15276,6 +15486,98 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       }
     }
 
+    function showForceChangePassword(prefillCur) {
+      const ov = document.getElementById('cloudForcePassOverlay');
+      if (ov) ov.style.display = 'flex';
+      const cur = document.getElementById('forceCurPass');
+      if (cur && prefillCur) cur.value = prefillCur;
+      const msg = document.getElementById('forcePassMsg');
+      if (msg) { msg.style.display = 'none'; msg.textContent = ''; }
+    }
+    function hideForceChangePassword() {
+      const ov = document.getElementById('cloudForcePassOverlay');
+      if (ov) ov.style.display = 'none';
+      ['forceCurPass', 'forceNewPass', 'forceConfirmPass'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+      });
+    }
+    window.showForceChangePassword = showForceChangePassword;
+    window.hideForceChangePassword = hideForceChangePassword;
+
+    async function performChangePassword(current_password, new_password) {
+      const data = await cloudApiFetch('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ current_password, new_password })
+      });
+      if (data && data.token && data.user) {
+        const remember = typeof getCloudRememberPref === 'function' ? getCloudRememberPref() : true;
+        setCloudSession({ token: data.token, expires_at: data.expires_at, user: data.user, telegram_linked: false }, remember);
+      }
+      return data;
+    }
+
+    async function submitForceChangePassword(ev) {
+      if (ev && ev.preventDefault) ev.preventDefault();
+      const cur = String((document.getElementById('forceCurPass') || {}).value || '');
+      const next = String((document.getElementById('forceNewPass') || {}).value || '');
+      const conf = String((document.getElementById('forceConfirmPass') || {}).value || '');
+      const msg = document.getElementById('forcePassMsg');
+      const showErr = (t) => { if (msg) { msg.textContent = t; msg.style.display = 'block'; msg.style.color = '#dc2626'; } };
+      if (!cur || next.length < 8) return showErr('Mật khẩu mới phải từ 8 ký tự trở lên.');
+      if (next !== conf) return showErr('Xác nhận mật khẩu mới không khớp.');
+      try {
+        await performChangePassword(cur, next);
+        hideForceChangePassword();
+        if (typeof cloudRefreshAccount === 'function') await cloudRefreshAccount();
+        if (typeof cloudSyncPull === 'function') await cloudSyncPull(true);
+        if (typeof toast === 'function') toast('Đã đổi mật khẩu thành công!', 'success');
+      } catch (err) {
+        showErr('Đổi mật khẩu thất bại: ' + (err && err.message ? err.message : String(err)));
+      }
+      return false;
+    }
+    window.submitForceChangePassword = submitForceChangePassword;
+
+    async function submitSettingsChangePassword() {
+      const cur = String((document.getElementById('settingsCurPass') || {}).value || '');
+      const next = String((document.getElementById('settingsNewPass') || {}).value || '');
+      const conf = String((document.getElementById('settingsConfirmPass') || {}).value || '');
+      const msg = document.getElementById('settingsChangePassMsg');
+      const showMsg = (t, isErr) => { if (msg) { msg.textContent = t; msg.style.display = 'block'; msg.style.color = isErr ? '#dc2626' : '#16a34a'; } };
+      if (!cur || next.length < 8) return showMsg('Nhập mật khẩu hiện tại và mật khẩu mới (≥ 8 ký tự).', true);
+      if (next !== conf) return showMsg('Xác nhận mật khẩu mới không khớp.', true);
+      try {
+        await performChangePassword(cur, next);
+        ['settingsCurPass', 'settingsNewPass', 'settingsConfirmPass'].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.value = '';
+        });
+        showMsg('Đã đổi mật khẩu thành công.', false);
+        if (typeof toast === 'function') toast('Đã đổi mật khẩu tài khoản', 'success');
+      } catch (err) {
+        showMsg('Lỗi đổi mật khẩu: ' + (err && err.message ? err.message : String(err)), true);
+      }
+    }
+    window.submitSettingsChangePassword = submitSettingsChangePassword;
+
+    async function adminResetUserPassword(userId, username) {
+      const tempPass = prompt(`Nhập mật khẩu tạm mới cho @${username} (tối thiểu 8 ký tự):`);
+      if (tempPass === null) return;
+      if (String(tempPass).length < 8) return toast('Mật khẩu tạm phải từ 8 ký tự.', 'warn');
+      try {
+        await cloudApiFetch('/api/admin/users/' + encodeURIComponent(userId) + '/reset-password', {
+          method: 'POST',
+          body: JSON.stringify({ password: String(tempPass) })
+        });
+        toast(`Đã reset mật khẩu @${username} (bắt buộc đổi khi đăng nhập lại)`, 'success');
+        adminLoadUsersList();
+      } catch (err) {
+        toast('Lỗi reset mật khẩu: ' + (err && err.message ? err.message : String(err)), 'error');
+      }
+    }
+    window.adminResetUserPassword = adminResetUserPassword;
+
     async function adminLoadUsersList() {
       const box = document.getElementById('adminUsersList');
       if (!box) return;
@@ -15287,7 +15589,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           const st = u.disabled ? '🔒 Đã khóa' : '🟢 Hoạt động';
           const actBtn = u.role === 'admin'
             ? ''
-            : ` <button type="button" class="btn-secondary btn-sm" onclick="adminToggleUser('${escCloud(u.id)}', ${u.disabled ? 'false' : 'true'})">${u.disabled ? 'Mở khóa' : 'Khóa'}</button>`;
+            : ` <span style="display:inline-flex; gap:4px; flex-wrap:wrap;"><button type="button" class="btn-secondary btn-sm" onclick="adminResetUserPassword('${escCloud(u.id)}', '${escCloud(u.username)}')">Reset MK</button><button type="button" class="btn-secondary btn-sm" onclick="adminToggleUser('${escCloud(u.id)}', ${u.disabled ? 'false' : 'true'})">${u.disabled ? 'Mở khóa' : 'Khóa'}</button></span>`;
           return `<div style="padding:5px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <span><strong>@${escCloud(u.username)}</strong> (${escCloud(u.display_name || u.username)}) • ${escCloud(u.role)} • ${st}</span>${actBtn}
           </div>`;
@@ -15368,7 +15670,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     })();
   </script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=948" defer></script>
-<script src="./accounting-pro.js?v=948" defer></script>
+    <script src="./smart-scan-accounting.js?v=951" defer></script>
+<script src="./accounting-pro.js?v=951" defer></script>
 </body>
 </html>
