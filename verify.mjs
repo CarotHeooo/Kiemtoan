@@ -75,9 +75,9 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(helpers, ctx);
 
-await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v9.57', () => {
+await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v9.59', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
-  assert.match(sw, /auditpro-cache-v9\.57/);
+  assert.match(sw, /auditpro-cache-v9\.59/);
   return `main script ${mainScript.length} chars, 0 lỗi cú pháp`;
 });
 
@@ -503,7 +503,7 @@ await runTest('T18', 'Accounting Pro tích hợp DOM, tab bar 5 cột kép theo 
   assert.match(html, /grid-template-columns:\s*repeat\(5,\s*1fr\)/);
   assert.match(html, /accounting-pro\.css/);
   assert.match(html, /accounting-pro\.js/);
-  assert.match(sw, /auditpro-cache-v9\.57/);
+  assert.match(sw, /auditpro-cache-v9\.59/);
   assert.match(sw, /'\.\/accounting-pro\.css(\?v=\d+)?'/);
   assert.match(sw, /'\.\/accounting-pro\.js(\?v=\d+)?'/);
   assert.ok(accCss.includes('.ap-acc-root'));
@@ -652,7 +652,7 @@ await runTest('T26', 'Smart Scan DOM links, sw.js v9.1 precache & AccountingPro 
   const acc = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   assert.ok(html.includes('./smart-scan-accounting.css'), 'Thiếu link smart-scan-accounting.css');
   assert.ok(html.includes('./smart-scan-accounting.js'), 'Thiếu script smart-scan-accounting.js');
-  assert.ok(sw.includes('auditpro-cache-v9.57'), 'sw.js chưa nâng lên v9.1');
+  assert.ok(sw.includes('auditpro-cache-v9.59'), 'sw.js chưa nâng lên v9.1');
   assert.ok(sw.includes('./smart-scan-accounting.css') && sw.includes('./smart-scan-accounting.js'), 'sw.js thiếu precache Smart Scan');
   assert.ok(acc.includes("id: 'smart_scan'") && acc.includes('SmartScanAccounting.renderPanel'), 'Accounting Pro chưa gắn hook Smart Scan');
   return 'DOM + sw v9.1 + module hook OK';
@@ -1245,7 +1245,7 @@ await runTest('T59', 'P1: Nút R2 có handler, đổi chế độ không xóa TK
 
 await runTest('T60', 'P2: SW precache từng asset, version v9.20 đồng bộ', () => {
   const sw2 = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
-  assert.ok(sw2.includes('auditpro-cache-v9.57'));
+  assert.ok(sw2.includes('auditpro-cache-v9.59'));
   assert.ok(sw2.includes('Promise.allSettled'));
   const manifest = fs.readFileSync(path.join(BASE, 'manifest.json'), 'utf8');
   assert.ok(manifest.includes('?v=947'));
@@ -1565,7 +1565,7 @@ await runTest('T90', 'v9.16: Smart Scan có hướng dẫn 3 bước, nút bấm
   const swx = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
   assert.ok(ssa.includes('Cách dùng:') && ssa.includes('open-guide'));
   assert.ok(idx.includes('min-height:44px'));
-  assert.ok(swx.includes('auditpro-cache-v9.57'));
+  assert.ok(swx.includes('auditpro-cache-v9.59'));
   return 'usability/version OK';
 });
 
@@ -1612,7 +1612,7 @@ await runTest('T94', 'v9.17: Favicon, nhãn tiền gồm VAT, Phát hiện gọn
   const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   const acc = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   assert.ok(idx.includes('rel="icon"') && idx.includes('./icon-192.png'));
-  assert.ok(idx.includes('AuditPro v9.57') && idx.includes('https://carotheooo.github.io/Kiemtoan/'));
+  assert.ok(idx.includes('AuditPro v9.59') && idx.includes('https://carotheooo.github.io/Kiemtoan/'));
   assert.ok(idx.includes('v9.20: Phát hiện gọn'));
   assert.ok(acc.includes('Tổng tiền đã gồm VAT (VNĐ)'));
   return 'favicon/label/compact/version OK';
@@ -1676,7 +1676,7 @@ await runTest('T99', 'v9.18: Sao kê 0đ là dòng không hợp lệ, version 9.
   assert.equal(r.invalidRows.length, 1);
   assert.equal(r.bankOnly.length, 0);
   const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
-  assert.ok(idx.includes('AuditPro v9.57') && idx.includes('https://carotheooo.github.io/Kiemtoan/'));
+  assert.ok(idx.includes('AuditPro v9.59') && idx.includes('https://carotheooo.github.io/Kiemtoan/'));
   return 'bank zero invalid, version OK';
 });
 
@@ -1691,7 +1691,7 @@ await runTest('T100', 'v9.20: AI Kế toán nổi bật nhất + og:image ảnh 
   const order = ['overview', 'smart_scan', 'vouchers', 'journal', 'reports'].map((x) => bottom.indexOf(`data-acc-bottom="${x}"`));
   assert.ok(order.every((x) => x >= 0) && order.every((x, i) => i === 0 || x > order[i - 1]), 'AI phải ở giữa thanh dưới');
   assert.ok(idx.includes('og-share-tu-v921.jpg'));
-  assert.ok(idx.includes('AuditPro v9.57'));
+  assert.ok(idx.includes('AuditPro v9.59'));
   const jpg = fs.readFileSync(path.join(BASE, 'og-share-tu-v921.jpg'));
   assert.equal(jpg[0], 0xff); assert.equal(jpg[1], 0xd8);
   return 'AI hero+center, og v920 OK';
@@ -1707,19 +1707,19 @@ await runTest('T101', 'v9.22: Smart Scan nhập đa định dạng an toàn (PDF
   return 'Multi-format import + XSS/executable blocklist OK';
 });
 
-await runTest('T102', 'v9.57: SW bypass workers.dev, manifest/HTML đồng bộ v9.57, backup mã hóa dùng v5.0 + SHA-256', () => {
+await runTest('T102', 'v9.59: SW bypass workers.dev, manifest/HTML đồng bộ v9.59, backup mã hóa dùng v5.0 + SHA-256', () => {
   const sw = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
   const mf = JSON.parse(fs.readFileSync(path.join(BASE, 'manifest.json'), 'utf8'));
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(sw.includes("url.hostname.endsWith('.workers.dev')"), 'sw.js phải bypass workers.dev');
   assert.strictEqual(mf.start_url, './?v=947', 'manifest start_url phải đồng bộ v924');
-  assert.ok(html.includes('AuditPro v9.57'), 'index.html phải hiển thị v9.57');
+  assert.ok(html.includes('AuditPro v9.59'), 'index.html phải hiển thị v9.59');
   assert.ok(html.includes('AuditPro_FullBackup_v5_${todayISO()}.enc.json'), 'exportBackupJson phải mã hóa trực tiếp v5.0');
-  return 'SW bypass + v9.57 sync + v5.0 AES-GCM backup OK';
+  return 'SW bypass + v9.59 sync + v5.0 AES-GCM backup OK';
 });
 
 
-await runTest('T103', 'v9.57: Chat AI Kế toán truy vấn dữ liệu thật (TK 111, BCTC, Thuế, TNCN 30tr, Soát lỗi, live LLM hook)', () => {
+await runTest('T103', 'v9.59: Chat AI Kế toán truy vấn dữ liệu thật (TK 111, BCTC, Thuế, TNCN 30tr, Soát lỗi, live LLM hook)', () => {
   const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   assert.ok(accJs.includes('accAiChatInput') && accJs.includes('callSingleProvider'), 'Thiếu UI chat hoặc kết nối live LLM');
   const AP = makeAccFullYear();
@@ -1747,7 +1747,7 @@ await runTest('T103', 'v9.57: Chat AI Kế toán truy vấn dữ liệu thật (
 });
 
 
-await runTest('T104', 'v9.57: Sửa lỗi đơ Đang phân tích — buildAccountingAiContext đúng shape, timeout 25s, try/finally & live fallback', async () => {
+await runTest('T104', 'v9.59: Sửa lỗi đơ Đang phân tích — buildAccountingAiContext đúng shape, timeout 25s, try/finally & live fallback', async () => {
   const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   let capturedSys = '';
   const ctx = {
@@ -1782,7 +1782,7 @@ await runTest('T104', 'v9.57: Sửa lỗi đơ Đang phân tích — buildAccoun
 });
 
 
-await runTest('T105', 'v9.57: Xóa toàn bộ không tự nạp lại dữ liệu mẫu khi mở lại app', () => {
+await runTest('T105', 'v9.59: Xóa toàn bộ không tự nạp lại dữ liệu mẫu khi mở lại app', () => {
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(html.includes("const LS_SKIP_SAMPLE_SEED = 'auditpro_skip_sample_seed_v1';"), 'Thiếu cờ skip sample seed');
   assert.ok(html.includes("localStorage.setItem(LS_SKIP_SAMPLE_SEED, '1')"), 'confirmClearAll phải bật cờ skip sample seed');
@@ -1794,7 +1794,7 @@ await runTest('T105', 'v9.57: Xóa toàn bộ không tự nạp lại dữ liệ
 });
 
 
-await runTest('T106', 'v9.57: Chặn bút toán NaN/chuỗi rác & parseMoneyVN hỗ trợ cả định dạng VN và quốc tế', () => {
+await runTest('T106', 'v9.59: Chặn bút toán NaN/chuỗi rác & parseMoneyVN hỗ trợ cả định dạng VN và quốc tế', () => {
   const AP = makeAccFullYear();
   const rNan = AP.postJournalEntry({ date: '2026-12-10', desc: 'nan test', lines: [{ account: '1111', debit: NaN, credit: 0 }, { account: '511', debit: 0, credit: NaN }] });
   assert.equal(rNan.ok, false, 'Phải chặn bút toán NaN');
@@ -1810,7 +1810,7 @@ await runTest('T106', 'v9.57: Chặn bút toán NaN/chuỗi rác & parseMoneyVN 
 });
 
 
-await runTest('T107', 'v9.57: Đọc trực tiếp HĐĐT XML chuẩn Tổng cục Thuế (MST, số HĐ, ngày, thuế, tổng, cảnh báo ngoại tệ)', () => {
+await runTest('T107', 'v9.59: Đọc trực tiếp HĐĐT XML chuẩn Tổng cục Thuế (MST, số HĐ, ngày, thuế, tổng, cảnh báo ngoại tệ)', () => {
   const ssaJs = fs.readFileSync(path.join(BASE, 'smart-scan-accounting.js'), 'utf8');
   const ctx = { window: {}, localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, console, Date, Math, JSON, Array, Object, String, Number, RegExp, Map, Set, parseInt, parseFloat, isFinite };
   vm.runInNewContext(ssaJs, ctx, { filename: 'smart-scan-accounting.js' });
@@ -1833,7 +1833,7 @@ await runTest('T107', 'v9.57: Đọc trực tiếp HĐĐT XML chuẩn Tổng c�
   return 'TCT XML parse (10tr+1tr=11tr) + USD warning OK';
 });
 
-await runTest('T108', 'v9.57: Kết chuyển cuối kỳ 911 → 421 làm sạch DT/CP và giữ BCTC cân đối', () => {
+await runTest('T108', 'v9.59: Kết chuyển cuối kỳ 911 → 421 làm sạch DT/CP và giữ BCTC cân đối', () => {
   const AP = makeAccFullYear();
   AP.postJournalEntry({ date: '2026-12-10', desc: 'Doanh thu', lines: [{ account: '1111', debit: 80000000, credit: 0 }, { account: '511', debit: 0, credit: 80000000 }] });
   AP.postJournalEntry({ date: '2026-12-12', desc: 'Chi phí QLDN', lines: [{ account: '6421', debit: 30000000, credit: 0 }, { account: '1111', debit: 0, credit: 30000000 }] });
@@ -1853,7 +1853,7 @@ await runTest('T108', 'v9.57: Kết chuyển cuối kỳ 911 → 421 làm sạch
   return 'Closing 80tr DT - 30tr CP = 50tr LN -> 911 -> 421, balanced=true';
 });
 
-await runTest('T109', 'v9.57: Tính Mức trọng yếu kiểm toán (OM / PM / CTT) từ BCTC thật', () => {
+await runTest('T109', 'v9.59: Tính Mức trọng yếu kiểm toán (OM / PM / CTT) từ BCTC thật', () => {
   const AP = makeAccFullYear();
   AP.postJournalEntry({ date: '2026-12-10', desc: 'Doanh thu', lines: [{ account: '1111', debit: 1000000000, credit: 0 }, { account: '511', debit: 0, credit: 1000000000 }] });
   const m = AP.computeMateriality('revenue', 1, 75);
@@ -1864,7 +1864,7 @@ await runTest('T109', 'v9.57: Tính Mức trọng yếu kiểm toán (OM / PM / 
   return 'OM=10tr, PM=7.5tr, CTT=500k OK';
 });
 
-await runTest('T110', 'v9.57: Đa hồ sơ / Đa công ty cô lập dữ liệu hoàn toàn giữa các công ty', () => {
+await runTest('T110', 'v9.59: Đa hồ sơ / Đa công ty cô lập dữ liệu hoàn toàn giữa các công ty', () => {
   const AP = makeAccFullYear();
   AP.postJournalEntry({ date: '2026-12-10', desc: 'DT Công ty mặc định', lines: [{ account: '1111', debit: 20000000, credit: 0 }, { account: '511', debit: 0, credit: 20000000 }] });
   const created = AP.createWorkspace('Công ty TNHH Thử Nghiệm');
@@ -1878,7 +1878,7 @@ await runTest('T110', 'v9.57: Đa hồ sơ / Đa công ty cô lập dữ liệu 
   return 'Multi-company isolation (default 20tr vs new 7tr) OK';
 });
 
-await runTest('T111', 'v9.57: Đổi toàn bộ nhãn nút R2 sang Cloud & có nút Sao lưu tất cả All-in-One', () => {
+await runTest('T111', 'v9.59: Đổi toàn bộ nhãn nút R2 sang Cloud & có nút Sao lưu tất cả All-in-One', () => {
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   assert.ok(accJs.includes('☁️ Đẩy lên Cloud') && accJs.includes('☁️ Kéo từ Cloud'), 'accounting-pro.js phải dùng nhãn Cloud');
@@ -1889,7 +1889,7 @@ await runTest('T111', 'v9.57: Đổi toàn bộ nhãn nút R2 sang Cloud & có n
   return 'Cloud labels + All-in-One backup OK';
 });
 
-await runTest('T112', 'v9.57: importBackupJson khôi phục đúng gói All-in-One (SHA-256 trên bundle + Kế toán + Smart Scan) & chặn file bị sửa', () => {
+await runTest('T112', 'v9.59: importBackupJson khôi phục đúng gói All-in-One (SHA-256 trên bundle + Kế toán + Smart Scan) & chặn file bị sửa', () => {
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(html.includes("raw.backup_type === 'all_in_one'"), 'importBackupJson phải nhận diện backup_type all_in_one');
   assert.ok(html.includes('const checksumTarget = isAllInOne ? raw.bundle : src;'), 'SHA-256 phải kiểm tra trên raw.bundle với gói all_in_one');
@@ -1901,19 +1901,19 @@ await runTest('T112', 'v9.57: importBackupJson khôi phục đúng gói All-in-O
 });
 
 
-await runTest('T113', 'v9.57: Nút gửi báo cáo Telegram qua Cloud Worker & copy tóm tắt Zalo/Telegram (không lộ token)', () => {
+await runTest('T113', 'v9.59: Nút gửi báo cáo Telegram qua Cloud Worker & copy tóm tắt Zalo/Telegram (không lộ token)', () => {
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(html.includes('sendTelegramReport()'), 'Thiếu nút Gửi báo cáo Telegram');
   assert.ok(html.includes('copyTelegramReport()'), 'Thiếu nút Copy tóm tắt Zalo/Telegram');
   assert.ok(html.includes("cloudApiFetch('/api/telegram'"), 'Phải gọi POST /api/telegram qua cloudApiFetch có Bearer AUTH_TOKEN');
   assert.ok(!html.includes('api.telegram.org/bot'), 'Tuyệt đối không gọi trực tiếp api.telegram.org/bot từ frontend HTML');
   assert.ok(!html.includes('TELEGRAM_BOT_TOKEN'), 'Không được nhúng tên/giá trị TELEGRAM_BOT_TOKEN vào frontend');
-  assert.ok(html.includes('AuditPro v9.57'), 'Phiên bản HTML phải đồng bộ v9.57');
+  assert.ok(html.includes('AuditPro v9.59'), 'Phiên bản HTML phải đồng bộ v9.59');
   return 'Telegram Cloud endpoint + Zalo copy + zero frontend token leak OK';
 });
 
 
-await runTest('T114', 'v9.57: Tích hợp đầy đủ Backend v2.0.1 (Đăng nhập tài khoản, session token, mã liên kết Telegram /link, quản lý user Admin)', () => {
+await runTest('T114', 'v9.59: Tích hợp đầy đủ Backend v2.0.1 (Đăng nhập tài khoản, session token, mã liên kết Telegram /link, quản lý user Admin)', () => {
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(html.includes('/api/auth/login'), 'Thiếu gọi /api/auth/login');
   assert.ok(html.includes('/api/auth/me'), 'Thiếu gọi /api/auth/me');
@@ -1921,24 +1921,24 @@ await runTest('T114', 'v9.57: Tích hợp đầy đủ Backend v2.0.1 (Đăng nh
   assert.ok(html.includes('/api/admin/users'), 'Thiếu API quản lý tài khoản Admin');
   assert.ok(html.includes('Chưa đăng nhập hoặc phiên đã hết hạn (401)'), 'Thông báo lỗi 401 phải chuẩn theo Backend v2');
   assert.ok(html.includes('auditpro_cloud_session_v2'), 'Thiếu lưu phiên session v2');
-  assert.ok(html.includes('AuditPro v9.57'), 'Phiên bản HTML phải đồng bộ v9.57');
+  assert.ok(html.includes('AuditPro v9.59'), 'Phiên bản HTML phải đồng bộ v9.59');
   return 'Backend v2.0.1 session + Telegram /link + Admin users OK';
 });
 
 
-await runTest('T115', 'v9.57: Cô lập hoàn toàn từng tài khoản (tự dọn cache cục bộ khi đổi TK, tự nạp Cloud cả Kiểm toán + Kế toán + Smart Scan)', () => {
+await runTest('T115', 'v9.59: Cô lập hoàn toàn từng tài khoản (tự dọn cache cục bộ khi đổi TK, tự nạp Cloud cả Kiểm toán + Kế toán + Smart Scan)', () => {
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(html.includes('clearLocalDataForAccountSwitch'), 'Thiếu hàm dọn dữ liệu cục bộ khi đổi tài khoản');
   assert.ok(html.includes('auditpro_active_cloud_user_v1'), 'Thiếu khóa theo dõi tài khoản đang giữ dữ liệu cục bộ');
   assert.ok(html.includes("id: 'accounting_state_v1'"), 'Thiếu đồng bộ Kế toán qua app_state theo account_id');
   assert.ok(html.includes("id: 'smart_scan_queue_v1'"), 'Thiếu đồng bộ Smart Scan qua app_state theo account_id');
   assert.ok(html.includes('await cloudSyncPull(true);'), 'Đăng nhập phải tự nạp toàn bộ dữ liệu riêng từ Cloudflare');
-  assert.ok(html.includes('AuditPro v9.57'), 'Phiên bản HTML phải đồng bộ v9.57');
+  assert.ok(html.includes('AuditPro v9.59'), 'Phiên bản HTML phải đồng bộ v9.59');
   return 'Per-account isolation + auto Cloud pull (Audit + Accounting + Smart Scan) OK';
 });
 
 
-await runTest('T116', 'v9.57: Đổi Push/Pull sang Lưu/Tải trên Cloud & form đăng nhập chuẩn iPhone Keychain + Ghi nhớ đăng nhập an toàn', () => {
+await runTest('T116', 'v9.59: Đổi Push/Pull sang Lưu/Tải trên Cloud & form đăng nhập chuẩn iPhone Keychain + Ghi nhớ đăng nhập an toàn', () => {
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(html.includes('☁️ Lưu trên Cloud') && html.includes('⬇️ Tải trên Cloud'), 'Phải có nút Lưu trên Cloud và Tải trên Cloud');
   assert.ok(!html.includes('Đẩy (Push)') && !html.includes('Kéo (Pull)'), 'Không còn nhãn Đẩy (Push) hoặc Kéo (Pull)');
@@ -1947,12 +1947,12 @@ await runTest('T116', 'v9.57: Đổi Push/Pull sang Lưu/Tải trên Cloud & for
   assert.ok(html.includes('name="password"') && html.includes('autocomplete="current-password"'), 'Thiếu thuộc tính password chuẩn Safari');
   assert.ok(html.includes('id="cloudRememberMe"') && html.includes('toggleCloudPassVisibility()'), 'Thiếu checkbox Ghi nhớ và nút Hiện/Ẩn mật khẩu');
   assert.ok(html.includes('sessionStorage.setItem(LS_CLOUD_SESSION'), 'Khi bỏ chọn Ghi nhớ phải lưu sessionStorage');
-  assert.ok(html.includes('AuditPro v9.57'), 'Phiên bản HTML phải đồng bộ v9.57');
+  assert.ok(html.includes('AuditPro v9.59'), 'Phiên bản HTML phải đồng bộ v9.59');
   return 'Cloud labels + Safari Keychain form + Remember Me + Show/Hide pass OK';
 });
 
 
-await runTest('T117', 'v9.57: Khung đăng nhập bắt buộc khi mở site + dời Search/AI xuống Tổng quan + hiện tên user ở header trên phải', () => {
+await runTest('T117', 'v9.59: Khung đăng nhập bắt buộc khi mở site + dời Search/AI xuống Tổng quan + hiện tên user ở header trên phải', () => {
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(html.includes('id="cloudAuthGate"') && html.includes('gateLoginSubmit()'), 'Thiếu khung đăng nhập bắt buộc #cloudAuthGate');
   assert.ok(html.includes('id="headerUserPill"') && html.includes('id="headerUserName"'), 'Thiếu badge tên người đang đăng nhập ở góc trên phải header');
@@ -1966,40 +1966,40 @@ await runTest('T117', 'v9.57: Khung đăng nhập bắt buộc khi mở site + d
   const dashEnd = html.indexOf('class="quick-actions"');
   const dashSlice = html.slice(dashStart, dashEnd);
   assert.ok(dashSlice.includes('id="aiStatusPill"') && dashSlice.includes('openGlobalSearch()'), 'Search + AI pill phải nằm cạnh Tổng quan kiểm toán');
-  assert.ok(html.includes('AuditPro v9.57'), 'Phiên bản HTML phải đồng bộ v9.57');
+  assert.ok(html.includes('AuditPro v9.59'), 'Phiên bản HTML phải đồng bộ v9.59');
   return 'Mandatory login gate + moved Search/AI + header user pill OK';
 });
 
 
-await runTest('T118', 'v9.57: Avatar hoạt hình nữ (không đè chữ) + menu xổ xuống đầy đủ thông tin user & phân loại Kiểm toán/Kế toán', () => {
+await runTest('T118', 'v9.59: Avatar hoạt hình nữ (không đè chữ) + menu xổ xuống đầy đủ thông tin user & phân loại Kiểm toán/Kế toán', () => {
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(html.includes('class="hdr-avatar" src="data:image/jpeg;base64,'), 'Thiếu avatar hoạt hình nữ nhúng inline offline');
   assert.ok(html.includes('id="headerUserDropdown"') && html.includes('toggleHeaderUserMenu(event)'), 'Thiếu menu xổ xuống khi bấm tên người dùng');
   assert.ok(html.includes('Dữ liệu Kiểm toán') && html.includes('Dữ liệu Kế toán') && html.includes('Loại dữ liệu'), 'Menu phải hiển thị rõ dữ liệu Kiểm toán hay Kế toán');
-  assert.ok(html.includes('AuditPro v9.57'), 'Phiên bản HTML phải đồng bộ v9.57');
+  assert.ok(html.includes('AuditPro v9.59'), 'Phiên bản HTML phải đồng bộ v9.59');
   return 'Cute woman cartoon avatar + user dropdown (Audit/Accounting info) OK';
 });
 
 
-await runTest('T119', 'v9.57: Sửa dứt điểm click mở menu user trên iPhone Safari (fixed z-index 9990 + pointer-events none cho child + inline display toggle)', () => {
+await runTest('T119', 'v9.59: Sửa dứt điểm click mở menu user trên iPhone Safari (fixed z-index 9990 + pointer-events none cho child + inline display toggle)', () => {
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(html.includes('.header-user-pill * { pointer-events: none; }'), 'Child elements trong nút user không được nuốt touch event trên iOS');
   assert.ok(html.includes('z-index: 9990;') && html.includes('position: fixed;'), 'Dropdown phải dùng position: fixed & z-index: 9990');
   assert.ok(html.includes("dd.style.display = 'block';"), 'Mở menu phải set cả inline display block');
-  assert.ok(html.includes('AuditPro v9.57'), 'Phiên bản HTML phải đồng bộ v9.57');
+  assert.ok(html.includes('AuditPro v9.59'), 'Phiên bản HTML phải đồng bộ v9.59');
   return 'iPhone Safari user dropdown click fix OK';
 });
 
 
-await runTest('T120', 'v9.57: Chống rung lắc màn hình khi cuộn trên iPhone Safari (overflow-x clip + overscroll none + GPU fixed header)', () => {
+await runTest('T120', 'v9.59: Chống rung lắc màn hình khi cuộn trên iPhone Safari (overflow-x clip + overscroll none + GPU fixed header)', () => {
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(html.includes('overflow-x: clip;') && html.includes('overscroll-behavior-x: none;'), 'Thiếu khóa cuộn ngang chống rung');
   assert.ok(html.includes('transform: translateZ(0);'), 'Thiếu GPU layer cho fixed header chống giật khi cuộn');
-  assert.ok(html.includes('AuditPro v9.57'), 'Phiên bản HTML phải đồng bộ v9.57');
+  assert.ok(html.includes('AuditPro v9.59'), 'Phiên bản HTML phải đồng bộ v9.59');
   return 'iPhone Safari anti-wobble scroll CSS OK';
 });
 
-await runTest('T121', 'v9.57: Thư viện pháp lý đã thêm Thông tư 90/2026/TT-BTC đầy đủ dữ liệu đối chiếu', () => {
+await runTest('T121', 'v9.59: Thư viện pháp lý đã thêm Thông tư 90/2026/TT-BTC đầy đủ dữ liệu đối chiếu', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes("id: 'lib_90_2026_ttbtc'"), 'Thiếu id lib_90_2026_ttbtc');
   assert.ok(html.includes("code: '90/2026/TT-BTC'"), 'Thiếu code 90/2026/TT-BTC');
@@ -2012,7 +2012,7 @@ await runTest('T121', 'v9.57: Thư viện pháp lý đã thêm Thông tư 90/202
   return 'TT 90/2026/TT-BTC + 11 văn bản chuẩn OK';
 });
 
-await runTest('T122', 'v9.57: ACC-01 — Sau kết chuyển 911 -> 421, DT/CP/LN kỳ không bị về 0', () => {
+await runTest('T122', 'v9.59: ACC-01 — Sau kết chuyển 911 -> 421, DT/CP/LN kỳ không bị về 0', () => {
   const AP = makeAccFullYear();
   AP.postJournalEntry({ date: '2026-12-10', desc: 'Doanh thu', lines: [{ account: '1111', debit: 80000000, credit: 0 }, { account: '511', debit: 0, credit: 80000000 }] });
   AP.postJournalEntry({ date: '2026-12-12', desc: 'Chi phí QLDN', lines: [{ account: '6421', debit: 30000000, credit: 0 }, { account: '1111', debit: 0, credit: 30000000 }] });
@@ -2028,7 +2028,7 @@ await runTest('T122', 'v9.57: ACC-01 — Sau kết chuyển 911 -> 421, DT/CP/LN
   return 'ACC-01 fixed: 80tr DT - 30tr CP = 50tr LN preserved after closing 911->421';
 });
 
-await runTest('T123', 'v9.57: Bảo mật #2 — runGlobalSearch bỏ inline onclick, dùng data-* + addEventListener', () => {
+await runTest('T123', 'v9.59: Bảo mật #2 — runGlobalSearch bỏ inline onclick, dùng data-* + addEventListener', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(!html.includes('onclick="${h.fn}"'), 'Vẫn còn inline onclick trong runGlobalSearch');
   assert.ok(html.includes('data-gs-kind="${esc(h.kind)}"') && html.includes('data-gs-id="${esc(h.id)}"'), 'Thiếu data-gs-kind/id');
@@ -2036,7 +2036,7 @@ await runTest('T123', 'v9.57: Bảo mật #2 — runGlobalSearch bỏ inline onc
   return 'runGlobalSearch XSS-safe event delegation OK';
 });
 
-await runTest('T124', 'v9.57: DATA-02 — Kiểm tra schema từng bản ghi trước khi khôi phục backup', () => {
+await runTest('T124', 'v9.59: DATA-02 — Kiểm tra schema từng bản ghi trước khi khôi phục backup', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('function validateBackupRecordShape(store, rec)'), 'Thiếu validateBackupRecordShape');
   assert.ok(html.includes("['__proto__', 'constructor', 'prototype'].includes(rec.id)"), 'Thiếu chặn prototype pollution id');
@@ -2044,7 +2044,7 @@ await runTest('T124', 'v9.57: DATA-02 — Kiểm tra schema từng bản ghi tr�
   return 'DATA-02 backup schema validation OK';
 });
 
-await runTest('T125', 'v9.57: worker.js v2.1.0 vá trọn bộ Bảo mật #4-#11', () => {
+await runTest('T125', 'v9.59: worker.js v2.1.0 vá trọn bộ Bảo mật #4-#11', () => {
   const wPath = '../../output/worker.js';
   assert.ok(fs.existsSync(wPath), 'Thiếu output/worker.js');
   const w = fs.readFileSync(wPath, 'utf8');
@@ -2060,7 +2060,7 @@ await runTest('T125', 'v9.57: worker.js v2.1.0 vá trọn bộ Bảo mật #4-#1
   return 'worker.js v2.1.0 security #4-#11 OK';
 });
 
-await runTest('T126', 'v9.57: Đổi kỳ kế toán & lọc số phát sinh báo cáo theo kỳ (không gộp kỳ trước)', () => {
+await runTest('T126', 'v9.59: Đổi kỳ kế toán & lọc số phát sinh báo cáo theo kỳ (không gộp kỳ trước)', () => {
   const AP = makeAccFullYear();
   AP.setActivePeriod('2026-11');
   assert.equal(AP.postJournalEntry({ date: '2026-11-15', desc: 'DT tháng 11', lines: [{ account: '1111', debit: 40000000, credit: 0 }, { account: '511', debit: 0, credit: 40000000 }] }).ok, true);
@@ -2074,7 +2074,7 @@ await runTest('T126', 'v9.57: Đổi kỳ kế toán & lọc số phát sinh bá
   return 'Period switch 11->12 + period-filtered TB & P&L OK';
 });
 
-await runTest('T127', 'v9.57: Mẫu bán/mua hàng nhiều dòng tách VAT, giảm giá & thanh toán một phần', () => {
+await runTest('T127', 'v9.59: Mẫu bán/mua hàng nhiều dòng tách VAT, giảm giá & thanh toán một phần', () => {
   const AP = makeAccFullYear();
   const sale = AP.buildSaleJournalLines({ amount: 11000000, vatRate: 10, discount: 0, paidNow: 5000000, isGross: true });
   assert.equal(sale.netBeforeDisc, 10000000);
@@ -2091,7 +2091,7 @@ await runTest('T127', 'v9.57: Mẫu bán/mua hàng nhiều dòng tách VAT, gi�
   return 'Multi-line Sale/Purchase VAT split + discount + partial pay OK';
 });
 
-await runTest('T128', 'v9.57: Tách autoBackupKey theo hồ sơ & importJsonBackup chặn sai checksum/hồ sơ', () => {
+await runTest('T128', 'v9.59: Tách autoBackupKey theo hồ sơ & importJsonBackup chặn sai checksum/hồ sơ', () => {
   const AP = makeAccFullYear();
   assert.equal(AP.autoBackupKeyForWorkspace('default'), 'auditpro_accounting_auto_backups_v1');
   assert.equal(AP.autoBackupKeyForWorkspace('cty_b'), 'auditpro_accounting_auto_backups_v1_ws_cty_b');
@@ -2105,7 +2105,7 @@ await runTest('T128', 'v9.57: Tách autoBackupKey theo hồ sơ & importJsonBack
   return 'Workspace-isolated auto-backup + validated importJsonBackup OK';
 });
 
-await runTest('T129', 'v9.57: Khép kín Tồn kho (IN/OUT), Khấu hao TSCĐ, Lương+BH & Công nợ (trả/xóa)', () => {
+await runTest('T129', 'v9.59: Khép kín Tồn kho (IN/OUT), Khấu hao TSCĐ, Lương+BH & Công nợ (trả/xóa)', () => {
   const AP = makeAccFullYear();
   const st = AP.getState();
   st.inventoryItems.push({ id: 'iv1', code: 'HH01', name: 'Áo thun', openQty: 10, openVal: 1000000 });
@@ -2124,7 +2124,7 @@ await runTest('T129', 'v9.57: Khép kín Tồn kho (IN/OUT), Khấu hao TSCĐ, L
   return 'Closed-loop Inventory + FA depreciation + Payroll + AR/AP payment/delete OK';
 });
 
-await runTest('T130', 'v9.57: reconcileBank lưu state.lastBankRecon phục vụ checklist khóa sổ', () => {
+await runTest('T130', 'v9.59: reconcileBank lưu state.lastBankRecon phục vụ checklist khóa sổ', () => {
   const AP = makeAccFullYear();
   AP.reconcileBank([{ date: '2026-12-10', amount: 1000000, desc: 'Thu tiền' }]);
   const lr = AP.getState().lastBankRecon;
@@ -2132,7 +2132,7 @@ await runTest('T130', 'v9.57: reconcileBank lưu state.lastBankRecon phục vụ
   return 'Bank recon persistence OK';
 });
 
-await runTest('T131', 'v9.57: Ô chọn thông tư (REGIMES) đã có TT 90/2026 & đầy đủ TT kế toán/kiểm toán liên quan', () => {
+await runTest('T131', 'v9.59: Ô chọn thông tư (REGIMES) đã có TT 90/2026 & đầy đủ TT kế toán/kiểm toán liên quan', () => {
   const AP = makeAccFullYear();
   const keys = Object.keys(AP.REGIMES);
   for (const k of ['TT99_2025', 'TT133_2016', 'TT200_2014', 'TT132_2018', 'TT88_2021', 'TT90_2026', 'TT45_2013', 'TT08_2021', 'CUSTOM']) {
@@ -2143,7 +2143,7 @@ await runTest('T131', 'v9.57: Ô chọn thông tư (REGIMES) đã có TT 90/2026
   return `REGIMES dropdown has ${keys.length} items including TT 90/2026 OK`;
 });
 
-await runTest('T132', 'v9.57: INV-01 — Tồn kho AVG & FIFO tính chính xác sau IN/OUT (không bị bỏ qua giao dịch)', () => {
+await runTest('T132', 'v9.59: INV-01 — Tồn kho AVG & FIFO tính chính xác sau IN/OUT (không bị bỏ qua giao dịch)', () => {
   const AP = makeAccFullYear();
   const st = AP.getState();
   st.inventoryItems.push({ id: 'iv_t1', code: 'SP01', name: 'Hàng A', openQty: 10, openVal: 1000000 });
@@ -2158,7 +2158,7 @@ await runTest('T132', 'v9.57: INV-01 — Tồn kho AVG & FIFO tính chính xác 
   return 'INV-01 fixed: qty=8, AVG=880.000, FIFO=960.000 exact match';
 });
 
-await runTest('T133', 'v9.57: INV-02 — Chặn xuất kho âm mặc định, cho phép khi truyền allowNegative: true', () => {
+await runTest('T133', 'v9.59: INV-02 — Chặn xuất kho âm mặc định, cho phép khi truyền allowNegative: true', () => {
   const AP = makeAccFullYear();
   const st = AP.getState();
   st.inventoryItems.push({ id: 'iv_t2', code: 'SP02', name: 'Hàng B', openQty: 10, openVal: 500000 });
@@ -2169,7 +2169,7 @@ await runTest('T133', 'v9.57: INV-02 — Chặn xuất kho âm mặc định, ch
   return 'INV-02 negative inventory guard OK';
 });
 
-await runTest('T134', 'v9.57: UI-01 — Đủ nút bấm & handler UI (Nhập JSON, Mẫu VAT, Kho, Khấu hao, Lương, Công nợ)', () => {
+await runTest('T134', 'v9.59: UI-01 — Đủ nút bấm & handler UI (Nhập JSON, Mẫu VAT, Kho, Khấu hao, Lương, Công nợ)', () => {
   const src = fs.readFileSync('accounting-pro.js', 'utf8');
   for (const marker of ['import-json-btn', 'tpl-sale-vat', 'tpl-buy-vat', 'inv-txn', 'post-dep', 'post-payroll', 'arap-pay', 'arap-del']) {
     assert.ok(src.includes(`data-acc-act="${marker}"`), `Thiếu nút UI ${marker}`);
@@ -2178,7 +2178,7 @@ await runTest('T134', 'v9.57: UI-01 — Đủ nút bấm & handler UI (Nhập JS
   return 'UI-01 all 8 interactive buttons & handlers wired OK';
 });
 
-await runTest('T135', 'v9.57: Gửi báo cáo Telegram khi chưa mở tab Kế toán không lỗi null state.accounts', () => {
+await runTest('T135', 'v9.59: Gửi báo cáo Telegram khi chưa mở tab Kế toán không lỗi null state.accounts', () => {
   const src = fs.readFileSync('accounting-pro.js', 'utf8');
   const w = {}; const store = {};
   const ls = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
@@ -2193,7 +2193,7 @@ await runTest('T135', 'v9.57: Gửi báo cáo Telegram khi chưa mở tab Kế t
   return 'Cold-start Telegram report state.accounts null guard OK';
 });
 
-await runTest('T136', 'v9.57: INV-03 — Tồn kho Đích danh (SPECIFIC) tính chính xác theo giá lô xuất', () => {
+await runTest('T136', 'v9.59: INV-03 — Tồn kho Đích danh (SPECIFIC) tính chính xác theo giá lô xuất', () => {
   const AP = makeAccFullYear();
   const st = AP.getState();
   st.inventoryItems.push({ id: 'iv_sp', code: 'SP_LOT', name: 'Hàng theo lô', openQty: 0, openVal: 0 });
@@ -2206,7 +2206,7 @@ await runTest('T136', 'v9.57: INV-03 — Tồn kho Đích danh (SPECIFIC) tính 
   return 'INV-03 fixed: SPECIFIC qty=5, value=500.000 exact match';
 });
 
-await runTest('T137', 'v9.57: Cold-start fuzz test — gọi mọi hàm truy vấn trước loadState() không crash null state', () => {
+await runTest('T137', 'v9.59: Cold-start fuzz test — gọi mọi hàm truy vấn trước loadState() không crash null state', () => {
   const src = fs.readFileSync('accounting-pro.js', 'utf8');
   const w = {}; const store = {};
   const ls = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
@@ -2220,7 +2220,7 @@ await runTest('T137', 'v9.57: Cold-start fuzz test — gọi mọi hàm truy v�
   return 'All cold-start queries zero-crash OK';
 });
 
-await runTest('T138', 'v9.57: VAT-01 (kẹp giảm giá <= tiền hàng tránh lệch bút toán) & XSS-02 (escJs onclick)', () => {
+await runTest('T138', 'v9.59: VAT-01 (kẹp giảm giá <= tiền hàng tránh lệch bút toán) & XSS-02 (escJs onclick)', () => {
   const AP = makeAccFullYear();
   const s = AP.buildSaleJournalLines({ amount: 1100000, vatRate: 10, discount: 5000000, paidNow: 0, isGross: true });
   const sumD = s.lines.reduce((x, l) => x + (Number(l.debit) || 0), 0);
@@ -2235,7 +2235,7 @@ await runTest('T138', 'v9.57: VAT-01 (kẹp giảm giá <= tiền hàng tránh l
 });
 
 
-await runTest('T139', 'v9.57: Lỗi #1 — Đổi kỳ giữ nguyên số dư lũy kế kỳ trước trên BCTC (B01), còn B02 chỉ lấy phát sinh kỳ', () => {
+await runTest('T139', 'v9.59: Lỗi #1 — Đổi kỳ giữ nguyên số dư lũy kế kỳ trước trên BCTC (B01), còn B02 chỉ lấy phát sinh kỳ', () => {
   const AP = makeAccFullYear();
   AP.setActivePeriod('2026-11');
   const post1 = AP.postJournalEntry({
@@ -2259,7 +2259,7 @@ await runTest('T139', 'v9.57: Lỗi #1 — Đổi kỳ giữ nguyên số dư l�
   return 'Roll-forward opening balance & B01/B02 separation OK';
 });
 
-await runTest('T140', 'v9.57: Lỗi #2 — Khôi phục sao lưu tự động ở công ty phụ không đè bằng công ty mặc định', () => {
+await runTest('T140', 'v9.59: Lỗi #2 — Khôi phục sao lưu tự động ở công ty phụ không đè bằng công ty mặc định', () => {
   const AP = makeAccFullYear();
   AP.postJournalEntry({
     date: '2026-12-01',
@@ -2286,7 +2286,7 @@ await runTest('T140', 'v9.57: Lỗi #2 — Khôi phục sao lưu tự động �
   return 'Auto-backup workspace isolation OK';
 });
 
-await runTest('T141', 'v9.57: Lỗi #3 — Mỗi công ty dùng một file R2 riêng, không ghi đè nhau', () => {
+await runTest('T141', 'v9.59: Lỗi #3 — Mỗi công ty dùng một file R2 riêng, không ghi đè nhau', () => {
   const AP = makeAccFullYear();
   const kDefault = AP.r2KeyForWorkspace('default');
   assert.equal(kDefault, 'accounting-pro/state-latest.json');
@@ -2299,7 +2299,7 @@ await runTest('T141', 'v9.57: Lỗi #3 — Mỗi công ty dùng một file R2 ri
   return 'R2 per-workspace key isolation OK';
 });
 
-await runTest('T142', 'v9.57: Lỗi #4 — Sao lưu All-in-One xuất và khôi phục toàn bộ các hồ sơ công ty', () => {
+await runTest('T142', 'v9.59: Lỗi #4 — Sao lưu All-in-One xuất và khôi phục toàn bộ các hồ sơ công ty', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('return { activeWorkspaceId, workspaces, state: states[activeWorkspaceId] || cur, states };'), 'exportAllInOneBackup phải gom đủ states của mọi công ty');
   assert.ok(html.includes('if (acc.states && typeof acc.states === \'object\')'), 'Khôi phục All-in-One phải nạp lại toàn bộ acc.states');
@@ -2307,7 +2307,7 @@ await runTest('T142', 'v9.57: Lỗi #4 — Sao lưu All-in-One xuất và khôi 
   return 'All-in-One multi-workspace export/import OK';
 });
 
-await runTest('T143', 'v9.57: Lỗi #5 — Tải Cloud không đè mất dữ liệu kế toán mới hơn trong máy', () => {
+await runTest('T143', 'v9.59: Lỗi #5 — Tải Cloud không đè mất dữ liệu kế toán mới hơn trong máy', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('stateUpdatedAt, updated_at: itemTs'), 'collectAppStateItemsForCloud phải gửi timestamp thật từng hồ sơ');
   assert.ok(html.includes('if (!forceOverwrite && existingRaw && localTs && remoteTs && remoteTs < localTs)'), 'applyAppStateItemFromCloud phải chặn ghi đè khi dữ liệu máy mới hơn');
@@ -2316,7 +2316,7 @@ await runTest('T143', 'v9.57: Lỗi #5 — Tải Cloud không đè mất dữ li
 });
 
 
-await runTest('T144', 'v9.57: CLOUD-PULL-01 — Đăng nhập lại cloudSyncPull(true) vẫn KHÔNG ghi đè dữ liệu kế toán mới hơn trong máy', () => {
+await runTest('T144', 'v9.59: CLOUD-PULL-01 — Đăng nhập lại cloudSyncPull(true) vẫn KHÔNG ghi đè dữ liệu kế toán mới hơn trong máy', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('async function cloudSyncPull(forceFull, opts)'), 'cloudSyncPull phải hỗ trợ opts.forceOverwrite');
   assert.ok(html.includes('const forceOverwrite = Boolean(opts && opts.forceOverwrite);'), 'Phải tách riêng forceOverwrite khỏi forceFull');
@@ -2324,7 +2324,7 @@ await runTest('T144', 'v9.57: CLOUD-PULL-01 — Đăng nhập lại cloudSyncPul
   return 'CLOUD-PULL-01 forceFull vs forceOverwrite separation OK';
 });
 
-await runTest('T145', 'v9.57: TG-UX-01 — Đủ 2 nút Cài lại Webhook Telegram & Kiểm tra Webhook trong Cài đặt', () => {
+await runTest('T145', 'v9.59: TG-UX-01 — Đủ 2 nút Cài lại Webhook Telegram & Kiểm tra Webhook trong Cài đặt', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('setupTelegramWebhookFromApp()'), 'Thiếu nút Cài lại Webhook Telegram');
   assert.ok(html.includes('checkTelegramWebhookInfo()'), 'Thiếu nút Kiểm tra Webhook');
@@ -2333,13 +2333,13 @@ await runTest('T145', 'v9.57: TG-UX-01 — Đủ 2 nút Cài lại Webhook Teleg
   return 'Telegram 1-tap webhook buttons OK';
 });
 
-await runTest('T146', 'v9.57: QUAR-01 — quarantineCorrupt tách khóa cách ly theo từng hồ sơ công ty', () => {
+await runTest('T146', 'v9.59: QUAR-01 — quarantineCorrupt tách khóa cách ly theo từng hồ sơ công ty', () => {
   const acc = fs.readFileSync('accounting-pro.js', 'utf8');
   assert.ok(acc.includes("storageKeyForWorkspace(getActiveWorkspaceId()) + '_corrupt_'"), 'quarantineCorrupt phải dùng storageKeyForWorkspace');
   return 'QUAR-01 workspace-scoped quarantine key OK';
 });
 
-await runTest('T147', 'v9.57: TG-SEC-01 — worker.js v2.1.1 chặn lệnh Telegram từ non-private chat hoặc sai telegram_user_id', () => {
+await runTest('T147', 'v9.59: TG-SEC-01 — worker.js v2.1.1 chặn lệnh Telegram từ non-private chat hoặc sai telegram_user_id', () => {
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   assert.ok((wk.includes('v2.3.0') || wk.includes('v2.2.0')) || wk.includes('v2.1.1'), 'worker.js phải >= v2.1.1');
   assert.ok(wk.includes("if (chatType !== 'private' || (account.telegram_user_id && msg.from && String(msg.from.id) !== String(account.telegram_user_id)))"), 'Thiếu kiểm tra private chat & telegram_user_id cho tin nhắn lệnh');
@@ -2347,7 +2347,7 @@ await runTest('T147', 'v9.57: TG-SEC-01 — worker.js v2.1.1 chặn lệnh Teleg
 });
 
 
-await runTest('T148', 'v9.57: SSA-KEY-01 & UI-HDR-01 & CLR-01 — Đúng khóa Smart Scan thật, st.journalEntries & dọn sạch cache khi đổi TK', () => {
+await runTest('T148', 'v9.59: SSA-KEY-01 & UI-HDR-01 & CLR-01 — Đúng khóa Smart Scan thật, st.journalEntries & dọn sạch cache khi đổi TK', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(!html.includes('auditpro_smart_scan_accounting_v1'), 'Không được còn khóa sai auditpro_smart_scan_accounting_v1');
   assert.ok(html.includes('auditpro_smart_scan_v1'), 'Phải dùng đúng khóa auditpro_smart_scan_v1');
@@ -2357,7 +2357,7 @@ await runTest('T148', 'v9.57: SSA-KEY-01 & UI-HDR-01 & CLR-01 — Đúng khóa S
   return 'SSA-KEY-01 + UI-HDR-01 + CLR-01 OK';
 });
 
-await runTest('T149', 'v9.57: AI-01..04 — computeAging AR/AP, payrollPolicy giảm trừ, slice(0,N), reversedById & link cashbank/arap', () => {
+await runTest('T149', 'v9.59: AI-01..04 — computeAging AR/AP, payrollPolicy giảm trừ, slice(0,N), reversedById & link cashbank/arap', () => {
   const acc = fs.readFileSync('accounting-pro.js', 'utf8');
   assert.ok(!/computeAging\(['"](ar|ap)['"]\)/.test(acc), 'Không được gọi computeAging chữ thường');
   assert.ok(!/taxPolicy\.personalDeduction/.test(acc), 'Không được đọc taxPolicy.personalDeduction');
@@ -2367,7 +2367,7 @@ await runTest('T149', 'v9.57: AI-01..04 — computeAging AR/AP, payrollPolicy gi
   return 'AI-01..04 exact fixes OK';
 });
 
-await runTest('T150', 'v9.57: JE-REV-01 — Chặn đảo bút toán chưa ghi sổ (draft)', () => {
+await runTest('T150', 'v9.59: JE-REV-01 — Chặn đảo bút toán chưa ghi sổ (draft)', () => {
   const AP = makeAccFullYear();
   const st = AP.getState();
   st.journalEntries.unshift({
@@ -2381,7 +2381,7 @@ await runTest('T150', 'v9.57: JE-REV-01 — Chặn đảo bút toán chưa ghi s
   return 'JE-REV-01 draft reversal blocked OK';
 });
 
-await runTest('T151', 'v9.57: PAY-01 & FA-01 — Chặn ghi lương trùng kỳ & bỏ qua TSCĐ đã thanh lý/hết khấu hao', () => {
+await runTest('T151', 'v9.59: PAY-01 & FA-01 — Chặn ghi lương trùng kỳ & bỏ qua TSCĐ đã thanh lý/hết khấu hao', () => {
   const AP = makeAccFullYear();
   const r1 = AP.postPayrollEntry('2026-12-20', 20000000, 0, 0, -500000);
   assert.equal(r1.ok, true, 'Lần ghi lương đầu phải thành công dù truyền deduction âm (đã kẹp 0)');
@@ -2398,7 +2398,7 @@ await runTest('T151', 'v9.57: PAY-01 & FA-01 — Chặn ghi lương trùng kỳ 
   return 'PAY-01 + FA-01 guards OK';
 });
 
-await runTest('T152', 'v9.57: BCTC-01 — Loại 621/622/627 khỏi chi phí KQKD & không cộng trùng TK cha–con', () => {
+await runTest('T152', 'v9.59: BCTC-01 — Loại 621/622/627 khỏi chi phí KQKD & không cộng trùng TK cha–con', () => {
   const AP = makeAccFullYear();
   const p = AP.postJournalEntry({
     date: '2026-12-10',
@@ -2414,7 +2414,7 @@ await runTest('T152', 'v9.57: BCTC-01 — Loại 621/622/627 khỏi chi phí KQK
   return 'BCTC-01 leaf-only + WIP exclusion OK';
 });
 
-await runTest('T153', 'v9.57: R2-PROTO-01 & WS-01 & RAB-01 — Chuẩn payload Worker /api/files/upload, chặn đổi workspace khi lỗi lưu & rollback restoreAutoBackup', () => {
+await runTest('T153', 'v9.59: R2-PROTO-01 & WS-01 & RAB-01 — Chuẩn payload Worker /api/files/upload, chặn đổi workspace khi lỗi lưu & rollback restoreAutoBackup', () => {
   const acc = fs.readFileSync('accounting-pro.js', 'utf8');
   assert.ok(acc.includes('name: fileName,') && acc.includes('base64: utf8ToB64(payload)'), 'R2 push phải gửi name & base64 khớp worker.js');
   assert.ok(acc.includes('if (state && !saveState())'), 'switchWorkspace phải kiểm tra kết quả saveState()');
@@ -2423,7 +2423,7 @@ await runTest('T153', 'v9.57: R2-PROTO-01 & WS-01 & RAB-01 — Chuẩn payload W
 });
 
 
-await runTest('T154', 'v9.57: Đủ 3 giao diện đổi/reset mật khẩu (modal sau đăng nhập, Cài đặt, nút Admin reset)', () => {
+await runTest('T154', 'v9.59: Đủ 3 giao diện đổi/reset mật khẩu (modal sau đăng nhập, Cài đặt, nút Admin reset)', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('id="cloudForcePassOverlay"'), 'Thiếu màn hình bắt buộc đổi mật khẩu');
   assert.ok(html.includes('id="cloudChangePassBox"'), 'Thiếu mục đổi mật khẩu trong Cài đặt');
@@ -2433,14 +2433,14 @@ await runTest('T154', 'v9.57: Đủ 3 giao diện đổi/reset mật khẩu (mod
   return 'All 3 password UI flows OK';
 });
 
-await runTest('T155', 'v9.57: Kích hoạt màn hình đổi mật khẩu ngay khi user.must_change_password = true', () => {
+await runTest('T155', 'v9.59: Kích hoạt màn hình đổi mật khẩu ngay khi user.must_change_password = true', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   const matches = html.match(/if \(data\.user && data\.user\.must_change_password\)/g) || [];
   assert.ok(matches.length >= 2, 'Cả 2 luồng đăng nhập (gate + settings) phải kiểm tra must_change_password');
   return 'Login forced password check OK';
 });
 
-await runTest('T156', 'v9.57: Đồng bộ base_updated_at + tombstone xóa + áp dụng deleted khi pull + incremental push', () => {
+await runTest('T156', 'v9.59: Đồng bộ base_updated_at + tombstone xóa + áp dụng deleted khi pull + incremental push', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('auditpro_cloud_tombstones_v1'), 'Thiếu kho tombstone');
   assert.ok(html.includes('auditpro_cloud_base_ts_v1'), 'Thiếu kho base_updated_at');
@@ -2451,7 +2451,7 @@ await runTest('T156', 'v9.57: Đồng bộ base_updated_at + tombstone xóa + á
   return 'base_updated_at + tombstone + incremental push OK';
 });
 
-await runTest('T157', 'v9.57: worker.js v2.2.0 trả conflicts: [] đồng nhất cả khi items rỗng & dọn metadata sync khi đổi TK', () => {
+await runTest('T157', 'v9.59: worker.js v2.2.0 trả conflicts: [] đồng nhất cả khi items rỗng & dọn metadata sync khi đổi TK', () => {
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(wk.includes('v2.3.0') || wk.includes('v2.2.0'), 'worker.js phải >= v2.2.0');
@@ -2461,7 +2461,7 @@ await runTest('T157', 'v9.57: worker.js v2.2.0 trả conflicts: [] đồng nhấ
 });
 
 
-await runTest('T158', 'v9.57: Đồng bộ trần upload 10 MB, hỗ trợ .doc & .json (MIME + OLE2) & kiểm tra file Telegram', () => {
+await runTest('T158', 'v9.59: Đồng bộ trần upload 10 MB, hỗ trợ .doc & .json (MIME + OLE2) & kiểm tra file Telegram', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   assert.ok(html.includes('R2_MAX_RAW_BYTES = 10 * 1024 * 1024'), 'App phải đặt trần upload 10 MB');
@@ -2470,28 +2470,28 @@ await runTest('T158', 'v9.57: Đồng bộ trần upload 10 MB, hỗ trợ .doc 
   return 'Unified 10 MB + .doc/.json + Telegram verifyUploadBytes OK';
 });
 
-await runTest('T159', 'v9.57: Không lưu AUTH_TOKEN vào localStorage (chỉ giữ tạm trong bộ nhớ)', () => {
+await runTest('T159', 'v9.59: Không lưu AUTH_TOKEN vào localStorage (chỉ giữ tạm trong bộ nhớ)', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('globalThis._ephemeralAuthToken = token'), 'AUTH_TOKEN phải giữ tạm trong bộ nhớ');
   assert.ok(!html.includes('persistCloudSyncConfig({ url, token,'), 'Không được lưu AUTH_TOKEN vào localStorage');
   return 'AUTH_TOKEN ephemeral-only OK';
 });
 
-await runTest('T160', 'v9.57: worker.js v2.3.0 chặn cài webhook khi thiếu TELEGRAM_WEBHOOK_SECRET & chống trùng update_id', () => {
+await runTest('T160', 'v9.59: worker.js v2.3.0 chặn cài webhook khi thiếu TELEGRAM_WEBHOOK_SECRET & chống trùng update_id', () => {
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   assert.ok(wk.includes('isDuplicateTgUpdate(update.update_id)'), 'Thiếu chống trùng update_id Telegram');
   assert.ok((wk.match(/if \(!secret\)/g) || []).length >= 3, 'Cả handleTelegram, setupTelegram và set-webhook phải chặn thiếu secret');
   return 'Webhook secret guard + update_id dedup OK';
 });
 
-await runTest('T161', 'v9.57: Backup Telegram có randomToken(4) chống trùng ID & báo truncated >= 10.000 bản ghi', () => {
+await runTest('T161', 'v9.59: Backup Telegram có randomToken(4) chống trùng ID & báo truncated >= 10.000 bản ghi', () => {
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   assert.ok(wk.includes('const truncated = (res.results || []).length >= 10000;'), 'Thiếu cờ truncated');
   assert.ok(wk.includes('${randomToken(4)}'), 'ID backup phải có randomToken(4)');
   return 'Backup ID randomToken(4) + truncated flag OK';
 });
 
-await runTest('T162', 'v9.57: /health báo đúng version 2.3.0, stores = ALLOWED_STORES.size (14) & lỗi payload 16 MB', () => {
+await runTest('T162', 'v9.59: /health báo đúng version 2.3.0, stores = ALLOWED_STORES.size (14) & lỗi payload 16 MB', () => {
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   assert.ok(wk.includes("version: '2.3.4', stores: ALLOWED_STORES.size"), '/health phải báo 2.3.1 & ALLOWED_STORES.size');
   assert.ok(wk.includes('Payload vượt quá giới hạn 16 MB.'), 'Thông báo lỗi payload phải ghi đúng 16 MB');
@@ -2499,7 +2499,7 @@ await runTest('T162', 'v9.57: /health báo đúng version 2.3.0, stores = ALLOWE
 });
 
 
-await runTest('T163', 'v9.57: CLOSING-ATOMIC-01 — Kết chuyển xử lý số dư ngược chiều, số dư 911 cũ & rollback nguyên tử khi lỗi', () => {
+await runTest('T163', 'v9.59: CLOSING-ATOMIC-01 — Kết chuyển xử lý số dư ngược chiều, số dư 911 cũ & rollback nguyên tử khi lỗi', () => {
   const ap = makeAccFullYear();
     const st = ap.getState();
   st.journalEntries = [];
@@ -2524,7 +2524,7 @@ await runTest('T163', 'v9.57: CLOSING-ATOMIC-01 — Kết chuyển xử lý số
   return 'Reverse-sign + pre-existing 911 + atomic closing OK';
 });
 
-await runTest('T164', 'v9.57: CROSS-CHECK-01 — crossCheckSubledgers phát hiện lệch AR/131, AP/331, Kho/15x, TSCĐ/214 và báo vào runDiagnostics', () => {
+await runTest('T164', 'v9.59: CROSS-CHECK-01 — crossCheckSubledgers phát hiện lệch AR/131, AP/331, Kho/15x, TSCĐ/214 và báo vào runDiagnostics', () => {
   const ap = makeAccFullYear();
     const st = ap.getState();
   st.journalEntries = [];
@@ -2543,7 +2543,7 @@ await runTest('T164', 'v9.57: CROSS-CHECK-01 — crossCheckSubledgers phát hi�
   return 'crossCheckSubledgers + runDiagnostics OK';
 });
 
-await runTest('T165', 'v9.57: IMPORT-STRICT-01 — importJsonBackup bắt buộc checksum (trừ allowMissingChecksum) & kiểm tra kiểu mảng', () => {
+await runTest('T165', 'v9.59: IMPORT-STRICT-01 — importJsonBackup bắt buộc checksum (trừ allowMissingChecksum) & kiểm tra kiểu mảng', () => {
   const ap = makeAccFullYear();
     const raw = { accounts: ap.getState().accounts, journalEntries: [] };
   const rNoCs = ap.importJsonBackup({ data: raw });
@@ -2558,7 +2558,7 @@ await runTest('T165', 'v9.57: IMPORT-STRICT-01 — importJsonBackup bắt buộc
   return 'Strict checksum + array shape validation OK';
 });
 
-await runTest('T166', 'v9.57: WORKER-SEC-01 — worker.js v2.3.1 dummy hash chống lộ username & rate-limit bootstrap/change-password', () => {
+await runTest('T166', 'v9.59: WORKER-SEC-01 — worker.js v2.3.1 dummy hash chống lộ username & rate-limit bootstrap/change-password', () => {
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   assert.ok(wk.includes('DUMMY_SALT_B64'), 'handleLogin phải chạy dummy hash khi user không tồn tại');
   assert.ok(wk.includes('bootstrap|${ip}'), 'handleBootstrap phải rate-limit bằng login_attempts');
@@ -2568,7 +2568,7 @@ await runTest('T166', 'v9.57: WORKER-SEC-01 — worker.js v2.3.1 dummy hash ch�
 });
 
 
-await runTest('T167', 'v9.57: worker.js v2.3.2 chụp serverTime TRƯỚC SELECT ở /api/sync/pull (chống sót bản ghi)', () => {
+await runTest('T167', 'v9.59: worker.js v2.3.2 chụp serverTime TRƯỚC SELECT ở /api/sync/pull (chống sót bản ghi)', () => {
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   const pullIdx = wk.indexOf("path === '/api/sync/pull'");
   const stIdx = wk.indexOf('const serverTime = nowISO();', pullIdx);
@@ -2578,20 +2578,20 @@ await runTest('T167', 'v9.57: worker.js v2.3.2 chụp serverTime TRƯỚC SELECT
   return 'Pull serverTime-before-SELECT race fix OK';
 });
 
-await runTest('T168', 'v9.57: worker.js v2.3.2 đồng bộ schema log Telegram (time, action, detail, hash) & chặn khóa admin cuối cùng', () => {
+await runTest('T168', 'v9.59: worker.js v2.3.2 đồng bộ schema log Telegram (time, action, detail, hash) & chặn khóa admin cuối cùng', () => {
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   assert.ok(wk.includes("action: 'Ghi chú Telegram'") && wk.includes('time: now, action:'), 'Ghi chú Telegram phải có time/action/detail/hash');
   assert.ok(wk.includes("SELECT COUNT(*) AS c FROM accounts WHERE role = 'admin' AND disabled = 0"), 'Phải chặn khóa admin cuối cùng');
   return 'Telegram log schema + last-admin guard OK';
 });
 
-await runTest('T169', 'v9.57: worker.js v2.3.2 chặn base_updated_at tương lai (> 5 phút) hoặc sai định dạng ở /api/sync/push', () => {
+await runTest('T169', 'v9.59: worker.js v2.3.2 chặn base_updated_at tương lai (> 5 phút) hoặc sai định dạng ở /api/sync/push', () => {
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   assert.ok(wk.includes('parsedBase <= Date.now() + 5 * 60000'), 'Phải giới hạn base_updated_at không vượt quá +5 phút');
   return 'Future base_updated_at guard OK';
 });
 
-await runTest('T170', 'v9.57: openDB() xử lý onblocked và onversionchange tránh treo app khi mở nhiều tab', () => {
+await runTest('T170', 'v9.59: openDB() xử lý onblocked và onversionchange tránh treo app khi mở nhiều tab', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('req.onblocked = () =>'), 'openDB phải có handler onblocked');
   assert.ok(html.includes('db.onversionchange = () =>'), 'openDB phải có handler onversionchange');
@@ -2599,21 +2599,21 @@ await runTest('T170', 'v9.57: openDB() xử lý onblocked và onversionchange tr
 });
 
 
-await runTest('T171', 'v9.57: dbGetAll() reject rõ lỗi đọc IndexedDB & lưu APP._lastDbReadError (không giả rỗng [])', () => {
+await runTest('T171', 'v9.59: dbGetAll() reject rõ lỗi đọc IndexedDB & lưu APP._lastDbReadError (không giả rỗng [])', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('APP._lastDbReadError = { store,'), 'dbGetAll phải ghi APP._lastDbReadError khi lỗi đọc');
   assert.ok(!html.includes('req.onerror = () => resolve([]);'), 'dbGetAll không được nuốt lỗi thành []');
   return 'dbGetAll strict error propagation OK';
 });
 
-await runTest('T172', 'v9.57: dbPut() nhân bản record trước khi ghi & chỉ cập nhật item.updated_at / APP[store] khi tx.oncomplete', () => {
+await runTest('T172', 'v9.59: dbPut() nhân bản record trước khi ghi & chỉ cập nhật item.updated_at / APP[store] khi tx.oncomplete', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('const record = Object.assign({}, item);'), 'dbPut phải clone item trước khi gắn updated_at');
   assert.ok(html.includes('if (record.updated_at !== undefined) item.updated_at = record.updated_at;'), 'Chỉ cập nhật item gốc bên trong applyMem sau tx.oncomplete');
   return 'dbPut clone-before-commit OK';
 });
 
-await runTest('T173', 'v9.57: Service Worker controllerchange không reload cắt ngang lúc đang nhập form (ap_sw_reloaded_v955)', () => {
+await runTest('T173', 'v9.59: Service Worker controllerchange không reload cắt ngang lúc đang nhập form (ap_sw_reloaded_v955)', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('ap_sw_reloaded_v955'), 'Phải cập nhật cờ reload sang ap_sw_reloaded_v955');
   assert.ok(html.includes("ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable"), 'Phải hoãn reload khi đang nhập liệu');
@@ -2621,7 +2621,7 @@ await runTest('T173', 'v9.57: Service Worker controllerchange không reload cắ
 });
 
 
-await runTest('T174', 'v9.57: WS-TOMB-01 — deleteWorkspace chặn xóa default, lưu tombstone & chuyển về hồ sơ mặc định', () => {
+await runTest('T174', 'v9.59: WS-TOMB-01 — deleteWorkspace chặn xóa default, lưu tombstone & chuyển về hồ sơ mặc định', () => {
   const ap = makeAccFullYear();
   assert.strictEqual(ap.deleteWorkspace('default').ok, false, 'Không được xóa hồ sơ mặc định');
   const cr = ap.createWorkspace('Công ty Tạm');
@@ -2636,21 +2636,21 @@ await runTest('T174', 'v9.57: WS-TOMB-01 — deleteWorkspace chặn xóa default
   return 'deleteWorkspace + tombstone OK';
 });
 
-await runTest('T175', 'v9.57: PROTO-DEEP-01 — hasDangerousKey dùng stack + WeakSet không giới hạn độ sâu 8', () => {
+await runTest('T175', 'v9.59: PROTO-DEEP-01 — hasDangerousKey dùng stack + WeakSet không giới hạn độ sâu 8', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(!html.includes('depth > 8'), 'Không được bỏ sót khóa nguy hiểm ở độ sâu > 8');
   assert.ok(html.includes('const seen = new WeakSet();'), 'Phải dùng WeakSet chống vòng lặp vô hạn');
   return 'Deep iterative prototype pollution guard OK';
 });
 
-await runTest('T176', 'v9.57: CLOUD-TO-01 — cloudApiFetch có AbortController timeout mặc định 25s', () => {
+await runTest('T176', 'v9.59: CLOUD-TO-01 — cloudApiFetch có AbortController timeout mặc định 25s', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('const timeoutMs = (options && Number(options.timeoutMs) > 0) ? Number(options.timeoutMs) : 25000;'), 'Phải có timeout mặc định 25s');
   assert.ok(html.includes('new AbortController()'), 'Phải dùng AbortController để hủy fetch treo');
   return 'cloudApiFetch 25s timeout OK';
 });
 
-await runTest('T177', 'v9.57: PULL-PAGE-01 — worker.js v2.3.3 phân trang /api/sync/pull (limit, has_more, next_since)', () => {
+await runTest('T177', 'v9.59: PULL-PAGE-01 — worker.js v2.3.3 phân trang /api/sync/pull (limit, has_more, next_since)', () => {
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   assert.ok(wk.includes('has_more: hasMore, next_since: nextSince'), '/api/sync/pull phải trả has_more và next_since');
   assert.ok(wk.includes('ORDER BY updated_at ASC LIMIT ?'), 'Phải giới hạn LIMIT ở SQL');
@@ -2659,25 +2659,93 @@ await runTest('T177', 'v9.57: PULL-PAGE-01 — worker.js v2.3.3 phân trang /api
 });
 
 
-await runTest('T178', 'v9.57: cloudSyncPull() tự phân trang theo has_more/next_since (tối đa 20 trang, 500 bản ghi/trang)', () => {
+await runTest('T178', 'v9.59: cloudSyncPull() tự phân trang theo has_more/next_since (tối đa 20 trang, 500 bản ghi/trang)', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('&limit=500'), 'Phải truyền limit=500 khi pull');
   assert.ok(html.includes('!res.has_more || !res.next_since || res.next_since === since'), 'Phải dừng vòng phân trang an toàn');
   return 'Paginated cloudSyncPull OK';
 });
 
-await runTest('T179', 'v9.57: cloudSyncPull() không đẩy lastPullAt vượt qua khi còn bản ghi skippedOlder', () => {
+await runTest('T179', 'v9.59: cloudSyncPull() không đẩy lastPullAt vượt qua khi còn bản ghi skippedOlder', () => {
   const html = fs.readFileSync('index.html', 'utf8');
   assert.ok(html.includes('if (skippedOlder === 0) {'), 'Chỉ tiến lastPullAt khi không bỏ qua bản ghi nào');
   return 'Safe lastPullAt cursor guard OK';
 });
 
-await runTest('T180', 'v9.57: worker.js v2.3.4 dọn session hết hạn khi đăng nhập mới & throttle ghi last_seen_at 15 phút', () => {
+await runTest('T180', 'v9.59: worker.js v2.3.4 dọn session hết hạn khi đăng nhập mới & throttle ghi last_seen_at 15 phút', () => {
   const wk = fs.readFileSync('../../output/worker.js', 'utf8');
   assert.ok(wk.includes('DELETE FROM sessions WHERE expires_at <= ?'), 'Phải dọn session hết hạn');
   assert.ok(wk.includes('Date.now() - lastSeenMs > 15 * 60000'), 'Phải throttle last_seen_at 15 phút');
   assert.ok(wk.includes("version: '2.3.4'"), 'worker.js phải nâng version lên 2.3.4');
   return 'Session cleanup + last_seen_at throttle OK';
+});
+
+
+await runTest('T181', 'v9.59: TAX-NONCASH-01 — computeTaxCompliance phát hiện HĐ đầu vào >= 5tr trả tiền mặt/thiếu CK (NĐ 181/2025)', () => {
+  const ap = makeAccFullYear();
+  const st = ap.getState();
+  st.vouchers = [
+    { id: 'v1', code: 'HD01', type: 'Hóa đơn đầu vào', docDate: '2026-12-10', amount: 11000000, vatRate: 10, paymentMethod: 'Tiền mặt' },
+    { id: 'v2', code: 'HD02', type: 'Hóa đơn đầu vào', docDate: '2026-12-11', amount: 11000000, vatRate: 10, paymentMethod: 'Chuyển khoản' },
+    { id: 'v3', code: 'HD03', type: 'Hóa đơn đầu vào', docDate: '2026-12-12', amount: 3300000, vatRate: 10, paymentMethod: 'Tiền mặt' }
+  ];
+  ap.saveState();
+  const tc = ap.computeTaxCompliance();
+  assert.strictEqual(tc.cashRiskVouchers.length, 1, 'Chỉ HĐ01 (>=5tr trả tiền mặt) bị gắn rủi ro');
+  assert.strictEqual(tc.cashRiskVouchers[0].code, 'HD01');
+  assert.strictEqual(tc.vatAtRisk, 1000000, 'VAT rủi ro = 11tr * 10 / 110 = 1tr');
+  assert.ok(ap.runDiagnostics().some((f) => String(f.msg).includes('NĐ 181/2025')), 'runDiagnostics phải cảnh báo rủi ro khấu trừ GTGT');
+  return 'NĐ 181/2025 non-cash VAT risk check OK';
+});
+
+await runTest('T182', 'v9.59: TAX-CIT-01 — Tạm tính thuế TNDN theo bậc doanh thu Luật TNDN 67/2025 (15% <= 3 tỷ, 17% <= 50 tỷ, 20% > 50 tỷ)', () => {
+  const ap = makeAccFullYear();
+  const st = ap.getState();
+  st.journalEntries = [];
+  st.accounts.forEach((a) => { a.openD = 0; a.openC = 0; });
+  st.taxPolicy = { citRatePct: 20 };
+  assert.ok(ap.postJournalEntry({ date: '2026-12-15', desc: 'Doanh thu bán hàng', lines: [{ account: '1121', debit: 1000000000, credit: 0 }, { account: '511', debit: 0, credit: 1000000000 }] }).ok);
+  assert.ok(ap.postJournalEntry({ date: '2026-12-16', desc: 'Chi phí QLDN', lines: [{ account: '6421', debit: 600000000, credit: 0 }, { account: '1121', debit: 0, credit: 600000000 }] }).ok);
+  const tc = ap.computeTaxCompliance();
+  assert.strictEqual(tc.cit.citRatePct, 15, 'DT 1 tỷ <= 3 tỷ phải áp mức 15%');
+  assert.strictEqual(tc.cit.profitBeforeTax, 400000000);
+  assert.strictEqual(tc.cit.estimatedCit, 60000000, 'TNDN tạm tính = 400tr * 15% = 60tr');
+  return 'CIT tier 15%/17%/20% calculation OK';
+});
+
+await runTest('T183', 'v9.59: Giao diện Trung tâm Thuế hiển thị bảng thuế suất GTGT, TNDN tạm tính & cảnh báo rủi ro', () => {
+  const src = fs.readFileSync('accounting-pro.js', 'utf8');
+  assert.ok(src.includes('Thuế suất GTGT') && src.includes('TNDN tạm tính') && src.includes('Cảnh báo rủi ro Thuế tự động (0 token)'), 'UI Thuế phải đủ 3 bảng/khối mới');
+  assert.ok(src.includes('RỦI RO THUẾ: HĐ>=5tr'), 'buildAccountingAiContext phải truyền thông tin rủi ro thuế cho AI');
+  return 'Tax UI + AI context enrichment OK';
+});
+
+
+await runTest('T184', 'v9.59: FMT-VN-01 — fmt() luôn dùng dấu chấm phân cách nghìn (50.000.000đ) bất kể ICU/locale', () => {
+  const ap = makeAccFullYear();
+  assert.strictEqual(ap.fmt(50000000), '50.000.000đ', '50000000 phải thành 50.000.000đ');
+  assert.strictEqual(ap.fmt(-1250000), '-1.250.000đ', 'Số âm phải giữ dấu trừ và dấu chấm');
+  assert.strictEqual(ap.fmt(0), '0đ');
+  return 'Deterministic vi-VN dot separator OK';
+});
+
+await runTest('T185', 'v9.59: TAX-CSV-01 — buildVatScheduleRows xuất đúng bảng kê mua vào/bán ra kèm cảnh báo NĐ 181/2025', () => {
+  const ap = makeAccFullYear();
+  const st = ap.getState();
+  st.vouchers = [
+    { id: 'v1', code: 'HD-IN-1', type: 'Hóa đơn đầu vào', docDate: '2026-12-05', amount: 11000000, vatRate: 10, paymentMethod: 'Tiền mặt', desc: 'Mua hàng' },
+    { id: 'v2', code: 'HD-OUT-1', type: 'Hóa đơn đầu ra', docDate: '2026-12-06', amount: 22000000, vatRate: 10, desc: 'Bán hàng' }
+  ];
+  ap.saveState();
+  const inRows = ap.buildVatScheduleRows('IN');
+  const outRows = ap.buildVatScheduleRows('OUT');
+  assert.strictEqual(inRows.length, 2, 'Bảng kê mua vào gồm header + 1 HĐ');
+  assert.strictEqual(inRows[1][8], 10000000, 'Tiền chưa VAT = 10tr');
+  assert.strictEqual(inRows[1][9], 1000000, 'VAT = 1tr');
+  assert.ok(String(inRows[1][10]).includes('NĐ 181') || String(inRows[1][10]).includes('5tr'), 'Phải gắn cảnh báo NĐ 181/2025');
+  assert.strictEqual(outRows.length, 2, 'Bảng kê bán ra gồm header + 1 HĐ');
+  assert.strictEqual(outRows[1][9], 2000000, 'VAT bán ra = 2tr');
+  return 'VAT purchase/sales CSV schedule OK';
 });
 
 const passed = results.filter((r) => r.ok).length;

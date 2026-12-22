@@ -410,8 +410,14 @@
     });
   }
 
+  function fmtNum(n) {
+    const v = Math.round(Number(n) || 0);
+    const sign = v < 0 ? '-' : '';
+    return sign + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
   function fmt(n) {
-    return Math.round(Number(n) || 0).toLocaleString('vi-VN') + 'đ';
+    return fmtNum(n) + 'đ';
   }
 
   function uid(prefix) {
@@ -1224,6 +1230,115 @@
     return { vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount };
   }
 
+  function computeTaxCompliance() {
+    if (!state) loadState();
+    const tax = computeTaxSummary();
+    const fs = computeFinancialStatements();
+    const NON_CASH_THRESHOLD = 5000000; // NĐ 181/2025: HĐ mua vào >= 5.000.000đ (gồm VAT)
+    const cashRiskVouchers = [];
+    let vatAtRisk = 0;
+    const isCashMethod = (m) => {
+      const s = String(m || '').trim().toLowerCase();
+      return !s || s === '111' || s.includes('tiền mặt') || s.includes('tien mat') || s === 'cash';
+    };
+    const isBankMethod = (m) => {
+      const s = String(m || '').trim().toLowerCase();
+      return s === '112' || s.includes('chuyển khoản') || s.includes('chuyen khoan') || s.includes('ngân hàng') || s.includes('bank') || s.includes('ck');
+    };
+    (state.vouchers || []).filter((v) => v && !v.voided && v.type === 'Hóa đơn đầu vào').forEach((v) => {
+      if (state.periodStart && state.periodEnd && isValidIsoDate(v.docDate) && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) return;
+      const amt = Number(v.amount) || 0;
+      const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
+      if (amt >= NON_CASH_THRESHOLD && r > 0) {
+        const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
+        if (!isBankMethod(pay) && isCashMethod(pay)) {
+          const vatAmt = Math.round((amt * r) / (100 + r));
+          vatAtRisk += vatAmt;
+          cashRiskVouchers.push({
+            id: v.id, code: v.code || v.id, docDate: v.docDate || '', amount: Math.round(amt),
+            vatRate: r, vatAmt, payLabel: pay ? String(pay) : 'Chưa ghi hình thức TT'
+          });
+        }
+      }
+    });
+    const rev = Math.max(0, Math.round(Number(fs.revenue) || 0));
+    const profitBeforeTax = Math.round((Number(fs.revenue) || 0) - (Number(fs.expenses) || 0));
+    const defaultRate = rev <= 3000000000 ? 15 : (rev <= 50000000000 ? 17 : 20);
+    const policyRate = (state.taxPolicy && Number(state.taxPolicy.citRatePct) > 0 && Number(state.taxPolicy.citRatePct) <= 50)
+      ? Number(state.taxPolicy.citRatePct) : 20;
+    const citRatePct = (policyRate !== 20) ? policyRate : defaultRate;
+    const citTierLabel = citRatePct === 15 ? '15% (doanh thu ≤ 3 tỷ — Luật TNDN 67/2025)' :
+      (citRatePct === 17 ? '17% (doanh thu > 3–50 tỷ — Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`);
+    const estimatedCit = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
+    const risks = [];
+    if (cashRiskVouchers.length) {
+      risks.push({
+        sev: 'warn',
+        code: 'VAT_NON_CASH',
+        msg: `${cashRiskVouchers.length} HĐ đầu vào ≥ 5.000.000đ trả tiền mặt hoặc chưa ghi rõ chuyển khoản — VAT có nguy cơ bị loại khấu trừ: ${fmt(vatAtRisk)} (NĐ 181/2025).`
+      });
+    }
+    if (tax.invalidCount > 0) {
+      risks.push({ sev: 'err', code: 'VAT_INVALID', msg: `${tax.invalidCount} chứng từ sai thuế suất/số tiền/ngày đã bị loại khỏi tổng thuế.` });
+    }
+    if (tax.ignoredTypeCount > 0) {
+      risks.push({ sev: 'warn', code: 'VAT_TYPE', msg: `${tax.ignoredTypeCount} chứng từ có thuế suất nhưng loại chứng từ không phải hóa đơn đầu vào/đầu ra.` });
+    }
+    if (tax.outOfPeriodCount > 0) {
+      risks.push({ sev: 'info', code: 'VAT_PERIOD', msg: `${tax.outOfPeriodCount} hóa đơn ngoài kỳ kế toán hiện tại không tính vào GTGT kỳ này.` });
+    }
+    return {
+      tax,
+      nonCashThreshold: NON_CASH_THRESHOLD,
+      cashRiskVouchers,
+      vatAtRisk,
+      cit: { revenue: rev, profitBeforeTax, citRatePct, citTierLabel, estimatedCit },
+      risks
+    };
+  }
+
+  function buildVatScheduleRows(kind) {
+    if (!state) loadState();
+    const targetType = kind === 'OUT' ? 'Hóa đơn đầu ra' : 'Hóa đơn đầu vào';
+    const tc = computeTaxCompliance();
+    const riskIds = new Set(tc.cashRiskVouchers.map((x) => x.id));
+    const header = ['Loại CT', 'Số CT', 'Ngày CT', 'Diễn giải', 'Đối tượng', 'Hình thức TT', 'Tiền gồm VAT', 'Thuế suất (%)', 'Tiền chưa VAT', 'Thuế GTGT', 'Cảnh báo NĐ 181/2025'];
+    const rows = [header];
+    (state.vouchers || []).filter((v) => v && !v.voided && v.type === targetType).forEach((v) => {
+      if (state.periodStart && state.periodEnd && isValidIsoDate(v.docDate) && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) return;
+      const amt = Math.round(Number(v.amount) || 0);
+      const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
+      if (!Number.isFinite(r) || r < 0 || r > 100 || !(amt > 0) || !isValidIsoDate(v.docDate)) return;
+      const vatAmt = Math.round((amt * r) / (100 + r));
+      const netAmt = amt - vatAmt;
+      const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
+      const riskNote = riskIds.has(v.id) ? 'HĐ >= 5tr trả tiền mặt/chưa rõ CK' : '';
+      rows.push([v.type, v.code || v.id, v.docDate, v.desc || '', v.partner || '', pay, amt, r, netAmt, vatAmt, riskNote]);
+    });
+    return rows;
+  }
+
+  function exportVatScheduleCsv(kind) {
+    const k = kind === 'OUT' ? 'OUT' : 'IN';
+    const rows = buildVatScheduleRows(k);
+    const csvCell = (v) => {
+      let t = String(v ?? '');
+      if (/^[\s]*[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t.trim())) t = "'" + t;
+      return '"' + t.replace(/"/g, '""') + '"';
+    };
+    const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `BangKe_${k === 'OUT' ? 'BanRa' : 'MuaVao'}_${state.periodLabel || todayISO()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    notify(`Đã xuất bảng kê ${k === 'OUT' ? 'bán ra' : 'mua vào'} (${rows.length - 1} hóa đơn)`, 'success');
+  }
+
   function computeCosting(mat, labor, overhead, wipOpen, wipClose, qty, method) {
     const inputs = [mat, labor, overhead, wipOpen, wipClose, qty].map((x) => Number(x) || 0);
     const warnings = [];
@@ -1396,6 +1511,10 @@
     }
     if (tax.invalidCount > 0) {
       findings.push({ sev: 'err', msg: `Có ${tax.invalidCount} chứng từ thuế suất GTGT/số tiền không hợp lệ — đã loại khỏi tổng thuế, cần sửa.` });
+    }
+    const tcDiag = computeTaxCompliance();
+    if (tcDiag.cashRiskVouchers.length > 0) {
+      findings.push({ sev: 'warn', msg: `Rủi ro khấu trừ GTGT (NĐ 181/2025): ${tcDiag.cashRiskVouchers.length} HĐ đầu vào ≥ 5.000.000đ trả tiền mặt/chưa rõ CK (${fmt(tcDiag.vatAtRisk)} VAT có nguy cơ bị loại).` });
     }
     if (state.recoveryNotice) findings.push({ sev: 'err', msg: state.recoveryNotice });
     const codes = {};
@@ -1987,6 +2106,7 @@
       `KPI: Tiền & NH=${Math.round(fs.cashTotal)}đ | Phải thu 131=${Math.round(fs.ar131)}đ | Phải trả 331=${Math.round(fs.ap331)}đ | Doanh thu=${Math.round(fs.revenue)}đ | Chi phí=${Math.round(fs.expenses)}đ | LN kỳ=${Math.round(fs.netProfit)}đ`,
       `BCTC: Tổng Tài sản=${Math.round(fs.assets)}đ | Tổng Nguồn vốn=${Math.round(fs.liabilities + fs.equity + fs.unclosedProfit)}đ | CĐPS cân=${fs.balancedTB ? 'CÓ' : 'KHÔNG'} | BCTC cân=${fs.balancedBS ? 'CÓ' : 'KHÔNG'}`,
       `THUẾ GTGT: Đầu vào=${Math.round(tax.vatIn)}đ | Đầu ra=${Math.round(tax.vatOut)}đ | Phải nộp=${Math.round(tax.vatPayable)}đ | CT thuế lỗi=${tax.invalidCount || 0}`,
+      (() => { const tc = computeTaxCompliance(); return `RỦI RO THUẾ: HĐ>=5tr tiền mặt/thiếu CK=${tc.cashRiskVouchers.length} (VAT rủi ro=${tc.vatAtRisk}đ) | TNDN tạm tính=${tc.cit.estimatedCit}đ (${tc.cit.citRatePct}%)`; })(),
       `CÔNG NỢ: AR tổng=${Math.round(arTotal)}đ (quá hạn=${Math.round(arOverdue)}đ) | AP tổng=${Math.round(apTotal)}đ (quá hạn=${Math.round(apOverdue)}đ)`,
       `TỒN KHO: Giá trị=${Math.round(invTotalVal)}đ | Mặt hàng=${invList.length} | Lỗi âm=${invNegCount}`,
       `CHECKLIST KHÓA SỔ: Đạt ${checklist.passCount} • Cảnh báo ${checklist.warnCount} • Lỗi ${checklist.failCount}`,
@@ -2716,20 +2836,47 @@
     }
 
     if (activeModule === 'tax') {
-      const tax = computeTaxSummary();
+      const tc = computeTaxCompliance();
+      const tax = tc.tax;
+      const rateKeys = ['0%', '5%', '8%', '10%', 'Khác'];
       return `
         <div class="ap-acc-section">
-          <h3 class="ap-acc-section-title">Trung tâm Thuế (GTGT / TNDN / TNCN)</h3>
+          <div class="ap-acc-section-head">
+            <h3 class="ap-acc-section-title">Trung tâm Thuế (GTGT / TNDN / Rủi ro thuế)</h3>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-vat-in">↓ Bảng kê Mua vào (.csv)</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-vat-out">↓ Bảng kê Bán ra (.csv)</button>
+            </div>
+          </div>
           <div class="ap-acc-kpi-grid">
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT đầu vào (133)</div><div class="ap-acc-kpi-val">${fmt(tax.vatIn)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT đầu ra (3331)</div><div class="ap-acc-kpi-val">${fmt(tax.vatOut)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT tạm phải nộp</div><div class="ap-acc-kpi-val warn">${fmt(tax.vatPayable)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT còn khấu trừ</div><div class="ap-acc-kpi-val pos">${fmt(tax.vatCredit)}</div></div>
           </div>
-          <div class="ap-acc-note"><strong>Phân tách pháp lý rõ ràng:</strong><br/>
-          • <em>Kết quả tính toán:</em> Tổng hợp trực tiếp từ chứng từ Hóa đơn đầu vào / đầu ra đã nhập.<br/>
-          • <em>Giả định:</em> Tỷ lệ thuế suất theo từng chứng từ đã gắn.<br/>
-          • <em>Cần chuyên gia xác nhận:</em> Điều kiện thanh toán không dùng tiền mặt (NĐ 181/2025 đối với hóa đơn ≥ 5.000.000đ gồm VAT), chi phí được trừ TNDN và ưu đãi thuế suất.</div>
+          <div class="ap-acc-table-wrap" style="margin-top:10px;">
+            <table class="ap-acc-table">
+              <thead><tr><th>Thuế suất GTGT</th><th class="num">Đầu vào (133)</th><th class="num">Đầu ra (3331)</th><th class="num">Chênh lệch</th></tr></thead>
+              <tbody>
+                ${rateKeys.map((k) => {
+                  const vi = Number(tax.vatInByRate[k]) || 0;
+                  const vo = Number(tax.vatOutByRate[k]) || 0;
+                  return `<tr><td><strong>${esc(k)}</strong></td><td class="num">${fmt(vi)}</td><td class="num">${fmt(vo)}</td><td class="num">${fmt(vo - vi)}</td></tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="ap-acc-kpi-grid" style="margin-top:10px;">
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">LN trước thuế tạm tính</div><div class="ap-acc-kpi-val">${fmt(tc.cit.profitBeforeTax)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Thuế suất TNDN áp dụng</div><div class="ap-acc-kpi-val">${tc.cit.citRatePct}%</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">TNDN tạm tính</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT rủi ro (HĐ ≥ 5tr)</div><div class="ap-acc-kpi-val ${tc.vatAtRisk ? 'neg' : 'pos'}">${fmt(tc.vatAtRisk)}</div></div>
+          </div>
+          ${tc.risks.length ? `<div class="ap-acc-note" style="margin-top:10px;"><strong>Cảnh báo rủi ro Thuế tự động (0 token):</strong><br/>${tc.risks.map((r) => `• ${esc(r.msg)}`).join('<br/>')}</div>` : `<div class="ap-acc-note" style="margin-top:10px;"><strong>Kiểm tra rủi ro Thuế (0 token):</strong> Chưa phát hiện HĐ đầu vào ≥ 5.000.000đ trả tiền mặt hay chứng từ thuế lỗi trong kỳ.</div>`}
+          <div class="ap-acc-note" style="margin-top:8px;"><strong>Căn cứ & Giới hạn:</strong><br/>
+          • <em>TNDN:</em> ${esc(tc.cit.citTierLabel)} — chưa loại chi phí không được trừ & chưa tính ưu đãi.<br/>
+          • <em>GTGT (NĐ 181/2025):</em> Cần chứng từ thanh toán không dùng tiền mặt cho hóa đơn mua vào ≥ 5.000.000đ (gồm VAT).<br/>
+          • <em>Lưu ý:</em> Số liệu tạm tính để rà soát nội bộ; chuyên gia/kế toán trưởng cần chốt trước khi nộp tờ khai.</div>
         </div>`;
     }
 
@@ -3176,6 +3323,8 @@
     }
     if (act === 'export-json') return exportJsonBackup();
     if (act === 'export-csv') return exportLedgerCsv();
+    if (act === 'export-vat-in') return exportVatScheduleCsv('IN');
+    if (act === 'export-vat-out') return exportVatScheduleCsv('OUT');
     if (act === 'add-acc') {
       const code = val('accNewCode').trim();
       const name = val('accNewName').trim();
@@ -3283,7 +3432,7 @@
       const res = computeBreakEven(val('accBepFc'), val('accBepP'), val('accBepVc'));
       const box = root.querySelector('#accBepResult');
       if (box) box.innerHTML = res.ok
-        ? `<div class="ap-acc-note ok">Lãi gộp đơn vị: <strong>${fmt(res.cm)}</strong> (${res.cmRatio}%) • Sản lượng hòa vốn: <strong>${res.bepQty.toLocaleString('vi-VN')}</strong> SP • Doanh thu hòa vốn: <strong>${fmt(res.bepRevenue)}</strong>.</div>`
+        ? `<div class="ap-acc-note ok">Lãi gộp đơn vị: <strong>${fmt(res.cm)}</strong> (${res.cmRatio}%) • Sản lượng hòa vốn: <strong>${fmtNum(res.bepQty)}</strong> SP • Doanh thu hòa vốn: <strong>${fmt(res.bepRevenue)}</strong>.</div>`
         : `<div class="ap-acc-note err">${esc(res.note)}</div>`;
     } else if (act === 'ai-send') {
       const inp = root.querySelector('#accAiChatInput');
@@ -3538,6 +3687,10 @@
     reverseJournalEntry,
     runFourLayerReview,
     runDiagnostics,
+    computeTaxCompliance,
+    buildVatScheduleRows,
+    exportVatScheduleCsv,
+    fmt,
     crossCheckSubledgers,
     createAutoBackup,
     listAutoBackups,
