@@ -75,9 +75,9 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(helpers, ctx);
 
-await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v9.16', () => {
+await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v9.17', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
-  assert.match(sw, /auditpro-cache-v9\.16/);
+  assert.match(sw, /auditpro-cache-v9\.17/);
   return `main script ${mainScript.length} chars, 0 lỗi cú pháp`;
 });
 
@@ -503,7 +503,7 @@ await runTest('T18', 'Accounting Pro tích hợp DOM, tab bar 5 cột kép theo 
   assert.match(html, /grid-template-columns:\s*repeat\(5,\s*1fr\)/);
   assert.match(html, /accounting-pro\.css/);
   assert.match(html, /accounting-pro\.js/);
-  assert.match(sw, /auditpro-cache-v9\.16/);
+  assert.match(sw, /auditpro-cache-v9\.17/);
   assert.match(sw, /'\.\/accounting-pro\.css'/);
   assert.match(sw, /'\.\/accounting-pro\.js'/);
   assert.ok(accCss.includes('.ap-acc-root'));
@@ -652,7 +652,7 @@ await runTest('T26', 'Smart Scan DOM links, sw.js v9.1 precache & AccountingPro 
   const acc = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   assert.ok(html.includes('./smart-scan-accounting.css'), 'Thiếu link smart-scan-accounting.css');
   assert.ok(html.includes('./smart-scan-accounting.js'), 'Thiếu script smart-scan-accounting.js');
-  assert.ok(sw.includes('auditpro-cache-v9.16'), 'sw.js chưa nâng lên v9.1');
+  assert.ok(sw.includes('auditpro-cache-v9.17'), 'sw.js chưa nâng lên v9.1');
   assert.ok(sw.includes('./smart-scan-accounting.css') && sw.includes('./smart-scan-accounting.js'), 'sw.js thiếu precache Smart Scan');
   assert.ok(acc.includes("id: 'smart_scan'") && acc.includes('SmartScanAccounting.renderPanel'), 'Accounting Pro chưa gắn hook Smart Scan');
   return 'DOM + sw v9.1 + module hook OK';
@@ -1243,13 +1243,13 @@ await runTest('T59', 'P1: Nút R2 có handler, đổi chế độ không xóa TK
   return 'R2 handler + merge regime + checksum OK';
 });
 
-await runTest('T60', 'P2: SW precache từng asset, version v9.16 đồng bộ', () => {
+await runTest('T60', 'P2: SW precache từng asset, version v9.17 đồng bộ', () => {
   const sw2 = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
-  assert.ok(sw2.includes('auditpro-cache-v9.16'));
+  assert.ok(sw2.includes('auditpro-cache-v9.17'));
   assert.ok(sw2.includes('Promise.allSettled'));
   const manifest = fs.readFileSync(path.join(BASE, 'manifest.json'), 'utf8');
-  assert.ok(manifest.includes('?v=916'));
-  return 'sw allSettled + v916';
+  assert.ok(manifest.includes('?v=917'));
+  return 'sw allSettled + v917';
 });
 
 await runTest('T61', 'P1: Idempotency ghi sổ/chứng từ trực tiếp không tạo bản sao', () => {
@@ -1559,13 +1559,13 @@ await runTest('T89', 'v9.16: Sao lưu tự động kế toán khôi phục đún
   return 'acc auto-backup OK';
 });
 
-await runTest('T90', 'v9.16: Smart Scan có hướng dẫn 3 bước, nút bấm 44px, phiên bản 9.16', () => {
+await runTest('T90', 'v9.16: Smart Scan có hướng dẫn 3 bước, nút bấm 44px, phiên bản 9.17', () => {
   const ssa = fs.readFileSync(path.join(BASE, 'smart-scan-accounting.js'), 'utf8');
   const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   const swx = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
   assert.ok(ssa.includes('Cách dùng:') && ssa.includes('open-guide'));
   assert.ok(idx.includes('min-height:44px'));
-  assert.ok(swx.includes('auditpro-cache-v9.16'));
+  assert.ok(swx.includes('auditpro-cache-v9.17'));
   return 'usability/version OK';
 });
 
@@ -1580,6 +1580,42 @@ await runTest('T91', 'v9.16: Giao diện gọn bớt cuộn trên điện thoạ
     assert.ok(accCss.includes(token), token);
   }
   return 'compact UI OK';
+});
+
+
+await runTest('T92', 'v9.17: Lương vượt trần BHXH/BHYT/BHTN tính đúng trần', () => {
+  const ap = makeAccFullYear();
+  const r = ap.computePayroll(100000000, 0, 0, 0);
+  // NLĐ: 9,5% x 50,6tr + 1% x 100tr = 4.807.000 + 1.000.000
+  assert.equal(r.empIns, 5807000);
+  // DN: 20,5% x 50,6tr + 1% x 100tr = 10.373.000 + 1.000.000
+  assert.equal(r.orgIns, 11373000);
+  assert.ok(r.warnings.some((w) => w.includes('trần BHXH/BHYT')));
+  return 'empIns=5.807.000 orgIns=11.373.000';
+});
+
+await runTest('T93', 'v9.17: Hóa đơn ngày không tồn tại không vào tổng GTGT', () => {
+  const ap = makeAccSandbox();
+  ap.getState().vouchers = [
+    { type: 'Hóa đơn đầu ra', docDate: '2026-12-10', amount: 11000000, vatRate: 10 },
+    { type: 'Hóa đơn đầu ra', docDate: '2026-02-31', amount: 11000000, vatRate: 10 },
+    { type: 'Hóa đơn đầu vào', docDate: 'khong-phai-ngay', amount: 5500000, vatRate: 10 }
+  ];
+  const tax = ap.computeTaxSummary();
+  assert.equal(tax.vatOut, 1000000);
+  assert.equal(tax.vatIn, 0);
+  assert.equal(tax.invalidCount, 2);
+  return 'vatOut=1.000.000 invalid=2';
+});
+
+await runTest('T94', 'v9.17: Favicon, nhãn tiền gồm VAT, Phát hiện gọn, version 9.17', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  const acc = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  assert.ok(idx.includes('rel="icon"') && idx.includes('./icon-192.png'));
+  assert.ok(idx.includes('AuditPro v9.17') && idx.includes('?v=917'));
+  assert.ok(idx.includes('v9.17: Phát hiện gọn'));
+  assert.ok(acc.includes('Tổng tiền đã gồm VAT (VNĐ)'));
+  return 'favicon/label/compact/version OK';
 });
 
 

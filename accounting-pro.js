@@ -188,6 +188,8 @@
         orgBhxhPct: 17.5, orgBhytPct: 3, orgBhtnPct: 1,
         personalDeduction: 15500000,
         dependentDeduction: 6200000,
+        insCapBhxhBhyt: 50600000,
+        insCapBhtn: 106200000,
         note: 'Giảm trừ gia cảnh từ kỳ tính thuế 2026: 15,5tr bản thân, 6,2tr/người phụ thuộc (NQ 110/2025/UBTVQH15; Luật TNCN 109/2025/QH15). Kiểm tra văn bản hiệu lực tại thời điểm tính lương.'
       },
       taxPolicy: {
@@ -315,6 +317,8 @@
     } catch (e) {}
     // Cập nhật giảm trừ gia cảnh mặc định cũ (11tr/4,4tr) sang mức 2026 nếu người dùng chưa tự sửa
     const pp = st.payrollPolicy;
+    if (pp && !(Number(pp.insCapBhxhBhyt) > 0)) pp.insCapBhxhBhyt = 50600000;
+    if (pp && !(Number(pp.insCapBhtn) > 0)) pp.insCapBhtn = 106200000;
     if (pp && Number(pp.personalDeduction) === 11000000 && Number(pp.dependentDeduction) === 4400000) {
       pp.personalDeduction = 15500000;
       pp.dependentDeduction = 6200000;
@@ -933,8 +937,15 @@
       return n;
     };
     const totalIncome = g + b;
-    const empIns = Math.round(g * ((pct(p.empBhxhPct, 'BHXH NLĐ') + pct(p.empBhytPct, 'BHYT NLĐ') + pct(p.empBhtnPct, 'BHTN NLĐ')) / 100));
-    const orgIns = Math.round(g * ((pct(p.orgBhxhPct, 'BHXH DN') + pct(p.orgBhytPct, 'BHYT DN') + pct(p.orgBhtnPct, 'BHTN DN')) / 100));
+    // v9.17: trần tiền lương đóng BHXH/BHYT 50,6tr từ 01/7/2026; BHTN mặc định vùng I 106,2tr (sửa trong chính sách nếu khác vùng)
+    const capBB = dedAmt(p.insCapBhxhBhyt, 'Trần BHXH/BHYT') || 50600000;
+    const capTN = dedAmt(p.insCapBhtn, 'Trần BHTN') || 106200000;
+    const baseBB = Math.min(g, capBB);
+    const baseTN = Math.min(g, capTN);
+    if (g > capBB) warnings.push('Lương vượt trần BHXH/BHYT ' + fmt(capBB) + ' — phần vượt không tính BHXH/BHYT.');
+    if (g > capTN) warnings.push('Lương vượt trần BHTN ' + fmt(capTN) + ' — phần vượt không tính BHTN.');
+    const empIns = Math.round(baseBB * ((pct(p.empBhxhPct, 'BHXH NLĐ') + pct(p.empBhytPct, 'BHYT NLĐ')) / 100) + baseTN * (pct(p.empBhtnPct, 'BHTN NLĐ') / 100));
+    const orgIns = Math.round(baseBB * ((pct(p.orgBhxhPct, 'BHXH DN') + pct(p.orgBhytPct, 'BHYT DN')) / 100) + baseTN * (pct(p.orgBhtnPct, 'BHTN DN') / 100));
     const taxable = Math.max(0, totalIncome - empIns - dedAmt(p.personalDeduction, 'Giảm trừ bản thân') - dep * dedAmt(p.dependentDeduction, 'Giảm trừ người phụ thuộc'));
     // Biểu thuế TNCN lũy tiến 5 bậc từ kỳ tính thuế 2026 (Luật TNCN 109/2025/QH15):
     // <=10tr 5%, 10-30tr 10%, 30-60tr 20%, 60-100tr 30%, >100tr 35% (thu nhập tính thuế/tháng)
@@ -964,7 +975,8 @@
       const r = Number(v.vatRate) || 0;
       const amt = Number(v.amount) || 0;
       if (!Number.isFinite(r) || r < 0 || r > 100 || !Number.isFinite(amt) || amt <= 0) { invalidCount += 1; return; }
-      if (state.periodStart && state.periodEnd && v.docDate && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) { outOfPeriodCount += 1; return; }
+      if (!isValidIsoDate(v.docDate)) { invalidCount += 1; return; }
+      if (state.periodStart && state.periodEnd && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) { outOfPeriodCount += 1; return; }
       if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra') { if (r > 0) ignoredTypeCount += 1; return; }
       const key = (r === 0 || r === 5 || r === 8 || r === 10) ? `${r}%` : 'Khác';
       const vatAmt = Math.round((amt * r) / (100 + r));
@@ -1326,7 +1338,7 @@
             <div class="ap-acc-field"><label>Số chứng từ</label><input id="accVcNo" placeholder="VD: PT-001" /></div>
             <div class="ap-acc-field"><label>Ngày chứng từ</label><input id="accVcDate" type="date" value="${todayISO()}" /></div>
             <div class="ap-acc-field"><label>Đối tượng (KH/NCC)</label><input id="accVcParty" placeholder="VD: Công ty ABC" /></div>
-            <div class="ap-acc-field"><label>Số tiền (VNĐ)</label><input id="accVcAmount" type="number" placeholder="10000000" /></div>
+            <div class="ap-acc-field"><label>Tổng tiền đã gồm VAT (VNĐ)</label><input id="accVcAmount" type="number" placeholder="10000000" /></div>
             <div class="ap-acc-field"><label>Thuế suất VAT (%)</label><select id="accVcVat"><option value="0">0%</option><option value="5">5%</option><option value="8">8%</option><option value="10" selected>10%</option></select></div>
             <div class="ap-acc-field"><label>TK Nợ</label><input id="accVcDebit" placeholder="VD: 1111" /></div>
             <div class="ap-acc-field"><label>TK Có</label><input id="accVcCredit" placeholder="VD: 511" /></div>
@@ -1528,7 +1540,7 @@
       return `
         <div class="ap-acc-section">
           <h3 class="ap-acc-section-title">Tiền lương & Bảo hiểm (Hiệu lực: ${esc(p.effectiveDate)})</h3>
-          <div class="ap-acc-note warn">${esc(p.note)} (NLĐ: BHXH ${esc(p.empBhxhPct)}% + BHYT ${esc(p.empBhytPct)}% + BHTN ${esc(p.empBhtnPct)}% | Giảm trừ BT: ${fmt(p.personalDeduction)} | NPT: ${fmt(p.dependentDeduction)})</div>
+          <div class="ap-acc-note warn">${esc(p.note)} (NLĐ: BHXH ${esc(p.empBhxhPct)}% + BHYT ${esc(p.empBhytPct)}% + BHTN ${esc(p.empBhtnPct)}% | Giảm trừ BT: ${fmt(p.personalDeduction)} | NPT: ${fmt(p.dependentDeduction)} | Trần BHXH/BHYT: ${fmt(p.insCapBhxhBhyt || 50600000)} | Trần BHTN: ${fmt(p.insCapBhtn || 106200000)})</div>
           <div class="ap-acc-form-grid cols-3">
             <div class="ap-acc-field"><label>Họ tên NV</label><input id="accPrName" placeholder="Nguyễn Văn A" /></div>
             <div class="ap-acc-field"><label>Lương Gross (VNĐ)</label><input id="accPrGross" type="number" placeholder="20000000" /></div>

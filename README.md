@@ -1,4 +1,10 @@
-# AuditPro PWA (bản hiện tại: v9.16 — Hội đồng chuyên gia Kế toán/Kiểm toán/AI/QA)
+# AuditPro PWA (bản hiện tại: v9.17 — Hội đồng chuyên gia Kế toán/Kiểm toán/AI/QA)
+
+## Nội dung mới trong v9.17 (audit toàn diện v9.16, 2026-12-22)
+- Lương: áp trần BHXH/BHYT 50,6 triệu từ 01/7/2026 và trần BHTN mặc định vùng I 106,2 triệu, có cảnh báo khi vượt trần.
+- Thuế GTGT: hóa đơn ngày không tồn tại/không phải ngày bị loại khỏi tổng và đếm invalid; nhãn nhập tiền ghi rõ tổng đã gồm VAT.
+- Giao diện: favicon hết 404, màn Phát hiện gọn hơn trên điện thoại, hiển thị rõ v9.17 ở Tổng quan.
+- Kiểm thử: `node verify.mjs` 94/94 PASS; trình duyệt iPhone 390x844 không lỗi JS.
 
 ## Nội dung mới trong v9.16 (audit v9.13 vòng 4, 2026-12-22)
 - Sửa cuộc kiểm toán/phát hiện giữ nguyên cờ khóa, trọng yếu, RCA, bằng chứng; khóa hồ sơ chặn cả thủ tục.
@@ -23,11 +29,11 @@
 - Kiểm thử: `node verify.mjs` 69/69 PASS. Chi tiết: `BAO-CAO-AUDIT-v9.13-BAN-VA-v9.16.md`.
 
 ## Tên file cố định để up đè trực tiếp lên GitHub (up cả bộ, một lượt)
-- `index.html` — ứng dụng Kiểm toán + shell PWA (`?v=916`)
+- `index.html` — ứng dụng Kiểm toán + shell PWA (`?v=917`)
 - `accounting-pro.js` / `accounting-pro.css` — Accounting Pro (TT99/2025 & TT133/2016)
 - `smart-scan-accounting.js` / `smart-scan-accounting.css` — Smart Scan OCR chứng từ
-- `sw.js` — Service Worker (`auditpro-cache-v9.16`, precache từng asset)
-- `manifest.json` — cấu hình PWA (`start_url: ./?v=916`)
+- `sw.js` — Service Worker (`auditpro-cache-v9.17`, precache từng asset)
+- `manifest.json` — cấu hình PWA (`start_url: ./?v=917`)
 - `verify.mjs` — bộ kiểm thử Node: `node verify.mjs` → 61/61 PASS
 - `BAO-CAO-AUDIT-v9.13-BAN-VA-v9.16.md` — báo cáo đánh giá/sửa lỗi đợt này
 
