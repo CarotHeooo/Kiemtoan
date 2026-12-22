@@ -1,7 +1,11 @@
-const CACHE_NAME = 'auditpro-cache-v8.31';
+const CACHE_NAME = 'auditpro-cache-v9.16';
 const CORE_ASSETS = [
   './',
   './index.html',
+  './accounting-pro.css',
+  './accounting-pro.js',
+  './smart-scan-accounting.css',
+  './smart-scan-accounting.js',
   './manifest.json',
   './og-share-1200x630.jpg',
   './icon-192.png',
@@ -12,7 +16,12 @@ const CORE_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(CORE_ASSETS).catch((err) => console.warn('[AuditPro SW] Precache failed:', err));
+      // Từng asset riêng: 1 file thiếu (VD icon) không làm hỏng toàn bộ precache offline
+      return Promise.allSettled(CORE_ASSETS.map((u) => cache.add(u)))
+        .then((rs) => {
+          const failed = rs.filter((r) => r.status === 'rejected').length;
+          if (failed) console.warn('[AuditPro SW] Precache thiếu ' + failed + '/' + CORE_ASSETS.length + ' asset');
+        });
     })
   );
   self.skipWaiting();

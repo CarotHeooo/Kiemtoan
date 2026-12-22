@@ -14,8 +14,8 @@
   <title>AuditPro — Quản lý Kiểm toán Nội bộ</title>
   <meta name="description" content="AuditPro — Hệ thống quản lý kiểm toán nội bộ, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI thông minh." />
   <meta property="og:type" content="website" />
-  <link rel="canonical" href="https://carotheooo.github.io/Kiemtoan/?v=67" />
-  <meta property="og:url" content="https://carotheooo.github.io/Kiemtoan/?v=67" />
+  <link rel="canonical" href="https://carotheooo.github.io/Kiemtoan/?v=916" />
+  <meta property="og:url" content="https://carotheooo.github.io/Kiemtoan/?v=916" />
   <meta property="og:site_name" content="AuditPro" />
   <meta property="og:title" content="AuditPro — Tú Xinh Đẹp Audit" />
   <meta property="og:description" content="Audit thông minh, hiệu quả vượt trội: Quản lý kiểm toán, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI." />
@@ -291,9 +291,45 @@
       flex-shrink: 0;
     }
     .hdr-intel-btn:active { transform: scale(0.96); }
-    @media (max-width: 430px) {
-      .hdr-intel-btn { padding: 4px 8px; font-size: 10.5px; }
+    .hdr-mode-tabs {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      flex-shrink: 0;
+    }
+    .hdr-mode-tab {
+      min-height: 32px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.78);
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    .hdr-mode-tab.active {
+      background: #2563eb;
+      color: #ffffff;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+    }
+    @media (max-width: 400px) {
+      .hdr-mode-tab { padding: 0 10px; font-size: 12px; }
+    }
+    @media (max-width: 480px) {
+      .header-inner { gap: 6px; }
+      .brand { gap: 7px; flex-shrink: 0; }
+      .brand-title { font-size: 14.5px; white-space: nowrap; }
       .brand-sub { display: none; }
+      .hdr-intel-btn { padding: 4px 8px; font-size: 12px; min-height: 32px; }
+      .hdr-intel-btn span { display: none; }
+      .pill-status { font-size: 10px; padding: 3px 7px; }
+      .header-status { gap: 5px; }
     }
     .header-status {
       display: flex;
@@ -1664,25 +1700,87 @@
       .report-sheet h1, .report-sheet h2 { color: #0f1f3d !important; border-color: #0f1f3d !important; }
       .report-sheet th, .report-sheet td { border-color: #94a3b8 !important; color: #000 !important; }
     }
+    /* v9.16: dễ dùng cho 1 người dùng + hướng dẫn */
+    button,input,select,textarea{min-height:44px}
+    button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid rgba(37,99,235,.35);outline-offset:2px}
+    .guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+    .guide-card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:14px}
+    .guide-card h3{margin:0 0 8px;font-size:16px}
+    .guide-card ol,.guide-card ul{margin:8px 0 0 20px;padding:0;line-height:1.55}
+    .guide-card li{margin:5px 0}
+    .guide-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
+    .guide-step{border:1px solid var(--border);border-radius:14px;padding:11px;background:var(--surface-2)}
+    .guide-step strong{display:block;margin-bottom:4px}
+    .self-review-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:10px}
+    .self-review-item{border:1px solid var(--border);border-radius:14px;padding:11px;background:var(--surface-2);text-align:left;cursor:pointer;color:inherit}
+    .self-review-item strong{display:block;font-size:20px}
+    @media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+    /* v9.16: giao diện gọn, bớt cuộn như đường cao tốc */
+    .compact-more{width:100%;margin-top:6px}
+    @media (max-width:760px){
+      .app-main{padding-left:10px;padding-right:10px;padding-top:calc(var(--header-height) + var(--safe-top) + 8px);padding-bottom:calc(var(--tab-height) + var(--safe-bottom) + 14px)}
+      .view.active{display:flex;flex-direction:column}
+      #view-dashboard>*:nth-child(1){order:4}#view-dashboard>*:nth-child(2){order:1}#view-dashboard>*:nth-child(3){order:2}#view-dashboard>*:nth-child(4){order:3}#view-dashboard>*:nth-child(5){order:5}#view-dashboard>*:nth-child(6){order:6}#view-dashboard>*:nth-child(7){order:7}#view-dashboard>*:nth-child(8){order:8}#view-dashboard>*:nth-child(9){order:9}#view-dashboard>*:nth-child(10){order:10}#view-dashboard>*:nth-child(11){order:11}
+      .card{padding:10px;margin-bottom:8px;border-radius:12px}
+      .card-title{font-size:14px;margin-bottom:7px}
+      .section-head{margin-bottom:8px;align-items:center}
+      .section-title{font-size:20px;line-height:1.15}
+      .section-desc{font-size:12px;margin-top:2px}
+      .quick-actions{grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
+      .quick-actions button{min-height:44px;padding:6px 4px;font-size:12px;line-height:1.15}
+      .quick-actions svg{width:15px;height:15px}
+      .grid-kpi{grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
+      .kpi{padding:8px 6px;border-radius:10px}.kpi-label{font-size:10px;line-height:1.15}.kpi-val{font-size:20px;line-height:1.1}.kpi-sub{display:none}
+      .grid-2{grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+      .chart-box{height:150px!important}
+      .self-review-grid{grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+      .self-review-item{padding:8px 5px;border-radius:10px;font-size:10.5px;line-height:1.2;text-align:center}
+      .self-review-item strong{font-size:18px}
+      .guide-steps{display:flex;overflow-x:auto;padding-bottom:4px;margin:8px 0;scroll-snap-type:x mandatory}
+      .guide-step{flex:0 0 132px;padding:8px;font-size:12px;scroll-snap-align:start}
+      .guide-grid{grid-template-columns:1fr;gap:8px}
+      .guide-card{padding:0;overflow:hidden}
+      .guide-card h3{margin:0;padding:12px 40px 12px 12px;font-size:15px;cursor:pointer;position:relative}
+      .guide-card h3:after{content:'＋';position:absolute;right:12px;top:10px;color:var(--accent)}
+      .guide-card.open h3:after{content:'－'}
+      .guide-card ol,.guide-card ul{display:none;margin:0;padding:0 14px 12px 32px}
+      .guide-card.open ol,.guide-card.open ul{display:block}
+      .menu-grid{grid-template-columns:1fr 1fr;gap:8px}
+      .menu-tile{padding:10px;gap:8px;border-radius:12px;align-items:flex-start}
+      .menu-tile-icon{width:36px;height:36px;font-size:18px;border-radius:10px}
+      .menu-tile strong{font-size:13px;line-height:1.2}
+      .menu-tile span{display:none}
+      .roadmap-grid{grid-template-columns:1fr 1fr;gap:6px}
+      .roadmap-chip{padding:8px;font-size:0}
+      .roadmap-chip strong{font-size:12px;margin:0;line-height:1.25}
+      .chk-row{padding:7px 0}
+      .toolbar{gap:6px;margin-bottom:8px}
+      .list-stack{gap:8px}
+      .item-card{padding:10px;border-radius:12px}
+      .item-title{font-size:14px}
+      .item-meta{margin-top:6px;gap:4px 8px}
+      .empty{padding:16px 12px}
+    }
+
+    @media (max-width:760px){
+      .section-head{flex-wrap:nowrap}
+      .section-head>div{min-width:0}
+      #view-dashboard .section-desc{display:none}
+      #view-dashboard:not(.show-more)>*:nth-child(n+8){display:none!important}
+    }
   </style>
+  <link rel="stylesheet" href="./accounting-pro.css" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css" />
 </head>
 <body>
   <!-- Header -->
   <header class="app-header">
     <div class="header-inner">
-      <a class="brand" href="https://carotheooo.github.io/Kiemtoan/?v=67" onclick="goHome(event)" style="text-decoration:none; color:inherit; cursor:pointer;" aria-label="AuditPro — Về trang chủ">
-        <div class="brand-icon" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-            <path d="m9 12 2 2 4-4"/>
-          </svg>
-        </div>
-        <div class="brand-text">
-          <span class="brand-title">AuditPro</span>
-          <span class="brand-sub">Kiểm toán nội bộ • Chuẩn IIA</span>
-        </div>
-      </a>
-      <button type="button" class="hdr-intel-btn" onclick="switchTab('intelligence')" aria-label="AuditPro Intelligence" title="Rủi ro 5×5 • Bằng chứng • Root Cause">🧠 <span>Intelligence</span></button>
+      <div class="hdr-mode-tabs" role="tablist" aria-label="Chuyển đổi Kiểm Toán và Kế Toán">
+        <button type="button" class="hdr-mode-tab active" data-hdr-mode="audit" onclick="switchTab('dashboard')">Kiểm Toán</button>
+        <button type="button" class="hdr-mode-tab" data-hdr-mode="accounting" onclick="switchTab('accounting')">Kế Toán</button>
+      </div>
       <div class="header-status">
         <span id="headerRolePill" class="role-pill">Thực hiện</span>
         <button class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -1718,9 +1816,21 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
           Quét chứng từ
         </button>
-        <button class="btn-secondary" onclick="openAuditModal()">+ Cuộc kiểm toán</button>
-        <button class="btn-secondary" onclick="openFindingModal()">+ Phát hiện mới</button>
+        <button class="btn-secondary" onclick="openAuditModal()">+ Kiểm toán</button>
+        <button class="btn-secondary" onclick="openFindingModal()">+ Phát hiện</button>
         <button class="btn-secondary" onclick="switchTab('intelligence')">🧠 Intelligence</button>
+        <button class="btn-secondary" onclick="switchTab('accounting')">🧾 Kế toán</button>
+        <button class="btn-secondary" onclick="switchTab('guide')">📖 Hướng dẫn</button>
+      </div>
+      <div class="card no-print" id="selfReviewCard" style="margin-bottom:14px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div class="card-title" style="margin:0;">✅ Tự soát hôm nay</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-secondary btn-sm" onclick="createAuditAutoBackup('Sao lưu thủ công từ Tổng quan', true)">💾 Sao lưu ngay</button>
+            <button type="button" class="btn-secondary btn-sm" onclick="switchTab('guide')">📖 Cách dùng</button>
+          </div>
+        </div>
+        <div id="selfReviewBox" class="text-xs text-muted">Đang tổng hợp việc cần soát…</div>
       </div>
 
       <div id="backupReminderBanner" class="hidden"></div>
@@ -1735,6 +1845,7 @@
           <div id="annualProgressBar" class="progress-bar" style="width: 0%"></div>
         </div>
         <p id="annualProgressDesc" class="text-xs text-muted mt-2 mb-0"></p>
+        <button type="button" class="btn-secondary btn-sm compact-more" onclick="toggleDashboardMore(this)">📊 Biểu đồ, quá hạn & truy cập nhanh</button>
       </div>
 
       <div class="grid-2">
@@ -1857,6 +1968,15 @@
               <span>Tự nhận tài liệu</span>
             </label>
             <div class="cam-status-pill" id="camStatusPill">Đưa giấy/chứng từ vào khung...</div>
+            <div style="position:absolute; top:52px; left:0; right:0; display:flex; gap:6px; justify-content:center; z-index:5; pointer-events:none;">
+              <span class="cam-q-chip" id="qLightChip">Sáng: —</span>
+              <span class="cam-q-chip" id="qSharpChip">Nét: —</span>
+              <span class="cam-q-chip" id="qSteadyChip">Ổn định: —</span>
+            </div>
+            <label class="cam-top-badge" for="camAutoConvert" style="left:auto; right:10px;">
+              <input type="checkbox" id="camAutoConvert" />
+              <span>Chụp xong tự quét</span>
+            </label>
             <div class="cam-hold-bar" id="camHoldBar"><div class="cam-hold-fill" id="camHoldFill"></div></div>
 
             <!-- Mẫu nhỏ (thumbnail) góc trái màn hình sau khi nhận diện -->
@@ -1875,6 +1995,7 @@
             <div class="cam-controls" style="gap:8px; padding:0 10px; justify-content:center; flex-wrap:nowrap;">
               <button type="button" class="btn-accent" style="padding:10px 14px; white-space:nowrap;" onclick="manualCapturePreview()">Chụp ngay</button>
               <button type="button" class="btn-secondary" id="btnCamBatch" style="padding:10px 12px; white-space:nowrap;" onclick="toggleCamBatchMode()">Liên tục</button>
+              <button type="button" class="btn-secondary hidden" id="btnCamTorch" style="padding:10px 12px; white-space:nowrap;" onclick="toggleCamTorch()">🔦 Đèn</button>
               <button type="button" class="btn-secondary" style="padding:10px 14px; white-space:nowrap;" onclick="stopLiveCamera()">Đóng</button>
             </div>
           </div>
@@ -2342,6 +2463,15 @@
           <button class="btn-danger-soft" onclick="confirmClearAll()">Xóa toàn bộ</button>
         </div>
         <div id="checksumResultBox" class="alert alert-info text-xs mt-2 hidden"></div>
+        <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+          <div class="text-xs" style="font-weight:700;margin-bottom:6px;">Sao lưu tự động trong máy (giữ 3 bản gần nhất)</div>
+          <div id="auditAutoBackupStatus" class="text-xs text-muted" style="margin-bottom:8px;">Chưa kiểm tra.</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-secondary btn-sm" onclick="createAuditAutoBackup('Sao lưu thủ công từ Cài đặt', true)">💾 Sao lưu ngay</button>
+            <button type="button" class="btn-secondary btn-sm" onclick="restoreAuditAutoBackup(0)">↩ Khôi phục bản gần nhất</button>
+            <button type="button" class="btn-ghost btn-sm" onclick="renderAuditAutoBackupStatus()">Làm mới trạng thái</button>
+          </div>
+        </div>
         <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
           <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Sao lưu riêng từng cuộc kiểm toán (có mã kiểm tra SHA-256)</div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
@@ -2657,6 +2787,13 @@
         </div>
       </div>
       <div class="menu-grid">
+        <button class="menu-tile" onclick="switchTab('guide')" style="border-color:var(--accent);">
+          <div class="menu-tile-icon">📖</div>
+          <div>
+            <strong>Hướng dẫn sử dụng</strong>
+            <span>Quy trình từng bước: kiểm toán, quét chứng từ, kế toán, khóa sổ, sao lưu</span>
+          </div>
+        </button>
         <button class="menu-tile" onclick="switchTab('intelligence')" style="border-color:var(--accent);">
           <div class="menu-tile-icon">🧠</div>
           <div>
@@ -2909,30 +3046,170 @@
         </div>
       </div>
     </section>
+
+    <!-- ==================== HƯỚNG DẪN SỬ DỤNG (v9.16, 1 người dùng) ==================== -->
+    <section id="view-guide" class="view">
+      <div class="section-head">
+        <div>
+          <h1 class="section-title">📖 Hướng dẫn sử dụng</h1>
+          <p class="section-desc">App chỉ 1 người dùng: làm theo quy trình, tự soát lại, khóa kỳ và sao lưu đều đặn.</p>
+        </div>
+        <button type="button" class="btn-secondary btn-sm" onclick="switchTab('dashboard')">Về Tổng quan</button>
+      </div>
+      <div class="card">
+        <label for="guideSearch" style="font-weight:700;">Tìm nhanh trong hướng dẫn</label>
+        <input type="search" id="guideSearch" placeholder="Ví dụ: khóa kỳ, sao lưu, quét hóa đơn, phát hiện, khôi phục..." oninput="filterGuide()" style="width:100%;margin-top:6px;" />
+        <div class="guide-steps">
+          <div class="guide-step"><strong>1. Tạo cuộc kiểm toán</strong>Nhập tên, phạm vi, mục tiêu, thời gian.</div>
+          <div class="guide-step"><strong>2. Quét chứng từ</strong>Chụp hoặc tải ảnh, kiểm tra OCR, sửa số liệu sai.</div>
+          <div class="guide-step"><strong>3. Ghi phát hiện</strong>Đủ thực trạng, tiêu chí, nguyên nhân, ảnh hưởng, kiến nghị và bằng chứng.</div>
+          <div class="guide-step"><strong>4. Tự soát</strong>Mở thẻ Tự soát hôm nay, xử lý mục còn Nháp/quá hạn/thiếu bằng chứng.</div>
+          <div class="guide-step"><strong>5. Sao lưu</strong>Bấm Sao lưu ngay, thỉnh thoảng xuất JSON hoặc đẩy R2.</div>
+        </div>
+      </div>
+      <div class="guide-grid" id="guideGrid">
+        <article class="guide-card" data-guide="bắt đầu lần đầu tổng quan việc hôm nay">
+          <h3 onclick="this.parentElement.classList.toggle('open')">🚀 Bắt đầu trong 2 phút</h3>
+          <ol>
+            <li>Ở <strong>Tổng quan</strong>, xem <strong>Cảnh báo</strong> và <strong>Tự soát hôm nay</strong> trước.</li>
+            <li>Bấm <strong>+ Cuộc kiểm toán</strong> nếu chưa có hồ sơ.</li>
+            <li>Bấm <strong>Quét chứng từ</strong> để chụp hóa đơn/phiếu thu/phiếu chi.</li>
+            <li>Cuối buổi bấm <strong>💾 Sao lưu ngay</strong>.</li>
+          </ol>
+        </article>
+        <article class="guide-card" data-guide="cuộc kiểm toán hồ sơ thủ tục chọn mẫu trọng yếu">
+          <h3 onclick="this.parentElement.classList.toggle('open')">📋 Cuộc kiểm toán</h3>
+          <ol>
+            <li>Tạo cuộc kiểm toán, ghi rõ phạm vi và kỳ dữ liệu.</li>
+            <li>Mở hồ sơ để thêm thủ tục, chọn mẫu và xem chứng từ liên quan.</li>
+            <li>Khi mới lập để <strong>Tự soát: Nháp</strong>; soát lại xong mới đổi <strong>Đã tự soát</strong>.</li>
+            <li>Không xóa hồ sơ đã khóa; cần sửa thì mở lại có lý do.</li>
+          </ol>
+        </article>
+        <article class="guide-card" data-guide="quét chứng từ ocr hóa đơn camera ảnh smart scan">
+          <h3 onclick="this.parentElement.classList.toggle('open')">📷 Quét chứng từ & Smart Scan</h3>
+          <ol>
+            <li>Chụp thẳng, đủ sáng, thấy đủ 4 góc chứng từ.</li>
+            <li>Chờ OCR xong rồi đối chiếu: số hóa đơn, ngày, người bán, tiền chưa thuế, thuế, tổng tiền.</li>
+            <li>AI chỉ gợi ý định khoản; anh xác nhận mới lưu/ghi sổ.</li>
+            <li>Nếu app báo trùng, mở bản cũ kiểm tra trước khi tạo bản mới.</li>
+          </ol>
+        </article>
+        <article class="guide-card" data-guide="phát hiện 5c bằng chứng kiến nghị quá hạn đóng">
+          <h3 onclick="this.parentElement.classList.toggle('open')">⚠️ Phát hiện kiểm toán</h3>
+          <ol>
+            <li>Viết đủ 5 phần: thực trạng, tiêu chí, nguyên nhân, ảnh hưởng, kiến nghị.</li>
+            <li>Gắn ít nhất 1 bằng chứng/chứng từ liên kết.</li>
+            <li>Đặt hạn xử lý; quá hạn sẽ hiện ở Tổng quan.</li>
+            <li>Chỉ đóng khi đã ghi bằng chứng khắc phục.</li>
+          </ol>
+        </article>
+        <article class="guide-card" data-guide="kế toán chứng từ bút toán nợ có sổ cái bctc">
+          <h3 onclick="this.parentElement.classList.toggle('open')">🧾 Kế toán hằng ngày</h3>
+          <ol>
+            <li>Vào <strong>Kế toán → Chứng từ</strong> hoặc <strong>Smart Scan</strong> để nhập chứng từ.</li>
+            <li>Vào <strong>Hạch toán Nợ/Có</strong> kiểm tra tổng Nợ bằng tổng Có rồi ghi sổ.</li>
+            <li>Xem <strong>Sổ kế toán</strong> và <strong>BCTC</strong> để kiểm tra số dư.</li>
+            <li>Sai bút toán đã ghi: dùng <strong>đảo bút toán</strong>, không sửa xóa mất dấu vết.</li>
+          </ol>
+        </article>
+        <article class="guide-card" data-guide="khóa kỳ khóa sổ checklist tự soát cuối tháng">
+          <h3 onclick="this.parentElement.classList.toggle('open')">🔒 Khóa sổ cuối kỳ</h3>
+          <ol>
+            <li>Vào <strong>Kế toán → Tổng quan</strong>, xem <strong>Checklist khóa sổ</strong>.</li>
+            <li>Bấm từng mục ⚠️/⛔ để nhảy tới nơi cần sửa.</li>
+            <li>Hết lỗi nặng thì bấm <strong>Đánh dấu đã tự soát</strong>.</li>
+            <li>Bấm <strong>Sao lưu ngay</strong>, rồi mới <strong>Khóa kỳ</strong>. Còn lỗi nặng app sẽ chặn khóa.</li>
+          </ol>
+        </article>
+        <article class="guide-card" data-guide="sao lưu khôi phục backup json r2 mất dữ liệu">
+          <h3 onclick="this.parentElement.classList.toggle('open')">💾 Sao lưu & khôi phục</h3>
+          <ul>
+            <li><strong>Sao lưu ngay</strong>: giữ tối đa 3 bản gần nhất trong máy, có mã kiểm tra.</li>
+            <li><strong>Xuất JSON</strong> trong Cài đặt: nên làm mỗi tuần và lưu ngoài điện thoại.</li>
+            <li><strong>R2</strong>: đẩy lên khi có mạng; kéo về sẽ thay dữ liệu hiện tại nên app tự sao lưu trước.</li>
+            <li>Khôi phục sai bản: vào Cài đặt khôi phục bản tự động gần nhất.</li>
+          </ul>
+        </article>
+        <article class="guide-card" data-guide="ai api key gemini claude openai lỗi không chạy">
+          <h3 onclick="this.parentElement.classList.toggle('open')">🤖 AI & API key</h3>
+          <ul>
+            <li>API key nhập trong <strong>Khác → Cài đặt & Bảo mật</strong>, chỉ lưu trên máy.</li>
+            <li>AI hết hạn mức/lỗi mạng: kiểm tra key, đổi model hoặc nhà cung cấp.</li>
+            <li>Kết quả AI là bản nháp; số tiền, thuế và định khoản phải đối chiếu chứng từ gốc.</li>
+            <li>Không bật gửi ảnh ra AI bên ngoài nếu chứng từ nhạy cảm.</li>
+          </ul>
+        </article>
+        <article class="guide-card" data-guide="lỗi camera không chụp không lưu đầy bộ nhớ safari iphone">
+          <h3 onclick="this.parentElement.classList.toggle('open')">🛠️ Khi gặp lỗi</h3>
+          <ul>
+            <li>Camera không mở: kiểm tra quyền Camera của Safari, tải lại trang.</li>
+            <li>Không lưu được: bộ nhớ đầy, xuất JSON sao lưu rồi xóa bớt ảnh/tệp cũ.</li>
+            <li>Thấy bản cũ sau cập nhật: đóng app, mở lại; vẫn cũ thì xóa cache trang web.</li>
+            <li>Dữ liệu lạ sau khôi phục: đừng nhập tiếp, khôi phục bản sao lưu trước đó.</li>
+          </ul>
+        </article>
+        <article class="guide-card" data-guide="bảo mật pin mật khẩu khóa app">
+          <h3 onclick="this.parentElement.classList.toggle('open')">🔐 Bảo mật 1 người dùng</h3>
+          <ul>
+            <li>Đặt mã PIN trong Cài đặt nếu máy có người khác cầm.</li>
+            <li>Sao lưu JSON nhạy cảm thì đặt mật khẩu mã hóa khi xuất.</li>
+            <li>Không gửi file sao lưu qua kênh công khai.</li>
+          </ul>
+        </article>
+      </div>
+      <div id="guideEmpty" class="card hidden" style="margin-top:12px;">Không thấy mục phù hợp. Thử từ ngắn hơn như: khóa, sao lưu, quét, phát hiện.</div>
+    </section>
+
+    <section id="view-accounting" class="view">
+      <div id="accountingProRoot"></div>
+    </section>
   </main>
 
   <!-- iOS Bottom Tab Bar -->
   <nav class="tab-bar" aria-label="Điều hướng chính">
-    <div class="tab-bar-inner">
-      <button class="tab-btn active" data-tab="dashboard" onclick="switchTab('dashboard')">
+    <div class="tab-bar-inner" id="bottomBarAudit" data-mode="audit">
+      <button type="button" class="tab-btn active" data-tab="dashboard" onclick="switchTab('dashboard')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
         Tổng quan
       </button>
-      <button class="tab-btn" data-tab="audits" onclick="switchTab('audits')">
+      <button type="button" class="tab-btn" data-tab="audits" onclick="switchTab('audits')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>
-        Kiểm toán
+        Cuộc KT
       </button>
-      <button class="tab-btn" data-tab="scan" onclick="switchTab('scan')">
+      <button type="button" class="tab-btn" data-tab="scan" onclick="switchTab('scan')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-        Quét & AI
+        Quét &amp; AI
       </button>
-      <button class="tab-btn" data-tab="findings" onclick="switchTab('findings')">
+      <button type="button" class="tab-btn" data-tab="findings" onclick="switchTab('findings')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         Phát hiện
       </button>
-      <button class="tab-btn" data-tab="more" onclick="switchTab('more')">
+      <button type="button" class="tab-btn" data-tab="more" onclick="switchTab('more')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
         Thêm
+      </button>
+    </div>
+    <div class="tab-bar-inner" id="bottomBarAccounting" data-mode="accounting" style="display:none">
+      <button type="button" class="tab-btn active" data-acc-bottom="overview" onclick="if(window.AccountingPro)AccountingPro.openModule('overview')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+        Tổng quan
+      </button>
+      <button type="button" class="tab-btn" data-acc-bottom="smart_scan" onclick="if(window.AccountingPro)AccountingPro.openModule('smart_scan')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        Smart Scan
+      </button>
+      <button type="button" class="tab-btn" data-acc-bottom="vouchers" onclick="if(window.AccountingPro)AccountingPro.openModule('vouchers')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+        Chứng từ
+      </button>
+      <button type="button" class="tab-btn" data-acc-bottom="journal" onclick="if(window.AccountingPro)AccountingPro.openModule('journal')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="10" y2="11"/><line x1="14" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="10" y2="15"/><line x1="14" y1="15" x2="16" y2="15"/><line x1="8" y1="19" x2="16" y2="19"/></svg>
+        Hạch toán
+      </button>
+      <button type="button" class="tab-btn" data-acc-bottom="reports" onclick="if(window.AccountingPro)AccountingPro.openModule('reports')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        BCTC
       </button>
     </div>
   </nav>
@@ -2981,6 +3258,13 @@
           <div class="field">
             <label>Tiến độ (%)</label>
             <input type="number" id="aProgress" min="0" max="100" inputmode="numeric" value="0" />
+          </div>
+          <div class="field">
+            <label>Tự soát (1 người dùng)</label>
+            <select id="aSelfReview">
+              <option value="Nháp">Nháp — chưa soát lại</option>
+              <option value="Đã tự soát">Đã tự soát</option>
+            </select>
           </div>
           <div class="field" style="grid-column:1/-1;">
             <label>Phạm vi kiểm toán</label>
@@ -3570,6 +3854,13 @@
               <option value="Cao">Cao</option>
             </select>
           </div>
+          <div class="field">
+            <label>Tự soát (1 người dùng)</label>
+            <select id="fnSelfReview">
+              <option value="Nháp">Nháp — chưa soát lại</option>
+              <option value="Đã tự soát">Đã tự soát</option>
+            </select>
+          </div>
           <div class="field" style="grid-column:1/-1;">
             <label>Bằng chứng / Chứng từ liên kết</label>
             <select id="fnDocRefs" multiple style="min-height:84px;"></select>
@@ -3794,7 +4085,9 @@
     }
 
     function isOverdue(f) {
-      if (!f.due_date || f.status === 'Đã đóng') return false;
+      if (!f || !f.due_date) return false;
+      if (['Đã đóng', 'Đã khắc phục', 'Hoàn thành'].includes(f.status)) return false;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(f.due_date)) return f.status === 'Quá hạn';
       return f.due_date < todayISO() || f.status === 'Quá hạn';
     }
 
@@ -4318,7 +4611,7 @@
     }
 
     /* -------------------- Navigation -------------------- */
-    const AUDITPRO_HOMEPAGE = 'https://carotheooo.github.io/Kiemtoan/?v=67';
+    const AUDITPRO_HOMEPAGE = 'https://carotheooo.github.io/Kiemtoan/?v=916';
     function goHome(e) {
       if (e && e.preventDefault) e.preventDefault();
       if (APP.liveStream && typeof stopLiveCamera === 'function') stopLiveCamera();
@@ -4338,6 +4631,28 @@
       window.scrollTo({ top: 0, behavior: 'instant' });
       if (tabName === 'dashboard') { refreshDashboard(); if (typeof renderSmartAlerts === 'function') renderSmartAlerts(); }
       if (tabName === 'audits') renderAudits();
+      if (tabName === 'accounting') {
+        if (window.AccountingPro && typeof window.AccountingPro.render === 'function') {
+          try {
+            window.AccountingPro.render();
+          } catch (accErr) {
+            const apRoot = document.getElementById('accountingProRoot');
+            if (apRoot) {
+              apRoot.innerHTML = '<div style="padding:16px;border:1px solid #dc2626;border-radius:12px;background:rgba(220,38,38,0.1);font-size:14px">'
+                + '<strong>Lỗi hiển thị Accounting Pro:</strong> ' + esc(String(accErr && accErr.message || accErr)) + '</div>';
+            }
+          }
+        } else {
+          const apRoot = document.getElementById('accountingProRoot');
+          if (apRoot) {
+            apRoot.innerHTML = '<div style="padding:18px;border:1px solid #d97706;border-radius:12px;background:rgba(217,119,6,0.1);font-size:14px;line-height:1.5">'
+              + '<strong>Chưa nạp được module Accounting Pro.</strong><br/>'
+              + 'Nguyên nhân thường gặp: (1) chưa tải đủ file <code>accounting-pro.js</code> / <code>smart-scan-accounting.js</code> lên GitHub, hoặc (2) trình duyệt còn giữ cache cũ.<br/>'
+              + '<button type="button" onclick="location.reload()" style="margin-top:10px;padding:10px 14px;border-radius:10px;background:#0f766e;color:#fff;font-weight:700;border:none">Tải lại bản mới nhất</button>'
+              + '</div>';
+          }
+        }
+      }
       if (tabName === 'scan') {
         populateAuditSelects();
         renderDocs();
@@ -4476,7 +4791,7 @@
       const soon = APP.findings.filter((f) => f.status !== 'Đã đóng' && !isOverdue(f))
         .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'))
         .slice(0, 2);
-      const combined = [...overdueFindings, ...soon].slice(0, 5);
+      const combined = [...overdueFindings, ...soon].slice(0, 3);
 
       if (!combined.length) {
         box.innerHTML = '<div class="empty">Không có kiến nghị quá hạn hoặc sắp đến hạn.</div>';
@@ -4570,6 +4885,7 @@
       document.getElementById('aEnd').value = a ? a.end_date : '';
       document.getElementById('aTeam').value = a ? a.team : '';
       document.getElementById('aProgress').value = a ? (a.progress ?? 0) : 0;
+      if (document.getElementById('aSelfReview')) document.getElementById('aSelfReview').value = a && a.self_review_status ? a.self_review_status : 'Nháp';
       document.getElementById('aScope').value = a ? a.scope : '';
       document.getElementById('aObjective').value = a ? a.objective : '';
       document.getElementById('btnDelAudit').classList.toggle('hidden', !a);
@@ -4581,7 +4897,9 @@
       if (!name) return toast('Vui lòng nhập tên cuộc kiểm toán', 'warn');
       const existingId = document.getElementById('aId').value;
       const prev = existingId ? APP.audits.find((x) => x.id === existingId) : null;
+      if (prev && prev.locked === true) return toast('Hồ sơ đã DUYỆT & KHÓA. Không thể sửa cuộc kiểm toán khi đang khóa.', 'error');
       const item = {
+        ...(prev || {}),
         id: existingId || uid('aud'),
         code: document.getElementById('aCode').value.trim(),
         name,
@@ -4592,6 +4910,8 @@
         progress: Math.min(100, Math.max(0, Number(document.getElementById('aProgress').value) || 0)),
         scope: document.getElementById('aScope').value.trim(),
         objective: document.getElementById('aObjective').value.trim(),
+        self_review_status: document.getElementById('aSelfReview') ? document.getElementById('aSelfReview').value : 'Nháp',
+        self_reviewed_at: document.getElementById('aSelfReview') && document.getElementById('aSelfReview').value === 'Đã tự soát' ? new Date().toISOString() : (prev ? (prev.self_reviewed_at || '') : ''),
         checklist: prev && prev.checklist ? prev.checklist : [
           { id: uid('chk'), text: 'Thu thập hồ sơ, chính sách và quy trình liên quan', result: 'Chưa test', note: '' },
           { id: uid('chk'), text: 'Chọn mẫu chứng từ và kiểm tra tính tuân thủ phê duyệt', result: 'Chưa test', note: '' }
@@ -4701,6 +5021,7 @@
     async function updateChecklistResult(auditId, chkId, val) {
       const a = APP.audits.find((x) => x.id === auditId);
       if (!a || !a.checklist) return;
+      if (a.locked === true) return toast('Hồ sơ đã DUYỆT & KHÓA. Không thể đổi kết quả thủ tục.', 'error');
       const item = a.checklist.find((c) => c.id === chkId);
       if (item) {
         item.result = val;
@@ -5419,7 +5740,9 @@
       const name = String(file.name || '').trim().toLowerCase();
       const mime = String(file.type || '').trim().toLowerCase();
       if (file.size === 0) return 'empty';
-      if (/\.(jpg|jpeg|png|webp|heic|heif|gif|bmp|tif|tiff)$/.test(name) || mime.startsWith('image/')) return 'image';
+      if (/\.svg$/.test(name) || mime === 'image/svg+xml') return 'unsupported';
+      if (/\.(jpg|jpeg|png|webp|heic|heif|gif|bmp|tif|tiff)$/.test(name)) return 'image';
+      if (mime.startsWith('image/') && !/\.[a-z0-9]{1,8}$/.test(name)) return 'image';
       if (/\.pdf$/.test(name) || mime === 'application/pdf') return 'pdf';
       if (/\.(xlsx|xls|xlsm|xlsb|ods)$/.test(name) || /spreadsheetml|ms-excel|opendocument\.spreadsheet/.test(mime)) return 'excel';
       if (/\.(csv|tsv|txt)$/.test(name) || mime.startsWith('text/')) return 'text';
@@ -6037,7 +6360,10 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       const dateMatch = t.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})/);
       let isoDate = '';
       if (dateMatch) {
-        isoDate = `${dateMatch[3]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[1]).padStart(2, '0')}`;
+        const _d = new Date(Number(dateMatch[3]), Number(dateMatch[2]) - 1, Number(dateMatch[1]));
+        if (_d.getFullYear() === Number(dateMatch[3]) && _d.getMonth() === Number(dateMatch[2]) - 1 && _d.getDate() === Number(dateMatch[1])) {
+          isoDate = `${dateMatch[3]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[1]).padStart(2, '0')}`;
+        }
       }
       const nums = Array.from(t.matchAll(/\b\d{1,3}(?:[.,]\d{3}){2,}\b/g))
         .map((m) => Number(m[0].replace(/[.,]/g, '')))
@@ -7697,8 +8023,16 @@ async function sendAssistantMsg() {
       if (target) target.classList.add('active');
 
       const tabBarKey = ['riskplan', 'reviews', 'reports', 'settings', 'more'].includes(tabName) ? 'more' : tabName;
-      document.querySelectorAll('.tab-btn').forEach((b) => {
+      const isAccMode = tabName === 'accounting';
+      const _barAud = document.getElementById('bottomBarAudit');
+      const _barAcc = document.getElementById('bottomBarAccounting');
+      if (_barAud) _barAud.style.display = isAccMode ? 'none' : 'grid';
+      if (_barAcc) _barAcc.style.display = isAccMode ? 'grid' : 'none';
+      document.querySelectorAll('#bottomBarAudit .tab-btn').forEach((b) => {
         b.classList.toggle('active', b.dataset.tab === tabBarKey);
+      });
+      document.querySelectorAll('.hdr-mode-tab').forEach((b) => {
+        b.classList.toggle('active', (b.dataset.hdrMode === 'accounting') === isAccMode);
       });
 
       window.scrollTo({ top: 0, behavior: 'instant' });
@@ -7710,6 +8044,28 @@ async function sendAssistantMsg() {
       if (tabName === 'riskplan') { renderHeatmap(); renderRiskUniverse(); renderAnnualPlanBoard(); }
       if (tabName === 'reviews') renderReviewsView();
       if (tabName === 'reports') initReportsView();
+      if (tabName === 'intelligence' && typeof renderIntelligenceHub === 'function') renderIntelligenceHub();
+      if (tabName === 'accounting') {
+        if (window.AccountingPro && typeof window.AccountingPro.render === 'function') {
+          try {
+            window.AccountingPro.render();
+          } catch (accErr) {
+            const apRoot = document.getElementById('accountingProRoot');
+            if (apRoot) {
+              apRoot.innerHTML = '<div style="padding:16px;border:1px solid #dc2626;border-radius:12px;background:rgba(220,38,38,0.1);font-size:14px">'
+                + '<strong>Lỗi hiển thị Accounting Pro:</strong> ' + esc(String(accErr && accErr.message || accErr)) + '</div>';
+            }
+          }
+        } else {
+          const apRoot = document.getElementById('accountingProRoot');
+          if (apRoot) {
+            apRoot.innerHTML = '<div style="padding:18px;border:1px solid #d97706;border-radius:12px;background:rgba(217,119,6,0.1);font-size:14px;line-height:1.5">'
+              + '<strong>Chưa nạp được module Accounting Pro.</strong><br/>'
+              + '<button type="button" onclick="location.reload()" style="margin-top:10px;padding:10px 14px;border-radius:10px;background:#0f766e;color:#fff;font-weight:700;border:none">Tải lại bản mới nhất</button>'
+              + '</div>';
+          }
+        }
+      }
     };
 
     /* Override refreshDashboard to also render Overdue Trend Chart */
@@ -7853,7 +8209,7 @@ async function sendAssistantMsg() {
             <span>Mức trọng yếu (OM / PM / CTT)</span>
             ${(() => { const m = getAuditMateriality(a.id); return m ? `<span class="badge badge-navy">OM ${fmtMoney(m.om)}</span>` : `<span class="badge badge-thap">Chưa đặt</span>`; })()}
           </div>
-          ${(() => { const m = getAuditMateriality(a.id); return m ? `<div class="text-xs text-muted">PM (75% OM): <strong>${fmtMoney(m.pm)}</strong> • CTT (5% PM): <strong>${fmtMoney(m.ctt)}</strong></div>` : `<div class="text-xs text-muted">Chưa đặt OM → app tạm dùng ngưỡng mặc định 1.000đ / 10.000đ / 0,5%.</div>`; })()}
+          ${(() => { const m = getAuditMateriality(a.id); return m ? `<div class="text-xs text-muted">PM (${Math.round((m.pmPct || 0.75) * 100)}% OM): <strong>${fmtMoney(m.pm)}</strong> • CTT (${Math.round((m.cttPct || 0.05) * 100)}% PM): <strong>${fmtMoney(m.ctt)}</strong></div>` : `<div class="text-xs text-muted">Chưa đặt OM → app tạm dùng ngưỡng mặc định 1.000đ / 10.000đ / 0,5%.</div>`; })()}
           ${!a.locked ? `
           <div class="flex-gap mt-2">
             <input type="number" id="detMatOm" inputmode="numeric" value="${Number(a.materiality_om) > 0 ? a.materiality_om : ''}" placeholder="Nhập OM (VNĐ)" style="flex:1; min-height:38px;" />
@@ -7977,6 +8333,7 @@ async function sendAssistantMsg() {
       const auditId = document.getElementById('prAuditId').value;
       const a = APP.audits.find((x) => x.id === auditId);
       if (!a) return;
+      if (a.locked === true) return toast('Hồ sơ đã DUYỆT & KHÓA. Không thể sửa thủ tục.', 'error');
       const text = document.getElementById('prText').value.trim();
       if (!text) return toast('Vui lòng nhập mô tả thủ tục', 'warn');
       const pid = document.getElementById('prId').value;
@@ -8007,6 +8364,7 @@ async function sendAssistantMsg() {
       const pid = document.getElementById('prId').value;
       const a = APP.audits.find((x) => x.id === auditId);
       if (!a || !pid) return;
+      if (a.locked === true) return toast('Hồ sơ đã DUYỆT & KHÓA. Không thể xóa thủ tục.', 'error');
       a.checklist = (a.checklist || []).filter((c) => c.id !== pid);
       await dbPut('audits', a);
       closeModal('procModal');
@@ -8124,7 +8482,14 @@ CHỈ trả về JSON đúng schema:
       const rawLines = document.getElementById('smpItemsText').value.split('\n').map((l) => l.trim()).filter(Boolean);
       const items = rawLines.map((line, i) => {
         const p = line.split('|').map((x) => x.trim());
-        return { code: p[0] || `M-${i+1}`, desc: p[1] || '', value: Number(String(p[2] || '0').replace(/[^\d]/g, '')) || 0 };
+        let vt = String(p[2] || '0').trim().replace(/\s+/g, '');
+        let vneg = false;
+        if (/^\(.*\)$/.test(vt)) { vneg = true; vt = vt.slice(1, -1); }
+        if (vt.startsWith('-')) { vneg = true; vt = vt.slice(1); }
+        if (vt.includes(',')) vt = vt.replace(/\./g, '').replace(',', '.');
+        else if ((vt.match(/\./g) || []).length > 1 || /^\d{1,3}(\.\d{3})+$/.test(vt)) vt = vt.replace(/\./g, '');
+        const vnum = Number(vt.replace(/[^\d.]/g, '')) || 0;
+        return { code: p[0] || `M-${i+1}`, desc: p[1] || '', value: vneg ? -vnum : vnum };
       });
       if (!items.length) return toast('Nhập danh sách tổng thể (hoặc bấm Nạp từ chứng từ)', 'warn');
       const method = document.getElementById('smpMethod').value;
@@ -8495,9 +8860,11 @@ CHỈ trả về JSON đúng schema:
 
     /* -------------------- MODULE 4: RỦI RO & KẾ HOẠCH NĂM -------------------- */
     function riskTier(score) {
-      if (score >= 15) return { label: 'Cực cao', cls: 'hm-crit', badge: 'badge-cao' };
-      if (score >= 10) return { label: 'Cao', cls: 'hm-high', badge: 'badge-tb' };
-      if (score >= 5) return { label: 'Trung bình', cls: 'hm-med', badge: 'badge-info' };
+      const _s = Number(score);
+      if (!Number.isFinite(_s) || _s <= 0) return { label: 'Chưa đánh giá', cls: 'hm-low', badge: 'badge-muted' };
+      if (_s >= 15) return { label: 'Cực cao', cls: 'hm-crit', badge: 'badge-cao' };
+      if (_s >= 10) return { label: 'Cao', cls: 'hm-high', badge: 'badge-tb' };
+      if (_s >= 5) return { label: 'Trung bình', cls: 'hm-med', badge: 'badge-info' };
       return { label: 'Thấp', cls: 'hm-low', badge: 'badge-thap' };
     }
 
@@ -9183,6 +9550,15 @@ CHỈ trả về JSON đúng schema:
       if (!title) return toast('Vui lòng nhập tiêu đề phát hiện', 'warn');
       const existingId = document.getElementById('fnId').value;
       const prev = existingId ? APP.findings.find((x) => x.id === existingId) : null;
+      const targetAuditId2 = document.getElementById('fnAuditId').value;
+      if (isAuditLocked(targetAuditId2) || (prev && isAuditLocked(prev.audit_id))) {
+        return toast('Hồ sơ kiểm toán cha đang DUYỆT & KHÓA. Không thể lưu phát hiện.', 'error');
+      }
+      const remEl2 = document.getElementById('fnRemediation');
+      const remVal2 = remEl2 ? remEl2.value.trim() : ((prev && prev.remediation_note) || '');
+      if (document.getElementById('fnStatus').value === 'Đã đóng' && !remVal2) {
+        return toast('Bắt buộc nhập bằng chứng khắc phục trước khi chuyển phát hiện sang Đã đóng.', 'error');
+      }
       const docRefs = document.getElementById('fnDocRefs')
         ? Array.from(document.getElementById('fnDocRefs').selectedOptions).map((o) => o.value)
         : [];
@@ -9194,6 +9570,8 @@ CHỈ trả về JSON đúng schema:
       });
 
       const item = {
+        ...(prev || {}),
+        remediation_note: remVal2,
         id: existingId || uid('fn'),
         audit_id: document.getElementById('fnAuditId').value,
         title,
@@ -9202,6 +9580,8 @@ CHỈ trả về JSON đúng schema:
         evidence_basis: document.getElementById('fnBasis').value,
         financial_impact: Math.max(0, Number(document.getElementById('fnImpactVnd').value) || 0),
         residual_risk: document.getElementById('fnResidualRisk').value,
+        self_review_status: document.getElementById('fnSelfReview') ? document.getElementById('fnSelfReview').value : 'Nháp',
+        self_reviewed_at: document.getElementById('fnSelfReview') && document.getElementById('fnSelfReview').value === 'Đã tự soát' ? new Date().toISOString() : (prev ? (prev.self_reviewed_at || '') : ''),
         doc_refs: docRefs,
         edit_history: history,
         due_date: document.getElementById('fnDue').value,
@@ -9302,7 +9682,21 @@ CHỈ trả về JSON đúng schema:
       if (lines.length < 2) return [];
       const sample = lines[0];
       const delim = sample.includes('\t') ? '\t' : (sample.split(';').length > sample.split(',').length ? ';' : ',');
-      const splitLine = (ln) => ln.split(delim).map((c) => c.trim().replace(/^"|"$/g, ''));
+      const splitLine = (ln) => {
+        const out = []; let cur = '', inQ = false;
+        for (let i = 0; i < ln.length; i++) {
+          const ch = ln[i];
+          if (inQ) {
+            if (ch === '"' && ln[i + 1] === '"') { cur += '"'; i++; }
+            else if (ch === '"') inQ = false;
+            else cur += ch;
+          } else if (ch === '"') inQ = true;
+          else if (ch === delim) { out.push(cur.trim()); cur = ''; }
+          else cur += ch;
+        }
+        out.push(cur.trim());
+        return out;
+      };
       const headers = splitLine(lines[0]).map((h) => h.toLowerCase());
       const findIdx = (kws, fallback) => {
         const idx = headers.findIndex((h) => kws.some((k) => h.includes(k)));
@@ -9316,12 +9710,21 @@ CHỈ trả về JSON đúng schema:
       const rows = [];
       for (let i = 1; i < lines.length; i++) {
         const cols = splitLine(lines[i]);
-        const amt = Number(String(cols[iAmt] || '0').replace(/[^\d.-]/g, '')) || 0;
+        let vt = String(cols[iAmt] || '0').trim().replace(/\s+/g, '');
+        let vneg = false;
+        if (/^\(.*\)$/.test(vt)) { vneg = true; vt = vt.slice(1, -1); }
+        if (vt.startsWith('-')) { vneg = true; vt = vt.slice(1); }
+        if (vt.includes(',')) vt = vt.replace(/\./g, '').replace(',', '.');
+        else if ((vt.match(/\./g) || []).length > 1 || /^\d{1,3}(\.\d{3})+$/.test(vt)) vt = vt.replace(/\./g, '');
+        const amt = (Number(vt.replace(/[^\d.]/g, '')) || 0) * (vneg ? -1 : 1);
+        let dstr = String(cols[iDate] || '').trim();
+        const dm = dstr.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+        if (dm) dstr = dm[3] + '-' + dm[2].padStart(2, '0') + '-' + dm[1].padStart(2, '0');
         rows.push({
           ref: cols[iRef] || `ROW-${i}`,
-          date: cols[iDate] || '',
+          date: dstr,
           vendor: cols[iVendor] || 'Không rõ',
-          amount: Math.abs(amt),
+          amount: amt,
           approver: cols[iAppr] || ''
         });
       }
@@ -9361,7 +9764,7 @@ CHỈ trả về JSON đúng schema:
       const counts = Array(10).fill(0);
       let n = 0;
       amounts.forEach((a) => {
-        const s = String(Math.abs(a)).replace(/^0+/, '').replace('.', '');
+        const s = String(Math.abs(Number(a) || 0)).replace(/[^0-9]/g, '').replace(/^0+/, '');
         const d = Number(s[0]);
         if (d >= 1 && d <= 9) { counts[d]++; n++; }
       });
@@ -9740,7 +10143,7 @@ CHỈ trả về JSON đúng schema:
     // Extend switchTab for new v4 views
     const _v3SwitchTab = switchTab;
     switchTab = function(tabName) {
-      if (['programs', 'staff', 'cases', 'library'].includes(tabName)) {
+      if (['programs', 'staff', 'cases', 'library', 'guide'].includes(tabName)) {
         document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
         document.getElementById('view-' + tabName).classList.add('active');
         document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'more'));
@@ -9749,6 +10152,7 @@ CHỈ trả về JSON đúng schema:
         if (tabName === 'staff') renderStaffView();
         if (tabName === 'cases') renderCasesView();
         if (tabName === 'library') renderLibraryView();
+        if (tabName === 'guide' && typeof renderGuide === 'function') renderGuide();
         return;
       }
       _v3SwitchTab(tabName);
@@ -10939,7 +11343,10 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
       const open = (APP.findings || []).filter((f) => f.status !== 'Đã đóng' && f.status !== 'Đã khắc phục' && f.status !== 'Hoàn thành');
       const overdue = [], dueSoon = [], onTrack = [], noDue = [];
       open.forEach((f) => {
-        if (!f.due_date || !/^\d{4}-\d{2}-\d{2}$/.test(f.due_date)) {
+        const _dm = String(f.due_date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        const _dt = _dm ? new Date(Number(_dm[1]), Number(_dm[2]) - 1, Number(_dm[3])) : null;
+        const _dtOk = !!(_dt && _dt.getFullYear() === Number(_dm[1]) && _dt.getMonth() === Number(_dm[2]) - 1 && _dt.getDate() === Number(_dm[3]));
+        if (!_dtOk) {
           noDue.push(Object.assign({ _days: null }, f));
           return;
         }
@@ -11405,6 +11812,20 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
       return alerts;
     }
 
+    function toggleDashboardMore(btn) {
+      const view = document.getElementById('view-dashboard');
+      const opening = !view.classList.contains('show-more');
+      view.classList.toggle('show-more', opening);
+      btn.textContent = opening ? 'Thu gọn biểu đồ & truy cập nhanh' : '📊 Biểu đồ, quá hạn & truy cập nhanh';
+      if (opening && typeof renderCharts === 'function') renderCharts();
+    }
+    function toggleCompactExtra(btn) {
+      const box = btn.parentElement;
+      const extras = box.querySelectorAll('.compact-extra');
+      const opening = extras.length && extras[0].style.display === 'none';
+      extras.forEach((el) => { el.style.display = opening ? 'flex' : 'none'; });
+      btn.textContent = opening ? 'Thu gọn' : ('Xem thêm ' + extras.length + ' cảnh báo');
+    }
     function renderSmartAlerts() {
       const box = document.getElementById('smartAlertsBox');
       const badge = document.getElementById('smartAlertsBadge');
@@ -11416,12 +11837,12 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
         return;
       }
       const colorMap = { danger: '#dc2626', warn: '#d97706', info: '#0284c7' };
-      box.innerHTML = alerts.map((a) =>
-        `<div onclick="switchTab('${a.tab}')" style="cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; margin-bottom:5px; border-radius:8px; border-left:3px solid ${colorMap[a.level] || '#0284c7'}; background:var(--surface-2);">
+      box.innerHTML = alerts.map((a, i) =>
+        `<div class="${i >= 2 ? 'compact-extra' : ''}" onclick="switchTab('${a.tab}')" style="${i >= 2 ? 'display:none;' : ''}cursor:pointer; display:${i >= 2 ? 'none' : 'flex'}; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; margin-bottom:5px; border-radius:8px; border-left:3px solid ${colorMap[a.level] || '#0284c7'}; background:var(--surface-2);">
           <span>${esc(a.text)}</span>
           <span style="color:var(--accent); font-weight:700; white-space:nowrap;">Xem →</span>
         </div>`
-      ).join('');
+      ).join('') + (alerts.length > 2 ? `<button type="button" class="btn-ghost btn-sm compact-more" onclick="toggleCompactExtra(this)">Xem thêm ${alerts.length - 2} cảnh báo</button>` : '');
     }
 
     // ==================== ALWAYS-VISIBLE BOTTOM TAB BAR ====================
@@ -11868,7 +12289,9 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
 
     function classifyRiskScore(score, thr) {
       const s = Number(score) || 0;
-      const t = thr || getRiskThresholds();
+      const _t0 = thr || getRiskThresholds();
+      const _sorted = [_t0.low, _t0.med, _t0.high, _t0.vhigh].map(Number).sort((a, b) => a - b);
+      const t = { low: _sorted[0], med: _sorted[1], high: _sorted[2], vhigh: _sorted[3] };
       if (s <= t.low) return 'Thấp';
       if (s <= t.med) return 'Trung bình';
       if (s <= t.high) return 'Cao';
@@ -11880,9 +12303,9 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const inh = Number(inherentScore) || 1;
       const eff = String(controlEff || '').toLowerCase();
       let factor = 1.0;
-      if (eff.includes('mạnh') || eff.includes('hiệu quả cao')) factor = 0.45;
+      if (eff.includes('không hiệu quả') || eff.includes('yếu') || eff.includes('kém')) factor = 0.9;
+      else if (eff.includes('mạnh') || eff.includes('hiệu quả cao')) factor = 0.45;
       else if (eff.includes('trung bình') || eff.includes('hiệu quả')) factor = 0.7;
-      else if (eff.includes('yếu')) factor = 0.9;
       return Math.max(1, Math.round(inh * factor));
     }
 
@@ -13401,6 +13824,142 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
 
     /* ==================== END CLOUD SYNC v8.29 ==================== */
 
+
+    /* ==================== v9.16: HƯỚNG DẪN + TỰ SOÁT + SAO LƯU TỰ ĐỘNG (1 người dùng) ==================== */
+    const LS_AUDIT_AUTO_BACKUPS = 'auditpro_auto_backups_v1';
+    function renderGuide() {
+      const inp = document.getElementById('guideSearch');
+      if (inp && inp.value) filterGuide();
+    }
+    function filterGuide() {
+      const q = (document.getElementById('guideSearch')?.value || '').trim().toLowerCase();
+      let shown = 0;
+      document.querySelectorAll('#guideGrid .guide-card').forEach((card) => {
+        const hay = ((card.getAttribute('data-guide') || '') + ' ' + card.textContent).toLowerCase();
+        const ok = !q || hay.includes(q);
+        card.classList.toggle('hidden', !ok);
+        card.classList.toggle('open', !!q && ok);
+        if (ok) shown++;
+      });
+      const empty = document.getElementById('guideEmpty');
+      if (empty) empty.classList.toggle('hidden', shown > 0);
+    }
+    function auditBackupPayload() {
+      return {
+        app: 'AuditPro', version: '3.0', schema_version: DATA_SCHEMA_VERSION,
+        exported_at: new Date().toISOString(),
+        prefs_safe: { provider: APP.prefs.provider, model: APP.prefs.model, ocrLang: APP.prefs.ocrLang, theme: APP.prefs.theme, maskSensitive: APP.prefs.maskSensitive, userRole: APP.prefs.userRole, splitThreshold: APP.prefs.splitThreshold },
+        audits: APP.audits, findings: APP.findings, documents: APP.documents, logs: APP.logs,
+        risk_universe: APP.risk_universe, annual_plan: APP.annual_plan, reviews: APP.reviews, samples: APP.samples, rcm: APP.rcm,
+        procedures: APP.procedures || [], employees: APP.employees || [], cases: APP.cases || [], library: APP.library || []
+      };
+    }
+    function listAuditAutoBackups() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(LS_AUDIT_AUTO_BACKUPS) || '[]');
+        return Array.isArray(arr) ? arr.filter((x) => x && x.payload && x.checksum) : [];
+      } catch (e) { return []; }
+    }
+    async function createAuditAutoBackup(reason, showToast) {
+      try {
+        const payload = auditBackupPayload();
+        const payloadJson = JSON.stringify(payload);
+        if (payloadJson.length > 3500000) {
+          if (showToast) toast('Dữ liệu quá lớn cho sao lưu trong máy. Hãy xuất JSON hoặc đẩy R2.', 'warn');
+          return { ok: false, error: 'too-large' };
+        }
+        const checksum = await sha256Hex(payloadJson);
+        const snap = { at: new Date().toISOString(), reason: String(reason || 'Tự động'), checksum, payload };
+        const list = [snap].concat(listAuditAutoBackups()).slice(0, 3);
+        localStorage.setItem(LS_AUDIT_AUTO_BACKUPS, JSON.stringify(list));
+        try { localStorage.setItem(LS_LAST_BACKUP, snap.at); } catch (e) {}
+        renderAuditAutoBackupStatus();
+        renderSelfReviewCard();
+        if (showToast) toast('Đã sao lưu tự động trong máy (' + list.length + '/3 bản)', 'success');
+        return { ok: true, at: snap.at, count: list.length };
+      } catch (e) {
+        if (showToast) toast('Không sao lưu tự động được: ' + (e && e.message ? e.message : String(e)), 'error');
+        return { ok: false, error: String(e && e.message || e) };
+      }
+    }
+    function renderAuditAutoBackupStatus() {
+      const el = document.getElementById('auditAutoBackupStatus');
+      if (!el) return;
+      const list = listAuditAutoBackups();
+      el.textContent = list.length
+        ? list.map((x, i) => `Bản ${i + 1}: ${new Date(x.at).toLocaleString('vi-VN')} • ${x.reason}`).join(' | ')
+        : 'Chưa có bản sao lưu tự động nào. Bấm Sao lưu ngay để tạo bản đầu tiên.';
+    }
+    async function restoreAuditAutoBackup(index) {
+      const list = listAuditAutoBackups();
+      const snap = list[Number(index) || 0];
+      if (!snap) return toast('Chưa có bản sao lưu tự động nào.', 'warn');
+      const payloadJson = JSON.stringify(snap.payload);
+      const checksum = await sha256Hex(payloadJson);
+      if (checksum !== snap.checksum) return toast('Bản sao lưu đã hỏng (checksum không khớp), không khôi phục.', 'error');
+      openConfirm('Khôi phục sao lưu tự động', `Khôi phục bản ${new Date(snap.at).toLocaleString('vi-VN')} (${snap.reason})? Dữ liệu hiện tại sẽ được sao lưu tự động trước.`, async () => {
+        const before = await createAuditAutoBackup('Trước khi khôi phục sao lưu tự động', false);
+        if (!before.ok) return toast('Không sao lưu được dữ liệu hiện tại nên chưa khôi phục.', 'error');
+        const data = snap.payload;
+        const stores = ['audits','findings','documents','logs','risk_universe','annual_plan','reviews','samples','rcm','procedures','employees','cases','library'];
+        for (const store of stores) {
+          await dbClear(store);
+          for (const rec of (Array.isArray(data[store]) ? data[store] : [])) await dbPut(store, rec);
+          APP[store] = Array.isArray(data[store]) ? data[store] : [];
+        }
+        migrateDataDefaults();
+        renderAll();
+        renderAuditAutoBackupStatus();
+        await addLog('Khôi phục sao lưu tự động', `${snap.at} • ${snap.reason || ''}`);
+        toast('Đã khôi phục bản sao lưu tự động', 'success');
+      });
+    }
+    function computeSelfReviewSummary() {
+      const audits = APP.audits || [];
+      const findings = APP.findings || [];
+      const docs = APP.documents || [];
+      const draftAudits = audits.filter((a) => a.self_review_status !== 'Đã tự soát' && a.status !== 'Hoàn thành').length;
+      const draftFindings = findings.filter((f) => f.self_review_status !== 'Đã tự soát' && f.status !== 'Đã đóng').length;
+      const noEvidence = findings.filter((f) => f.status !== 'Đã đóng' && !(Array.isArray(f.doc_refs) && f.doc_refs.length)).length;
+      const overdue = findings.filter((f) => typeof isOverdue === 'function' && isOverdue(f)).length;
+      const backups = listAuditAutoBackups();
+      const lastBackupAt = backups.length ? backups[0].at : '';
+      const backupAgeDays = lastBackupAt ? Math.floor((Date.now() - new Date(lastBackupAt).getTime()) / 86400000) : 999;
+      return { draftAudits, draftFindings, noEvidence, overdue, docs: docs.length, lastBackupAt, backupAgeDays };
+    }
+    function renderSelfReviewCard() {
+      const box = document.getElementById('selfReviewBox');
+      if (!box) return;
+      const r = computeSelfReviewSummary();
+      const backupText = r.lastBackupAt ? `Sao lưu gần nhất ${new Date(r.lastBackupAt).toLocaleString('vi-VN')}` : 'Chưa sao lưu tự động';
+      box.innerHTML = `
+        <div>${esc(backupText)}${r.backupAgeDays >= 7 ? ' • <strong>Đã quá 7 ngày, nên sao lưu ngay.</strong>' : ''}</div>
+        <div class="self-review-grid">
+          <button type="button" class="self-review-item" onclick="switchTab('audits')"><strong>${r.draftAudits}</strong>Cuộc kiểm toán còn Nháp</button>
+          <button type="button" class="self-review-item" onclick="switchTab('findings')"><strong>${r.draftFindings}</strong>Phát hiện còn Nháp</button>
+          <button type="button" class="self-review-item" onclick="switchTab('findings')"><strong>${r.noEvidence}</strong>Phát hiện thiếu bằng chứng</button>
+          <button type="button" class="self-review-item" onclick="switchTab('findings')"><strong>${r.overdue}</strong>Kiến nghị quá hạn</button>
+        </div>`;
+    }
+    const _v916RefreshDashboard = refreshDashboard;
+    refreshDashboard = function() {
+      _v916RefreshDashboard();
+      renderSelfReviewCard();
+    };
+    const _v916OpenFindingModal = openFindingModal;
+    openFindingModal = function(id = null, presetAuditId = null) {
+      _v916OpenFindingModal(id, presetAuditId);
+      const f = id ? (APP.findings || []).find((x) => x.id === id) : null;
+      const el = document.getElementById('fnSelfReview');
+      if (el) el.value = f && f.self_review_status ? f.self_review_status : 'Nháp';
+    };
+    const _v916SwitchTab = switchTab;
+    switchTab = function(tabName) {
+      _v916SwitchTab(tabName);
+      if (tabName === 'settings') renderAuditAutoBackupStatus();
+      if (tabName === 'dashboard') renderSelfReviewCard();
+    };
+
     (async function init() {
       loadPrefs();
       applyTheme(APP.prefs.theme);
@@ -13424,6 +13983,13 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       updateHeaderRolePill();
       checkPinOnStart();
       renderAll();
+      renderSelfReviewCard();
+      renderAuditAutoBackupStatus();
+      try {
+        const _bk = listAuditAutoBackups();
+        const _age = _bk.length ? Date.now() - new Date(_bk[0].at).getTime() : Infinity;
+        if (_age > 86400000) createAuditAutoBackup('Tự động khi mở app (bản cũ hơn 1 ngày)', false);
+      } catch (e) {}
       if (!APP.library || APP.library.length === 0) { await seedLegalLibrary(false); }
       populateSingleAuditSelect();
       loadCloudSyncUI();
@@ -13432,10 +13998,23 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       initAutoHideTabBar();
 
       if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+          if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
+        }).catch(() => {});
+        let _swReloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          try {
+            if (_swReloaded || sessionStorage.getItem('ap_sw_reloaded_v93') === '1') return;
+            _swReloaded = true;
+            sessionStorage.setItem('ap_sw_reloaded_v93', '1');
+            location.reload();
+          } catch (e) {}
+        });
       }
     })();
   </script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
+    <script src="./smart-scan-accounting.js" defer></script>
+<script src="./accounting-pro.js" defer></script>
 </body>
 </html>

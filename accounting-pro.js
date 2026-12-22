@@ -1,0 +1,2181 @@
+/* ACCOUNTING PRO — Phân hệ nghiệp vụ kế toán độc lập tích hợp trong AuditPro v9.0
+ * Namespace duy nhất: window.AccountingPro
+ * Kho lưu trữ riêng: localStorage['auditpro_accounting_v1'] (KHÔNG chạm 13 kho IndexedDB của AuditPro)
+ */
+(function (global) {
+  'use strict';
+
+  const STORAGE_KEY = 'auditpro_accounting_v1';
+  const AUTO_BACKUP_KEY = 'auditpro_accounting_auto_backups_v1';
+  function getStorage() {
+    try { return global.localStorage || (typeof localStorage !== 'undefined' ? localStorage : null); } catch (e) { return null; }
+  }
+  const SCHEMA_VERSION = 1;
+
+  const VOUCHER_TYPES = [
+    'Phiếu thu', 'Phiếu chi', 'Giấy báo Nợ', 'Giấy báo Có', 'Ủy nhiệm chi',
+    'Hóa đơn đầu vào', 'Hóa đơn đầu ra', 'Phiếu nhập kho', 'Phiếu xuất kho',
+    'Biên bản giao nhận', 'Chứng từ tiền lương', 'Chứng từ tài sản cố định',
+    'Chứng từ phân bổ', 'Chứng từ kết chuyển', 'Chứng từ điều chỉnh', 'Chứng từ khác'
+  ];
+
+  const REGIMES = {
+    TT99_2025: {
+      id: 'TT99_2025',
+      label: 'Thông tư 99/2025/TT-BTC (DN lớn/tiêu chuẩn)',
+      note: 'Áp dụng cho chế độ kế toán doanh nghiệp thay thế TT 200/2014 theo cấu hình người dùng. Có thể khóa/bổ sung tài khoản chi tiết phù hợp đơn vị.'
+    },
+    TT133_2016: {
+      id: 'TT133_2016',
+      label: 'Thông tư 133/2016/TT-BTC (DN nhỏ & vừa)',
+      note: 'Phù hợp doanh nghiệp nhỏ và vừa. Không tự ý gộp chung với chế độ TT 99/2025.'
+    },
+    CUSTOM: {
+      id: 'CUSTOM',
+      label: 'Chế độ tùy chỉnh theo chính sách đơn vị',
+      note: 'Cho phép doanh nghiệp tự thiết lập và kiểm soát danh mục tài khoản riêng.'
+    }
+  };
+
+  function seedAccountsForRegime(regimeId) {
+    const base = [
+      { code: '111', name: 'Tiền mặt', group: '1', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '1111', name: 'Tiền Việt Nam', group: '1', level: 2, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '112', name: 'Tiền gửi ngân hàng', group: '1', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '1121', name: 'Tiền Việt Nam tại NH', group: '1', level: 2, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '131', name: 'Phải thu của khách hàng', group: '1', level: 1, nature: 'B', active: true, openD: 0, openC: 0 },
+      { code: '133', name: 'Thuế GTGT được khấu trừ', group: '1', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '1331', name: 'Thuế GTGT được khấu trừ của HHDV', group: '1', level: 2, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '141', name: 'Tạm ứng', group: '1', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '152', name: 'Nguyên liệu, vật liệu', group: '1', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '154', name: 'Chi phí SXKD dở dang', group: '1', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '155', name: 'Thành phẩm', group: '1', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '156', name: 'Hàng hóa', group: '1', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '211', name: 'Tài sản cố định hữu hình', group: '2', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '214', name: 'Hao mòn tài sản cố định', group: '2', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '242', name: 'Chi phí trả trước', group: '2', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '331', name: 'Phải trả cho người bán', group: '3', level: 1, nature: 'B', active: true, openD: 0, openC: 0 },
+      { code: '333', name: 'Thuế và các khoản phải nộp NN', group: '3', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '3331', name: 'Thuế GTGT phải nộp', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '3334', name: 'Thuế thu nhập doanh nghiệp', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '3335', name: 'Thuế thu nhập cá nhân', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '334', name: 'Phải trả người lao động', group: '3', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '338', name: 'Phải trả, phải nộp khác', group: '3', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '3383', name: 'Bảo hiểm xã hội', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '3384', name: 'Bảo hiểm y tế', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '3386', name: 'Bảo hiểm thất nghiệp', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '341', name: 'Vay và nợ thuê tài chính', group: '3', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '411', name: 'Vốn đầu tư của chủ sở hữu', group: '4', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '421', name: 'Lợi nhuận sau thuế chưa phân phối', group: '4', level: 1, nature: 'B', active: true, openD: 0, openC: 0 },
+      { code: '511', name: 'Doanh thu bán hàng và CCDV', group: '5', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '515', name: 'Doanh thu hoạt động tài chính', group: '5', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '632', name: 'Giá vốn hàng bán', group: '6', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '635', name: 'Chi phí tài chính', group: '6', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '711', name: 'Thu nhập khác', group: '7', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '811', name: 'Chi phí khác', group: '8', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '821', name: 'Chi phí thuế TNDN', group: '8', level: 1, nature: 'D', active: true, openD: 0, openC: 0 },
+      { code: '911', name: 'Xác định kết quả kinh doanh', group: '9', level: 1, nature: 'B', active: true, openD: 0, openC: 0 }
+    ];
+    if (regimeId === 'TT133_2016') {
+      base.push({ code: '642', name: 'Chi phí quản lý kinh doanh', group: '6', level: 1, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '6421', name: 'Chi phí bán hàng', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '6422', name: 'Chi phí quản lý doanh nghiệp', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
+    } else {
+      base.push({ code: '621', name: 'Chi phí NVL trực tiếp', group: '6', level: 1, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '622', name: 'Chi phí nhân công trực tiếp', group: '6', level: 1, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '627', name: 'Chi phí sản xuất chung', group: '6', level: 1, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '641', name: 'Chi phí bán hàng', group: '6', level: 1, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '642', name: 'Chi phí quản lý doanh nghiệp', group: '6', level: 1, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '6421', name: 'Chi phí nhân viên quản lý', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '6422', name: 'Chi phí vật liệu quản lý', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '6423', name: 'Chi phí đồ dùng văn phòng', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '6427', name: 'Chi phí dịch vụ mua ngoài', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '6428', name: 'Chi phí bằng tiền khác', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
+    }
+    return base.sort((a, b) => a.code.localeCompare(b.code));
+  }
+
+  function lastDayOfMonth(ym) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ''));
+    if (!m) return String(ym || '') + '-28';
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const d = new Date(y, mo, 0).getDate();
+    return `${m[1]}-${m[2]}-${String(d).padStart(2, '0')}`;
+  }
+
+  const MAX_SAFE_MONEY = 9e13; // 90 nghìn tỷ (x100 <= MAX_SAFE_INTEGER)
+
+  function isValidIsoDate(str) {
+    const s = String(str || '').trim();
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (!m) return false;
+    const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
+    const dt = new Date(Date.UTC(y, mo - 1, d));
+    return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === mo && dt.getUTCDate() === d;
+  }
+
+  function isSafeMoneyAmount(val) {
+    const n = Number(val);
+    return Number.isFinite(n) && Math.abs(n) <= MAX_SAFE_MONEY;
+  }
+
+  function toMinor(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return 0;
+    return Math.round((n + Math.sign(n) * Number.EPSILON) * 100);
+  }
+
+  function fromMinor(minor) {
+    return Math.round(minor) / 100;
+  }
+
+  function isPeriodLocked(dateOrYm) {
+    if (!state) return false;
+    const ym = String(dateOrYm || '').slice(0, 7);
+    if (!/^\d{4}-\d{2}$/.test(ym)) return false;
+    return Array.isArray(state.lockedPeriods) && state.lockedPeriods.some((p) => p && p.period === ym);
+  }
+
+  function lockPeriod(ym, actor) {
+    if (!state) loadState();
+    const p = String(ym || '').slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(p)) return { ok: false, error: 'Kỳ kế toán không đúng định dạng YYYY-MM (tháng 01-12).' };
+    if (!Array.isArray(state.lockedPeriods)) state.lockedPeriods = [];
+    if (isPeriodLocked(p)) return { ok: false, error: `Kỳ ${p} đã bị khóa trước đó.` };
+    const closing = computeClosingChecklist(p);
+    if (!closing.readyToLock) return { ok: false, error: `Chưa thể khóa kỳ ${p}: còn ${closing.failCount} mục lỗi nặng trong checklist khóa sổ.`, checklist: closing };
+    createAutoBackup('Trước khi khóa kỳ ' + p);
+    const entry = { period: p, lockedBy: String(actor || 'Người dùng').trim(), lockedAt: new Date().toISOString() };
+    state.lockedPeriods.push(entry);
+    addAccLog('Khóa kỳ kế toán', `Đã khóa kỳ ${p} bởi ${entry.lockedBy}`);
+    if (!saveState()) { state.lockedPeriods = state.lockedPeriods.filter((x) => x !== entry); return { ok: false, error: 'Không lưu được trạng thái khóa kỳ (bộ nhớ đầy).' }; }
+    return { ok: true, lock: entry };
+  }
+
+  function unlockPeriod(ym, actor, reason) {
+    if (!state) loadState();
+    const p = String(ym || '').slice(0, 7);
+    const r = String(reason || '').trim();
+    if (!r) return { ok: false, error: 'Bắt buộc nhập lý do mở khóa kỳ kế toán để lưu vết kiểm toán.' };
+    if (!Array.isArray(state.lockedPeriods)) state.lockedPeriods = [];
+    const idx = state.lockedPeriods.findIndex((x) => x && x.period === p);
+    if (idx < 0) return { ok: false, error: `Kỳ ${p} hiện chưa bị khóa.` };
+    createAutoBackup('Trước khi mở khóa kỳ ' + p);
+    const removed = state.lockedPeriods.splice(idx, 1)[0];
+    addAccLog('Mở khóa kỳ kế toán', `Đã mở khóa kỳ ${p} bởi ${String(actor || 'Người dùng').trim()} • Lý do: ${r}`);
+    if (!saveState()) { state.lockedPeriods.splice(idx, 0, removed); return { ok: false, error: 'Không lưu được trạng thái mở khóa (bộ nhớ đầy).' }; }
+    return { ok: true, period: p };
+  }
+
+  function defaultState() {
+    const today = todayISO();
+    const period = today.slice(0, 7);
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      regime: 'TT99_2025',
+      periodStart: period + '-01',
+      periodEnd: lastDayOfMonth(period),
+      periodLabel: period,
+      lockedPeriods: [],
+      invMethod: 'AVG', // AVG | FIFO | SPECIFIC
+      invMethodLocked: false,
+      agingBuckets: [30, 60, 90],
+      payrollPolicy: {
+        effectiveDate: '2026-01-01',
+        empBhxhPct: 8, empBhytPct: 1.5, empBhtnPct: 1,
+        orgBhxhPct: 17.5, orgBhytPct: 3, orgBhtnPct: 1,
+        personalDeduction: 15500000,
+        dependentDeduction: 6200000,
+        note: 'Giảm trừ gia cảnh từ kỳ tính thuế 2026: 15,5tr bản thân, 6,2tr/người phụ thuộc (NQ 110/2025/UBTVQH15; Luật TNCN 109/2025/QH15). Kiểm tra văn bản hiệu lực tại thời điểm tính lương.'
+      },
+      taxPolicy: {
+        citRatePct: 20,
+        effectiveDate: '2026-01-01',
+        note: 'Thuế suất TNDN phổ thông 20%; DN doanh thu năm trước liền kề <=3 tỷ: 15%, >3-50 tỷ: 17% (Luật TNDN 67/2025/QH15, từ kỳ 2025). Cần chuyên gia thuế xác nhận chi phí không được trừ và ưu đãi.'
+      },
+      accounts: seedAccountsForRegime('TT99_2025'),
+      vouchers: [],
+      journalEntries: [],
+      bankAccounts: [{ id: 'ba_1', name: 'Tài khoản thanh toán chính', bank: 'Vietcombank', number: '0011000000001', glCode: '1121' }],
+      bankStatements: [],
+      arApItems: [],
+      inventoryItems: [],
+      inventoryTxns: [],
+      fixedAssets: [],
+      payrollRows: [],
+      costingRuns: [],
+      mgmtEntries: [],
+      auditLinks: [],
+      logs: [],
+      selfReview: {},
+      lastAutoBackupAt: ''
+    };
+  }
+
+  let state = null;
+  let activeModule = 'overview';
+  let searchQuery = '';
+
+  const MODULES = [
+    { id: 'overview', ico: '📊', title: 'Tổng quan', sub: 'KPI, tìm kiếm & lối tắt' },
+    { id: 'smart_scan', ico: '📷', title: 'Smart Scan', sub: 'Quét, OCR, kiểm tra & gợi ý ĐK' },
+    { id: 'coa', ico: '🗂️', title: 'Tài khoản (CoA)', sub: 'Hệ thống TK Loại 0–9' },
+    { id: 'vouchers', ico: '🧾', title: 'Chứng từ', sub: '16 loại, lọc & kiểm tra' },
+    { id: 'journal', ico: '⚖️', title: 'Hạch toán Nợ/Có', sub: 'Bút toán kép & mẫu nhanh' },
+    { id: 'cashbank', ico: '🏦', title: 'Tiền & Ngân hàng', sub: 'Quỹ, NH & đối chiếu sao kê' },
+    { id: 'arap', ico: '🤝', title: 'Công nợ & Aging', sub: 'Phải thu 131 / Phải trả 331' },
+    { id: 'inventory', ico: '📦', title: 'Hàng tồn kho', sub: 'BQGQ, FIFO, Đích danh' },
+    { id: 'assets', ico: '🏢', title: 'Tài sản cố định', sub: 'Ghi tăng/giảm & khấu hao' },
+    { id: 'payroll', ico: '👥', title: 'Tiền lương', sub: 'BHXH/BHYT/BHTN & TNCN' },
+    { id: 'tax', ico: '🧮', title: 'Thuế', sub: 'GTGT, TNDN, TNCN & nguồn' },
+    { id: 'costing', ico: '🏭', title: 'Giá thành', sub: '621/622/627 & WIP' },
+    { id: 'ledgers', ico: '📚', title: 'Sổ kế toán', sub: 'NKC, Sổ cái, Quỹ, Kho' },
+    { id: 'reports', ico: '📈', title: 'BCTC', sub: 'CĐPS, CĐKT, KQKD, LCTT' },
+    { id: 'mgmt', ico: '🎯', title: 'QT & Hòa vốn', sub: 'Bộ phận, biên LN & BEP' },
+    { id: 'ai', ico: '🤖', title: 'AI Kế toán', sub: 'Chẩn đoán & cầu nối AuditPro' }
+  ];
+
+  // ==================== HELPERS ====================
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function fmt(n) {
+    return Math.round(Number(n) || 0).toLocaleString('vi-VN') + 'đ';
+  }
+
+  function uid(prefix) {
+    let rnd = '';
+    try {
+      const buf = new Uint8Array(8);
+      (global.crypto || crypto).getRandomValues(buf);
+      rnd = Array.from(buf).map((b) => b.toString(36).padStart(2, '0')).join('');
+    } catch (e) { rnd = Math.random().toString(36).slice(2, 12); }
+    return prefix + '_' + Date.now().toString(36) + '_' + rnd;
+  }
+
+  function checksumString(str) {
+    // cyrb53 — kiểm tra toàn vẹn sao lưu (không phải chữ ký mật mã)
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function todayISO() {
+    const d = new Date();
+    const off = d.getTimezoneOffset() * 60000;
+    return new Date(d.getTime() - off).toISOString().slice(0, 10);
+  }
+
+  function notify(msg, type) {
+    if (typeof global.toast === 'function') {
+      global.toast(msg, type || 'info');
+    } else if (global.console) {
+      // Kept out of console.log to protect financial data.
+    }
+  }
+
+  function addAccLog(action, detail) {
+    state.logs.unshift({
+      id: uid('al'),
+      at: new Date().toISOString(),
+      action: String(action || ''),
+      detail: String(detail || '').slice(0, 300)
+    });
+    if (state.logs.length > 500) state.logs.length = 500;
+  }
+
+  function quarantineCorrupt(raw) {
+    try {
+      const key = STORAGE_KEY + '_corrupt_' + new Date().toISOString().replace(/[:.]/g, '-');
+      getStorage().setItem(key, raw);
+      return key;
+    } catch (e) { return ''; }
+  }
+
+  function migrateState(st) {
+    if (!st.selfReview || typeof st.selfReview !== 'object' || Array.isArray(st.selfReview)) st.selfReview = {};
+    if (typeof st.lastAutoBackupAt !== 'string') st.lastAutoBackupAt = '';
+    // Bổ sung TK mặc định còn thiếu (không ghi đè TK/số dư người dùng đã tạo)
+    try {
+      const seed = seedAccountsForRegime(st.regime || 'TT99_2025');
+      const have = new Set((st.accounts || []).map((a) => a && a.code));
+      seed.forEach((a) => { if (!have.has(a.code)) st.accounts.push(a); });
+      st.accounts.sort((a, b) => String(a.code).localeCompare(String(b.code)));
+    } catch (e) {}
+    // Cập nhật giảm trừ gia cảnh mặc định cũ (11tr/4,4tr) sang mức 2026 nếu người dùng chưa tự sửa
+    const pp = st.payrollPolicy;
+    if (pp && Number(pp.personalDeduction) === 11000000 && Number(pp.dependentDeduction) === 4400000) {
+      pp.personalDeduction = 15500000;
+      pp.dependentDeduction = 6200000;
+      pp.effectiveDate = '2026-01-01';
+      pp.note = 'Đã tự cập nhật giảm trừ gia cảnh 2026: 15,5tr bản thân, 6,2tr/người phụ thuộc (NQ 110/2025/UBTVQH15).';
+    }
+    return st;
+  }
+
+  function loadState() {
+    let raw = null;
+    try { const ls = getStorage(); raw = ls && ls.getItem(STORAGE_KEY); } catch (e) {}
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && Array.isArray(parsed.accounts)) {
+          state = migrateState(Object.assign(defaultState(), parsed));
+          return state;
+        }
+        throw new Error('bad-shape');
+      } catch (e) {
+        const key = quarantineCorrupt(raw);
+        state = defaultState();
+        state.recoveryNotice = 'Dữ liệu kế toán lưu trữ bị hỏng. Bản gốc đã được cách ly tại khóa ' + (key || '(không ghi được bản cách ly)') + ' — KHÔNG bị xóa. Hãy xuất/khôi phục từ bản sao lưu trước khi nhập mới.';
+        return state;
+      }
+    }
+    state = defaultState();
+    return state;
+  }
+
+  function saveState() {
+    try {
+      const ls = getStorage();
+      if (!ls) { notify('Trình duyệt không hỗ trợ lưu trữ cục bộ — dữ liệu chỉ giữ trong phiên này.', 'warn'); return true; }
+      ls.setItem(STORAGE_KEY, JSON.stringify(state));
+      return true;
+    } catch (e) {
+      notify('Không thể lưu dữ liệu kế toán (bộ nhớ đầy). Thao tác đã được hoàn tác.', 'error');
+      return false;
+    }
+  }
+
+
+  // ==================== AUTO BACKUP + CLOSING CHECKLIST (1 người dùng) ====================
+  function listAutoBackups() {
+    try {
+      const ls = getStorage();
+      const raw = ls && ls.getItem(AUTO_BACKUP_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter((x) => x && x.data && x.checksum) : [];
+    } catch (e) { return []; }
+  }
+
+  function createAutoBackup(reason) {
+    if (!state) loadState();
+    try {
+      const dataJson = JSON.stringify(state);
+      if (dataJson.length > 3500000) return { ok: false, error: 'Dữ liệu quá lớn cho sao lưu tự động trong máy, hãy xuất Backup JSON hoặc đẩy R2.' };
+      const snap = {
+        at: new Date().toISOString(),
+        reason: String(reason || 'Tự động'),
+        checksum: checksumString(dataJson),
+        data: JSON.parse(dataJson)
+      };
+      const list = [snap].concat(listAutoBackups()).slice(0, 3);
+      const ls = getStorage();
+      if (!ls) return { ok: false, error: 'Trình duyệt không hỗ trợ lưu trữ cục bộ.' };
+      ls.setItem(AUTO_BACKUP_KEY, JSON.stringify(list));
+      state.lastAutoBackupAt = snap.at;
+      saveState();
+      return { ok: true, at: snap.at, count: list.length };
+    } catch (e) {
+      return { ok: false, error: 'Không tạo được sao lưu tự động: ' + (e && e.message ? e.message : String(e)) };
+    }
+  }
+
+  function restoreAutoBackup(index) {
+    const list = listAutoBackups();
+    const snap = list[Number(index) || 0];
+    if (!snap) return { ok: false, error: 'Chưa có bản sao lưu tự động nào.' };
+    const dataJson = JSON.stringify(snap.data);
+    if (checksumString(dataJson) !== snap.checksum) return { ok: false, error: 'Bản sao lưu tự động đã hỏng (checksum không khớp), không khôi phục.' };
+    const before = createAutoBackup('Trước khi khôi phục sao lưu tự động');
+    if (!before.ok) return before;
+    state = migrateState(Object.assign(defaultState(), JSON.parse(dataJson)));
+    addAccLog('Khôi phục sao lưu tự động', `Bản ${snap.at} • ${snap.reason || ''}`);
+    if (!saveState()) return { ok: false, error: 'Không lưu được dữ liệu sau khôi phục (bộ nhớ đầy).' };
+    return { ok: true, at: snap.at };
+  }
+
+  function computeClosingChecklist(period) {
+    if (!state) loadState();
+    const ym = String(period || state.periodLabel || '').slice(0, 7);
+    const fs = computeFinancialStatements();
+    const diags = runDiagnostics();
+    const errCount = diags.filter((d) => d.sev === 'err').length;
+    const warnCount = diags.filter((d) => d.sev === 'warn').length;
+    const draftJe = (state.journalEntries || []).filter((j) => j && !j.voided && !isPostedJE(j)).length;
+    const vouchers = (state.vouchers || []).filter((v) => v && !v.voided);
+    const jeRefs = new Set();
+    (state.journalEntries || []).filter((j) => isPostedJE(j)).forEach((j) => {
+      [j.sourceRef, j.voucherId, j.docNo, j.desc].forEach((x) => { if (x) jeRefs.add(String(x)); });
+    });
+    const unlinkedVc = vouchers.filter((v) => {
+      const keys = [v.id, v.docNo, v.sourceRef].filter(Boolean).map(String);
+      return keys.length && !keys.some((k) => jeRefs.has(k) || Array.from(jeRefs).some((r) => r.includes(k)));
+    }).length;
+    const missingDesc = vouchers.filter((v) => !String(v.desc || '').trim()).length;
+    const inv = computeInventorySummary();
+    const negInv = inv.filter((i) => i.negative).length;
+    const badInv = inv.filter((i) => i.invalidOpening || i.invalidTxns > 0).length;
+    const ar = computeAging('AR'); const ap = computeAging('AP');
+    const tax = computeTaxSummary();
+    const badFa = (state.fixedAssets || []).filter((a) => {
+      const cost = Number(a && a.cost) || 0;
+      const accum = Number(a && a.accumDep) || 0;
+      const life = Number(a && a.lifeMonths);
+      return cost < 0 || accum < 0 || accum > cost || !Number.isFinite(life) || life <= 0;
+    }).length;
+    const bankLines = Array.isArray(state.bankStatements) ? state.bankStatements : [];
+    const unreconciledBank = bankLines.filter((x) => x && x.matched !== true && x.reconciled !== true).length;
+    const review = (state.selfReview && state.selfReview[ym]) || null;
+    const item = (id, label, status, detail, module) => ({ id, label, status, detail, module });
+    const items = [
+      item('tb', 'Bảng cân đối phát sinh cân', fs.balancedTB ? 'pass' : 'fail', fs.balancedTB ? 'Tổng Nợ bằng tổng Có.' : 'Đầu kỳ/phát sinh/cuối kỳ đang lệch.', 'reports'),
+      item('diag', 'Chẩn đoán ngoại lệ', errCount ? 'fail' : (warnCount ? 'warn' : 'pass'), errCount ? `${errCount} lỗi nặng, ${warnCount} cảnh báo.` : (warnCount ? `${warnCount} cảnh báo cần xem lại.` : 'Không có ngoại lệ.'), 'ai'),
+      item('je', 'Bút toán đã ghi sổ', draftJe ? 'warn' : 'pass', draftJe ? `${draftJe} bút toán chưa ở trạng thái posted, chưa vào sổ.` : 'Không còn bút toán treo.', 'journal'),
+      item('voucher', 'Chứng từ đủ diễn giải và liên kết', missingDesc ? 'fail' : (unlinkedVc ? 'warn' : 'pass'), missingDesc ? `${missingDesc} chứng từ thiếu diễn giải.` : (unlinkedVc ? `${unlinkedVc} chứng từ chưa thấy liên kết bút toán.` : 'Chứng từ đã đủ thông tin cơ bản.'), 'vouchers'),
+      item('bank', 'Đối chiếu ngân hàng', unreconciledBank ? 'warn' : 'pass', unreconciledBank ? `${unreconciledBank} dòng sao kê chưa đánh dấu khớp.` : 'Không còn dòng sao kê treo.', 'cashbank'),
+      item('arap', 'Công nợ phải thu/phải trả', (ar.buckets.invalid > 0 || ap.buckets.invalid > 0) ? 'fail' : ((ar.buckets.over > 0 || ap.buckets.over > 0) ? 'warn' : 'pass'), `Quá hạn phải thu ${fmt(ar.buckets.over)}, phải trả ${fmt(ap.buckets.over)}; dòng không hợp lệ ${fmt(ar.buckets.invalid + ap.buckets.invalid)}.`, 'arap'),
+      item('inv', 'Tồn kho không âm, không sai dữ liệu', (negInv || badInv) ? 'fail' : 'pass', negInv || badInv ? `${negInv} mã tồn âm, ${badInv} mã dữ liệu không hợp lệ.` : 'Tồn kho ổn.', 'inventory'),
+      item('fa', 'Tài sản cố định và khấu hao', badFa ? 'fail' : 'pass', badFa ? `${badFa} tài sản có nguyên giá/khấu hao/thời gian sử dụng bất thường.` : 'Không thấy khấu hao vượt nguyên giá.', 'assets'),
+      item('tax', 'Thuế GTGT/TNDN/TNCN', tax.invalidCount ? 'fail' : 'pass', tax.invalidCount ? `${tax.invalidCount} chứng từ thuế không hợp lệ đã bị loại khỏi tổng.` : `GTGT tạm tính phải nộp ${fmt(tax.vatPayable)}.`, 'tax'),
+      item('backup', 'Sao lưu tự động gần nhất', state.lastAutoBackupAt ? 'pass' : 'warn', state.lastAutoBackupAt ? `Lần cuối: ${state.lastAutoBackupAt}.` : 'Chưa có sao lưu tự động, bấm Sao lưu ngay trước khi khóa kỳ.', 'overview'),
+      item('selfreview', 'Tự soát kỳ', review && review.status === 'Đã tự soát' ? 'pass' : 'warn', review && review.status === 'Đã tự soát' ? `Đã tự soát lúc ${review.at}.` : 'Chưa đánh dấu đã tự soát kỳ này.', 'overview')
+    ];
+    return {
+      period: ym,
+      items,
+      failCount: items.filter((x) => x.status === 'fail').length,
+      warnCount: items.filter((x) => x.status === 'warn').length,
+      passCount: items.filter((x) => x.status === 'pass').length,
+      readyToLock: !items.some((x) => x.status === 'fail'),
+      selfReview: review
+    };
+  }
+
+  function markSelfReviewed(note) {
+    if (!state) loadState();
+    const check = computeClosingChecklist(state.periodLabel);
+    if (check.failCount) return { ok: false, error: `Còn ${check.failCount} mục lỗi nặng trong checklist, chưa thể đánh dấu Đã tự soát.`, checklist: check };
+    if (!state.selfReview || typeof state.selfReview !== 'object') state.selfReview = {};
+    state.selfReview[state.periodLabel] = {
+      status: 'Đã tự soát',
+      at: new Date().toISOString(),
+      note: String(note || ''),
+      passCount: check.passCount,
+      warnCount: check.warnCount
+    };
+    addAccLog('Tự soát kỳ kế toán', `Kỳ ${state.periodLabel} • Đạt ${check.passCount} • Cảnh báo ${check.warnCount}`);
+    if (!saveState()) return { ok: false, error: 'Không lưu được trạng thái tự soát (bộ nhớ đầy).' };
+    return { ok: true, review: state.selfReview[state.periodLabel], checklist: check };
+  }
+
+  // ==================== CORE ACCOUNTING ENGINE ====================
+  function findAccount(code) {
+    const c = String(code || '').trim();
+    return state.accounts.find((a) => a.code === c) || null;
+  }
+
+  function isPostedJE(je) {
+    return !!je && !je.voided && (je.status === 'posted' || je.status === undefined || je.status === null || je.status === '');
+  }
+
+  function computeAccountBalances() {
+    const map = new Map();
+    state.accounts.forEach((a) => {
+      map.set(a.code, {
+        code: a.code, name: a.name, group: a.group, level: a.level,
+        nature: a.nature, active: a.active !== false,
+        openD: Number(a.openD) || 0, openC: Number(a.openC) || 0,
+        perD: 0, perC: 0, closeD: 0, closeC: 0
+      });
+    });
+    state.journalEntries.forEach((je) => {
+      if (!isPostedJE(je)) return;
+      (je.lines || []).forEach((ln) => {
+        const row = map.get(String(ln.account || '').trim());
+        if (!row) return;
+        row.perD += Number(ln.debit) || 0;
+        row.perC += Number(ln.credit) || 0;
+      });
+    });
+    map.forEach((row) => {
+      const net = (row.openD - row.openC) + (row.perD - row.perC);
+      if (net >= 0) { row.closeD = Math.round(net); row.closeC = 0; }
+      else { row.closeD = 0; row.closeC = Math.round(-net); }
+    });
+    return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code));
+  }
+
+  function validateJournalEntry(entry) {
+    const errors = [];
+    const warnings = [];
+    if (!entry || typeof entry !== 'object') return { ok: false, errors: ['Bút toán rỗng.'], warnings };
+    const dt = String(entry.date || '').trim();
+    if (!isValidIsoDate(dt)) {
+      errors.push(`Ngày hạch toán (${dt || 'trống'}) không hợp lệ hoặc không tồn tại trên lịch.`);
+    } else {
+      if (isPeriodLocked(dt)) {
+        errors.push(`Kỳ kế toán ${dt.slice(0, 7)} ĐÃ KHÓA — không thể ghi sổ mới hoặc sửa đổi.`);
+      }
+      if (state.periodStart && state.periodEnd && (dt < state.periodStart || dt > state.periodEnd)) {
+        errors.push(`Ngày hạch toán (${dt}) nằm ngoài kỳ kế toán (${state.periodStart} → ${state.periodEnd}).`);
+      }
+    }
+    if (!String(entry.desc || '').trim()) {
+      errors.push('Thiếu diễn giải bút toán.');
+    }
+    const lines = Array.isArray(entry.lines) ? entry.lines.filter((l) => l && (Number(l.debit) !== 0 || Number(l.credit) !== 0)) : [];
+    if (lines.length < 2) {
+      errors.push('Bút toán kép phải có ít nhất 2 dòng Nợ/Có có giá trị > 0.');
+    }
+    let sumDMinor = 0, sumCMinor = 0;
+    lines.forEach((ln, idx) => {
+      const code = String(ln.account || '').trim();
+      const acc = findAccount(code);
+      if (!acc) errors.push(`Dòng ${idx + 1}: tài khoản "${code}" không tồn tại trong hệ thống tài khoản.`);
+      else if (acc.active === false) errors.push(`Dòng ${idx + 1}: tài khoản "${code}" đang bị khóa/ngừng sử dụng.`);
+      else if (state.accounts.some((a) => a && a.code !== code && String(a.code).startsWith(code))) {
+        errors.push(`Dòng ${idx + 1}: TK "${code}" là tài khoản tổng hợp (có TK chi tiết) — chỉ ghi sổ vào TK chi tiết để tránh cộng trùng cha/con.`);
+      }
+      const d = Number(ln.debit) || 0;
+      const c = Number(ln.credit) || 0;
+      if (d < 0 || c < 0) errors.push(`Dòng ${idx + 1}: số tiền Nợ/Có không được âm.`);
+      if (!isSafeMoneyAmount(d) || !isSafeMoneyAmount(c)) {
+        errors.push(`Dòng ${idx + 1}: số tiền vượt ngưỡng an toàn (tối đa 90 nghìn tỷ VNĐ / dòng) — cần tách hoặc xác nhận lại.`);
+      }
+      if (d > 0 && c > 0) errors.push(`Dòng ${idx + 1}: vừa có Nợ vừa có Có trên cùng dòng — tách thành 2 dòng riêng.`);
+      if (!Number.isFinite(d) || !Number.isFinite(c)) errors.push(`Dòng ${idx + 1}: số tiền không phải số hữu hạn.`);
+      else if (Math.abs(d * 100 - Math.round(d * 100)) > 1e-6 || Math.abs(c * 100 - Math.round(c * 100)) > 1e-6) {
+        errors.push(`Dòng ${idx + 1}: số tiền có hơn 2 chữ số thập phân — không tự làm tròn khi ghi sổ.`);
+      }
+      sumDMinor += toMinor(d);
+      sumCMinor += toMinor(c);
+    });
+    if (!Number.isSafeInteger(sumDMinor) || !Number.isSafeInteger(sumCMinor)) {
+      errors.push('Tổng phát sinh vượt giới hạn số nguyên an toàn của JavaScript — không thể ghi sổ.');
+    }
+    const sumD = fromMinor(sumDMinor);
+    const sumC = fromMinor(sumCMinor);
+    if (sumDMinor !== sumCMinor) {
+      errors.push(`Tổng phát sinh Nợ (${fmt(sumD)}) KHÔNG BẰNG tổng phát sinh Có (${fmt(sumC)}), chênh ${fmt(fromMinor(Math.abs(sumDMinor - sumCMinor)))}.`);
+    }
+    // Check duplicate journal entry
+    const sig = `${dt}|${sumDMinor}|${String(entry.desc || '').trim().toLowerCase()}`;
+    const dup = state.journalEntries.find((j) => !j.voided && `${j.date}|${toMinor(j.totalDebit || 0)}|${String(j.desc || '').trim().toLowerCase()}` === sig);
+    if (dup) warnings.push(`Cảnh báo: có thể trùng bút toán ${dup.code || dup.id} (cùng ngày, số tiền và diễn giải).`);
+    return { ok: errors.length === 0, errors, warnings, totalDebit: sumD, totalCredit: sumC, cleanLines: lines };
+  }
+
+  function nextJeCode(prefix) {
+    let n = state.journalEntries.length + 1;
+    let code = prefix + String(n).padStart(4, '0');
+    while (state.journalEntries.some((j) => j.code === code)) { n += 1; code = prefix + String(n).padStart(4, '0'); }
+    return code;
+  }
+
+  function postJournalEntry(entry) {
+    if (entry && entry.idempotencyKey) {
+      const existing = state.journalEntries.find((j) => j.idempotencyKey === entry.idempotencyKey && !j.voided);
+      if (existing) return { ok: true, entry: existing, duplicate: true, warnings: ['Bút toán đã ghi trước đó (chặn ghi trùng).'] };
+    }
+    if (entry && entry.code && state.journalEntries.some((j) => j.code === entry.code && !j.voided)) {
+      return { ok: false, errors: [`Mã bút toán "${entry.code}" đã tồn tại — không ghi trùng mã.`], warnings: [] };
+    }
+    const v = validateJournalEntry(entry);
+    if (!v.ok) return { ok: false, errors: v.errors, warnings: v.warnings };
+    const je = {
+      id: uid('je'),
+      code: entry.code || nextJeCode('BT-'),
+      idempotencyKey: entry.idempotencyKey || '',
+      date: entry.date,
+      voucherId: entry.voucherId || '',
+      desc: String(entry.desc).trim(),
+      lines: v.cleanLines.map((l) => ({
+        account: String(l.account).trim(),
+        debit: fromMinor(toMinor(l.debit)),
+        credit: fromMinor(toMinor(l.credit)),
+        note: String(l.note || '').trim()
+      })),
+      totalDebit: v.totalDebit,
+      totalCredit: v.totalCredit,
+      status: 'posted',
+      voided: false,
+      createdAt: new Date().toISOString()
+    };
+    state.journalEntries.unshift(je);
+    addAccLog('Ghi sổ bút toán', `${je.code}: ${je.desc} (${fmt(je.totalDebit)})`);
+    if (!saveState()) {
+      state.journalEntries = state.journalEntries.filter((j) => j.id !== je.id);
+      return { ok: false, errors: ['Không lưu được vào bộ nhớ (đầy). Bút toán đã hoàn tác, chưa ghi sổ.'], warnings: v.warnings };
+    }
+    return { ok: true, entry: je, warnings: v.warnings };
+  }
+
+  function reverseJournalEntry(jeId, reason, actor, revDate) {
+    if (!state) loadState();
+    const orig = (state.journalEntries || []).find((j) => j.id === jeId || j.code === jeId);
+    if (!orig) return { ok: false, error: 'Không tìm thấy bút toán gốc cần đảo.' };
+    if (orig.reversesId) return { ok: false, error: `Không thể đảo ngược lại chính bút toán đảo (${orig.code}) — hãy lập bút toán điều chỉnh mới nếu cần.` };
+    if (orig.voided || orig.reversedById) return { ok: false, error: `Bút toán ${orig.code} đã được đảo/hủy trước đó (${orig.reversedById || 'voided'}).` };
+    const cleanReason = String(reason || '').trim();
+    if (!cleanReason) return { ok: false, error: 'Bắt buộc nhập lý do đảo bút toán để lưu vết kiểm toán.' };
+    const dt = String(revDate || todayISO()).trim();
+    if (!isValidIsoDate(dt)) return { ok: false, error: `Ngày đảo bút toán (${dt}) không hợp lệ hoặc không tồn tại trên lịch.` };
+    if (isPeriodLocked(dt)) return { ok: false, error: `Kỳ kế toán ${dt.slice(0, 7)} ĐÃ KHÓA — không thể ghi bút toán đảo.` };
+    if (dt < orig.date) return { ok: false, error: `Ngày đảo (${dt}) không được trước ngày bút toán gốc (${orig.date}).` };
+    if (state.periodStart && state.periodEnd && (dt < state.periodStart || dt > state.periodEnd)) {
+      return { ok: false, error: `Ngày đảo (${dt}) nằm ngoài kỳ kế toán (${state.periodStart} → ${state.periodEnd}).` };
+    }
+    const origD = (orig.lines || []).reduce((a, l) => a + toMinor(l.debit || 0), 0);
+    const origC = (orig.lines || []).reduce((a, l) => a + toMinor(l.credit || 0), 0);
+    if (!orig.lines || orig.lines.length < 2 || origD !== origC || origD <= 0) {
+      return { ok: false, error: `Bút toán gốc ${orig.code} không cân Nợ/Có — không đảo tự động, cần kiểm tra thủ công.` };
+    }
+    const revLines = (orig.lines || []).map((l) => ({
+      account: l.account,
+      debit: Number(l.credit) || 0,
+      credit: Number(l.debit) || 0,
+      note: `Đảo bút toán ${orig.code}: ${cleanReason}`
+    }));
+    const rev = {
+      id: uid('je'),
+      code: nextJeCode('BT-DAO-'),
+      date: dt,
+      voucherId: orig.voucherId || '',
+      desc: `[ĐẢO ${orig.code}] ${cleanReason}`,
+      lines: revLines,
+      totalDebit: orig.totalCredit,
+      totalCredit: orig.totalDebit,
+      status: 'posted',
+      voided: false,
+      reversesId: orig.id,
+      reason: cleanReason,
+      actor: String(actor || 'Người dùng').trim(),
+      createdAt: new Date().toISOString()
+    };
+    orig.reversedById = rev.id;
+    orig.reversalReason = cleanReason;
+    state.journalEntries.unshift(rev);
+    addAccLog('Đảo bút toán (Storno)', `${rev.code} đảo ${orig.code} bởi ${rev.actor} • Lý do: ${cleanReason}`);
+    if (!saveState()) {
+      state.journalEntries = state.journalEntries.filter((j) => j.id !== rev.id);
+      delete orig.reversedById; delete orig.reversalReason;
+      return { ok: false, error: 'Không lưu được vào bộ nhớ (đầy). Đảo bút toán đã hoàn tác.' };
+    }
+    return { ok: true, reversal: rev, original: orig };
+  }
+
+  function addVoucher(v) {
+    v = v || {};
+    // Chuẩn hóa alias từ Smart Scan / module khác
+    if (!v.debitAcc && v.debitAccount) v = Object.assign({}, v, { debitAcc: v.debitAccount });
+    if (!v.creditAcc && v.creditAccount) v = Object.assign({}, v, { creditAcc: v.creditAccount });
+    if (!v.postDate && v.postingDate) v = Object.assign({}, v, { postDate: v.postingDate });
+    if (v.sourceRef) {
+      const existing = state.vouchers.find((x) => x.sourceRef === v.sourceRef && !x.voided);
+      if (existing) return { ok: true, voucher: existing, duplicate: true, warnings: ['Chứng từ đã lưu trước đó (chặn trùng).'] };
+    }
+    const warnings = [];
+    const errors = [];
+    if (!String(v.docNo || '').trim()) errors.push('Thiếu mã/số chứng từ.');
+    if (!isValidIsoDate(v.docDate)) errors.push(`Ngày chứng từ (${v.docDate || 'trống'}) không hợp lệ hoặc không tồn tại trên lịch.`);
+    const pDate = String(v.postDate || v.docDate || '');
+    if (pDate && !isValidIsoDate(pDate)) errors.push(`Ngày hạch toán chứng từ (${pDate}) không hợp lệ hoặc không tồn tại trên lịch.`);
+    if (pDate && isPeriodLocked(pDate)) errors.push(`Kỳ kế toán ${pDate.slice(0, 7)} ĐÃ KHÓA — không thể thêm chứng từ vào kỳ này.`);
+    if (isValidIsoDate(v.docDate) && isPeriodLocked(v.docDate) && pDate && !isPeriodLocked(pDate)) {
+      warnings.push(`Chứng từ thuộc kỳ ${String(v.docDate).slice(0, 7)} đã khóa nhưng hạch toán ngày ${pDate} — kiểm tra kỳ ghi nhận chi phí/doanh thu và kê khai thuế.`);
+    }
+    if (!String(v.type || '').trim()) errors.push('Chưa chọn loại chứng từ.');
+    const amt = Number(v.amount) || 0;
+    if (!Number.isFinite(amt) || amt <= 0) errors.push('Số tiền chứng từ phải là số hữu hạn > 0.');
+    else if (!isSafeMoneyAmount(amt)) errors.push('Số tiền chứng từ vượt ngưỡng an toàn (tối đa 90 nghìn tỷ VNĐ).');
+    else if (!Number.isInteger(amt)) errors.push('Số tiền chứng từ (VNĐ) phải là số nguyên đồng — không tự làm tròn.');
+    const vatR = (v.vatRate === '' || v.vatRate === null || v.vatRate === undefined) ? 0 : Number(v.vatRate);
+    if (!Number.isFinite(vatR) || vatR < 0 || vatR > 100) errors.push(`Thuế suất GTGT (${v.vatRate}) không hợp lệ — phải từ 0% đến 100%.`);
+    if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
+    const dAcc = String(v.debitAcc || '').trim();
+    const cAcc = String(v.creditAcc || '').trim();
+    if (dAcc && cAcc && dAcc === cAcc) errors.push(`TK Nợ và TK Có trùng nhau (${dAcc}) — định khoản không hợp lệ.`);
+    [['Nợ', dAcc], ['Có', cAcc]].forEach(([side, code]) => {
+      if (!code) return;
+      const acc = findAccount(code);
+      if (!acc) errors.push(`TK ${side} "${code}" không tồn tại trong hệ thống tài khoản.`);
+      else if (acc.active === false) errors.push(`TK ${side} "${code}" đang bị khóa/ngừng sử dụng.`);
+      else if (state.accounts.some((a) => a && a.code !== code && String(a.code).startsWith(code))) {
+        errors.push(`TK ${side} "${code}" là TK tổng hợp — chọn TK chi tiết.`);
+      }
+    });
+    const dup = state.vouchers.find((x) => !x.voided && String(x.docNo).trim().toLowerCase() === String(v.docNo || '').trim().toLowerCase() && String(x.party || '').trim().toLowerCase() === String(v.party || '').trim().toLowerCase());
+    if (dup) warnings.push(`Cảnh báo trùng số chứng từ với ${dup.docNo} (${dup.docDate}).`);
+    if (errors.length) return { ok: false, errors, warnings };
+    const rec = {
+      id: uid('vc'),
+      docNo: String(v.docNo).trim(),
+      docDate: String(v.docDate),
+      postDate: String(v.postDate || v.docDate),
+      type: String(v.type),
+      issuer: String(v.issuer || '').trim(),
+      party: String(v.party || '').trim(),
+      amount: amt,
+      vatRate: vatR,
+      sourceRef: String(v.sourceRef || ''),
+      debitAcc: String(v.debitAcc || '').trim(),
+      creditAcc: String(v.creditAcc || '').trim(),
+      desc: String(v.desc || '').trim(),
+      attachment: String(v.attachment || '').trim(),
+      enteredBy: String(v.enteredBy || 'Kế toán viên'),
+      status: v.status || 'Chờ kiểm tra',
+      voided: false,
+      createdAt: new Date().toISOString(),
+      history: [{ at: new Date().toISOString(), action: 'Tạo mới', note: warnings.length ? warnings.join(' | ') : 'Đầy đủ cơ bản' }]
+    };
+    state.vouchers.unshift(rec);
+    addAccLog('Thêm chứng từ', `${rec.docNo} (${rec.type}) • ${fmt(rec.amount)}`);
+    if (!saveState()) {
+      state.vouchers = state.vouchers.filter((x) => x.id !== rec.id);
+      return { ok: false, errors: ['Không lưu được vào bộ nhớ (đầy). Chứng từ chưa được lưu.'], warnings };
+    }
+    return { ok: true, voucher: rec, warnings };
+  }
+
+  function reconcileBank(statementRows) {
+    const ledger = state.journalEntries
+      .filter((j) => isPostedJE(j))
+      .flatMap((j) => (j.lines || [])
+        .filter((l) => String(l.account).startsWith('112'))
+        .map((l) => ({
+          id: j.id, code: j.code, date: j.date, desc: j.desc,
+          amount: (Number(l.debit) || 0) - (Number(l.credit) || 0)
+        })));
+    const usedL = new Set();
+    const exact = [], partial = [], bankOnly = [], dupBank = [], invalidRows = [];
+    const seenBank = new Set();
+    (statementRows || []).forEach((st) => {
+      if (!st || !isValidIsoDate(st.date) || !Number.isFinite(Number(st.amount))) { invalidRows.push(st); return; }
+      const sig = `${st.date}|${Math.round(st.amount)}|${String(st.desc || '').toLowerCase()}`;
+      if (seenBank.has(sig)) dupBank.push(st);
+      else seenBank.add(sig);
+
+      let hit = -1, kind = '';
+      for (let i = 0; i < ledger.length; i++) {
+        if (usedL.has(i)) continue;
+        if (ledger[i].date === st.date && Math.round(ledger[i].amount) === Math.round(st.amount)) {
+          hit = i; kind = 'exact'; break;
+        }
+      }
+      if (hit === -1) {
+        for (let i = 0; i < ledger.length; i++) {
+          if (usedL.has(i)) continue;
+          const dayDiff = Math.abs((new Date(ledger[i].date + 'T00:00:00') - new Date(st.date + 'T00:00:00')) / 86400000);
+          if (Math.round(ledger[i].amount) === Math.round(st.amount) && dayDiff <= 3) {
+            hit = i; kind = 'partial'; break;
+          }
+        }
+      }
+      if (hit >= 0) {
+        usedL.add(hit);
+        if (kind === 'exact') exact.push({ bank: st, ledger: ledger[hit] });
+        else partial.push({ bank: st, ledger: ledger[hit] });
+      } else {
+        bankOnly.push(st);
+      }
+    });
+    const ledgerOnly = ledger.filter((_, i) => !usedL.has(i));
+    return { exact, partial, bankOnly, ledgerOnly, dupBank, invalidRows };
+  }
+
+  function parseMoneyVN(raw) {
+    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
+    let t = String(raw == null ? '' : raw).trim().replace(/\s+/g, '').replace(/đ|vnd/gi, '');
+    if (!t) return NaN;
+    let neg = false;
+    if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
+    if (t.startsWith('-')) { neg = true; t = t.slice(1); }
+    if (t.startsWith('+')) t = t.slice(1);
+    if (!/^[\d.,]+$/.test(t)) return NaN;
+    if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+    else if ((t.match(/\./g) || []).length > 1 || /^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    const n = Number(t);
+    return Number.isFinite(n) ? (neg ? -n : n) : NaN;
+  }
+
+  function computeAging(kind, refDate) {
+    const today = refDate ? new Date(refDate + 'T00:00:00') : new Date(todayISO() + 'T00:00:00');
+    const b = Array.isArray(state.agingBuckets) && state.agingBuckets.length === 3 ? state.agingBuckets : [30, 60, 90];
+    const buckets = { notDue: 0, d1: 0, d2: 0, d3: 0, over: 0, total: 0, invalid: 0, overpaid: 0 };
+    const rows = state.arApItems.filter((x) => x && x.kind === kind).map((x) => {
+      const dueStr = String(x.dueDate || x.docDate || '');
+      const amt = Number(x.amount);
+      const paid = Number(x.paid) || 0;
+      if (!Number.isFinite(amt) || amt <= 0 || paid < 0) {
+        buckets.invalid += Math.max(0, Number.isFinite(amt) ? amt : 0);
+        return Object.assign({}, x, { remain: 0, overpaid: 0, daysOver: null, invalid: true, bucketLabel: 'Dữ liệu công nợ không hợp lệ (số tiền/đã trả)' });
+      }
+      if (!isValidIsoDate(dueStr)) {
+        const remain0 = Math.max(0, amt - paid);
+        buckets.invalid += remain0;
+        return Object.assign({}, x, { remain: remain0, overpaid: Math.max(0, paid - amt), daysOver: null, invalid: true, bucketLabel: 'Ngày đến hạn không hợp lệ' });
+      }
+      const due = new Date(dueStr + 'T00:00:00');
+      const daysOver = Math.floor((today - due) / 86400000);
+      const remain = Math.max(0, amt - paid);
+      const overpaid = Math.max(0, paid - amt);
+      if (overpaid > 0) buckets.overpaid += overpaid;
+      let label = 'Chưa đến hạn';
+      if (remain > 0) {
+        buckets.total += remain;
+        if (daysOver <= 0) buckets.notDue += remain;
+        else if (daysOver <= b[0]) { buckets.d1 += remain; label = `Quá hạn 1–${b[0]} ngày`; }
+        else if (daysOver <= b[1]) { buckets.d2 += remain; label = `Quá hạn ${b[0] + 1}–${b[1]} ngày`; }
+        else if (daysOver <= b[2]) { buckets.d3 += remain; label = `Quá hạn ${b[1] + 1}–${b[2]} ngày`; }
+        else { buckets.over += remain; label = `Quá hạn > ${b[2]} ngày`; }
+      } else {
+        label = overpaid > 0 ? 'Thanh toán thừa ' + fmt(overpaid) : 'Đã tất toán';
+      }
+      return Object.assign({}, x, { remain, overpaid, daysOver, invalid: false, bucketLabel: label });
+    });
+    return { rows, buckets, limits: b };
+  }
+
+  function computeInventorySummary() {
+    const items = state.inventoryItems.map((it) => {
+      const txns = state.inventoryTxns.filter((t) => t.itemId === it.id).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+      let qty = Number(it.openQty) || 0;
+      let val = Number(it.openVal) || 0;
+      const invalidOpening = qty < 0 || val < 0 || (qty === 0 && val !== 0);
+      let invalidTxns = 0;
+      const fifoLayers = qty > 0 ? [{ qty, unit: qty > 0 ? val / qty : 0 }] : [];
+      txns.forEach((t) => {
+        const tq = Number(t.qty) || 0;
+        const tu = Number(t.unitCost) || 0;
+        if (!(tq > 0) || tu < 0 || !isValidIsoDate(t.date) || (t.dir !== 'IN' && t.dir !== 'OUT')) { invalidTxns++; return; }
+        if (t.dir === 'IN') {
+          qty += tq;
+          val += tq * tu;
+          fifoLayers.push({ qty: tq, unit: tu });
+        } else if (t.dir === 'OUT') {
+          if (state.invMethod === 'FIFO') {
+            let need = tq, costOut = 0;
+            for (const layer of fifoLayers) {
+              if (need <= 0) break;
+              const take = Math.min(layer.qty, need);
+              layer.qty -= take;
+              need -= take;
+              costOut += take * layer.unit;
+            }
+            if (need > 0) costOut += need * (qty > 0 ? val / qty : 0);
+            qty -= tq;
+            val -= costOut;
+          } else if (state.invMethod === 'SPECIFIC' && tu > 0) {
+            qty -= tq;
+            val -= tq * tu;
+          } else {
+            const avg = qty > 0 ? val / qty : 0;
+            qty -= tq;
+            val -= tq * avg;
+          }
+        }
+      });
+      return {
+        id: it.id, code: it.code, name: it.name, warehouse: it.warehouse || 'Kho chính',
+        qty: Number(qty.toFixed(2)), value: Math.round(val),
+        unitAvg: qty > 0 ? Math.round(val / qty) : 0,
+        negative: qty < 0,
+        invalidOpening,
+        invalidTxns
+      };
+    });
+    return items;
+  }
+
+  function computeMonthlyDepreciation(asset) {
+    const cost = Number(asset && asset.cost) || 0;
+    const months = Number(asset && asset.lifeMonths);
+    if (!(cost > 0) || !Number.isFinite(months) || months < 1) return 0;
+    const salvage = Math.min(cost, Math.max(0, Number(asset.salvage) || 0));
+    return Math.round((cost - salvage) / Math.floor(months));
+  }
+
+  function computePayroll(gross, dependents, bonus, deduction) {
+    const p = state.payrollPolicy;
+    const warnings = [];
+    const clamp = (x, label) => {
+      const n = Number(x) || 0;
+      if (!Number.isFinite(n) || n < 0) { warnings.push(label + ' không hợp lệ/âm — đã coi bằng 0.'); return 0; }
+      return n;
+    };
+    const g = clamp(gross, 'Lương gross');
+    const b = clamp(bonus, 'Thưởng/phụ cấp');
+    const d = clamp(deduction, 'Khoản trừ');
+    if (Number(dependents) % 1 !== 0) warnings.push('Số người phụ thuộc không phải số nguyên — đã lấy phần nguyên.');
+    let dep = Math.floor(Number(dependents) || 0);
+    if (dep < 0 || !Number.isFinite(dep)) { warnings.push('Số người phụ thuộc không hợp lệ — đã coi bằng 0.'); dep = 0; }
+    if (dep > 20) { warnings.push('Số người phụ thuộc > 20 — cần xác nhận lại.'); }
+    const pct = (x, label) => {
+      const n = Number(x);
+      if (!Number.isFinite(n) || n < 0 || n > 100) { warnings.push('Tỷ lệ ' + label + ' trong chính sách lương không hợp lệ — đã coi bằng 0, cần kiểm tra lại chính sách.'); return 0; }
+      return n;
+    };
+    const dedAmt = (x, label) => {
+      const n = Number(x);
+      if (!Number.isFinite(n) || n < 0) { warnings.push(label + ' trong chính sách lương không hợp lệ — đã coi bằng 0.'); return 0; }
+      return n;
+    };
+    const totalIncome = g + b;
+    const empIns = Math.round(g * ((pct(p.empBhxhPct, 'BHXH NLĐ') + pct(p.empBhytPct, 'BHYT NLĐ') + pct(p.empBhtnPct, 'BHTN NLĐ')) / 100));
+    const orgIns = Math.round(g * ((pct(p.orgBhxhPct, 'BHXH DN') + pct(p.orgBhytPct, 'BHYT DN') + pct(p.orgBhtnPct, 'BHTN DN')) / 100));
+    const taxable = Math.max(0, totalIncome - empIns - dedAmt(p.personalDeduction, 'Giảm trừ bản thân') - dep * dedAmt(p.dependentDeduction, 'Giảm trừ người phụ thuộc'));
+    // Biểu thuế TNCN lũy tiến 5 bậc từ kỳ tính thuế 2026 (Luật TNCN 109/2025/QH15):
+    // <=10tr 5%, 10-30tr 10%, 30-60tr 20%, 60-100tr 30%, >100tr 35% (thu nhập tính thuế/tháng)
+    const brackets = [
+      [10000000, 0.05], [20000000, 0.10], [30000000, 0.20],
+      [40000000, 0.30], [Infinity, 0.35]
+    ];
+    let rem = taxable, pit = 0;
+    for (const [span, rate] of brackets) {
+      if (rem <= 0) break;
+      const chunk = Math.min(rem, span);
+      pit += chunk * rate;
+      rem -= chunk;
+    }
+    pit = Math.round(pit);
+    const net = Math.round(totalIncome - empIns - pit - d);
+    if (net < 0) warnings.push('Thực lĩnh âm (' + fmt(net) + ') — khoản trừ vượt thu nhập, kiểm tra lại trước khi chi lương.');
+    return { totalIncome, empIns, orgIns, taxable, pit, net, warnings };
+  }
+
+  function computeTaxSummary() {
+    let vatIn = 0, vatOut = 0, invalidCount = 0, ignoredTypeCount = 0, outOfPeriodCount = 0;
+    const byRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
+    const vatInByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
+    const vatOutByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
+    state.vouchers.filter((v) => !v.voided).forEach((v) => {
+      const r = Number(v.vatRate) || 0;
+      const amt = Number(v.amount) || 0;
+      if (!Number.isFinite(r) || r < 0 || r > 100 || !Number.isFinite(amt) || amt <= 0) { invalidCount += 1; return; }
+      if (state.periodStart && state.periodEnd && v.docDate && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) { outOfPeriodCount += 1; return; }
+      if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra') { if (r > 0) ignoredTypeCount += 1; return; }
+      const key = (r === 0 || r === 5 || r === 8 || r === 10) ? `${r}%` : 'Khác';
+      const vatAmt = Math.round((amt * r) / (100 + r));
+      if (v.type === 'Hóa đơn đầu vào') { vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt; }
+      if (v.type === 'Hóa đơn đầu ra') { vatOut += vatAmt; byRate[key] += vatAmt; vatOutByRate[key] += vatAmt; }
+    });
+    const balance = vatOut - vatIn;
+    return { vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount };
+  }
+
+  function computeCosting(mat, labor, overhead, wipOpen, wipClose, qty, method) {
+    const inputs = [mat, labor, overhead, wipOpen, wipClose, qty].map((x) => Number(x) || 0);
+    const warnings = [];
+    if (inputs.some((x) => x < 0)) warnings.push('Có chi phí/sản lượng âm — kiểm tra lại số nhập.');
+    const totalCost = inputs[0] + inputs[1] + inputs[2];
+    const z = Math.round(inputs[3] + totalCost - inputs[4]);
+    const q = Math.max(0, inputs[5]);
+    if (z < 0) warnings.push('Tổng giá thành Z âm (WIP cuối kỳ lớn hơn WIP đầu kỳ + chi phí) — số liệu không hợp lý.');
+    if (!(q > 0)) warnings.push('Sản lượng hoàn thành phải > 0 để tính giá thành đơn vị.');
+    const unitCost = q > 0 && z >= 0 ? Math.round(z / q) : 0;
+    return {
+      ok: warnings.length === 0,
+      warnings,
+      method: method || 'Giản đơn',
+      totalCost: Math.round(totalCost),
+      totalZ: z,
+      qty: q,
+      unitCost
+    };
+  }
+
+  function computeFinancialStatements() {
+    const tb = computeAccountBalances();
+    const sumGrpClose = (prefixes, side) => tb
+      .filter((r) => prefixes.some((p) => r.code === p || (r.level === 1 && r.code.startsWith(p))))
+      .reduce((s, r) => s + (side === 'D' ? r.closeD : r.closeC), 0);
+
+    // Avoid double-counting parent + child: use all leaf-like balances by summing per-account closeD/closeC for level 1 where no level 2 has postings, or simply sum level 1 accounts + posted standalone
+    const totalOpenD = tb.reduce((s, r) => s + r.openD, 0);
+    const totalOpenC = tb.reduce((s, r) => s + r.openC, 0);
+    const totalPerD = tb.reduce((s, r) => s + r.perD, 0);
+    const totalPerC = tb.reduce((s, r) => s + r.perC, 0);
+    const totalCloseD = tb.reduce((s, r) => s + r.closeD, 0);
+    const totalCloseC = tb.reduce((s, r) => s + r.closeC, 0);
+
+    const assets = tb.filter((r) => r.group === '1' || r.group === '2').reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const liabilities = tb.filter((r) => r.group === '3').reduce((s, r) => s + (r.closeC - r.closeD), 0);
+    const equity = tb.filter((r) => r.group === '4').reduce((s, r) => s + (r.closeC - r.closeD), 0);
+    const revenue = tb.filter((r) => r.group === '5' || r.group === '7').reduce((s, r) => s + (r.perC - r.perD), 0);
+    const expenses = tb.filter((r) => r.group === '6' || r.group === '8').reduce((s, r) => s + (r.perD - r.perC), 0);
+    const netProfit = revenue - expenses;
+    const cash111 = tb.filter((r) => r.code.startsWith('111')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const bank112 = tb.filter((r) => r.code.startsWith('112')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const ar131 = tb.filter((r) => r.code.startsWith('131')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const ap331 = tb.filter((r) => r.code.startsWith('331')).reduce((s, r) => s + (r.closeC - r.closeD), 0);
+
+    return {
+      tb,
+      totals: { totalOpenD, totalOpenC, totalPerD, totalPerC, totalCloseD, totalCloseC },
+      balancedTB: Math.round(totalPerD) === Math.round(totalPerC) && Math.round(totalCloseD) === Math.round(totalCloseC),
+      assets: Math.round(assets),
+      liabilities: Math.round(liabilities),
+      equity: Math.round(equity),
+      balancedBS: Math.round(assets) === Math.round(liabilities + equity + netProfit),
+      revenue: Math.round(revenue),
+      expenses: Math.round(expenses),
+      netProfit: Math.round(netProfit),
+      cashTotal: Math.round(cash111 + bank112),
+      cash111: Math.round(cash111),
+      bank112: Math.round(bank112),
+      ar131: Math.round(ar131),
+      ap331: Math.round(ap331)
+    };
+  }
+
+  function computeBreakEven(fixedCost, unitPrice, unitVarCost) {
+    if ([fixedCost, unitPrice, unitVarCost].some((x) => (Number(x) || 0) < 0)) {
+      return { ok: false, note: 'Định phí, giá bán và biến phí không được âm — kiểm tra lại số nhập.' };
+    }
+    const fc = Math.max(0, Number(fixedCost) || 0);
+    const p = Math.max(0, Number(unitPrice) || 0);
+    const vc = Math.max(0, Number(unitVarCost) || 0);
+    const cm = p - vc;
+    if (cm <= 0) return { ok: false, note: 'Giá bán phải lớn hơn biến phí đơn vị để đạt điểm hòa vốn.' };
+    const qty = Math.ceil(fc / cm);
+    const rev = Math.round(qty * p);
+    const cmRatio = Number(((cm / p) * 100).toFixed(1));
+    return { ok: true, cm, cmRatio, bepQty: qty, bepRevenue: rev };
+  }
+
+  function runDiagnostics() {
+    const fs = computeFinancialStatements();
+    const findings = [];
+    if (!fs.balancedTB) {
+      findings.push({ sev: 'err', msg: `Bảng cân đối KHÔNG cân — Đầu kỳ Nợ ${fmt(fs.totals.totalOpenD)} / Có ${fmt(fs.totals.totalOpenC)}; Phát sinh Nợ ${fmt(fs.totals.totalPerD)} / Có ${fmt(fs.totals.totalPerC)}; Cuối kỳ Nợ ${fmt(fs.totals.totalCloseD)} / Có ${fmt(fs.totals.totalCloseC)}.` });
+    }
+    const invSummary = computeInventorySummary();
+    const badInv = invSummary.filter((i) => i.invalidOpening || i.invalidTxns > 0);
+    if (badInv.length) {
+      findings.push({ sev: 'err', msg: `Kho có dữ liệu không hợp lệ (đầu kỳ âm/có giá trị không số lượng/giao dịch sai): ${badInv.map((x) => x.code).join(', ')}.` });
+    }
+    const negInv = invSummary.filter((i) => i.negative);
+    if (negInv.length) {
+      findings.push({ sev: 'err', msg: `Phát hiện ${negInv.length} vật tư/hàng hóa bị tồn kho ÂM: ${negInv.map((x) => x.code).join(', ')}.` });
+    }
+    const ar = computeAging('AR');
+    const apAging = computeAging('AP');
+    if (ar.buckets.invalid > 0 || apAging.buckets.invalid > 0) {
+      findings.push({ sev: 'err', msg: `Công nợ có dòng ngày/số tiền không hợp lệ: phải thu ${fmt(ar.buckets.invalid)}, phải trả ${fmt(apAging.buckets.invalid)} — không xếp tuổi nợ cho các dòng này.` });
+    }
+    if (ar.buckets.overpaid > 0 || apAging.buckets.overpaid > 0) {
+      findings.push({ sev: 'warn', msg: `Thanh toán thừa công nợ: phải thu ${fmt(ar.buckets.overpaid)}, phải trả ${fmt(apAging.buckets.overpaid)} — kiểm tra có phải khoản trả trước/ứng trước.` });
+    }
+    if (ar.buckets.over > 0) {
+      findings.push({ sev: 'warn', msg: `Công nợ phải thu quá hạn > ${ar.limits[2]} ngày: ${fmt(ar.buckets.over)}.` });
+    }
+    const missingDesc = state.vouchers.filter((v) => !v.voided && !String(v.desc || '').trim()).length;
+    if (missingDesc > 0) {
+      findings.push({ sev: 'warn', msg: `Có ${missingDesc} chứng từ thiếu diễn giải.` });
+    }
+    const tax = computeTaxSummary();
+    if (tax.vatPayable > 0) {
+      findings.push({ sev: 'info', msg: `Thuế GTGT đầu ra - đầu vào tạm tính phải nộp: ${fmt(tax.vatPayable)}.` });
+    }
+    if (tax.invalidCount > 0) {
+      findings.push({ sev: 'err', msg: `Có ${tax.invalidCount} chứng từ thuế suất GTGT/số tiền không hợp lệ — đã loại khỏi tổng thuế, cần sửa.` });
+    }
+    if (state.recoveryNotice) findings.push({ sev: 'err', msg: state.recoveryNotice });
+    const codes = {};
+    (state.journalEntries || []).filter((j) => isPostedJE(j)).forEach((j) => { codes[j.code] = (codes[j.code] || 0) + 1; });
+    const dupCodes = Object.keys(codes).filter((c) => codes[c] > 1);
+    if (dupCodes.length) findings.push({ sev: 'err', msg: `Trùng mã bút toán: ${dupCodes.join(', ')}.` });
+    const unbalanced = (state.journalEntries || []).filter((j) => isPostedJE(j) &&
+      (j.lines || []).reduce((a, l) => a + toMinor(l.debit || 0), 0) !== (j.lines || []).reduce((a, l) => a + toMinor(l.credit || 0), 0));
+    if (unbalanced.length) findings.push({ sev: 'err', msg: `Có ${unbalanced.length} bút toán đã lưu KHÔNG cân Nợ/Có: ${unbalanced.map((j) => j.code).join(', ')}.` });
+    const postedCodes = new Set();
+    (state.journalEntries || []).filter((j) => isPostedJE(j)).forEach((j) => (j.lines || []).forEach((l) => postedCodes.add(String(l.account))));
+    const openingCodes = new Set((state.accounts || []).filter((a) => a && ((Number(a.openD) || 0) !== 0 || (Number(a.openC) || 0) !== 0)).map((a) => String(a.code)));
+    const parentOpening = Array.from(openingCodes).filter((c) => Array.from(openingCodes).some((o) => o !== c && o.startsWith(c)));
+    if (parentOpening.length) findings.push({ sev: 'warn', msg: `Số dư đầu kỳ ghi cả TK tổng hợp và TK chi tiết (${parentOpening.join(', ')}) — nguy cơ cộng trùng tài sản/nguồn vốn, cần rà soát.` });
+    const strangeJe = (state.journalEntries || []).filter((j) => j && !j.voided && !isPostedJE(j));
+    if (strangeJe.length) findings.push({ sev: 'warn', msg: `${strangeJe.length} bút toán có trạng thái không phải 'posted' (${strangeJe.map((j) => j.code || j.id).slice(0, 5).join(', ')}) — không tính vào sổ cái/BCTC/đối chiếu NH.` });
+    const parentChild = Array.from(postedCodes).filter((c) => Array.from(postedCodes).some((o) => o !== c && o.startsWith(c)));
+    if (parentChild.length) findings.push({ sev: 'warn', msg: `Đã ghi sổ cả TK tổng hợp và TK chi tiết (${parentChild.join(', ')}) — nguy cơ cộng trùng trên BCTC, cần rà soát.` });
+    if (!findings.length) {
+      findings.push({ sev: 'ok', msg: 'Chưa phát hiện bất thường kế toán nào trên dữ liệu hiện có.' });
+    }
+    return findings;
+  }
+
+  function runFourLayerReview() {
+    if (!state) loadState();
+    const fs = computeFinancialStatements();
+    const negInv = computeInventorySummary().filter((i) => i.negative);
+    const ar = computeAging('AR');
+    const tax = computeTaxSummary();
+    const missingDesc = (state.vouchers || []).filter((v) => !v.voided && !String(v.desc || '').trim()).length;
+    const lockedCount = Array.isArray(state.lockedPeriods) ? state.lockedPeriods.length : 0;
+
+    const layer1Issues = [];
+    if (!fs.balancedTB) layer1Issues.push({ prio: 'P0', msg: `CĐPS lệch Nợ/Có: ${fmt(fs.totals.totalPerD)} ≠ ${fmt(fs.totals.totalPerC)}.` });
+    if (negInv.length) layer1Issues.push({ prio: 'P0', msg: `${negInv.length} mã vật tư tồn âm: ${negInv.map((x) => x.code).join(', ')}.` });
+    if (ar.buckets.over > 0) layer1Issues.push({ prio: 'P1', msg: `Công nợ phải thu quá hạn > ${ar.limits[2]} ngày: ${fmt(ar.buckets.over)}.` });
+    const layer1 = {
+      name: 'Lớp 1 – AI nghiệp vụ',
+      status: layer1Issues.some((x) => x.prio === 'P0') ? 'FAIL' : (layer1Issues.length ? 'WARN' : 'PASS'),
+      summary: layer1Issues.length ? `${layer1Issues.length} vấn đề nghiệp vụ cần xử lý.` : `Định khoản và CĐPS cân đối theo ${state.regime}.`,
+      issues: layer1Issues
+    };
+
+    const layer2Issues = [];
+    if (missingDesc > 0) layer2Issues.push({ prio: 'P2', msg: `${missingDesc} chứng từ thiếu diễn giải gốc.` });
+    if (tax.vatCredit > 0) layer2Issues.push({ prio: 'INFO', msg: `GTGT đầu vào > đầu ra (${fmt(tax.vatCredit)}), cần đối chiếu tờ khai.` });
+    if (tax.invalidCount > 0) layer2Issues.push({ prio: 'P1', msg: `${tax.invalidCount} chứng từ thuế suất/số tiền không hợp lệ bị loại khỏi tổng thuế.` });
+    if (tax.ignoredTypeCount > 0) layer2Issues.push({ prio: 'P2', msg: `${tax.ignoredTypeCount} chứng từ có thuế suất nhưng loại chứng từ không phải hóa đơn đầu vào/đầu ra — không tính vào tổng GTGT, kiểm tra phân loại.` });
+    if (tax.outOfPeriodCount > 0) layer2Issues.push({ prio: 'INFO', msg: `${tax.outOfPeriodCount} hóa đơn ngoài kỳ kế toán hiện tại không tính vào tổng GTGT kỳ này.` });
+    const unlinkedRev = (state.journalEntries || []).filter((j) => j.reversedById).length;
+    const layer2 = {
+      name: 'Lớp 2 – AI kiểm tra',
+      status: layer2Issues.some((x) => x.prio === 'P0' || x.prio === 'P1') ? 'FAIL' : (layer2Issues.length ? 'WARN' : 'PASS'),
+      summary: `Đã đối chiếu ${state.vouchers.length} chứng từ, ${state.journalEntries.length} bút toán (${unlinkedRev} đã đảo Storno), ${lockedCount} kỳ đã khóa.`,
+      issues: layer2Issues
+    };
+
+    const challenges = [];
+    challenges.push('Không kết luận gian lận chỉ dựa trên một dấu hiệu bất thường — cần kiểm tra chứng từ gốc, sổ cái và phỏng vấn.');
+    if (!lockedCount) challenges.push('Chưa có kỳ kế toán nào được khóa: rủi ro sửa/ghi lùi kỳ trước.');
+    if (state.taxPolicy && state.taxPolicy.effectiveDate) {
+      challenges.push(`Thuế TNDN/GTGT đang dùng mốc hiệu lực ${state.taxPolicy.effectiveDate} (${state.taxPolicy.citRatePct}%). Cần chuyên gia thuế xác nhận văn bản còn hiệu lực.`);
+    }
+    const layer3 = {
+      name: 'Lớp 3 – AI phản biện',
+      status: !lockedCount ? 'WARN' : 'PASS',
+      summary: `${challenges.length} điểm phản biện/giả định cần người dùng rà soát.`,
+      challenges
+    };
+
+    const p0Count = layer1Issues.filter((x) => x.prio === 'P0').length;
+    const p1Count = layer1Issues.filter((x) => x.prio === 'P1').length;
+    const confidence = p0Count ? 'LOW' : (p1Count || !lockedCount ? 'MEDIUM' : 'HIGH');
+    const layer4 = {
+      name: 'Lớp 4 – AI kiểm soát',
+      status: p0Count ? 'BLOCKED' : 'REVIEW_REQUIRED',
+      confidence,
+      requiresHumanApproval: true,
+      summary: p0Count
+        ? `Chặn phê duyệt tự động do còn ${p0Count} lỗi nghiêm trọng P0.`
+        : 'AI chỉ đề xuất — bắt buộc con người phê duyệt trước mọi bút toán hoặc điều chỉnh quan trọng.'
+    };
+
+    return { generatedAt: new Date().toISOString(), regime: state.regime, layers: [layer1, layer2, layer3, layer4], requiresHumanApproval: true };
+  }
+
+  // ==================== EXPORT / BACKUP ====================
+  function exportJsonBackup() {
+    const dataJson = JSON.stringify(state);
+    const payload = { app: 'AccountingPro', schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), checksum: checksumString(dataJson), data: state };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `AccountingPro_Backup_${todayISO()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    notify('Đã xuất JSON sao lưu Accounting Pro', 'success');
+  }
+
+  function exportLedgerCsv() {
+    const rows = [['Ma_BT', 'Ngay', 'Dien_giai', 'Tai_khoan', 'No', 'Co', 'Ghi_chu']];
+    state.journalEntries.filter((j) => isPostedJE(j)).forEach((j) => {
+      (j.lines || []).forEach((l) => {
+        rows.push([j.code, j.date, j.desc, l.account, l.debit, l.credit, l.note || '']);
+      });
+    });
+    const csvCell = (v) => {
+      let t = String(v ?? '');
+      if (/^[\s]*[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t.trim())) t = "'" + t; // chống CSV/formula injection khi mở bằng Excel
+      return '"' + t.replace(/"/g, '""') + '"';
+    };
+    const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `SoNhatKyChung_${todayISO()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    notify('Đã xuất Sổ Nhật ký chung (.csv)', 'success');
+  }
+
+  // ==================== UI RENDERERS ====================
+  function renderModuleContent() {
+    const fs = computeFinancialStatements();
+    if (activeModule === 'smart_scan') {
+      return `<div id="smartScanAccountingRoot"></div>`;
+    }
+    if (activeModule === 'overview') {
+      const diags = runDiagnostics();
+      const closing = computeClosingChecklist(state.periodLabel);
+      const filteredMods = MODULES.filter((m) => m.id !== 'overview' && (!searchQuery || (m.title + ' ' + m.sub).toLowerCase().includes(searchQuery.toLowerCase())));
+      return `
+        <div class="ap-acc-kpi-grid">
+          <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tiền mặt & NH</div><div class="ap-acc-kpi-val">${fmt(fs.cashTotal)}</div></div>
+          <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Phải thu (131)</div><div class="ap-acc-kpi-val">${fmt(fs.ar131)}</div></div>
+          <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Phải trả (331)</div><div class="ap-acc-kpi-val">${fmt(fs.ap331)}</div></div>
+          <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Lợi nhuận kỳ</div><div class="ap-acc-kpi-val ${fs.netProfit >= 0 ? 'pos' : 'neg'}">${fmt(fs.netProfit)}</div></div>
+        </div>
+        <div class="ap-acc-section">
+          <div class="ap-acc-section-head">
+            <h3 class="ap-acc-section-title">Cảnh báo & Kiểm tra nhanh</h3>
+            <div class="ap-acc-actions">
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">↓ Backup JSON</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">↓ Xuất NKC (.csv)</button>
+              <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">☁️ Đẩy lên R2</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">☁️ Kéo từ R2</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="toggle-period-lock">${isPeriodLocked(state.periodLabel) ? '🔓 Mở kỳ ' + esc(state.periodLabel) : '🔒 Khóa kỳ ' + esc(state.periodLabel)}</button>
+            </div>
+          </div>
+          ${diags.map((d) => `<div class="ap-acc-note ${d.sev}">${esc(d.msg)}</div>`).join('')}
+        </div>
+        <div class="ap-acc-section">
+          <div class="ap-acc-section-head">
+            <h3 class="ap-acc-section-title">Checklist khóa sổ & tự soát kỳ ${esc(state.periodLabel)}</h3>
+            <span class="ap-acc-tag ${closing.failCount ? 'err' : (closing.warnCount ? 'warn' : 'ok')}">Đạt ${closing.passCount} • Cảnh báo ${closing.warnCount} • Lỗi ${closing.failCount}</span>
+          </div>
+          <div class="ap-acc-note">Quy trình dễ nhớ: <strong>1 Quét/nhập chứng từ → 2 Hạch toán → 3 Xem cảnh báo → 4 Tự soát → 5 Khóa kỳ</strong>. Còn lỗi nặng thì app không cho khóa kỳ.</div>
+          <div class="ap-acc-checklist">
+            ${closing.items.map((x) => `<button type="button" class="ap-acc-check ${x.status}" data-acc-nav="${esc(x.module)}"><span>${x.status === 'pass' ? '✅' : (x.status === 'warn' ? '⚠️' : '⛔')}</span><span><strong>${esc(x.label)}</strong><small>${esc(x.detail)}</small></span></button>`).join('')}
+          </div>
+          <div class="ap-acc-actions">
+            <button type="button" class="btn-primary btn-sm" data-acc-act="mark-self-reviewed">✅ Đánh dấu đã tự soát</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="auto-backup">💾 Sao lưu ngay</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="restore-auto-backup">↩ Khôi phục bản gần nhất</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="open-guide">📖 Hướng dẫn</button>
+          </div>
+        </div>
+        <div class="ap-acc-section ap-acc-modules-section">
+          <h3 class="ap-acc-section-title">14 Phân hệ nghiệp vụ kế toán</h3>
+          <div class="ap-acc-mod-grid">
+            ${filteredMods.map((m) => `<button type="button" class="ap-acc-mod-card" data-acc-nav="${m.id}">
+              <span class="ap-acc-mod-ico">${m.ico}</span>
+              <span class="ap-acc-mod-title">${esc(m.title)}</span>
+              <span class="ap-acc-mod-sub">${esc(m.sub)}</span>
+            </button>`).join('')}
+          </div>
+        </div>
+        <div class="ap-acc-note ap-acc-quick-note"><strong>Hướng dẫn nhanh:</strong> Chọn chế độ kế toán ở trên → vào <strong>Chứng từ</strong> hoặc <strong>Hạch toán Nợ/Có</strong> để nhập phát sinh → xem ngay số dư ở <strong>Sổ kế toán</strong> & <strong>BCTC</strong>. Toàn bộ dữ liệu nằm riêng ở kho kế toán, không ảnh hưởng hồ sơ AuditPro.</div>`;
+    }
+
+    if (activeModule === 'coa') {
+      const rows = fs.tb.filter((r) => !searchQuery || r.code.includes(searchQuery) || r.name.toLowerCase().includes(searchQuery.toLowerCase()));
+      return `
+        <div class="ap-acc-section">
+          <div class="ap-acc-section-head">
+            <h3 class="ap-acc-section-title">Hệ thống tài khoản (${esc(REGIMES[state.regime].label)})</h3>
+            <span class="ap-acc-tag info">${rows.length} tài khoản</span>
+          </div>
+          <div class="ap-acc-note">${esc(REGIMES[state.regime].note)}</div>
+          <div class="ap-acc-form-grid cols-3">
+            <div class="ap-acc-field"><label>Mã TK mới</label><input id="accNewCode" placeholder="VD: 1122" /></div>
+            <div class="ap-acc-field"><label>Tên tài khoản</label><input id="accNewName" placeholder="VD: Tiền gửi USD" /></div>
+            <div class="ap-acc-field"><label>Số dư đầu kỳ Nợ (VNĐ)</label><input id="accNewOpenD" type="number" value="0" /></div>
+            <div class="ap-acc-field"><label>Số dư đầu kỳ Có (VNĐ)</label><input id="accNewOpenC" type="number" value="0" /></div>
+          </div>
+          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-acc">+ Thêm tài khoản</button></div>
+          <div class="ap-acc-table-wrap">
+            <table class="ap-acc-table">
+              <thead><tr><th>Mã</th><th>Tên tài khoản</th><th class="num">PS Nợ</th><th class="num">PS Có</th><th class="num">CK Nợ</th><th class="num">CK Có</th><th>TT</th></tr></thead>
+              <tbody>
+                ${rows.map((r) => `<tr>
+                  <td><strong>${esc(r.code)}</strong></td>
+                  <td>${esc(r.name)}</td>
+                  <td class="num">${fmt(r.perD)}</td>
+                  <td class="num">${fmt(r.perC)}</td>
+                  <td class="num">${fmt(r.closeD)}</td>
+                  <td class="num">${fmt(r.closeC)}</td>
+                  <td><button type="button" class="btn-ghost btn-sm" data-acc-toggle="${esc(r.code)}">${r.active ? 'Mở' : 'Khóa'}</button></td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    if (activeModule === 'vouchers') {
+      const list = state.vouchers.filter((v) => !searchQuery || (v.docNo + ' ' + v.party + ' ' + v.desc + ' ' + v.type).toLowerCase().includes(searchQuery.toLowerCase()));
+      return `
+        <div class="ap-acc-section">
+          <div class="ap-acc-section-head">
+            <h3 class="ap-acc-section-title">Kho chứng từ kế toán (16 loại)</h3>
+            <span class="ap-acc-tag info">${list.length} chứng từ</span>
+          </div>
+          <div class="ap-acc-form-grid cols-2">
+            <div class="ap-acc-field"><label>Loại chứng từ</label><select id="accVcType">${VOUCHER_TYPES.map((t) => `<option>${esc(t)}</option>`).join('')}</select></div>
+            <div class="ap-acc-field"><label>Số chứng từ</label><input id="accVcNo" placeholder="VD: PT-001" /></div>
+            <div class="ap-acc-field"><label>Ngày chứng từ</label><input id="accVcDate" type="date" value="${todayISO()}" /></div>
+            <div class="ap-acc-field"><label>Đối tượng (KH/NCC)</label><input id="accVcParty" placeholder="VD: Công ty ABC" /></div>
+            <div class="ap-acc-field"><label>Số tiền (VNĐ)</label><input id="accVcAmount" type="number" placeholder="10000000" /></div>
+            <div class="ap-acc-field"><label>Thuế suất VAT (%)</label><select id="accVcVat"><option value="0">0%</option><option value="5">5%</option><option value="8">8%</option><option value="10" selected>10%</option></select></div>
+            <div class="ap-acc-field"><label>TK Nợ</label><input id="accVcDebit" placeholder="VD: 1111" /></div>
+            <div class="ap-acc-field"><label>TK Có</label><input id="accVcCredit" placeholder="VD: 511" /></div>
+          </div>
+          <div class="ap-acc-field"><label>Diễn giải</label><input id="accVcDesc" placeholder="Nội dung nghiệp vụ..." /></div>
+          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-vc">+ Lưu chứng từ</button></div>
+          <div id="accVcMsg"></div>
+          <div class="ap-acc-table-wrap">
+            <table class="ap-acc-table">
+              <thead><tr><th>Số CT</th><th>Ngày</th><th>Loại</th><th>Đối tượng</th><th class="num">Số tiền</th><th>Nợ/Có</th><th>TT</th></tr></thead>
+              <tbody>
+                ${list.length ? list.map((v) => `<tr>
+                  <td><strong>${esc(v.docNo)}</strong></td>
+                  <td>${esc(v.docDate)}</td>
+                  <td>${esc(v.type)}</td>
+                  <td>${esc(v.party)}</td>
+                  <td class="num">${fmt(v.amount)}</td>
+                  <td>${esc(v.debitAcc || '-')} / ${esc(v.creditAcc || '-')}</td>
+                  <td>${v.voided ? '<span class="ap-acc-tag err">Đã hủy</span>' : `<button type="button" class="btn-ghost btn-sm" data-acc-void-vc="${esc(v.id)}">Hủy vết</button>`}</td>
+                </tr>`).join('') : '<tr><td colspan="7">Chưa có chứng từ nào.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    if (activeModule === 'journal') {
+      const accOpts = state.accounts.filter((a) => a.active !== false && !state.accounts.some((o) => o.code !== a.code && String(o.code).startsWith(String(a.code)))).map((a) => `<option value="${esc(a.code)}">${esc(a.code)} — ${esc(a.name)}</option>`).join('');
+      return `
+        <div class="ap-acc-section">
+          <div class="ap-acc-section-head">
+            <h3 class="ap-acc-section-title">Hạch toán bút toán kép (Σ Nợ = Σ Có)</h3>
+            <span class="ap-acc-tag info">${state.journalEntries.length} bút toán</span>
+          </div>
+          <div class="ap-acc-actions">
+            <button type="button" class="btn-secondary btn-sm" data-acc-tpl="sale">Mẫu: Bán hàng VAT</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-tpl="buy">Mẫu: Mua hàng VAT</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-tpl="cash">Mẫu: Thu tiền mặt</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-tpl="salary">Mẫu: Trả lương</button>
+          </div>
+          <div class="ap-acc-form-grid cols-2">
+            <div class="ap-acc-field"><label>Ngày hạch toán</label><input id="accJeDate" type="date" value="${todayISO()}" /></div>
+            <div class="ap-acc-field"><label>Diễn giải</label><input id="accJeDesc" placeholder="VD: Thu tiền khách hàng theo HD-01" /></div>
+            <div class="ap-acc-field"><label>Tài khoản Nợ</label><select id="accJeDebitAcc">${accOpts}</select></div>
+            <div class="ap-acc-field"><label>Số tiền Nợ (VNĐ)</label><input id="accJeDebitAmt" type="number" placeholder="10000000" /></div>
+            <div class="ap-acc-field"><label>Tài khoản Có</label><select id="accJeCreditAcc">${accOpts}</select></div>
+            <div class="ap-acc-field"><label>Số tiền Có (VNĐ)</label><input id="accJeCreditAmt" type="number" placeholder="10000000" /></div>
+          </div>
+          <div class="ap-acc-actions">
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="preview-je">Xem trước & Kiểm tra</button>
+            <button type="button" class="btn-primary btn-sm" data-acc-act="post-je">Ghi sổ bút toán</button>
+          </div>
+          <div id="accJeMsg"></div>
+          <div class="ap-acc-table-wrap">
+            <table class="ap-acc-table">
+              <thead><tr><th>Mã BT</th><th>Ngày</th><th>Diễn giải</th><th>Định khoản</th><th class="num">Tổng tiền</th><th>Thao tác</th></tr></thead>
+              <tbody>
+                ${state.journalEntries.length ? state.journalEntries.slice(0, 30).map((j) => `<tr>
+                  <td><strong>${esc(j.code)}</strong></td>
+                  <td>${esc(j.date)}</td>
+                  <td>${esc(j.desc)}</td>
+                  <td>${(j.lines || []).map((l) => `${l.debit > 0 ? 'Nợ ' + esc(l.account) + ': ' + fmt(l.debit) : 'Có ' + esc(l.account) + ': ' + fmt(l.credit)}`).join('<br/>')}</td>
+                  <td class="num">${fmt(j.totalDebit)}</td>
+                  <td>${j.reversesId ? '<span class="ap-acc-tag info">BT đảo</span>' : (j.reversedById ? '<span class="ap-acc-tag warn">Đã đảo</span>' : `<button type="button" class="btn-secondary btn-sm" data-acc-act="reverse-je" data-je-id="${esc(j.id)}">Đảo</button>`)}</td>
+                </tr>`).join('') : '<tr><td colspan="6">Chưa có bút toán nào được ghi sổ.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    if (activeModule === 'cashbank') {
+      return `
+        <div class="ap-acc-kpi-grid">
+          <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Quỹ tiền mặt (111)</div><div class="ap-acc-kpi-val">${fmt(fs.cash111)}</div></div>
+          <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tiền gửi NH (112)</div><div class="ap-acc-kpi-val">${fmt(fs.bank112)}</div></div>
+        </div>
+        <div class="ap-acc-section">
+          <h3 class="ap-acc-section-title">Đối chiếu ngân hàng (Bank Reconciliation)</h3>
+          <div class="ap-acc-note">Dán sao kê theo định dạng mỗi dòng: <strong>YYYY-MM-DD | Số tiền (+thu / -chi) | Nội dung</strong>. Hệ thống KHÔNG tự tạo bút toán điều chỉnh khi chưa có xác nhận.</div>
+          <div class="ap-acc-field"><textarea id="accBankPaste" placeholder="2026-12-20 | 15000000 | KH A chuyen khoan&#10;2026-12-21 | -3200000 | Phi dich vu / TT NCC"></textarea></div>
+          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="recon-bank">Chạy đối chiếu sao kê</button></div>
+          <div id="accBankResult"></div>
+        </div>`;
+    }
+
+    if (activeModule === 'arap') {
+      const ar = computeAging('AR');
+      const ap = computeAging('AP');
+      return `
+        <div class="ap-acc-section">
+          <h3 class="ap-acc-section-title">Công nợ Phải thu (131) & Phải trả (331) + Aging</h3>
+          <div class="ap-acc-form-grid cols-3">
+            <div class="ap-acc-field"><label>Loại</label><select id="accArKind"><option value="AR">Phải thu (KH)</option><option value="AP">Phải trả (NCC)</option></select></div>
+            <div class="ap-acc-field"><label>Đối tượng</label><input id="accArParty" placeholder="Tên KH/NCC" /></div>
+            <div class="ap-acc-field"><label>Số tiền (VNĐ)</label><input id="accArAmount" type="number" placeholder="20000000" /></div>
+            <div class="ap-acc-field"><label>Đã thanh toán (VNĐ)</label><input id="accArPaid" type="number" value="0" /></div>
+            <div class="ap-acc-field"><label>Ngày đến hạn</label><input id="accArDue" type="date" value="${todayISO()}" /></div>
+            <div class="ap-acc-field"><label>Số hóa đơn</label><input id="accArDoc" placeholder="HD-01" /></div>
+          </div>
+          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-arap">+ Thêm khoản công nợ</button></div>
+          <div class="ap-acc-kpi-grid">
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">AR Chưa đến hạn</div><div class="ap-acc-kpi-val">${fmt(ar.buckets.notDue)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">AR QH 1–30 ngày</div><div class="ap-acc-kpi-val warn">${fmt(ar.buckets.d1)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">AR QH 31–90 ngày</div><div class="ap-acc-kpi-val warn">${fmt(ar.buckets.d2 + ar.buckets.d3)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">AR QH &gt; 90 ngày</div><div class="ap-acc-kpi-val neg">${fmt(ar.buckets.over)}</div></div>
+          </div>
+          <div class="ap-acc-table-wrap">
+            <table class="ap-acc-table">
+              <thead><tr><th>Loại</th><th>Đối tượng</th><th>Số HĐ</th><th>Hạn TT</th><th class="num">Còn lại</th><th>Tuổi nợ</th></tr></thead>
+              <tbody>
+                ${ar.rows.concat(ap.rows).length ? ar.rows.concat(ap.rows).map((r) => `<tr>
+                  <td>${r.kind === 'AR' ? 'Phải thu' : 'Phải trả'}</td>
+                  <td>${esc(r.party)}</td>
+                  <td>${esc(r.docNo || '')}</td>
+                  <td>${esc(r.dueDate || '')}</td>
+                  <td class="num">${fmt(r.remain)}</td>
+                  <td><span class="ap-acc-tag ${r.daysOver > 60 ? 'err' : r.daysOver > 0 ? 'warn' : 'ok'}">${esc(r.bucketLabel)}</span></td>
+                </tr>`).join('') : '<tr><td colspan="6">Chưa có khoản công nợ nào.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    if (activeModule === 'inventory') {
+      const inv = computeInventorySummary();
+      return `
+        <div class="ap-acc-section">
+          <div class="ap-acc-section-head">
+            <h3 class="ap-acc-section-title">Hàng tồn kho (BQGQ / FIFO / Đích danh)</h3>
+            <select id="accInvMethod" style="min-height:34px;border-radius:8px;padding:4px 8px;">
+              <option value="AVG" ${state.invMethod === 'AVG' ? 'selected' : ''}>Bình quân gia quyền</option>
+              <option value="FIFO" ${state.invMethod === 'FIFO' ? 'selected' : ''}>FIFO</option>
+              <option value="SPECIFIC" ${state.invMethod === 'SPECIFIC' ? 'selected' : ''}>Đích danh</option>
+            </select>
+          </div>
+          <div class="ap-acc-form-grid cols-3">
+            <div class="ap-acc-field"><label>Mã vật tư/HH</label><input id="accInvCode" placeholder="VT-01" /></div>
+            <div class="ap-acc-field"><label>Tên vật tư/HH</label><input id="accInvName" placeholder="Thép hộp" /></div>
+            <div class="ap-acc-field"><label>SL đầu kỳ</label><input id="accInvQty" type="number" value="0" /></div>
+            <div class="ap-acc-field"><label>Giá trị đầu kỳ (VNĐ)</label><input id="accInvVal" type="number" value="0" /></div>
+          </div>
+          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-inv">+ Thêm mã hàng</button></div>
+          <div class="ap-acc-table-wrap">
+            <table class="ap-acc-table">
+              <thead><tr><th>Mã</th><th>Tên</th><th class="num">SL tồn</th><th class="num">Đơn giá BQ</th><th class="num">Giá trị tồn</th><th>Cảnh báo</th></tr></thead>
+              <tbody>
+                ${inv.length ? inv.map((i) => `<tr>
+                  <td><strong>${esc(i.code)}</strong></td>
+                  <td>${esc(i.name)}</td>
+                  <td class="num">${esc(i.qty)}</td>
+                  <td class="num">${fmt(i.unitAvg)}</td>
+                  <td class="num">${fmt(i.value)}</td>
+                  <td>${i.negative ? '<span class="ap-acc-tag err">Tồn âm!</span>' : '<span class="ap-acc-tag ok">Ổn</span>'}</td>
+                </tr>`).join('') : '<tr><td colspan="6">Chưa có danh mục hàng tồn kho.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    if (activeModule === 'assets') {
+      const totalDep = state.fixedAssets.reduce((s, a) => s + computeMonthlyDepreciation(a), 0);
+      return `
+        <div class="ap-acc-section">
+          <div class="ap-acc-section-head">
+            <h3 class="ap-acc-section-title">Tài sản cố định & Khấu hao tháng</h3>
+            <span class="ap-acc-tag info">KH/tháng: ${fmt(totalDep)}</span>
+          </div>
+          <div class="ap-acc-form-grid cols-3">
+            <div class="ap-acc-field"><label>Mã TSCĐ</label><input id="accFaCode" placeholder="TS-01" /></div>
+            <div class="ap-acc-field"><label>Tên tài sản</label><input id="accFaName" placeholder="Máy in công nghiệp" /></div>
+            <div class="ap-acc-field"><label>Nguyên giá (VNĐ)</label><input id="accFaCost" type="number" placeholder="60000000" /></div>
+            <div class="ap-acc-field"><label>Số tháng SD</label><input id="accFaMonths" type="number" value="36" /></div>
+            <div class="ap-acc-field"><label>Bộ phận sử dụng</label><input id="accFaDept" placeholder="Văn phòng" /></div>
+          </div>
+          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-fa">+ Ghi tăng TSCĐ</button></div>
+          <div class="ap-acc-table-wrap">
+            <table class="ap-acc-table">
+              <thead><tr><th>Mã</th><th>Tên TSCĐ</th><th>Bộ phận</th><th class="num">Nguyên giá</th><th class="num">Tháng SD</th><th class="num">KH/tháng</th></tr></thead>
+              <tbody>
+                ${state.fixedAssets.length ? state.fixedAssets.map((a) => `<tr>
+                  <td><strong>${esc(a.code)}</strong></td>
+                  <td>${esc(a.name)}</td>
+                  <td>${esc(a.dept || '')}</td>
+                  <td class="num">${fmt(a.cost)}</td>
+                  <td class="num">${esc(a.lifeMonths)}</td>
+                  <td class="num">${fmt(computeMonthlyDepreciation(a))}</td>
+                </tr>`).join('') : '<tr><td colspan="6">Chưa có tài sản cố định.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    if (activeModule === 'payroll') {
+      const p = state.payrollPolicy;
+      return `
+        <div class="ap-acc-section">
+          <h3 class="ap-acc-section-title">Tiền lương & Bảo hiểm (Hiệu lực: ${esc(p.effectiveDate)})</h3>
+          <div class="ap-acc-note warn">${esc(p.note)} (NLĐ: BHXH ${esc(p.empBhxhPct)}% + BHYT ${esc(p.empBhytPct)}% + BHTN ${esc(p.empBhtnPct)}% | Giảm trừ BT: ${fmt(p.personalDeduction)} | NPT: ${fmt(p.dependentDeduction)})</div>
+          <div class="ap-acc-form-grid cols-3">
+            <div class="ap-acc-field"><label>Họ tên NV</label><input id="accPrName" placeholder="Nguyễn Văn A" /></div>
+            <div class="ap-acc-field"><label>Lương Gross (VNĐ)</label><input id="accPrGross" type="number" placeholder="20000000" /></div>
+            <div class="ap-acc-field"><label>Số người phụ thuộc</label><input id="accPrDep" type="number" value="0" min="0" /></div>
+            <div class="ap-acc-field"><label>Thưởng/Phụ cấp (VNĐ)</label><input id="accPrBonus" type="number" value="0" /></div>
+          </div>
+          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-pr">Tính & Thêm vào bảng lương</button></div>
+          <div class="ap-acc-table-wrap">
+            <table class="ap-acc-table">
+              <thead><tr><th>Nhân viên</th><th class="num">Tổng TN</th><th class="num">BH (NLĐ)</th><th class="num">Thuế TNCN</th><th class="num">Thực lĩnh</th></tr></thead>
+              <tbody>
+                ${state.payrollRows.length ? state.payrollRows.map((r) => `<tr>
+                  <td><strong>${esc(r.name)}</strong></td>
+                  <td class="num">${fmt(r.totalIncome)}</td>
+                  <td class="num">${fmt(r.empIns)}</td>
+                  <td class="num">${fmt(r.pit)}</td>
+                  <td class="num"><strong>${fmt(r.net)}</strong></td>
+                </tr>`).join('') : '<tr><td colspan="5">Chưa có dòng lương nào.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    if (activeModule === 'tax') {
+      const tax = computeTaxSummary();
+      return `
+        <div class="ap-acc-section">
+          <h3 class="ap-acc-section-title">Trung tâm Thuế (GTGT / TNDN / TNCN)</h3>
+          <div class="ap-acc-kpi-grid">
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT đầu vào (133)</div><div class="ap-acc-kpi-val">${fmt(tax.vatIn)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT đầu ra (3331)</div><div class="ap-acc-kpi-val">${fmt(tax.vatOut)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT tạm phải nộp</div><div class="ap-acc-kpi-val warn">${fmt(tax.vatPayable)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT còn khấu trừ</div><div class="ap-acc-kpi-val pos">${fmt(tax.vatCredit)}</div></div>
+          </div>
+          <div class="ap-acc-note"><strong>Phân tách pháp lý rõ ràng:</strong><br/>
+          • <em>Kết quả tính toán:</em> Tổng hợp trực tiếp từ chứng từ Hóa đơn đầu vào / đầu ra đã nhập.<br/>
+          • <em>Giả định:</em> Tỷ lệ thuế suất theo từng chứng từ đã gắn.<br/>
+          • <em>Cần chuyên gia xác nhận:</em> Điều kiện thanh toán không dùng tiền mặt (NĐ 181/2025 đối với hóa đơn ≥ 5.000.000đ gồm VAT), chi phí được trừ TNDN và ưu đãi thuế suất.</div>
+        </div>`;
+    }
+
+    if (activeModule === 'costing') {
+      return `
+        <div class="ap-acc-section">
+          <h3 class="ap-acc-section-title">Kế toán Giá thành (621 + 622 + 627 & WIP)</h3>
+          <div class="ap-acc-form-grid cols-3">
+            <div class="ap-acc-field"><label>Phương pháp</label><select id="accCostMethod"><option>Giản đơn</option><option>Hệ số</option><option>Tỷ lệ</option><option>Đơn đặt hàng</option></select></div>
+            <div class="ap-acc-field"><label>NVL trực tiếp (621)</label><input id="accCost621" type="number" value="0" /></div>
+            <div class="ap-acc-field"><label>Nhân công TT (622)</label><input id="accCost622" type="number" value="0" /></div>
+            <div class="ap-acc-field"><label>SX chung (627)</label><input id="accCost627" type="number" value="0" /></div>
+            <div class="ap-acc-field"><label>Dở dang đầu kỳ</label><input id="accCostWipO" type="number" value="0" /></div>
+            <div class="ap-acc-field"><label>Dở dang cuối kỳ</label><input id="accCostWipC" type="number" value="0" /></div>
+            <div class="ap-acc-field"><label>SL thành phẩm hoàn thành</label><input id="accCostQty" type="number" value="1" /></div>
+          </div>
+          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="calc-cost">Tính giá thành</button></div>
+          <div id="accCostResult"></div>
+        </div>`;
+    }
+
+    if (activeModule === 'ledgers') {
+      return `
+        <div class="ap-acc-section">
+          <div class="ap-acc-section-head">
+            <h3 class="ap-acc-section-title">Sổ kế toán (Nhật ký chung & Sổ cái)</h3>
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">↓ Xuất NKC (.csv)</button>
+          </div>
+          <div class="ap-acc-table-wrap">
+            <table class="ap-acc-table">
+              <thead><tr><th>Mã BT</th><th>Ngày</th><th>Diễn giải</th><th>TK</th><th class="num">Nợ</th><th class="num">Có</th></tr></thead>
+              <tbody>
+                ${state.journalEntries.filter((j) => !j.voided).length ? state.journalEntries.filter((j) => !j.voided).flatMap((j) => (j.lines || []).map((l) => `<tr>
+                  <td>${esc(j.code)}</td><td>${esc(j.date)}</td><td>${esc(j.desc)}</td><td><strong>${esc(l.account)}</strong></td>
+                  <td class="num">${l.debit ? fmt(l.debit) : ''}</td><td class="num">${l.credit ? fmt(l.credit) : ''}</td>
+                </tr>`)).join('') : '<tr><td colspan="6">Chưa có phát sinh ghi sổ.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    if (activeModule === 'reports') {
+      return `
+        <div class="ap-acc-section">
+          <div class="ap-acc-section-head">
+            <h3 class="ap-acc-section-title">Báo cáo tài chính (từ số liệu ghi sổ thực tế)</h3>
+            <span class="ap-acc-tag ${fs.balancedTB ? 'ok' : 'err'}">${fs.balancedTB ? 'CĐPS CÂN BẰNG' : 'LỆCH CĐPS'}</span>
+          </div>
+          <div class="ap-acc-kpi-grid">
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tổng Tài sản (1+2)</div><div class="ap-acc-kpi-val">${fmt(fs.assets)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Nợ phải trả (3)</div><div class="ap-acc-kpi-val">${fmt(fs.liabilities)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Vốn CSH (4)</div><div class="ap-acc-kpi-val">${fmt(fs.equity)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Doanh thu − Chi phí</div><div class="ap-acc-kpi-val ${fs.netProfit >= 0 ? 'pos' : 'neg'}">${fmt(fs.netProfit)}</div></div>
+          </div>
+          <div class="ap-acc-note ${fs.balancedBS ? 'ok' : 'warn'}">${fs.balancedBS ? 'Bảng cân đối kế toán cân bằng (Tài sản = Nợ + VCSH + LN kỳ).' : 'Cảnh báo: Tổng Tài sản chưa bằng Nợ + VCSH + LN kỳ — kiểm tra bút toán kết chuyển/đầu kỳ.'}</div>
+          <div class="ap-acc-table-wrap">
+            <table class="ap-acc-table">
+              <thead><tr><th>TK</th><th>Tên tài khoản</th><th class="num">PS Nợ</th><th class="num">PS Có</th><th class="num">CK Nợ</th><th class="num">CK Có</th></tr></thead>
+              <tbody>
+                ${fs.tb.filter((r) => r.openD || r.openC || r.perD || r.perC).map((r) => `<tr>
+                  <td><strong>${esc(r.code)}</strong></td><td>${esc(r.name)}</td>
+                  <td class="num">${fmt(r.perD)}</td><td class="num">${fmt(r.perC)}</td>
+                  <td class="num">${fmt(r.closeD)}</td><td class="num">${fmt(r.closeC)}</td>
+                </tr>`).join('') || '<tr><td colspan="6">Chưa có số liệu phát sinh để lập BCTC.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    if (activeModule === 'mgmt') {
+      const maxVal = Math.max(1, fs.revenue, fs.expenses);
+      return `
+        <div class="ap-acc-section">
+          <h3 class="ap-acc-section-title">Kế toán quản trị & Điểm hòa vốn (BEP)</h3>
+          <div class="ap-acc-bar-row">
+            <div style="display:flex;justify-content:space-between;font-size:12px;"><span>Doanh thu</span><strong>${fmt(fs.revenue)}</strong></div>
+            <div class="ap-acc-bar-track"><div class="ap-acc-bar-fill" style="width:${Math.round((fs.revenue / maxVal) * 100)}%;background:var(--success);"></div></div>
+          </div>
+          <div class="ap-acc-bar-row">
+            <div style="display:flex;justify-content:space-between;font-size:12px;"><span>Chi phí</span><strong>${fmt(fs.expenses)}</strong></div>
+            <div class="ap-acc-bar-track"><div class="ap-acc-bar-fill" style="width:${Math.round((fs.expenses / maxVal) * 100)}%;background:var(--danger);"></div></div>
+          </div>
+          <div class="ap-acc-form-grid cols-3" style="margin-top:6px;">
+            <div class="ap-acc-field"><label>Định phí (FC, VNĐ)</label><input id="accBepFc" type="number" placeholder="100000000" /></div>
+            <div class="ap-acc-field"><label>Giá bán đơn vị (P)</label><input id="accBepP" type="number" placeholder="500000" /></div>
+            <div class="ap-acc-field"><label>Biến phí đơn vị (VC)</label><input id="accBepVc" type="number" placeholder="300000" /></div>
+          </div>
+          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="calc-bep">Tính điểm hòa vốn</button></div>
+          <div id="accBepResult"></div>
+        </div>`;
+    }
+
+    if (activeModule === 'ai') {
+      const diags = runDiagnostics();
+      const auditCount = (global.APP && Array.isArray(global.APP.audits)) ? global.APP.audits.length : 0;
+      const docCount = (global.APP && Array.isArray(global.APP.documents)) ? global.APP.documents.length : 0;
+      return `
+        <div class="ap-acc-section">
+          <h3 class="ap-acc-section-title">AI Accounting Assistant & Cầu nối AuditPro</h3>
+          <div class="ap-acc-note">AI chỉ phân tích khi bạn bấm nút và <strong>tuyệt đối không tự tạo số liệu, không tự ghi sổ, không tự sửa dữ liệu gốc</strong>.</div>
+          ${diags.map((d) => `<div class="ap-acc-note ${d.sev}">${esc(d.msg)}</div>`).join('')}
+          ${(() => {
+            const rev = runFourLayerReview();
+            return `<div class="ap-acc-note" style="margin-top:8px"><strong>Kiểm tra chéo AI 4 lớp (${esc(rev.regime)}):</strong><br/>` +
+              rev.layers.map((l) => `• <strong>${esc(l.name)}</strong> [${esc(l.status)}]: ${esc(l.summary)}`).join('<br/>') +
+              `</div>`;
+          })()}
+          <div class="ap-acc-note info"><strong>Cầu nối chỉ đọc tới AuditPro:</strong> Hiện thấy <strong>${auditCount}</strong> cuộc kiểm toán và <strong>${docCount}</strong> chứng từ bên phân hệ Kiểm toán (không tự sửa chéo).</div>
+          <div class="ap-acc-actions">
+            <button type="button" class="btn-primary btn-sm" data-acc-act="gen-ai-brief">Tạo bản tóm tắt gửi AI (copy)</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="sync-from-audit">Đọc chứng từ từ AuditPro (xác nhận)</button>
+          </div>
+          <div id="accAiOut"></div>
+        </div>`;
+    }
+    return '';
+  }
+
+
+  function syncBottomAccBar() {
+    const doc = global.document;
+    if (!doc) return;
+    doc.querySelectorAll('#bottomBarAccounting .tab-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.accBottom === activeModule);
+    });
+  }
+
+  function openModule(modId) {
+    if (!MODULES.some((m) => m.id === modId)) return false;
+    activeModule = modId;
+    render();
+    return true;
+  }
+
+  function render() {
+    const root = global.document && global.document.getElementById('accountingProRoot');
+    if (!root) return;
+    if (!state) loadState();
+    const regimeOpts = Object.values(REGIMES).map((r) => `<option value="${r.id}" ${state.regime === r.id ? 'selected' : ''}>${esc(r.label)}</option>`).join('');
+    root.innerHTML = `
+      <div class="ap-acc-root">
+        <div class="ap-acc-hero">
+          <div class="ap-acc-hero-top">
+            <div>
+              <h2>ACCOUNTING PRO</h2>
+              <p>Trung tâm nghiệp vụ kế toán • Dữ liệu tách riêng, an toàn với AuditPro</p>
+            </div>
+            <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
+          </div>
+          <div class="ap-acc-toolbar">
+            <select id="accRegimeSelect" aria-label="Chế độ kế toán">${regimeOpts}</select>
+            <input id="accSearchInput" type="search" value="${esc(searchQuery)}" placeholder="Tìm nghiệp vụ, tài khoản, chứng từ..." />
+          </div>
+        </div>
+        <div class="ap-acc-nav-strip">
+          ${MODULES.map((m) => `<button type="button" class="ap-acc-pill ${activeModule === m.id ? 'active' : ''}" data-acc-nav="${m.id}">${m.ico} ${esc(m.title)}</button>`).join('')}
+        </div>
+        ${renderModuleContent()}
+      </div>`;
+    bindEvents(root);
+    syncBottomAccBar();
+    if (activeModule === 'smart_scan' && global.SmartScanAccounting) {
+      const ssaHost = root.querySelector('#smartScanAccountingRoot');
+      if (ssaHost) global.SmartScanAccounting.renderPanel(ssaHost);
+    }
+  }
+
+  function bindEvents(root) {
+    const regSel = root.querySelector('#accRegimeSelect');
+    if (regSel) {
+      regSel.onchange = function () {
+        if (this.value === state.regime) return;
+        const ok = typeof global.confirm === 'function' ? global.confirm('Đổi chế độ kế toán? TK mặc định của chế độ mới sẽ được BỔ SUNG; TK và số dư hiện có được giữ nguyên. Lưu ý: tên TK 6421/6422 khác nhau giữa TT99 và TT133 — hãy rà soát lại.') : true;
+        if (!ok) { this.value = state.regime; return; }
+        createAutoBackup('Trước khi đổi chế độ kế toán');
+        state.regime = this.value;
+        const haveCodes = new Set(state.accounts.map((a) => a.code));
+        seedAccountsForRegime(this.value).forEach((a) => { if (!haveCodes.has(a.code)) state.accounts.push(a); });
+        state.accounts.sort((a, b) => String(a.code).localeCompare(String(b.code)));
+        addAccLog('Đổi chế độ kế toán', REGIMES[this.value].label);
+        saveState();
+        render();
+      };
+    }
+    const sInp = root.querySelector('#accSearchInput');
+    if (sInp) {
+      sInp.oninput = function () {
+        searchQuery = this.value;
+        render();
+        const nextInp = root.querySelector('#accSearchInput');
+        if (nextInp) { nextInp.focus(); nextInp.setSelectionRange(searchQuery.length, searchQuery.length); }
+      };
+    }
+    const invSel = root.querySelector('#accInvMethod');
+    if (invSel) {
+      invSel.onchange = function () {
+        state.invMethod = this.value;
+        addAccLog('Đổi phương pháp tồn kho', this.value);
+        saveState();
+        render();
+      };
+    }
+
+    root.querySelectorAll('[data-acc-nav]').forEach((btn) => {
+      btn.onclick = function () { activeModule = this.getAttribute('data-acc-nav'); render(); };
+    });
+    root.querySelectorAll('[data-acc-toggle]').forEach((btn) => {
+      btn.onclick = function () {
+        const code = this.getAttribute('data-acc-toggle');
+        const acc = findAccount(code);
+        if (!acc) return;
+        acc.active = acc.active === false ? true : false;
+        addAccLog(acc.active ? 'Mở khóa TK' : 'Khóa TK', code);
+        saveState();
+        render();
+      };
+    });
+    root.querySelectorAll('[data-acc-void-vc]').forEach((btn) => {
+      btn.onclick = function () {
+        const id = this.getAttribute('data-acc-void-vc');
+        const v = state.vouchers.find((x) => x.id === id);
+        if (!v) return;
+        const linkedJe = (state.journalEntries || []).find((j) => j.voucherId === v.id && !j.voided && !j.reversedById);
+        if (linkedJe) { notify(`Chứng từ ${v.docNo} đã ghi sổ (${linkedJe.code}). Hãy đảo bút toán đó trước, rồi mới hủy chứng từ.`, 'error'); return; }
+        const ok = typeof global.confirm === 'function' ? global.confirm(`Hủy lưu vết chứng từ ${v.docNo}? (Không xóa vật lý)`) : true;
+        if (!ok) return;
+        v.voided = true;
+        v.status = 'Đã hủy';
+        v.history.push({ at: new Date().toISOString(), action: 'Hủy lưu vết', note: 'Theo xác nhận người dùng' });
+        addAccLog('Hủy chứng từ', v.docNo);
+        saveState();
+        render();
+      };
+    });
+    root.querySelectorAll('[data-acc-tpl]').forEach((btn) => {
+      btn.onclick = function () {
+        const t = this.getAttribute('data-acc-tpl');
+        const map = {
+          sale: ['131', '511', 'Doanh thu bán hàng'],
+          buy: ['156', '331', 'Mua hàng nhập kho'],
+          cash: ['1111', '131', 'Thu tiền mặt khách hàng'],
+          salary: [state.regime === 'TT133_2016' ? '6422' : '6421', '334', 'Chi phí tiền lương phải trả']
+        };
+        const p = map[t];
+        if (!p) return;
+        const dEl = root.querySelector('#accJeDebitAcc');
+        const cEl = root.querySelector('#accJeCreditAcc');
+        const descEl = root.querySelector('#accJeDesc');
+        if (dEl) dEl.value = p[0];
+        if (cEl) cEl.value = p[1];
+        if (descEl && !descEl.value) descEl.value = p[2];
+      };
+    });
+
+    root.querySelectorAll('[data-acc-act]').forEach((btn) => {
+      btn.onclick = function () { handleAction(this.getAttribute('data-acc-act'), root, this); };
+    });
+  }
+
+  function handleAction(act, root, btn) {
+    const val = (id) => { const el = root.querySelector('#' + id); return el ? el.value : ''; };
+    if (act === 'auto-backup') {
+      const r = createAutoBackup('Sao lưu thủ công từ Tổng quan');
+      notify(r.ok ? 'Đã sao lưu tự động trong máy (' + r.count + '/3 bản).' : r.error, r.ok ? 'success' : 'error');
+      if (r.ok) render();
+      return;
+    }
+    if (act === 'restore-auto-backup') {
+      const list = listAutoBackups();
+      if (!list.length) return notify('Chưa có bản sao lưu tự động nào.', 'warn');
+      const okRestore = typeof global.confirm === 'function' ? global.confirm('Khôi phục bản sao lưu tự động gần nhất (' + list[0].at + ')? Dữ liệu hiện tại sẽ được sao lưu trước.') : true;
+      if (!okRestore) return;
+      const r = restoreAutoBackup(0);
+      notify(r.ok ? 'Đã khôi phục bản sao lưu ' + r.at : r.error, r.ok ? 'success' : 'error');
+      if (r.ok) render();
+      return;
+    }
+    if (act === 'mark-self-reviewed') {
+      const r = markSelfReviewed('');
+      notify(r.ok ? 'Đã đánh dấu Đã tự soát kỳ ' + state.periodLabel : r.error, r.ok ? 'success' : 'error');
+      render();
+      return;
+    }
+    if (act === 'open-guide') {
+      if (typeof global.switchTab === 'function') global.switchTab('guide');
+      else notify('Mở mục Khác → Hướng dẫn sử dụng.', 'info');
+      return;
+    }
+    if (act === 'toggle-period-lock') {
+      const ym = state.periodLabel;
+      if (isPeriodLocked(ym)) {
+        const reason = (typeof global.prompt === 'function') ? global.prompt(`Nhập lý do mở khóa kỳ ${ym}:`) : '';
+        const res = unlockPeriod(ym, 'Người dùng', reason || '');
+        if (!res.ok) notify(res.error, 'error');
+        else { notify(`Đã mở khóa kỳ ${ym}`, 'success'); render(); }
+      } else {
+        const res = lockPeriod(ym, 'Người dùng');
+        if (!res.ok) notify(res.error, 'error');
+        else { notify(`Đã khóa kỳ ${ym}`, 'success'); render(); }
+      }
+      return;
+    }
+    if (act === 'reverse-je') {
+      const jeId = btn && btn.dataset ? btn.dataset.jeId : '';
+      const reason = (typeof global.prompt === 'function') ? global.prompt('Nhập lý do đảo bút toán (Storno):') : '';
+      const res = reverseJournalEntry(jeId, reason || '', 'Người dùng', todayISO());
+      if (!res.ok) notify(res.error, 'error');
+      else { notify(`Đã tạo bút toán đảo ${res.reversal.code}`, 'success'); render(); }
+      return;
+    }
+    if (act === 'r2-push') {
+      notify('Đang đẩy dữ liệu kế toán lên R2…', 'info');
+      syncAccountingToR2().then((r) => notify(r.ok ? 'Đã đẩy lên R2 (' + r.bytes + ' bytes).' : r.error, r.ok ? 'success' : 'error'))
+        .catch((e) => notify('Lỗi đẩy R2: ' + (e && e.message), 'error'));
+      return;
+    }
+    if (act === 'r2-pull') {
+      const okPull = typeof global.confirm === 'function' ? global.confirm('Kéo dữ liệu từ R2 sẽ THAY THẾ dữ liệu kế toán hiện tại (bản hiện tại được sao lưu dự phòng trong máy). Tiếp tục?') : true;
+      if (!okPull) return;
+      notify('Đang kéo dữ liệu từ R2…', 'info');
+      restoreAccountingFromR2().then((r) => { notify(r.ok ? 'Đã khôi phục từ R2: ' + r.accounts + ' TK, ' + r.vouchers + ' chứng từ.' : r.error, r.ok ? 'success' : 'error'); if (r.ok) render(); })
+        .catch((e) => notify('Lỗi kéo R2: ' + (e && e.message), 'error'));
+      return;
+    }
+    if (act === 'export-json') return exportJsonBackup();
+    if (act === 'export-csv') return exportLedgerCsv();
+    if (act === 'add-acc') {
+      const code = val('accNewCode').trim();
+      const name = val('accNewName').trim();
+      if (!/^\d{3,6}$/.test(code) || !name) return notify('Mã TK phải gồm 3–6 chữ số và có tên.', 'warn');
+      if (findAccount(code)) return notify('Mã tài khoản đã tồn tại.', 'warn');
+      const openD = Number(val('accNewOpenD')) || 0, openC = Number(val('accNewOpenC')) || 0;
+      if (openD < 0 || openC < 0) return notify('Số dư đầu kỳ không được âm.', 'warn');
+      if (openD > 0 && openC > 0) return notify('Một TK chỉ ghi số dư đầu kỳ một bên Nợ hoặc Có.', 'warn');
+      state.accounts.push({ code, name, group: code[0], level: code.length >= 4 ? 2 : 1, nature: (code[0] === '1' || code[0] === '2' || code[0] === '6' || code[0] === '8') ? 'D' : 'C', active: true, openD, openC });
+      state.accounts.sort((a, b) => a.code.localeCompare(b.code));
+      addAccLog('Thêm TK', `${code} — ${name}`);
+      saveState(); render(); notify('Đã thêm tài khoản ' + code, 'success');
+    } else if (act === 'add-vc') {
+      const res = addVoucher({
+        type: val('accVcType'), docNo: val('accVcNo'), docDate: val('accVcDate'),
+        party: val('accVcParty'), amount: val('accVcAmount'), vatRate: val('accVcVat'),
+        debitAcc: val('accVcDebit'), creditAcc: val('accVcCredit'), desc: val('accVcDesc')
+      });
+      if (!res.ok) {
+        const msg = root.querySelector('#accVcMsg');
+        if (msg) msg.innerHTML = `<div class="ap-acc-note err">${res.errors.map(esc).join('<br/>')}</div>`;
+        return;
+      }
+      render();
+      if (res.warnings.length) notify('Đã lưu kèm cảnh báo: ' + res.warnings[0], 'warn');
+      else notify('Đã lưu chứng từ ' + res.voucher.docNo, 'success');
+    } else if (act === 'preview-je' || act === 'post-je') {
+      const entry = {
+        date: val('accJeDate'), desc: val('accJeDesc'),
+        lines: [
+          { account: val('accJeDebitAcc'), debit: Number(val('accJeDebitAmt')) || 0, credit: 0 },
+          { account: val('accJeCreditAcc'), debit: 0, credit: Number(val('accJeCreditAmt')) || 0 }
+        ]
+      };
+      const box = root.querySelector('#accJeMsg');
+      if (act === 'preview-je') {
+        const v = validateJournalEntry(entry);
+        if (box) box.innerHTML = `<div class="ap-acc-note ${v.ok ? 'ok' : 'err'}">${v.ok ? `Hợp lệ: Tổng Nợ = Tổng Có = ${fmt(v.totalDebit)}.` : v.errors.map(esc).join('<br/>')}${v.warnings.length ? '<br/><em>' + v.warnings.map(esc).join(' | ') + '</em>' : ''}</div>`;
+      } else {
+        const res = postJournalEntry(entry);
+        if (!res.ok) {
+          if (box) box.innerHTML = `<div class="ap-acc-note err">${res.errors.map(esc).join('<br/>')}</div>`;
+          return;
+        }
+        render();
+        notify('Đã ghi sổ ' + res.entry.code, 'success');
+      }
+    } else if (act === 'recon-bank') {
+      const lines = val('accBankPaste').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const rows = lines.map((l) => {
+        const p = l.split('|').map((x) => x.trim());
+        let d = p[0] || '';
+        const dm = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        if (dm) d = dm[3] + '-' + dm[2].padStart(2, '0') + '-' + dm[1].padStart(2, '0');
+        return { date: d, amount: parseMoneyVN(p[1]), desc: p[2] || '' };
+      });
+      const res = reconcileBank(rows);
+      const box = root.querySelector('#accBankResult');
+      if (box) {
+        box.innerHTML = `<div class="ap-acc-note info">Khớp hoàn toàn: <strong>${res.exact.length}</strong> • Khớp một phần (≤3 ngày): <strong>${res.partial.length}</strong> • NH chưa ghi sổ: <strong>${res.bankOnly.length}</strong> • Sổ chưa có sao kê: <strong>${res.ledgerOnly.length}</strong> • Nghi trùng: <strong>${res.dupBank.length}</strong> • Dòng sao kê không hợp lệ: <strong>${(res.invalidRows || []).length}</strong>.</div>`;
+      }
+    } else if (act === 'add-arap') {
+      const party = val('accArParty').trim();
+      const amount = Number(val('accArAmount')) || 0;
+      const paid = Number(val('accArPaid')) || 0;
+      if (!party || amount <= 0) return notify('Nhập đủ đối tượng và số tiền > 0.', 'warn');
+      if (paid < 0 || paid > amount) return notify('Đã thanh toán phải từ 0 đến số tiền công nợ; trả thừa ghi riêng khoản trả trước.', 'warn');
+      if (!isValidIsoDate(val('accArDue'))) return notify('Ngày đến hạn không hợp lệ.', 'warn');
+      state.arApItems.unshift({ id: uid('ap'), kind: val('accArKind'), party, amount, paid, dueDate: val('accArDue'), docNo: val('accArDoc').trim() });
+      addAccLog('Thêm công nợ', `${party}: ${fmt(amount)}`);
+      saveState(); render();
+    } else if (act === 'add-inv') {
+      const code = val('accInvCode').trim(), name = val('accInvName').trim();
+      if (!code || !name) return notify('Nhập mã và tên vật tư.', 'warn');
+      if (state.inventoryItems.some((x) => String(x.code).toLowerCase() === code.toLowerCase())) return notify('Mã vật tư đã tồn tại.', 'warn');
+      const openQty = Number(val('accInvQty')) || 0, openVal = Number(val('accInvVal')) || 0;
+      if (openQty < 0 || openVal < 0) return notify('Số lượng/giá trị đầu kỳ không được âm.', 'warn');
+      if (openQty === 0 && openVal !== 0) return notify('Có giá trị đầu kỳ nhưng số lượng = 0 — kiểm tra lại.', 'warn');
+      state.inventoryItems.push({ id: uid('iv'), code, name, openQty, openVal });
+      addAccLog('Thêm vật tư', `${code} — ${name}`);
+      saveState(); render();
+    } else if (act === 'add-fa') {
+      const code = val('accFaCode').trim(), name = val('accFaName').trim(), cost = Number(val('accFaCost')) || 0;
+      if (!code || !name || cost <= 0) return notify('Nhập mã, tên TSCĐ và nguyên giá > 0.', 'warn');
+      if (state.fixedAssets.some((x) => String(x.code).toLowerCase() === code.toLowerCase())) return notify('Mã TSCĐ đã tồn tại.', 'warn');
+      const lifeMonths = Number(val('accFaMonths'));
+      if (!Number.isInteger(lifeMonths) || lifeMonths < 1) return notify('Số tháng sử dụng phải là số nguyên >= 1.', 'warn');
+      state.fixedAssets.push({ id: uid('fa'), code, name, cost, lifeMonths, dept: val('accFaDept').trim(), startDate: todayISO() });
+      addAccLog('Ghi tăng TSCĐ', `${code}: ${fmt(cost)}`);
+      saveState(); render();
+    } else if (act === 'add-pr') {
+      const name = val('accPrName').trim(), gross = Number(val('accPrGross')) || 0;
+      if (!name || gross <= 0) return notify('Nhập họ tên và lương Gross > 0.', 'warn');
+      const calc = computePayroll(gross, val('accPrDep'), val('accPrBonus'), 0);
+      state.payrollRows.push(Object.assign({ id: uid('pr'), name, gross }, calc));
+      addAccLog('Tính lương', `${name}: thực lĩnh ${fmt(calc.net)}`);
+      saveState(); render();
+    } else if (act === 'calc-cost') {
+      const res = computeCosting(val('accCost621'), val('accCost622'), val('accCost627'), val('accCostWipO'), val('accCostWipC'), val('accCostQty'), val('accCostMethod'));
+      const box = root.querySelector('#accCostResult');
+      if (box) box.innerHTML = `<div class="ap-acc-note ${res.ok ? 'ok' : 'err'}">${res.warnings && res.warnings.length ? esc(res.warnings.join(' ')) + '<br/>' : ''}Phương pháp: <strong>${esc(res.method)}</strong> • Tổng CP trong kỳ: <strong>${fmt(res.totalCost)}</strong> • Tổng giá thành Z = WIPđk + CP − WIPck = <strong>${fmt(res.totalZ)}</strong> • Giá thành đơn vị: <strong>${fmt(res.unitCost)}</strong>.</div>`;
+    } else if (act === 'calc-bep') {
+      const res = computeBreakEven(val('accBepFc'), val('accBepP'), val('accBepVc'));
+      const box = root.querySelector('#accBepResult');
+      if (box) box.innerHTML = res.ok
+        ? `<div class="ap-acc-note ok">Lãi gộp đơn vị: <strong>${fmt(res.cm)}</strong> (${res.cmRatio}%) • Sản lượng hòa vốn: <strong>${res.bepQty.toLocaleString('vi-VN')}</strong> SP • Doanh thu hòa vốn: <strong>${fmt(res.bepRevenue)}</strong>.</div>`
+        : `<div class="ap-acc-note err">${esc(res.note)}</div>`;
+    } else if (act === 'gen-ai-brief') {
+      const fs = computeFinancialStatements();
+      const diags = runDiagnostics();
+      const brief = `Tóm tắt Accounting Pro (${state.periodLabel}, chế độ ${REGIMES[state.regime].label}):\n- Tiền & NH: ${fmt(fs.cashTotal)} | Phải thu: ${fmt(fs.ar131)} | Phải trả: ${fmt(fs.ap331)}\n- Doanh thu: ${fmt(fs.revenue)} | Chi phí: ${fmt(fs.expenses)} | LN kỳ: ${fmt(fs.netProfit)}\n- CĐPS cân bằng: ${fs.balancedTB ? 'Có' : 'KHÔNG'}\n- Cảnh báo:\n${diags.map((d) => '  + ' + d.msg).join('\n')}`;
+      const box = root.querySelector('#accAiOut');
+      if (box) box.innerHTML = `<div class="ap-acc-field"><label>Bản tóm tắt (chỉ gửi AI khi bạn chủ động sao chép/xác nhận)</label><textarea readonly style="min-height:130px;">${esc(brief)}</textarea></div>`;
+    } else if (act === 'sync-from-audit') {
+      const docs = (global.APP && Array.isArray(global.APP.documents)) ? global.APP.documents : [];
+      if (!docs.length) return notify('Chưa có chứng từ nào bên AuditPro.', 'info');
+      const ok = typeof global.confirm === 'function' ? global.confirm(`Đọc chỉ-đọc ${docs.length} chứng từ từ AuditPro sang kho chứng từ Kế toán? (Không sửa dữ liệu AuditPro)`) : true;
+      if (!ok) return;
+      let added = 0, skipped = 0, failed = 0;
+      docs.forEach((d) => {
+        if (!d || !d.doc_number) { skipped++; return; }
+        const exists = state.vouchers.some((v) => v.docNo === d.doc_number && v.party === (d.vendor || ''));
+        if (exists) { skipped++; return; }
+        const dt = String(d.doc_type || '').toLowerCase();
+        const vtype = dt.includes('thu') ? 'Phiếu thu' : dt.includes('chi') ? 'Phiếu chi' : (dt.includes('bán') || dt.includes('ban') || dt.includes('doanh thu')) ? 'Hóa đơn đầu ra' : 'Hóa đơn đầu vào';
+        const res = addVoucher({
+          type: vtype,
+          docNo: d.doc_number, docDate: d.doc_date || todayISO(),
+          party: d.vendor || 'Chưa rõ NCC', amount: Number(d.total) || 0,
+          vatRate: Number(d.vat_rate != null ? d.vat_rate : (d.vatRate != null ? d.vatRate : 0)) || 0,
+          desc: `Liên kết từ AuditPro (${d.id || ''})`, enteredBy: 'Bridge AuditPro'
+        });
+        if (res.ok) added++; else failed++;
+      });
+      render();
+      notify(`Đã liên kết ${added} chứng từ mới; bỏ qua/trùng ${skipped}; lỗi không lưu được ${failed}.`, failed ? 'warn' : 'success');
+    }
+  }
+
+
+  // ==================== CLOUDFLARE R2 SYNC (REUSES EXISTING auditpro-api) ====================
+  function getCloudCfg() {
+    try {
+      const raw = global.localStorage && global.localStorage.getItem('auditpro_cloud_sync_v1');
+      if (raw) {
+        const cfg = JSON.parse(raw);
+        if (cfg && cfg.apiUrl && cfg.authToken) return cfg;
+      }
+      if (typeof global.getCloudSyncConfig === 'function') {
+        const c = global.getCloudSyncConfig();
+        if (c && (c.url || c.apiUrl) && (c.token || c.authToken)) {
+          return { apiUrl: c.url || c.apiUrl, authToken: c.token || c.authToken };
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function utf8ToB64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function b64ToUtf8(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+
+  async function syncAccountingToR2() {
+    const cfg = getCloudCfg();
+    if (!cfg) {
+      return { ok: false, error: 'Chưa cấu hình Cloudflare Worker URL & AUTH_TOKEN trong Cài đặt AuditPro → Đồng bộ Cloud.' };
+    }
+    const base = String(cfg.apiUrl).replace(/\/+$/, '');
+    const payload = JSON.stringify(state || loadState());
+    const res = await fetch(base + '/api/files/upload', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + cfg.authToken
+      },
+      body: JSON.stringify({
+        key: 'accounting-pro/state-latest.json',
+        contentType: 'application/json',
+        dataBase64: utf8ToB64(payload)
+      })
+    });
+    if (!res.ok) return { ok: false, error: 'Cloudflare R2 trả về HTTP ' + res.status };
+    const data = await res.json().catch(() => ({}));
+    return { ok: true, key: data.key || 'accounting-pro/state-latest.json', bytes: payload.length };
+  }
+
+  async function restoreAccountingFromR2() {
+    const cfg = getCloudCfg();
+    if (!cfg) {
+      return { ok: false, error: 'Chưa cấu hình Cloudflare Worker URL & AUTH_TOKEN trong Cài đặt AuditPro → Đồng bộ Cloud.' };
+    }
+    const base = String(cfg.apiUrl).replace(/\/+$/, '');
+    const key = encodeURIComponent('accounting-pro/state-latest.json');
+    const res = await fetch(base + '/api/files/' + key, {
+      method: 'GET',
+      headers: { 'Authorization': 'Bearer ' + cfg.authToken }
+    });
+    if (!res.ok) return { ok: false, error: 'Chưa có bản sao lưu trên R2 hoặc lỗi HTTP ' + res.status };
+    const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
+    let parsed = null;
+    if (ct.includes('application/json')) {
+      const body = await res.json();
+      if (body && body.dataBase64) parsed = JSON.parse(b64ToUtf8(body.dataBase64));
+      else if (body && body.accounts) parsed = body;
+    } else {
+      parsed = JSON.parse(await res.text());
+    }
+    const data = (parsed && parsed.data && Array.isArray(parsed.data.accounts)) ? parsed.data : parsed;
+    if (!data || !Array.isArray(data.accounts) || !Array.isArray(data.vouchers || []) || !Array.isArray(data.journalEntries || [])) {
+      return { ok: false, error: 'Dữ liệu kéo từ R2 không đúng cấu trúc Accounting Pro.' };
+    }
+    if (parsed && parsed.checksum && parsed.data && checksumString(JSON.stringify(parsed.data)) !== parsed.checksum) {
+      return { ok: false, error: 'Checksum bản sao lưu R2 không khớp — dữ liệu có thể đã hỏng/sửa, từ chối khôi phục.' };
+    }
+    const prevState = state;
+    createAutoBackup('Trước khi kéo dữ liệu từ R2');
+    try {
+      const ls0 = getStorage(); if (ls0) ls0.setItem(STORAGE_KEY + '_pre_restore_backup', JSON.stringify(prevState));
+    } catch (e) {}
+    state = migrateState(Object.assign(defaultState(), data));
+    if (!saveState()) { state = prevState; return { ok: false, error: 'Không lưu được dữ liệu khôi phục (bộ nhớ đầy) — đã giữ nguyên dữ liệu hiện tại.' }; }
+    render();
+    return { ok: true, accounts: state.accounts.length, vouchers: (state.vouchers || []).length };
+  }
+
+  global.AccountingPro = {
+    STORAGE_KEY,
+    SCHEMA_VERSION,
+    VOUCHER_TYPES,
+    REGIMES,
+    loadState,
+    saveState,
+    getState: function () { return state || loadState(); },
+    resetState: function (regimeId) { if (state) createAutoBackup('Trước khi đặt lại dữ liệu kế toán'); state = defaultState(); if (regimeId && REGIMES[regimeId]) { state.regime = regimeId; state.accounts = seedAccountsForRegime(regimeId); } saveState(); return state; },
+    seedAccountsForRegime,
+    computeAccountBalances,
+    validateJournalEntry,
+    postJournalEntry,
+    addVoucher,
+    reconcileBank,
+    parseMoneyVN,
+    computeAging,
+    computeInventorySummary,
+    computeMonthlyDepreciation,
+    computePayroll,
+    computeTaxSummary,
+    computeCosting,
+    computeFinancialStatements,
+    computeBreakEven,
+    lastDayOfMonth,
+    isValidIsoDate,
+    isSafeMoneyAmount,
+    toMinor,
+    fromMinor,
+    isPeriodLocked,
+    lockPeriod,
+    unlockPeriod,
+    reverseJournalEntry,
+    runFourLayerReview,
+    runDiagnostics,
+    createAutoBackup,
+    listAutoBackups,
+    restoreAutoBackup,
+    computeClosingChecklist,
+    markSelfReviewed,
+    checksumString,
+    syncAccountingToR2,
+    restoreAccountingFromR2,
+    openModule,
+    getActiveModule: function () { return activeModule; },
+    render
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

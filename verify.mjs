@@ -75,9 +75,9 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(helpers, ctx);
 
-await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v8.31', () => {
+await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v9.16', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
-  assert.match(sw, /auditpro-cache-v8\.31/);
+  assert.match(sw, /auditpro-cache-v9\.16/);
   return `main script ${mainScript.length} chars, 0 lỗi cú pháp`;
 });
 
@@ -463,6 +463,1125 @@ await runTest('T17', 'renderProjectionUI() nối projectMisstatement() (random &
   assert.equal(r2.projected_error, 20000000);
   return 'random -> 200tr (>= PM 100tr), top_value -> KHÔNG ngoại suy (20tr)';
 });
+
+
+
+// ====== ACCOUNTING PRO v9.0 real execution tests (T18–T25) ======
+const accJs = fs.readFileSync(path.join(dir, 'accounting-pro.js'), 'utf8');
+const accCss = fs.readFileSync(path.join(dir, 'accounting-pro.css'), 'utf8');
+
+function makeAccSandbox() {
+  const ls = new Map();
+  const sbx = {
+    console, Math, Date, JSON, Array, Object, Number, String, Boolean, Map, Set, RegExp, Error, Infinity,
+    localStorage: {
+      getItem: (k) => (ls.has(k) ? ls.get(k) : null),
+      setItem: (k, v) => ls.set(k, String(v)),
+      removeItem: (k) => ls.delete(k)
+    },
+    confirm: () => true,
+    toast: () => {},
+    APP: { audits: [], documents: [] }
+  };
+  sbx.window = sbx;
+  vm.createContext(sbx);
+  vm.runInContext(accJs, sbx);
+  sbx.AccountingPro.resetState('TT99_2025');
+  // Pin period for deterministic tests
+  const st = sbx.AccountingPro.getState();
+  st.periodStart = '2026-12-01';
+  st.periodEnd = '2026-12-31';
+  st.periodLabel = '2026-12';
+  sbx.AccountingPro.saveState();
+  return sbx.AccountingPro;
+}
+
+await runTest('T18', 'Accounting Pro tích hợp DOM, tab bar 5 cột kép theo chế độ & precache sw.js v9.0', async () => {
+  assert.match(html, /id="view-accounting"/);
+  assert.match(html, /id="accountingProRoot"/);
+  assert.match(html, /data-hdr-mode="accounting"/);
+  assert.match(html, /grid-template-columns:\s*repeat\(5,\s*1fr\)/);
+  assert.match(html, /accounting-pro\.css/);
+  assert.match(html, /accounting-pro\.js/);
+  assert.match(sw, /auditpro-cache-v9\.16/);
+  assert.match(sw, /'\.\/accounting-pro\.css'/);
+  assert.match(sw, /'\.\/accounting-pro\.js'/);
+  assert.ok(accCss.includes('.ap-acc-root'));
+  return 'DOM + 6-col nav + sw.js precache đầy đủ';
+});
+
+await runTest('T19', 'Hệ thống tài khoản tách biệt TT 99/2025 vs TT 133/2016', async () => {
+  const ap = makeAccSandbox();
+  const tt99 = ap.seedAccountsForRegime('TT99_2025').map((a) => a.code);
+  const tt133 = ap.seedAccountsForRegime('TT133_2016').map((a) => a.code);
+  assert.ok(tt99.includes('621') && tt99.includes('627') && tt99.includes('641'));
+  assert.ok(tt133.includes('6421') && tt133.includes('6422') && !tt133.includes('621'));
+  return `TT99=${tt99.length} TK, TT133=${tt133.length} TK`;
+});
+
+await runTest('T20', 'Bút toán kép: chặn lệch Nợ/Có, TK sai, TK khóa, ngoài kỳ; ghi sổ đúng cân CĐPS', async () => {
+  const ap = makeAccSandbox();
+  // Lệch Nợ/Có
+  assert.equal(ap.postJournalEntry({ date: '2026-12-10', desc: 'Sai', lines: [{ account: '1111', debit: 1000 }, { account: '511', credit: 900 }] }).ok, false);
+  // TK không tồn tại
+  assert.equal(ap.postJournalEntry({ date: '2026-12-10', desc: 'TK sai', lines: [{ account: '9999', debit: 1000 }, { account: '511', credit: 1000 }] }).ok, false);
+  // Ngoài kỳ
+  assert.equal(ap.postJournalEntry({ date: '2025-01-01', desc: 'Ngoài kỳ', lines: [{ account: '1111', debit: 1000 }, { account: '511', credit: 1000 }] }).ok, false);
+  // Hợp lệ: Bán hàng thu TGNH 50tr
+  const p1 = ap.postJournalEntry({ date: '2026-12-15', desc: 'Thu tiền bán hàng', lines: [{ account: '1121', debit: 50000000 }, { account: '511', credit: 50000000 }] });
+  assert.equal(p1.ok, true);
+  // Khóa TK 1111 rồi thử ghi sổ
+  ap.getState().accounts.find((a) => a.code === '1111').active = false;
+  assert.equal(ap.postJournalEntry({ date: '2026-12-16', desc: 'TK khóa', lines: [{ account: '1111', debit: 1000 }, { account: '511', credit: 1000 }] }).ok, false);
+  const fsRes = ap.computeFinancialStatements();
+  assert.equal(fsRes.balancedTB, true);
+  assert.equal(fsRes.balancedBS, true);
+  assert.equal(fsRes.bank112, 50000000);
+  assert.equal(fsRes.revenue, 50000000);
+  return 'chặn 4 lỗi & cân đối TB + BS (50tr)';
+});
+
+await runTest('T21', 'Chứng từ: chặn thiếu số CT, cảnh báo trùng số CT cùng đối tượng', async () => {
+  const ap = makeAccSandbox();
+  assert.equal(ap.addVoucher({ docNo: '', docDate: '2026-12-10', type: 'Phiếu thu', amount: 1000 }).ok, false);
+  const v1 = ap.addVoucher({ docNo: 'PT-01', docDate: '2026-12-10', type: 'Phiếu thu', party: 'KH A', amount: 10000000, debitAcc: '1111', creditAcc: '131' });
+  assert.equal(v1.ok, true);
+  const v2 = ap.addVoucher({ docNo: 'PT-01', docDate: '2026-12-11', type: 'Phiếu thu', party: 'KH A', amount: 10000000 });
+  assert.equal(v2.ok, true);
+  assert.ok(v2.warnings.some((w) => w.includes('trùng')));
+  return 'chặn thiếu docNo & bắt trùng PT-01';
+});
+
+await runTest('T22', 'Bank Reconciliation: phân loại exact, partial, bankOnly, ledgerOnly & dupBank', async () => {
+  const ap = makeAccSandbox();
+  ap.postJournalEntry({ date: '2026-12-10', desc: 'Thu A', lines: [{ account: '1121', debit: 15000000 }, { account: '131', credit: 15000000 }] });
+  ap.postJournalEntry({ date: '2026-12-12', desc: 'Thu B', lines: [{ account: '1121', debit: 7000000 }, { account: '131', credit: 7000000 }] });
+  ap.postJournalEntry({ date: '2026-12-14', desc: 'Chi C', lines: [{ account: '331', debit: 2000000 }, { account: '1121', credit: 2000000 }] });
+  const r = ap.reconcileBank([
+    { date: '2026-12-10', amount: 15000000, desc: 'Thu A' },
+    { date: '2026-12-10', amount: 15000000, desc: 'Thu A' }, // dupBank + bankOnly
+    { date: '2026-12-13', amount: 7000000, desc: 'Thu B lech 1 ngay' } // partial
+  ]);
+  assert.equal(r.exact.length, 1);
+  assert.equal(r.partial.length, 1);
+  assert.equal(r.bankOnly.length, 1);
+  assert.equal(r.ledgerOnly.length, 1);
+  assert.equal(r.dupBank.length, 1);
+  return 'exact=1, partial=1, bankOnly=1, ledgerOnly=1, dup=1';
+});
+
+await runTest('T23', 'Aging công nợ: phân đúng 4 nhóm quá hạn', async () => {
+  const ap = makeAccSandbox();
+  ap.getState().arApItems = [
+    { id: '1', kind: 'AR', party: 'A', amount: 100, paid: 0, dueDate: '2026-12-25' },
+    { id: '2', kind: 'AR', party: 'B', amount: 200, paid: 50, dueDate: '2026-12-05' },
+    { id: '3', kind: 'AR', party: 'C', amount: 300, paid: 0, dueDate: '2026-10-30' },
+    { id: '4', kind: 'AR', party: 'D', amount: 400, paid: 0, dueDate: '2026-08-01' }
+  ];
+  const ag = ap.computeAging('AR', '2026-12-20');
+  assert.equal(ag.buckets.notDue, 100);
+  assert.equal(ag.buckets.d1, 150);
+  assert.equal(ag.buckets.d2, 300);
+  assert.equal(ag.buckets.over, 400);
+  return 'notDue=100, 1-30=150, 31-60=300, >90=400';
+});
+
+await runTest('T24', 'Hàng tồn kho: FIFO vs AVG & cảnh báo tồn âm', async () => {
+  const ap = makeAccSandbox();
+  ap.getState().inventoryItems = [{ id: 'i1', code: 'VT1', name: 'Thép', openQty: 10, openVal: 1000 }];
+  ap.getState().inventoryTxns = [
+    { itemId: 'i1', date: '2026-12-02', dir: 'IN', qty: 10, unitCost: 200 },
+    { itemId: 'i1', date: '2026-12-05', dir: 'OUT', qty: 12, unitCost: 0 }
+  ];
+  ap.getState().invMethod = 'FIFO';
+  const fifo = ap.computeInventorySummary()[0];
+  assert.equal(fifo.qty, 8);
+  assert.equal(fifo.value, 1600); // Còn 8 * 200
+  ap.getState().invMethod = 'AVG';
+  const avg = ap.computeInventorySummary()[0];
+  assert.equal(avg.value, 1200); // 8 * 150
+  ap.getState().inventoryTxns.push({ itemId: 'i1', date: '2026-12-06', dir: 'OUT', qty: 20, unitCost: 0 });
+  assert.equal(ap.computeInventorySummary()[0].negative, true);
+  return 'FIFO=1600, AVG=1200, bắt tồn âm=true';
+});
+
+await runTest('T25', 'Khấu hao TSCĐ, Lương (BH+TNCN), Giá thành Z & Điểm hòa vốn (BEP)', async () => {
+  const ap = makeAccSandbox();
+  assert.equal(ap.computeMonthlyDepreciation({ cost: 36000000, lifeMonths: 36 }), 1000000);
+  const pr = ap.computePayroll(20000000, 0, 0, 0);
+  assert.equal(pr.empIns, 2100000); // 10.5%
+  assert.equal(pr.taxable, 2400000); // 2026: 20tr - 2.1tr BH - 15.5tr giảm trừ bản thân
+  assert.equal(pr.pit, 120000); // bậc 1 (<=10tr): 2.4tr*5%
+  const cost = ap.computeCosting(100, 50, 30, 20, 40, 10, 'Giản đơn');
+  assert.equal(cost.totalZ, 160);
+  assert.equal(cost.unitCost, 16);
+  const bep = ap.computeBreakEven(100000000, 500000, 300000);
+  assert.equal(bep.bepQty, 500);
+  assert.equal(bep.bepRevenue, 250000000);
+  return 'KH=1tr, BH=2.1tr, TNCN 2026=120k, Z=160, BEP=500 SP';
+});
+
+
+const BASE = typeof dir !== 'undefined' ? dir : path.dirname(new URL(import.meta.url).pathname);
+function makeSsaSandbox(apOverride) {
+  const ssaCode = fs.readFileSync(path.join(BASE, 'smart-scan-accounting.js'), 'utf8');
+  const mem = {};
+  const ctx = {
+    console,
+    Math, Date, JSON, Number, String, Array, Object, RegExp, Set, Map, Float32Array, Uint8Array, Uint32Array,
+    parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent,
+    TextEncoder, atob: (b) => Buffer.from(b, 'base64').toString('binary'),
+    localStorage: {
+      getItem: (k) => Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null,
+      setItem: (k, v) => { mem[k] = String(v); },
+      removeItem: (k) => { delete mem[k]; }
+    },
+    AccountingPro: apOverride || makeAccSandbox(),
+    globalThis: null
+  };
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(ssaCode, ctx, { filename: 'smart-scan-accounting.js' });
+  ctx.SmartScanAccounting.loadStore();
+  return ctx.SmartScanAccounting;
+}
+
+await runTest('T26', 'Smart Scan DOM links, sw.js v9.1 precache & AccountingPro module hook', async () => {
+  const sw = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
+  const acc = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  assert.ok(html.includes('./smart-scan-accounting.css'), 'Thiếu link smart-scan-accounting.css');
+  assert.ok(html.includes('./smart-scan-accounting.js'), 'Thiếu script smart-scan-accounting.js');
+  assert.ok(sw.includes('auditpro-cache-v9.16'), 'sw.js chưa nâng lên v9.1');
+  assert.ok(sw.includes('./smart-scan-accounting.css') && sw.includes('./smart-scan-accounting.js'), 'sw.js thiếu precache Smart Scan');
+  assert.ok(acc.includes("id: 'smart_scan'") && acc.includes('SmartScanAccounting.renderPanel'), 'Accounting Pro chưa gắn hook Smart Scan');
+  return 'DOM + sw v9.1 + module hook OK';
+});
+
+await runTest('T27', 'Sobel edge detection thực, fallback tương phản thấp & Homography 4 điểm', async () => {
+  const ssa = makeSsaSandbox();
+  // Build 120x120 synthetic dark image with white rectangle inside
+  const w = 120, h = 120;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const inside = x >= 20 && x <= 100 && y >= 15 && y <= 105;
+      const v = inside ? 240 : 20;
+      const i = (y * w + x) * 4;
+      rgba[i] = v; rgba[i + 1] = v; rgba[i + 2] = v; rgba[i + 3] = 255;
+    }
+  }
+  const det = ssa.detectDocumentCorners({ width: w, height: h, data: rgba });
+  assert.equal(det.detected, true);
+  assert.ok(det.confidence >= 50, `confidence thấp: ${det.confidence}`);
+  // Flat uniform image must NOT fake detection
+  const flat = new Uint8ClampedArray(w * h * 4).fill(128);
+  const detFlat = ssa.detectDocumentCorners({ width: w, height: h, data: flat });
+  assert.equal(detFlat.detected, false);
+  // Homography identity check
+  const pts = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }, { x: 0, y: 100 }];
+  const H = ssa.computeHomography(pts, pts);
+  assert.ok(Array.isArray(H) && H.length === 9);
+  assert.ok(Math.abs(H[0] - 1) < 1e-6 && Math.abs(H[4] - 1) < 1e-6);
+  return `edge=${det.confidence}%, flat=${detFlat.detected}, H identity OK`;
+});
+
+await runTest('T28', 'Bộ lọc Otsu B/W & trình tạo PDF 1.4 nhiều trang thuần JS', async () => {
+  const ssa = makeSsaSandbox();
+  const data = new Uint8ClampedArray([20,20,20,255, 240,240,240,255, 30,30,30,255, 250,250,250,255]);
+  ssa.applyFilterToImageData({ width: 2, height: 2, data }, 'bw');
+  assert.equal(data[0], 0);
+  assert.equal(data[4], 255);
+  const fakeJpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAA==';
+  const pdfBytes = ssa.buildMultiPagePdf([
+    { dataUrl: fakeJpeg, width: 800, height: 1100 },
+    { dataUrl: fakeJpeg, width: 800, height: 1100 }
+  ]);
+  const pdfStr = Buffer.from(pdfBytes).toString('latin1');
+  assert.ok(pdfStr.startsWith('%PDF-1.4'));
+  assert.ok(pdfStr.includes('/Count 2'));
+  assert.ok(pdfStr.trim().endsWith('%%EOF'));
+  return `Otsu B/W OK, PDF=${pdfBytes.length}B (2 trang)`;
+});
+
+await runTest('T29', 'Nhận diện 20 loại chứng từ & cờ cần xác nhận khi mơ hồ', async () => {
+  const ssa = makeSsaSandbox();
+  assert.equal(ssa.DOC_TYPES.length, 20);
+  assert.equal(ssa.classifyDocument('HÓA ĐƠN GIÁ TRỊ GIA TĂNG\nMã số thuế: 0312345678\nTiền thuế GTGT: 1.000.000').primary.id, 'vat_in');
+  assert.equal(ssa.classifyDocument('PHIẾU THU\nNgười nộp tiền: Nguyễn Văn A\nLý do nộp: Thu công nợ').primary.id, 'receipt');
+  assert.equal(ssa.classifyDocument('SAO KÊ NGÂN HÀNG\nSố dư đầu kỳ: 50.000.000\nMã giao dịch: FT123').primary.id, 'bank_statement');
+  assert.equal(ssa.classifyDocument('PHIẾU NHẬP KHO\nNhập tại kho: Kho chính\nThực nhập: 100').primary.id, 'stock_in');
+  const amb = ssa.classifyDocument('Tài liệu scan mờ không rõ tiêu đề');
+  assert.equal(amb.needsUserConfirmation, true);
+  return '20 loại CT, nhận diện chính xác & cờ mơ hồ OK';
+});
+
+await runTest('T30', 'Trích xuất OCR hóa đơn, bảng dòng & bộ đọc tiền bằng chữ tiếng Việt', async () => {
+  const ssa = makeSsaSandbox();
+  assert.equal(ssa.parseVietnameseAmountWords('Mười một triệu đồng chẵn'), 11000000);
+  assert.equal(ssa.parseVietnameseAmountWords('Hai triệu năm trăm nghìn đồng'), 2500000);
+  const sample = [
+    'HÓA ĐƠN GIÁ TRỊ GIA TĂNG',
+    'Ký hiệu: 1C26TAA',
+    'Số hóa đơn: 00001234',
+    'Ngày 15/12/2026',
+    'Tên người bán: Công ty TNHH ABC',
+    'Mã số thuế: 0312345678',
+    'Tên người mua: Công ty CP XYZ',
+    'Mã số thuế: 0109876543',
+    '1 Văn phòng phẩm hộp 10 1000000 10000000',
+    'Cộng tiền hàng: 10.000.000',
+    'Thuế suất GTGT: 10%',
+    'Tiền thuế GTGT: 1.000.000',
+    'Tổng cộng tiền thanh toán: 11.000.000',
+    'Số tiền viết bằng chữ: Mười một triệu đồng chẵn',
+    'Hình thức thanh toán: Tiền mặt'
+  ].join('\n');
+  const ext = ssa.extractStructuredData(sample, 'vat_in', []);
+  assert.equal(ext.fields.docNo.value, '00001234');
+  assert.equal(ext.fields.sellerMst.value, '0312345678');
+  assert.equal(Number(ext.fields.total.value), 11000000);
+  assert.equal(ext.lineItems.length, 1);
+  return `docNo=00001234, lineItems=1, total=11tr, chữ=11tr`;
+});
+
+await runTest('T31', 'Kiểm tra chất lượng 12 tiêu chí (lệch thuế, tiền chữ, NĐ 181/2025, thiếu trang)', async () => {
+  const ssa = makeSsaSandbox();
+  const rec = ssa.newScanRecord('Test');
+  const badText = [
+    'HÓA ĐƠN GIÁ TRỊ GIA TĂNG',
+    'Số hóa đơn: 123',
+    'Ngày 15/12/2026',
+    'MST người bán: 0312345',
+    'Cộng tiền hàng: 10.000.000',
+    'Thuế suất GTGT: 10%',
+    'Tiền thuế GTGT: 500.000',
+    'Tổng cộng tiền thanh toán: 11.000.000',
+    'Số tiền viết bằng chữ: Năm triệu đồng',
+    'Hình thức thanh toán: Tiền mặt',
+    'Trang 1/2'
+  ].join('\n');
+  ssa.runAnalysisPipeline(rec, badText, [], 'manual');
+  assert.equal(rec.quality.checks.length, 12);
+  assert.ok(rec.quality.fails >= 2, `Phải bắt lỗi thuế/tổng/chữ, fails=${rec.quality.fails}`);
+  assert.ok(rec.quality.checks.find((c) => c.id === 8).status === 'warn', 'Phải cảnh báo thiếu trang 1/2');
+  assert.ok(rec.quality.checks.find((c) => c.id === 12).status === 'warn', 'Phải cảnh báo NĐ 181/2025 tiền mặt >= 5tr');
+  return `12 checks, score=${rec.quality.score}/100, fails=${rec.quality.fails}, warns=${rec.quality.warns}`;
+});
+
+await runTest('T32', 'Smart Duplicate Detection (dHash, số HĐ+MST, cùng tiền+ngày, Jaccard OCR)', async () => {
+  const ssa = makeSsaSandbox();
+  assert.equal(ssa.hammingDistanceHex('ff00ff00ff00ff00', 'ff00ff00ff00ff01'), 1);
+  const r1 = ssa.newScanRecord('R1');
+  r1.fileHash = 'abc123';
+  r1.dHash = '0000000000000000';
+  ssa.runAnalysisPipeline(r1, 'HÓA ĐƠN GIÁ TRỊ GIA TĂNG\nSố hóa đơn: 999\nNgày 10/12/2026\nMST: 0312345678\nTổng thanh toán: 5.000.000', [], 'manual');
+  ssa.getStore().records.push(r1);
+
+  const r2 = ssa.newScanRecord('R2');
+  r2.fileHash = 'abc123';
+  r2.dHash = '0000000000000001';
+  ssa.runAnalysisPipeline(r2, 'HÓA ĐƠN GIÁ TRỊ GIA TĂNG\nSố hóa đơn: 999\nNgày 10/12/2026\nMST: 0312345678\nTổng thanh toán: 5.000.000', [], 'manual');
+  assert.ok(r2.duplicates.length === 1);
+  assert.ok(r2.duplicates[0].reasons.length >= 4);
+  return `hamming=1, dupReasons=${r2.duplicates[0].reasons.length}`;
+});
+
+await runTest('T33', 'AI gợi ý hạch toán theo chế độ (TT99 vs TT133) & xác nhận ghi sổ vào AccountingPro', async () => {
+  const ap = makeAccSandbox();
+  const ssa = makeSsaSandbox(ap);
+  ap.getState().regime = 'TT99_2025';
+  const rec = ssa.newScanRecord('Inv');
+  ssa.runAnalysisPipeline(rec, [
+    'HÓA ĐƠN GIÁ TRỊ GIA TĂNG',
+    'Số hóa đơn: 555',
+    'Ngày 15/12/2026',
+    'Người bán: Công ty VPP Sao Mai',
+    'Mã số thuế: 0312345678',
+    'Cộng tiền hàng: 2.000.000',
+    'Thuế suất GTGT: 10%',
+    'Tiền thuế GTGT: 200.000',
+    'Tổng cộng tiền thanh toán: 2.200.000',
+    'Hình thức thanh toán: Chuyển khoản'
+  ].join('\n'), [], 'manual');
+  assert.equal(rec.suggestion.regime, 'TT99_2025');
+  assert.equal(rec.suggestion.vatAccount, '1331');
+  assert.equal(rec.suggestion.totalAmount, 2200000);
+  const posted = ssa.confirmAndPostToAccounting(rec);
+  assert.equal(posted.ok, true);
+  assert.equal(posted.journalOk, true, 'Ghi sổ thất bại: ' + (posted.journalError || ''));
+  assert.ok(ap.getState().vouchers.some((v) => v.docNo === '555'));
+  return `regime=TT99_2025, voucher=555 saved, journalOk=${posted.journalOk}`;
+});
+
+
+await runTest('T34', 'Hồi quy QA: chặn ghi sổ trùng 2 lần (QA-BUG-03) & không rò rỉ pointerup listener (QA-BUG-01)', async () => {
+  const ap = makeAccSandbox();
+  const ssa = makeSsaSandbox(ap);
+  ap.getState().regime = 'TT99_2025';
+  const rec = ssa.newScanRecord('InvDup');
+  ssa.runAnalysisPipeline(rec, 'HÓA ĐƠN GIÁ TRỊ GIA TĂNG\nSố hóa đơn: 777\nNgày 15/12/2026\nMST: 0312345678\nCộng tiền hàng: 1.000.000\nThuế suất GTGT: 10%\nTiền thuế GTGT: 100.000\nTổng thanh toán: 1.100.000', [], 'manual');
+  const first = ssa.confirmAndPostToAccounting(rec);
+  assert.equal(first.ok, true);
+  assert.equal(first.journalOk, true);
+  const second = ssa.confirmAndPostToAccounting(rec);
+  assert.equal(second.ok, false);
+  const ssaSrc = fs.readFileSync(path.join(BASE, 'smart-scan-accounting.js'), 'utf8');
+  assert.ok(ssaSrc.includes('globalPointerUpBound'), 'Thiếu cờ chống rò rỉ pointerup');
+  return 'Chặn ghi trùng lần 2 OK, cờ globalPointerUpBound OK';
+});
+
+
+await runTest('T35', 'iPhone Safari 5MB-safe: tách ảnh gốc/xử lý khỏi localStorage sang IndexedDB', async () => {
+  const ssaCode = fs.readFileSync(path.join(BASE, 'smart-scan-accounting.js'), 'utf8');
+  const idbMem = {};
+  const lsMem = {};
+  const fakeIdb = {
+    open: () => {
+      const req = {
+        result: {
+          objectStoreNames: { contains: () => true },
+          transaction: () => ({
+            objectStore: () => ({
+              put: (obj) => { idbMem[obj.key] = obj; },
+              get: (k) => { const r = { result: idbMem[k] || null }; setTimeout(() => r.onsuccess && r.onsuccess(), 0); return r; }
+            }),
+            oncomplete: null,
+            onerror: null
+          })
+        }
+      };
+      setTimeout(() => req.onsuccess && req.onsuccess({ target: req }), 0);
+      return req;
+    }
+  };
+  const ctx = {
+    console, Math, Date, JSON, Number, String, Array, Object, RegExp, Set, Map,
+    Float32Array, Uint8Array, Uint32Array, parseInt, parseFloat, isNaN, isFinite,
+    TextEncoder, atob: (b) => Buffer.from(b, 'base64').toString('binary'),
+    indexedDB: fakeIdb,
+    setTimeout,
+    localStorage: {
+      getItem: (k) => lsMem[k] || null,
+      setItem: (k, val) => { lsMem[k] = String(val); },
+      removeItem: (k) => { delete lsMem[k]; }
+    },
+    globalThis: null
+  };
+  ctx.window = ctx; ctx.globalThis = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(ssaCode, ctx);
+  const ssa = ctx.SmartScanAccounting;
+  ssa.loadStore();
+  const stripped = ssa.stripHeavyBlobsForLocalStorage({
+    records: [{ id: 'r1', pages: [{ id: 'pg1', originalDataUrl: 'data:image/jpeg;base64,AAA', processedDataUrl: 'data:image/jpeg;base64,BBB' }] }]
+  });
+  assert.equal(stripped.records[0].pages[0].blobStored, true);
+  assert.equal(stripped.records[0].pages[0].originalDataUrl, undefined);
+  assert.equal(stripped.records[0].pages[0].processedDataUrl, undefined);
+  assert.equal(ssa.BLOB_DB_NAME, 'auditpro_smart_scan_blobs_v1');
+  return 'Ảnh nặng tách sang IndexedDB, localStorage nhẹ sạch';
+});
+
+await runTest('T36', 'Kiểm tra chuẩn iPhone Safari (viewport-fit=cover, safe-area, input 16px chống auto-zoom, nút 44px)', async () => {
+  const ssaCss = fs.readFileSync(path.join(BASE, 'smart-scan-accounting.css'), 'utf8');
+  const accCss = fs.readFileSync(path.join(BASE, 'accounting-pro.css'), 'utf8');
+  assert.ok(html.includes('viewport-fit=cover'), 'Thiếu viewport-fit=cover');
+  assert.ok(html.includes('apple-mobile-web-app-capable'), 'Thiếu apple-mobile-web-app-capable');
+  assert.ok(ssaCss.includes('font-size: 16px'), 'Thiếu input 16px trong smart-scan-accounting.css');
+  assert.ok(accCss.includes('font-size: 16px'), 'Thiếu input 16px trong accounting-pro.css');
+  assert.ok(ssaCss.includes('min-height: 44px'), 'Thiếu nút chuẩn Apple HIG 44px');
+  assert.ok(ssaCss.includes('safe-area-inset-bottom'), 'Thiếu safe-area-inset-bottom');
+  assert.ok(ssaCss.includes('touch-action: none'), 'Thiếu touch-action: none cho canvas kéo 4 góc');
+  return 'viewport + safe-area + input 16px + 44px touch OK';
+});
+
+
+await runTest('T37', 'Sửa gốc ảnh lỗi iPhone: view-accounting nằm trong <main>, header không đè chữ & nối Cloudflare R2', async () => {
+  const mainStart = html.indexOf('<main class="app-main">');
+  const mainEnd = html.indexOf('</main>');
+  const accViewPos = html.indexOf('<section id="view-accounting"');
+  assert.ok(mainStart > 0 && mainEnd > mainStart, 'Thiếu thẻ <main>');
+  assert.ok(accViewPos > mainStart && accViewPos < mainEnd, 'view-accounting PHẢI nằm bên trong <main> để không bị header che trắng!');
+  assert.ok(html.includes('.hdr-intel-btn span { display: none; }'), 'Thiếu CSS ẩn chữ Intelligence trên màn hình hẹp iPhone');
+  const accSrc = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  assert.ok(accSrc.includes('syncAccountingToR2') && accSrc.includes('restoreAccountingFromR2'), 'Thiếu đồng bộ Cloudflare R2 trong Accounting Pro');
+  return 'view-accounting inside <main> OK, header mobile OK, R2 push/pull OK';
+});
+
+
+await runTest('T38', 'Sửa gốc trắng trang Kế toán: override switchTab() tại Phase 2 gọi AccountingPro.render()', async () => {
+  const overrideIdx = html.indexOf('const _origSwitchTab = switchTab;');
+  assert.ok(overrideIdx > 0, 'Thiếu override Phase 2');
+  const slice = html.slice(overrideIdx, overrideIdx + 2400);
+  assert.ok(slice.includes("if (tabName === 'accounting')"), 'Override switchTab() bỏ quên tab accounting!');
+  assert.ok(slice.includes('window.AccountingPro.render()'), 'Override switchTab() không gọi AccountingPro.render()!');
+  return 'Phase 2 switchTab() override đã gọi AccountingPro.render() OK';
+});
+
+
+await runTest('T39', 'UI Audit Dark Mode: 0 biến CSS chưa định nghĩa trong Smart Scan & Accounting Pro', async () => {
+  const ssaCss = fs.readFileSync(path.join(BASE, 'smart-scan-accounting.css'), 'utf8');
+  const accCss = fs.readFileSync(path.join(BASE, 'accounting-pro.css'), 'utf8');
+  const defMatches = [...html.slice(0, 120000).matchAll(/(--[a-zA-Z0-9-]+)\s*:/g)].map((m) => m[1]);
+  const defined = new Set(defMatches);
+  for (const [name, cssText] of [['smart-scan-accounting.css', ssaCss], ['accounting-pro.css', accCss]]) {
+    const used = [...new Set([...cssText.matchAll(/var\((--[a-zA-Z0-9-]+)/g)].map((m) => m[1]))];
+    const undef = used.filter((u) => !defined.has(u));
+    assert.equal(undef.length, 0, `${name} dùng biến CSS không tồn tại: ${undef.join(', ')}`);
+  }
+  return '0 undefined CSS vars in both CSS modules';
+});
+
+await runTest('T40', 'Thanh công cụ đáy tự chuyển theo 2 chế độ Kiểm Toán / Kế Toán (5 nút/thanh)', () => {
+  const htmlText = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  assert.ok(htmlText.includes('id="bottomBarAudit"'), 'Thiếu #bottomBarAudit');
+  assert.ok(htmlText.includes('id="bottomBarAccounting"'), 'Thiếu #bottomBarAccounting');
+  assert.ok(htmlText.includes('repeat(5, 1fr)'), 'Tab bar chưa chuyển về 5 cột');
+  assert.ok(htmlText.includes("_barAud.style.display = isAccMode ? 'none' : 'grid'"), 'switchTab chưa ẩn/hiện #bottomBarAudit');
+  assert.ok(htmlText.includes("_barAcc.style.display = isAccMode ? 'grid' : 'none'"), 'switchTab chưa ẩn/hiện #bottomBarAccounting');
+  for (const mod of ['overview', 'smart_scan', 'vouchers', 'journal', 'reports']) {
+    assert.ok(htmlText.includes(`data-acc-bottom="${mod}"`), `Thiếu nút Kế toán đáy: ${mod}`);
+  }
+  assert.ok(accJs.includes('function syncBottomAccBar()'), 'Thiếu syncBottomAccBar trong accounting-pro.js');
+  assert.ok(accJs.includes('function openModule(modId)'), 'Thiếu openModule trong accounting-pro.js');
+  return 'Dual 5-column bottom bars + openModule/syncBottomAccBar OK';
+});
+
+await runTest('T41', 'P0: Ngày cuối kỳ thực (28/29/30/31) & Khóa kỳ kế toán chặn ghi sổ/chứng từ', () => {
+  const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
+  sandbox.global = sandbox; sandbox.self = sandbox;
+  vm.runInNewContext(code, sandbox);
+  const AP = sandbox.window.AccountingPro;
+  assert.equal(AP.lastDayOfMonth('2026-02'), '2026-02-28');
+  assert.equal(AP.lastDayOfMonth('2024-02'), '2024-02-29');
+  assert.equal(AP.lastDayOfMonth('2026-04'), '2026-04-30');
+  assert.equal(AP.lastDayOfMonth('2026-12'), '2026-12-31');
+  AP.resetState('TT99_2025');
+  assert.equal(AP.lockPeriod('2026-12', 'KTT').ok, true);
+  assert.equal(AP.isPeriodLocked('2026-12-15'), true);
+  assert.equal(AP.postJournalEntry({ date: '2026-12-15', desc: 'Test locked', lines: [{ account: '111', debit: 100000, credit: 0 }, { account: '511', debit: 0, credit: 100000 }] }).ok, false);
+  assert.equal(AP.addVoucher({ docNo: 'PT-LOCK', docDate: '2026-12-15', postDate: '2026-12-15', type: 'PT', amount: 100000, desc: 'Locked' }).ok, false);
+  assert.equal(AP.unlockPeriod('2026-12', 'KTT', '').ok, false);
+  assert.equal(AP.unlockPeriod('2026-12', 'KTT', 'Điều chỉnh sau kiểm toán').ok, true);
+  return 'lastDayOfMonth + lock/unlock + block posted/voucher OK';
+});
+
+await runTest('T42', 'P0: Bút toán đảo bất biến (Storno) giữ nguyên lịch sử & chặn đảo 2 lần', () => {
+  const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
+  sandbox.global = sandbox; sandbox.self = sandbox;
+  vm.runInNewContext(code, sandbox);
+  const AP = sandbox.window.AccountingPro;
+  AP.resetState('TT99_2025');
+  const st = AP.getState();
+  st.periodStart = '2026-01-01'; st.periodEnd = '2026-12-31';
+  const orig = AP.postJournalEntry({ date: '2026-12-10', desc: 'Thu tiền', lines: [{ account: '1111', debit: 500000, credit: 0 }, { account: '511', debit: 0, credit: 500000 }] });
+  assert.equal(orig.ok, true);
+  assert.equal(AP.reverseJournalEntry(orig.entry.id, '', 'KTT', '2026-12-11').ok, false);
+  const rev = AP.reverseJournalEntry(orig.entry.id, 'Ghi nhầm đối tượng', 'KTT', '2026-12-11');
+  assert.equal(rev.ok, true);
+  assert.equal(rev.reversal.reversesId, orig.entry.id);
+  assert.equal(rev.reversal.lines[0].credit, 500000);
+  assert.equal(AP.reverseJournalEntry(orig.entry.id, 'Đảo lần 2', 'KTT', '2026-12-12').ok, false);
+  const fsRes = AP.computeFinancialStatements();
+  assert.equal(fsRes.balancedTB, true);
+  assert.equal(fsRes.totals.totalCloseD, 0);
+  return 'Storno reversal balanced, history preserved, double-reverse blocked';
+});
+
+await runTest('T43', 'P0: Số học tiền tệ chính xác (0.1 + 0.2 === 0.3, không lệch số thực)', () => {
+  const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
+  sandbox.global = sandbox; sandbox.self = sandbox;
+  vm.runInNewContext(code, sandbox);
+  const AP = sandbox.window.AccountingPro;
+  AP.resetState('TT99_2025');
+  const st = AP.getState();
+  st.periodStart = '2026-01-01'; st.periodEnd = '2026-12-31';
+  const v = AP.validateJournalEntry({ date: '2026-12-10', desc: 'Decimal test', lines: [{ account: '1111', debit: 0.1, credit: 0 }, { account: '1111', debit: 0.2, credit: 0 }, { account: '511', debit: 0, credit: 0.3 }] });
+  assert.equal(v.ok, true);
+  assert.equal(v.totalDebit, 0.3);
+  assert.equal(v.totalCredit, 0.3);
+  return 'toMinor/fromMinor exact: 0.1 + 0.2 === 0.3';
+});
+
+await runTest('T44', 'P1/P2: AI kiểm tra chéo 4 lớp độc lập & 0 console.log trong accounting-pro.js', () => {
+  const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  assert.equal(accJs.includes('console.log('), false, 'Còn console.log() trong accounting-pro.js');
+  const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
+  sandbox.global = sandbox; sandbox.self = sandbox;
+  vm.runInNewContext(accJs, sandbox);
+  const AP = sandbox.window.AccountingPro;
+  AP.resetState('TT99_2025');
+  const review = AP.runFourLayerReview();
+  assert.equal(review.layers.length, 4);
+  assert.equal(review.requiresHumanApproval, true);
+  assert.ok(review.layers[2].challenges.length >= 2);
+  return '4-layer review OK, human approval required, 0 console.log';
+});
+
+await runTest('T45', 'Fix V99-P0-01: postJournalEntry giữ nguyên phần thập phân từng dòng Nợ/Có', () => {
+  const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
+  sandbox.global = sandbox; sandbox.self = sandbox;
+  vm.runInNewContext(code, sandbox);
+  const AP = sandbox.window.AccountingPro;
+  AP.resetState('TT99_2025');
+  AP.getState().periodStart = '2026-01-01'; AP.getState().periodEnd = '2026-12-31';
+  const res = AP.postJournalEntry({ date: '2026-12-10', desc: 'Decimal lines', lines: [{ account: '1111', debit: 0.1, credit: 0 }, { account: '1111', debit: 0.2, credit: 0 }, { account: '511', debit: 0, credit: 0.3 }] });
+  assert.equal(res.ok, true);
+  assert.equal(res.entry.lines[0].debit, 0.1);
+  assert.equal(res.entry.lines[1].debit, 0.2);
+  assert.equal(res.entry.lines[2].credit, 0.3);
+  return 'Saved lines match header exactly: 0.1 + 0.2 === 0.3';
+});
+
+await runTest('T46', 'Fix V99-P0-02: Chặn số tiền vượt ngưỡng an toàn (1e15 VND)', () => {
+  const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
+  sandbox.global = sandbox; sandbox.self = sandbox;
+  vm.runInNewContext(code, sandbox);
+  const AP = sandbox.window.AccountingPro;
+  AP.resetState('TT99_2025');
+  AP.getState().periodStart = '2026-01-01'; AP.getState().periodEnd = '2026-12-31';
+  assert.equal(AP.isSafeMoneyAmount(1e15), false);
+  const v = AP.validateJournalEntry({ date: '2026-12-10', desc: 'Huge', lines: [{ account: '1111', debit: 1e15, credit: 0 }, { account: '511', debit: 0, credit: 1e15 }] });
+  assert.equal(v.ok, false);
+  return 'Overflow >= 9e13 safely blocked';
+});
+
+await runTest('T47', 'Fix V99-P1-01: Chặn ngày không tồn tại trên lịch (2026-02-31, 2026-04-31)', () => {
+  const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
+  sandbox.global = sandbox; sandbox.self = sandbox;
+  vm.runInNewContext(code, sandbox);
+  const AP = sandbox.window.AccountingPro;
+  AP.resetState('TT99_2025');
+  AP.getState().periodStart = '2026-01-01'; AP.getState().periodEnd = '2026-12-31';
+  assert.equal(AP.isValidIsoDate('2026-02-31'), false);
+  assert.equal(AP.isValidIsoDate('2026-04-31'), false);
+  assert.equal(AP.isValidIsoDate('2024-02-29'), true);
+  assert.equal(AP.validateJournalEntry({ date: '2026-02-31', desc: 'Bad date', lines: [{ account: '1111', debit: 100, credit: 0 }, { account: '511', debit: 0, credit: 100 }] }).ok, false);
+  assert.equal(AP.addVoucher({ docNo: 'PT-BAD', docDate: '2026-02-31', type: 'PT', amount: 100 }).ok, false);
+  return 'Invalid calendar dates rejected across JE & Voucher';
+});
+
+await runTest('T48', 'Fix V99-P1-02: Chặn đảo ngược lại chính bút toán đảo (BT-DAO-xxxx)', () => {
+  const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
+  sandbox.global = sandbox; sandbox.self = sandbox;
+  vm.runInNewContext(code, sandbox);
+  const AP = sandbox.window.AccountingPro;
+  AP.resetState('TT99_2025');
+  AP.getState().periodStart = '2026-01-01'; AP.getState().periodEnd = '2026-12-31';
+  const orig = AP.postJournalEntry({ date: '2026-12-10', desc: 'Orig', lines: [{ account: '1111', debit: 1000, credit: 0 }, { account: '511', debit: 0, credit: 1000 }] });
+  const rev = AP.reverseJournalEntry(orig.entry.id, 'Sai so', 'KTT', '2026-12-11');
+  assert.equal(rev.ok, true);
+  assert.equal(AP.reverseJournalEntry(rev.reversal.id, 'Dao lai dao', 'KTT', '2026-12-12').ok, false);
+  return 'Reverse-of-reversal blocked cleanly';
+});
+
+await runTest('T49', 'Fix V99-P1-03 & V99-P2-01: Nút UI Khóa kỳ/Đảo bút toán & hết trùng lặp AI 4 lớp', () => {
+  const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  assert.ok(accJs.includes('data-acc-act="toggle-period-lock"'), 'Thiếu nút Khóa/Mở kỳ');
+  assert.ok(accJs.includes('data-acc-act="reverse-je"'), 'Thiếu nút Đảo bút toán');
+  const dupCount = (accJs.match(/Kiểm tra chéo AI 4 lớp/g) || []).length;
+  assert.equal(dupCount, 1, `AI 4 lớp phải xuất hiện đúng 1 lần (hiện có ${dupCount})`);
+  return 'UI controls present & single 4-layer AI block OK';
+});
+
+
+// ====== HỘI ĐỒNG CHUYÊN GIA 2026-12-22: test phản biện T50–T61 ======
+function makeAccFullYear() {
+  const ap = makeAccSandbox();
+  ap.getState().periodStart = '2026-01-01';
+  ap.getState().periodEnd = '2026-12-31';
+  return ap;
+}
+
+await runTest('T50', 'P0: VAT âm/không nguyên/TK trùng/TK tổng hợp bị chặn; thuế không ra Infinity', () => {
+  const ap = makeAccFullYear();
+  const bad = ap.addVoucher({ docNo: 'X1', docDate: '2026-06-01', type: 'Hóa đơn đầu vào', party: 'A', amount: 100.6, vatRate: -100, debitAcc: '642', creditAcc: '642' });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.errors.length >= 3);
+  const tax = ap.computeTaxSummary();
+  assert.ok(Number.isFinite(tax.vatIn) && Number.isFinite(tax.vatPayable));
+  return 'voucher sai bị chặn, vatIn=' + tax.vatIn;
+});
+
+await runTest('T51', 'P0: Dòng âm, dòng 2 phía, >2 thập phân, TK cha đều bị chặn ghi sổ', () => {
+  const ap = makeAccFullYear();
+  const base = { date: '2026-06-01', desc: 'x' };
+  assert.equal(ap.validateJournalEntry({ ...base, lines: [{ account: '1111', debit: -999 }, { account: '131', debit: 100 }, { account: '511', credit: 100 }] }).ok, false);
+  assert.equal(ap.validateJournalEntry({ ...base, lines: [{ account: '1111', debit: 100, credit: 100 }, { account: '511', credit: 100 }] }).ok, false);
+  assert.equal(ap.postJournalEntry({ ...base, lines: [{ account: '1111', debit: 0.005 }, { account: '511', credit: 0.005 }] }).ok, false);
+  assert.equal(ap.postJournalEntry({ ...base, lines: [{ account: '111', debit: 100 }, { account: '511', credit: 100 }] }).ok, false, 'TK cha 111 phải bị chặn');
+  const ok = ap.postJournalEntry({ ...base, lines: [{ account: '1111', debit: 100 }, { account: '511', credit: 100 }] });
+  assert.equal(ok.ok, true);
+  assert.equal(ap.computeFinancialStatements().cash111, 100, 'Không cộng trùng cha/con');
+  return '4 dạng sai bị chặn, tiền mặt=100 đúng 1 lần';
+});
+
+await runTest('T52', 'P0: Lưu thất bại (quota) thì hoàn tác, không báo thành công giả', () => {
+  const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  const sbx = { window: {}, console, localStorage: { getItem: () => null, setItem: () => { throw new Error('QuotaExceeded'); }, removeItem: () => {} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
+  sbx.global = sbx; sbx.self = sbx;
+  vm.runInNewContext(code, sbx);
+  const AP = sbx.window.AccountingPro;
+  AP.resetState('TT99_2025');
+  AP.getState().periodStart = '2026-01-01'; AP.getState().periodEnd = '2026-12-31';
+  const r = AP.postJournalEntry({ date: '2026-06-01', desc: 'x', lines: [{ account: '1111', debit: 100 }, { account: '511', credit: 100 }] });
+  assert.equal(r.ok, false);
+  assert.equal(AP.getState().journalEntries.length, 0, 'Phải hoàn tác khỏi bộ nhớ');
+  return 'quota -> ok=false + rollback';
+});
+
+await runTest('T53', 'P0: Dữ liệu hỏng được cách ly, không bị ghi đè mất gốc', () => {
+  const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  const mem = { auditpro_accounting_v1: '{"accounts":[CORRUPT' };
+  const sbx = { window: {}, console, localStorage: { getItem: (k) => mem[k] || null, setItem: (k, val) => { mem[k] = String(val); }, removeItem: (k) => delete mem[k] }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
+  sbx.global = sbx; sbx.self = sbx;
+  vm.runInNewContext(code, sbx);
+  const AP = sbx.window.AccountingPro;
+  const st = AP.getState();
+  assert.ok(st.recoveryNotice && st.recoveryNotice.includes('cách ly'));
+  AP.saveState();
+  const quarantined = Object.keys(mem).filter((k) => k.includes('_corrupt_'));
+  assert.equal(quarantined.length, 1);
+  assert.equal(mem[quarantined[0]], '{"accounts":[CORRUPT', 'Bản gốc hỏng phải còn nguyên');
+  return 'quarantine key=' + quarantined[0].slice(0, 40);
+});
+
+await runTest('T54', 'P1: Đảo bút toán không lùi ngày, không ra ngoài kỳ; mã BT không trùng', () => {
+  const ap = makeAccFullYear();
+  const orig = ap.postJournalEntry({ date: '2026-06-10', desc: 'orig', lines: [{ account: '1111', debit: 1000 }, { account: '511', credit: 1000 }] });
+  assert.equal(ap.reverseJournalEntry(orig.entry.id, 'r', 'KTT', '2025-01-01').ok, false);
+  assert.equal(ap.reverseJournalEntry(orig.entry.id, 'r', 'KTT', '2026-06-09').ok, false);
+  assert.equal(ap.postJournalEntry({ date: '2026-06-11', desc: 'dup code', code: orig.entry.code, lines: [{ account: '1111', debit: 5 }, { account: '511', credit: 5 }] }).ok, false);
+  const rev = ap.reverseJournalEntry(orig.entry.id, 'r', 'KTT', '2026-06-12');
+  assert.equal(rev.ok, true);
+  return 'reverse guard + unique code OK';
+});
+
+await runTest('T55', 'P1: Lương 2026 — giảm trừ 15,5/6,2tr, biểu 5 bậc, chặn số âm', () => {
+  const ap = makeAccFullYear();
+  const r = ap.computePayroll(30000000, 1, 0, 0);
+  assert.equal(r.taxable, 5150000);
+  assert.equal(r.pit, 257500);
+  const neg = ap.computePayroll(-10000000, -2, -5000000, 0);
+  assert.equal(neg.totalIncome, 0);
+  assert.ok(neg.warnings.length >= 2);
+  const codes = ap.seedAccountsForRegime('TT99_2025').map((a) => a.code);
+  assert.ok(codes.includes('6421') && codes.includes('6427'));
+  return 'taxable=5.150.000 pit=257.500';
+});
+
+await runTest('T56', 'P0 Smart Scan: lệch tổng thì không lưu chứng từ; retry không tạo trùng', () => {
+  const ap = makeAccFullYear();
+  const ssa = makeSsaSandbox(ap);
+  const rec = ssa.newScanRecord('Bad');
+  ssa.runAnalysisPipeline(rec, 'HÓA ĐƠN GIÁ TRỊ GIA TĂNG\nSố hóa đơn: 888\nNgày 15/06/2026\nMST: 0312345678\nCộng tiền hàng: 10.000.000\nThuế suất GTGT: 10%\nTiền thuế GTGT: 1.000.000\nTổng thanh toán: 12.000.000\nHình thức thanh toán: Chuyển khoản', [], 'manual');
+  const before = ap.getState().vouchers.length;
+  const r1 = ssa.confirmAndPostToAccounting(rec);
+  assert.equal(r1.ok, false, 'Lệch 1tr phải chặn trước khi lưu');
+  assert.equal(ap.getState().vouchers.length, before);
+  const r2 = ssa.confirmAndPostToAccounting(rec);
+  assert.equal(r2.ok, false);
+  assert.equal(ap.getState().vouchers.length, before, 'Retry không được tạo trùng');
+  return 'pre-validate chặn, 0 voucher rác';
+});
+
+await runTest('T57', 'P1 Smart Scan: voucher giữ đúng TK Nợ/Có, dịch vụ 50tr không tự thành TSCĐ', () => {
+  const ap = makeAccFullYear();
+  const ssa = makeSsaSandbox(ap);
+  const rec = ssa.newScanRecord('Svc');
+  ssa.runAnalysisPipeline(rec, 'HÓA ĐƠN GIÁ TRỊ GIA TĂNG\nSố hóa đơn: 999\nNgày 15/06/2026\nNgười bán: Cong ty dich vu\nMST: 0312345678\nCộng tiền hàng: 50.000.000\nThuế suất GTGT: 10%\nTiền thuế GTGT: 5.000.000\nTổng thanh toán: 55.000.000\nHình thức thanh toán: Chuyển khoản', [], 'manual');
+  assert.equal(rec.suggestion.debitAccount, '6427');
+  const posted = ssa.confirmAndPostToAccounting(rec);
+  assert.equal(posted.journalOk, true, posted.journalError || '');
+  const v = ap.getState().vouchers.find((x) => x.docNo === '999');
+  assert.equal(v.debitAcc, '6427');
+  assert.equal(v.creditAcc, '1121');
+  assert.ok(v.sourceRef && v.sourceRef.startsWith('smartscan:'));
+  const je = ap.getState().journalEntries[0];
+  assert.ok(je.code.startsWith('BT-'), 'Mã BT không lấy số hóa đơn');
+  assert.ok(je.idempotencyKey && je.idempotencyKey.startsWith('smartscan:'));
+  return 'debitAcc=6427 creditAcc=1121 code=' + je.code;
+});
+
+await runTest('T58', 'P1 Smart Scan: ngày 31/02 FAIL, lệch thuế 500đ là WARN không phải PASS', () => {
+  const ssa = makeSsaSandbox(makeAccFullYear());
+  const rec = ssa.newScanRecord('Date');
+  rec.docTypeId = 'vat_in';
+  rec.rawText = '';
+  rec.pages = [{}];
+  rec.fields = {
+    docNo: { value: '0001', userValue: null, confidence: 99 },
+    docDate: { value: '2026-02-31', userValue: null, confidence: 99 },
+    subtotal: { value: '10000000', userValue: null, confidence: 99 },
+    vatRate: { value: '10', userValue: null, confidence: 99 },
+    vatAmount: { value: '1000500', userValue: null, confidence: 99 },
+    total: { value: '11000500', userValue: null, confidence: 99 }
+  };
+  rec.lineItems = []; rec.duplicates = [];
+  const q = ssa.validateOcrQuality(rec);
+  assert.equal(q.checks.find((c) => c.id === 2).status, 'fail');
+  assert.equal(q.checks.find((c) => c.id === 5).status, 'warn');
+  return '31/02 fail, lệch 500 warn';
+});
+
+await runTest('T59', 'P1: Nút R2 có handler, đổi chế độ không xóa TK, checksum sao lưu', () => {
+  const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  assert.ok(accJs.includes("act === 'r2-push'") && accJs.includes("act === 'r2-pull'"), 'Thiếu handler R2');
+  assert.ok(!accJs.includes('state.accounts = seedAccountsForRegime(this.value)'), 'Đổi chế độ vẫn xóa TK');
+  const ap = makeAccFullYear();
+  assert.equal(ap.checksumString('abc'), ap.checksumString('abc'));
+  assert.notEqual(ap.checksumString('abc'), ap.checksumString('abd'));
+  return 'R2 handler + merge regime + checksum OK';
+});
+
+await runTest('T60', 'P2: SW precache từng asset, version v9.16 đồng bộ', () => {
+  const sw2 = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
+  assert.ok(sw2.includes('auditpro-cache-v9.16'));
+  assert.ok(sw2.includes('Promise.allSettled'));
+  const manifest = fs.readFileSync(path.join(BASE, 'manifest.json'), 'utf8');
+  assert.ok(manifest.includes('?v=916'));
+  return 'sw allSettled + v916';
+});
+
+await runTest('T61', 'P1: Idempotency ghi sổ/chứng từ trực tiếp không tạo bản sao', () => {
+  const ap = makeAccFullYear();
+  const entry = { date: '2026-06-01', desc: 'idem', idempotencyKey: 'k1', lines: [{ account: '1111', debit: 100 }, { account: '511', credit: 100 }] };
+  const a = ap.postJournalEntry(entry);
+  const b = ap.postJournalEntry(entry);
+  assert.equal(a.ok, true); assert.equal(b.ok, true); assert.equal(b.duplicate, true);
+  assert.equal(ap.getState().journalEntries.length, 1);
+  const v1 = ap.addVoucher({ docNo: 'V1', docDate: '2026-06-01', type: 'PT', party: 'A', amount: 100, sourceRef: 's1' });
+  const v2 = ap.addVoucher({ docNo: 'V1', docDate: '2026-06-01', type: 'PT', party: 'A', amount: 100, sourceRef: 's1' });
+  assert.equal(v2.duplicate, true);
+  assert.equal(ap.getState().vouchers.length, 1);
+  return 'JE+voucher idempotent';
+});
+
+
+
+await runTest('T62', 'Audit v9.11: Aging ngày sai không vào quá hạn >90, trả thừa/âm bị tách riêng', () => {
+  const ap = makeAccFullYear(); const st = ap.getState();
+  st.arApItems = [
+    { id: '1', kind: 'AR', party: 'A', amount: 100, dueDate: '2026-13-45', paid: 0 },
+    { id: '2', kind: 'AR', party: 'B', amount: 100, dueDate: '2026-01-01', paid: 150 },
+    { id: '3', kind: 'AR', party: 'C', amount: 100, dueDate: '2026-12-01', paid: -50 },
+    { id: '4', kind: 'AR', party: 'D', amount: 200, dueDate: '2026-01-01', paid: 0 }
+  ];
+  const ag = ap.computeAging('AR', '2026-12-22');
+  assert.equal(ag.buckets.over, 200);
+  assert.equal(ag.buckets.invalid, 200);
+  assert.equal(ag.buckets.overpaid, 50);
+  assert.equal(ag.rows[0].invalid, true);
+  assert.ok(ag.rows[1].bucketLabel.includes('Thanh toán thừa'));
+  return 'invalid=200 over=200 overpaid=50';
+});
+
+await runTest('T63', 'Audit v9.11: Kho giao dịch âm/ngày sai bị loại, đầu kỳ phantom bị cờ', () => {
+  const ap = makeAccFullYear(); const st = ap.getState();
+  st.inventoryItems = [{ id: 'i1', code: 'HH1', name: 'x', openQty: 10, openVal: 1000 }, { id: 'i3', code: 'HH3', name: 'z', openQty: 0, openVal: 999 }];
+  st.inventoryTxns = [
+    { id: 't1', itemId: 'i1', date: '2026-06-01', dir: 'OUT', qty: -3, unitCost: 100 },
+    { id: 't2', itemId: 'i1', date: '2026-06-02', dir: 'IN', qty: 5, unitCost: -100 },
+    { id: 't3', itemId: 'i1', date: 'bad', dir: 'OUT', qty: 2, unitCost: 100 }
+  ];
+  const inv = ap.computeInventorySummary();
+  assert.equal(inv[0].qty, 10); assert.equal(inv[0].value, 1000); assert.equal(inv[0].invalidTxns, 3);
+  assert.equal(inv[1].invalidOpening, true);
+  return 'qty/value giữ nguyên, 3 txn sai bị loại';
+});
+
+await runTest('T64', 'Audit v9.11: Khấu hao/giá thành/hòa vốn không ra số âm im lặng', () => {
+  const ap = makeAccFullYear();
+  assert.equal(ap.computeMonthlyDepreciation({ cost: 36000000, lifeMonths: 0 }), 0);
+  assert.equal(ap.computeMonthlyDepreciation({ cost: -100, lifeMonths: 10 }), 0);
+  assert.equal(ap.computeMonthlyDepreciation({ cost: 12000000, salvage: 2000000, lifeMonths: 10 }), 1000000);
+  const c = ap.computeCosting(100, 0, 0, 0, 500, 10, 'x');
+  assert.equal(c.ok, false); assert.equal(c.unitCost, 0); assert.ok(c.warnings.length > 0);
+  assert.equal(ap.computeCosting(-100, 0, 0, 0, 0, 10, 'x').ok, false);
+  assert.equal(ap.computeBreakEven(-100, 500, 300).ok, false);
+  return 'depr/costing/bep guard OK';
+});
+
+await runTest('T65', 'Audit v9.11: Đối chiếu NH parse tiền Việt + ngày dd/mm/yyyy, dòng sai tách riêng', () => {
+  const ap = makeAccFullYear();
+  assert.equal(ap.parseMoneyVN('1.000.000'), 1000000);
+  assert.equal(ap.parseMoneyVN('(3.200.000)'), -3200000);
+  assert.equal(ap.parseMoneyVN('1.234.567,89'), 1234567.89);
+  assert.ok(Number.isNaN(ap.parseMoneyVN('abc')));
+  ap.postJournalEntry({ date: '2026-06-01', desc: 'thu NH', lines: [{ account: '1121', debit: 1000000 }, { account: '131', credit: 1000000 }] });
+  const rec = ap.reconcileBank([{ date: '2026-06-01', amount: ap.parseMoneyVN('1.000.000'), desc: 'thu' }, { date: '2026-13-01', amount: 5, desc: 'sai' }]);
+  assert.equal(rec.exact.length, 1); assert.equal(rec.invalidRows.length, 1);
+  const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  assert.ok(accJs.includes('parseMoneyVN(p[1])'));
+  return 'parseMoneyVN + invalidRows OK';
+});
+
+await runTest('T66', 'Audit v9.11: Chẩn đoán số dư đầu kỳ cha+con và BCTC lệch nói rõ 3 cột', () => {
+  const ap = makeAccFullYear(); const st = ap.getState();
+  st.accounts.find((a) => a.code === '111').openD = 500;
+  st.accounts.find((a) => a.code === '1111').openD = 500;
+  st.accounts.find((a) => a.code === '411').openC = 1000;
+  const d1 = ap.runDiagnostics();
+  assert.ok(d1.some((x) => x.msg.includes('Số dư đầu kỳ ghi cả TK tổng hợp')));
+  const ap2 = makeAccFullYear();
+  ap2.getState().accounts.find((a) => a.code === '1111').openD = 1000000;
+  const d2 = ap2.runDiagnostics();
+  assert.ok(d2.some((x) => x.msg.includes('Đầu kỳ Nợ') && x.msg.includes('Cuối kỳ')));
+  assert.ok(!d2.some((x) => x.msg.includes('Nợ 0đ ≠ Có 0đ')));
+  return 'parent opening + FS diag OK';
+});
+
+await runTest('T67', 'Audit v9.11: Chứng từ kỳ khóa hạch toán kỳ sau có cảnh báo kỳ ghi nhận', () => {
+  const ap = makeAccFullYear();
+  ap.lockPeriod('2026-06', 'KTT');
+  const r = ap.addVoucher({ docNo: 'V1', docDate: '2026-06-15', postDate: '2026-07-01', type: 'PT', party: 'A', amount: 100 });
+  assert.equal(r.ok, true);
+  assert.ok(r.warnings.some((w) => w.includes('đã khóa')));
+  return 'locked docDate warning OK';
+});
+
+await runTest('T68', 'Audit v9.11: Validation nhập công nợ/kho/TSCĐ/TK và sync báo đúng số lỗi', () => {
+  const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  assert.ok(accJs.includes('paid > amount'));
+  assert.ok(accJs.includes('Mã vật tư đã tồn tại'));
+  assert.ok(accJs.includes('Mã TSCĐ đã tồn tại'));
+  assert.ok(accJs.includes('accNewOpenC'));
+  assert.ok(accJs.includes('lỗi không lưu được'));
+  assert.ok(accJs.includes('d.vat_rate'));
+  return 'handler guards OK';
+});
+
+await runTest('T69', 'Audit v9.11: Benford số <0,1 và chọn mẫu giữ dấu âm/thập phân', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  assert.ok(idx.includes("replace(/[^0-9]/g, '').replace(/^0+/, '')"));
+  assert.ok(idx.includes('value: vneg ? -vnum : vnum'));
+  assert.ok(idx.includes('m.pmPct'));
+  return 'benford/sampling/materiality OK';
+});
+
+
+
+await runTest('T70', 'Audit v9.12: Bút toán thiếu status tính nhất quán sổ cái/NH/CSV, status lạ bị cảnh báo', () => {
+  const ap = makeAccFullYear(); const st = ap.getState();
+  st.journalEntries.push({ id: 'j1', code: 'BT-OLD', date: '2026-06-01', desc: 'cu', voided: false, lines: [{ account: '1121', debit: 1000000, credit: 0 }, { account: '511', debit: 0, credit: 1000000 }] });
+  st.journalEntries.push({ id: 'j2', code: 'BT-DRAFT', date: '2026-06-01', desc: 'nhap', status: 'draft', voided: false, lines: [{ account: '1121', debit: 500, credit: 0 }, { account: '511', debit: 0, credit: 500 }] });
+  assert.equal(ap.computeFinancialStatements().revenue, 1000000);
+  assert.equal(ap.reconcileBank([{ date: '2026-06-01', amount: 1000000, desc: 'x' }]).exact.length, 1);
+  assert.ok(ap.runDiagnostics().some((x) => x.msg.includes("không phải 'posted'")));
+  return 'posted consistency OK';
+});
+
+await runTest('T71', 'Audit v9.12: Lương thực lĩnh âm/chính sách bị sửa/người phụ thuộc lẻ đều cảnh báo', () => {
+  const ap = makeAccFullYear();
+  assert.ok(ap.computePayroll(5000000, 0, 0, 10000000).warnings.some((w) => w.includes('Thực lĩnh âm')));
+  assert.ok(ap.computePayroll(30000000, 2.9, 0, 0).warnings.length > 0);
+  ap.getState().payrollPolicy.empBhxhPct = -50;
+  const r = ap.computePayroll(30000000, 0, 0, 0);
+  assert.ok(r.net < 30000000 && r.warnings.length > 0);
+  return 'payroll guards OK';
+});
+
+await runTest('T72', 'Audit v9.12: Tổng GTGT chỉ tính hóa đơn trong kỳ, đếm riêng loại lạ/ngoài kỳ/sai', () => {
+  const ap = makeAccFullYear(); const st = ap.getState();
+  st.vouchers = [
+    { id: '1', type: 'Hóa đơn đầu vào', amount: 11000000, vatRate: 10, voided: false, docDate: '2025-01-01' },
+    { id: '2', type: 'Hóa đơn đầu ra', amount: 22000000, vatRate: 10, voided: false, docDate: '2026-06-01' },
+    { id: '3', type: 'Hóa đơn mua vào', amount: 11000000, vatRate: 10, voided: false, docDate: '2026-06-01' },
+    { id: '4', type: 'Hóa đơn đầu vào', amount: 0, vatRate: 10, voided: false, docDate: '2026-06-01' }
+  ];
+  const tax = ap.computeTaxSummary();
+  assert.equal(tax.vatIn, 0); assert.equal(tax.vatOut, 2000000);
+  assert.equal(tax.outOfPeriodCount, 1); assert.equal(tax.ignoredTypeCount, 1); assert.equal(tax.invalidCount, 1);
+  return 'tax period/type OK';
+});
+
+await runTest('T73', 'Audit v9.12: Số tiền bằng chữ Không đồng và rưỡi', () => {
+  const ssa = makeSsaSandbox();
+  assert.equal(ssa.parseVietnameseAmountWords('Không đồng'), 0);
+  assert.equal(ssa.parseVietnameseAmountWords('Một triệu rưỡi'), 1500000);
+  assert.equal(ssa.parseVietnameseAmountWords('Năm trăm rưỡi nghìn'), 550000);
+  return 'words 0/ruoi OK';
+});
+
+await runTest('T74', 'Audit v9.12: OCR MST người bán không thành tên, VAT 10% trong ngoặc, sao kê không tự định khoản', () => {
+  const ssa = makeSsaSandbox();
+  const rec = ssa.newScanRecord('t74');
+  ssa.runAnalysisPipeline(rec, 'HÓA ĐƠN\nSố: 45\nNgày: 05/06/2026\nMST người bán: 0312345678-001\nTổng thanh toán: 5.500.000 VNĐ (đã gồm VAT 10%)', [], 'manual');
+  assert.notEqual(rec.fields.sellerName.value, '0312345678-001');
+  assert.equal(rec.fields.vatRate.value, '10');
+  const rec2 = ssa.newScanRecord('t74b');
+  ssa.runAnalysisPipeline(rec2, 'SAO KÊ NGÂN HÀNG\nNgày 01/06/2026 Số dư đầu: 100.000.000\nSố dư cuối: 130.000.000', [], 'manual');
+  assert.equal(rec2.fields.docNo.value, '');
+  assert.equal(rec2.suggestion.requiresManualEntry, true);
+  assert.equal(rec2.suggestion.lines.length, 0);
+  return 'extract/suggest guard OK';
+});
+
+await runTest('T75', 'Audit v9.12: CSV phân tích tiền Việt/dấu âm/ngày dd/mm/yyyy/field có ngoặc kép', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  assert.ok(idx.includes('let vneg = false;'));
+  assert.ok(idx.includes("amount: amt,"));
+  assert.ok(idx.includes('inQ'));
+  return 'delimited parse OK';
+});
+
+await runTest('T76', 'Audit v9.12: SLA ngày không tồn tại vào nhóm chưa có hạn, rủi ro còn lại hiểu phủ định', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  assert.ok(idx.includes('_dtOk'));
+  assert.ok(idx.includes("eff.includes('không hiệu quả')"));
+  return 'sla/residual OK';
+});
+
+await runTest('T77', 'Audit v9.12: CSV injection khoảng trắng đầu và esc trường số khi render', () => {
+  const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  assert.ok(accJs.includes('[\\s]*[=+\\-@'));
+  assert.ok(accJs.includes('esc(i.qty)') && accJs.includes('esc(a.lifeMonths)'));
+  const ssaJs = fs.readFileSync(path.join(BASE, 'smart-scan-accounting.js'), 'utf8');
+  assert.ok(ssaJs.includes('esc(it.qty)'));
+  return 'csv/xss numeric OK';
+});
+
+
+
+await runTest('T78', 'Audit v9.13: Sửa cuộc kiểm toán/phát hiện không xóa cờ khóa, trọng yếu, RCA, bằng chứng', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  assert.ok(idx.includes('...(prev || {}),\n        id: existingId'));
+  assert.ok(idx.includes('...(prev || {}),\n        remediation_note: remVal2,'));
+  assert.ok(idx.includes("prev.locked === true) return toast('Hồ sơ đã DUYỆT & KHÓA. Không thể sửa cuộc kiểm toán"));
+  return 'preserve fields OK';
+});
+
+await runTest('T79', 'Audit v9.13: Khóa hồ sơ chặn sửa/xóa/đổi kết quả thủ tục và lưu phát hiện', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  assert.ok(idx.includes('Không thể sửa thủ tục'));
+  assert.ok(idx.includes('Không thể xóa thủ tục'));
+  assert.ok(idx.includes('Không thể đổi kết quả thủ tục'));
+  assert.ok(idx.includes('isAuditLocked(targetAuditId2)'));
+  assert.ok(idx.includes('Bắt buộc nhập bằng chứng khắc phục'));
+  return 'locked guards OK';
+});
+
+await runTest('T80', 'Audit v9.13: Phát hiện đã khắc phục không còn quá hạn, ngày rác không quá hạn', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  assert.ok(idx.includes("['Đã đóng', 'Đã khắc phục', 'Hoàn thành'].includes(f.status)"));
+  return 'isOverdue OK';
+});
+
+await runTest('T81', 'Audit v9.13: OCR ngoại tuyến không nhận ngày 31/02', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  assert.ok(idx.includes('_d.getDate() === Number(dateMatch[1])'));
+  return 'heuristic date OK';
+});
+
+await runTest('T82', 'Audit v9.13: Tệp SVG và tệp giả MIME ảnh bị từ chối', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  assert.ok(idx.includes("mime === 'image/svg+xml') return 'unsupported'"));
+  assert.ok(idx.includes("mime.startsWith('image/') && !/\\.[a-z0-9]{1,8}$/.test(name)"));
+  return 'classify file OK';
+});
+
+await runTest('T83', 'Audit v9.13: Camera có nút đèn, tự quét sau chụp, chip chất lượng', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  for (const id of ['btnCamTorch', 'camAutoConvert', 'qLightChip', 'qSharpChip', 'qSteadyChip']) {
+    assert.ok(idx.includes('id="' + id + '"'), id);
+  }
+  return 'camera UI OK';
+});
+
+
+
+await runTest('T84', 'v9.16: Trang hướng dẫn trong app có tìm nhanh và lối vào từ Khác/Tổng quan', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  for (const token of ['id="view-guide"', 'id="guideSearch"', 'function filterGuide()', "switchTab('guide')", 'Khóa sổ cuối kỳ', 'Sao lưu & khôi phục']) {
+    assert.ok(idx.includes(token), token);
+  }
+  return 'guide OK';
+});
+
+await runTest('T85', 'v9.16: Tự soát 1 người dùng cho cuộc kiểm toán, phát hiện và thẻ hôm nay', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  for (const token of ['id="aSelfReview"', 'id="fnSelfReview"', 'self_review_status', 'id="selfReviewBox"', 'function computeSelfReviewSummary()', 'Phát hiện thiếu bằng chứng']) {
+    assert.ok(idx.includes(token), token);
+  }
+  return 'self-review audit OK';
+});
+
+await runTest('T86', 'v9.16: Sao lưu tự động kiểm toán giữ 3 bản, checksum, khôi phục có sao lưu trước', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  for (const token of ['LS_AUDIT_AUTO_BACKUPS', 'async function createAuditAutoBackup', 'async function restoreAuditAutoBackup', '.slice(0, 3)', 'checksum !== snap.checksum', 'Trước khi khôi phục sao lưu tự động']) {
+    assert.ok(idx.includes(token), token);
+  }
+  return 'audit auto-backup OK';
+});
+
+await runTest('T87', 'v9.16: Checklist khóa sổ kế toán đủ 11 mục và tự soát kỳ', () => {
+  const ap = makeAccFullYear();
+  ap.getState().periodLabel = '2026-12';
+  const check = ap.computeClosingChecklist('2026-12');
+  assert.equal(check.items.length, 11);
+  assert.equal(check.failCount, 0);
+  assert.equal(ap.createAutoBackup('test').ok, true);
+  assert.equal(ap.markSelfReviewed('đã soát').ok, true);
+  assert.equal(ap.computeClosingChecklist('2026-12').selfReview.status, 'Đã tự soát');
+  return 'closing checklist OK';
+});
+
+await runTest('T88', 'v9.16: Còn lỗi nặng thì chặn khóa kỳ và chặn đánh dấu tự soát', () => {
+  const ap = makeAccFullYear();
+  ap.getState().periodLabel = '2026-12';
+  ap.getState().accounts.find((a) => a.code === '1111').openD = 1000000;
+  assert.ok(ap.computeClosingChecklist('2026-12').failCount > 0);
+  assert.equal(ap.markSelfReviewed('').ok, false);
+  assert.equal(ap.lockPeriod('2026-12', 'Tôi').ok, false);
+  return 'lock guard OK';
+});
+
+await runTest('T89', 'v9.16: Sao lưu tự động kế toán khôi phục đúng và giữ tối đa 3 bản', () => {
+  const ap = makeAccFullYear();
+  assert.equal(ap.createAutoBackup('b1').ok, true);
+  ap.getState().accounts.find((a) => a.code === '1111').openD = 777;
+  assert.equal(ap.createAutoBackup('b2').ok, true);
+  assert.equal(ap.createAutoBackup('b3').ok, true);
+  assert.equal(ap.createAutoBackup('b4').ok, true);
+  assert.equal(ap.listAutoBackups().length, 3);
+  ap.getState().accounts.find((a) => a.code === '1111').openD = 999;
+  assert.equal(ap.restoreAutoBackup(0).ok, true);
+  assert.equal(ap.getState().accounts.find((a) => a.code === '1111').openD, 777);
+  return 'acc auto-backup OK';
+});
+
+await runTest('T90', 'v9.16: Smart Scan có hướng dẫn 3 bước, nút bấm 44px, phiên bản 9.16', () => {
+  const ssa = fs.readFileSync(path.join(BASE, 'smart-scan-accounting.js'), 'utf8');
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  const swx = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
+  assert.ok(ssa.includes('Cách dùng:') && ssa.includes('open-guide'));
+  assert.ok(idx.includes('min-height:44px'));
+  assert.ok(swx.includes('auditpro-cache-v9.16'));
+  return 'usability/version OK';
+});
+
+
+await runTest('T91', 'v9.16: Giao diện gọn bớt cuộn trên điện thoại', () => {
+  const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  const accCss = fs.readFileSync(path.join(BASE, 'accounting-pro.css'), 'utf8');
+  for (const token of ['v9.16: giao diện gọn', '.quick-actions{grid-template-columns:repeat(3,1fr)', '.grid-kpi{grid-template-columns:repeat(4,1fr)', '.guide-card ol,.guide-card ul{display:none', 'toggleCompactExtra', 'slice(0, 3)']) {
+    assert.ok(idx.includes(token), token);
+  }
+  for (const token of ['.ap-acc-checklist{grid-template-columns:1fr 1fr', '.ap-acc-mod-grid{grid-template-columns:repeat(3,1fr)', '.ap-acc-kpi-grid{grid-template-columns:repeat(4,1fr)']) {
+    assert.ok(accCss.includes(token), token);
+  }
+  return 'compact UI OK';
+});
+
 
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);

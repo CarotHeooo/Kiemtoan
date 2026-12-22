@@ -1,0 +1,2312 @@
+/* SMART SCAN ACCOUNTING — v1.0 (Integrated into Accounting Pro / AuditPro v9.1)
+ * Isolated namespace: window.SmartScanAccounting
+ * Storage key: localStorage['auditpro_smart_scan_v1']
+ * Reuses AuditPro's existing camera/scanner & Tesseract when available.
+ * ZERO hardcoded API keys; external AI is STRICTLY opt-in (default OFF).
+ */
+(function (global) {
+  'use strict';
+
+  const STORAGE_KEY = 'auditpro_smart_scan_v1';
+  const SCHEMA_VERSION = '1.0';
+
+  const DOC_TYPES = [
+    { id: 'vat_in', name: 'Hóa đơn GTGT đầu vào', voucherType: 'Hóa đơn đầu vào', kw: ['hóa đơn giá trị gia tăng', 'gtgt', 'mã số thuế', 'người bán', 'người mua', 'tiền thuế gtgt', 'ký hiệu', 'mẫu số'] },
+    { id: 'vat_out', name: 'Hóa đơn GTGT đầu ra', voucherType: 'Hóa đơn đầu ra', kw: ['hóa đơn giá trị gia tăng', 'gtgt', 'bán hàng', 'xuất bán', 'bên mua'] },
+    { id: 'sales_invoice', name: 'Hóa đơn bán hàng', voucherType: 'Hóa đơn đầu vào', kw: ['hóa đơn bán hàng', 'tổng tiền thanh toán', 'người bán hàng'] },
+    { id: 'receipt', name: 'Phiếu thu', voucherType: 'Phiếu thu', kw: ['phiếu thu', 'người nộp tiền', 'lý do nộp', 'đã nhận đủ số tiền'] },
+    { id: 'payment', name: 'Phiếu chi', voucherType: 'Phiếu chi', kw: ['phiếu chi', 'người nhận tiền', 'lý do chi', 'đã nhận đủ số tiền'] },
+    { id: 'stock_in', name: 'Phiếu nhập kho', voucherType: 'Phiếu nhập kho', kw: ['phiếu nhập kho', 'nhập tại kho', 'số lượng theo chứng từ', 'thực nhập', 'người giao hàng'] },
+    { id: 'stock_out', name: 'Phiếu xuất kho', voucherType: 'Phiếu xuất kho', kw: ['phiếu xuất kho', 'xuất tại kho', 'thực xuất', 'lý do xuất kho'] },
+    { id: 'debit_note', name: 'Giấy báo Nợ', voucherType: 'Giấy báo Nợ', kw: ['giấy báo nợ', 'debit advice', 'ghi nợ tài khoản'] },
+    { id: 'credit_note', name: 'Giấy báo Có', voucherType: 'Giấy báo Có', kw: ['giấy báo có', 'credit advice', 'ghi có tài khoản'] },
+    { id: 'bank_statement', name: 'Sao kê ngân hàng', voucherType: 'Chứng từ khác', kw: ['sao kê', 'bank statement', 'số dư đầu kỳ', 'số dư cuối kỳ', 'phát sinh nợ', 'phát sinh có', 'mã giao dịch', 'chi tiết giao dịch'] },
+    { id: 'payment_order', name: 'Ủy nhiệm chi', voucherType: 'Ủy nhiệm chi', kw: ['ủy nhiệm chi', 'uỷ nhiệm chi', 'lệnh chi', 'chuyển khoản', 'số tài khoản thụ hưởng'] },
+    { id: 'contract', name: 'Hợp đồng kinh tế', voucherType: 'Chứng từ khác', kw: ['hợp đồng kinh tế', 'hợp đồng dịch vụ', 'bên a', 'bên b', 'điều khoản', 'thanh lý hợp đồng'] },
+    { id: 'acceptance', name: 'Biên bản nghiệm thu', voucherType: 'Biên bản giao nhận', kw: ['biên bản nghiệm thu', 'nghiệm thu hoàn thành', 'khối lượng hoàn thành'] },
+    { id: 'handover', name: 'Biên bản giao nhận', voucherType: 'Biên bản giao nhận', kw: ['biên bản giao nhận', 'bên giao', 'bên nhận', 'bàn giao'] },
+    { id: 'payroll', name: 'Bảng lương', voucherType: 'Chứng từ tiền lương', kw: ['bảng lương', 'lương cơ bản', 'thực lĩnh', 'bhxh', 'bhyt', 'thuế tncn'] },
+    { id: 'timesheet', name: 'Bảng chấm công', voucherType: 'Chứng từ tiền lương', kw: ['bảng chấm công', 'ngày công', 'tăng ca', 'nghỉ phép'] },
+    { id: 'payment_voucher', name: 'Chứng từ thanh toán', voucherType: 'Chứng từ khác', kw: ['chứng từ thanh toán', 'giấy đề nghị thanh toán', 'biên lai thu tiền'] },
+    { id: 'fixed_asset_doc', name: 'Chứng từ tài sản cố định', voucherType: 'Chứng từ tài sản cố định', kw: ['tài sản cố định', 'tscđ', 'nguyên giá', 'khấu hao', 'bàn giao tscđ'] },
+    { id: 'allocation_doc', name: 'Chứng từ phân bổ', voucherType: 'Chứng từ phân bổ', kw: ['phân bổ', 'chi phí trả trước', '242', 'bảng phân bổ'] },
+    { id: 'other', name: 'Chứng từ kế toán khác', voucherType: 'Chứng từ khác', kw: [] }
+  ];
+
+  const WORKFLOW_STEPS = [
+    '1. Chụp/Tải',
+    '2. Nhận diện',
+    '3. OCR',
+    '4. Kiểm tra CL',
+    '5. Chống trùng',
+    '6. Gợi ý ĐK',
+    '7. Xác nhận',
+    '8. Lưu kho CT',
+    '9. Hạch toán',
+    '10. Sổ & BC'
+  ];
+
+  let store = null;
+  let uiView = 'home'; // home | scan | history | pending | processed
+  let activeRecordId = null;
+  let selectedFieldKey = null;
+  let hostEl = null;
+  let draggingCorner = -1;
+  let globalPointerUpBound = false;
+  let statusMessage = '';
+
+  // ==================== UTILS ====================
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function fmt(n) {
+    return Math.round(Number(n) || 0).toLocaleString('vi-VN') + 'đ';
+  }
+
+  function uid(prefix) {
+    return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+  }
+
+  function todayISO() {
+    const d = new Date();
+    const off = d.getTimezoneOffset() * 60000;
+    return new Date(d.getTime() - off).toISOString().slice(0, 10);
+  }
+
+  function normText(s) {
+    return String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function parseNumberVN(raw) {
+    if (raw === null || raw === undefined || raw === '') return 0;
+    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+    let s = String(raw).replace(/[^\d.,-]/g, '').trim();
+    if (!s) return 0;
+    const lastDot = s.lastIndexOf('.');
+    const lastComma = s.lastIndexOf(',');
+    if (lastDot > -1 && lastComma > -1) {
+      if (lastComma > lastDot) s = s.replace(/\./g, '').replace(',', '.');
+      else s = s.replace(/,/g, '');
+    } else if (lastComma > -1) {
+      const parts = s.split(',');
+      if (parts.length === 2 && parts[1].length <= 2) s = s.replace(',', '.');
+      else s = s.replace(/,/g, '');
+    } else if (lastDot > -1) {
+      const parts = s.split('.');
+      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) s = s.replace(/\./g, '');
+    }
+    const n = Number(s);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  // ==================== STORAGE & AUDIT TRAIL ====================
+  function defaultStore() {
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      settings: {
+        allowExternalAI: false, // STRICT opt-in (default OFF)
+        preferLocalOcr: true,
+        autoEdgeDetect: true,
+        defaultFilter: 'document',
+        keepTempDays: 7
+      },
+      records: [],
+      auditLog: []
+    };
+  }
+
+  function loadStore() {
+    let raw = null;
+    try { raw = global.localStorage && global.localStorage.getItem(STORAGE_KEY); } catch (e) {}
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.records)) throw new Error('bad-shape');
+        store = Object.assign(defaultStore(), parsed);
+        store.settings = Object.assign(defaultStore().settings, parsed.settings || {});
+        if (!Array.isArray(store.auditLog)) store.auditLog = [];
+        return store;
+      } catch (e) {
+        let key = '';
+        try {
+          key = STORAGE_KEY + '_corrupt_' + new Date().toISOString().replace(/[:.]/g, '-');
+          global.localStorage.setItem(key, raw);
+        } catch (e2) { key = ''; }
+        store = defaultStore();
+        store.recoveryNotice = 'Dữ liệu Smart Scan lưu trữ bị hỏng. Bản gốc đã cách ly tại khóa ' + (key || '(không ghi được)') + ' — không bị xóa.';
+        statusMessage = store.recoveryNotice;
+        return store;
+      }
+    }
+    store = defaultStore();
+    return store;
+  }
+
+
+  // ==================== DEDICATED INDEXEDDB BLOB STORE (iPhone Safari 5MB-safe) ====================
+  const BLOB_DB_NAME = 'auditpro_smart_scan_blobs_v1';
+  const BLOB_STORE = 'pages';
+  let blobDbPromise = null;
+
+  function openBlobDb() {
+    if (blobDbPromise) return blobDbPromise;
+    blobDbPromise = new Promise((resolve) => {
+      try {
+        if (!global.indexedDB) { resolve(null); return; }
+        const req = global.indexedDB.open(BLOB_DB_NAME, 1);
+        req.onupgradeneeded = function (ev) {
+          const db = ev.target.result;
+          if (!db.objectStoreNames.contains(BLOB_STORE)) {
+            db.createObjectStore(BLOB_STORE, { keyPath: 'key' });
+          }
+        };
+        req.onsuccess = function (ev) { resolve(ev.target.result); };
+        req.onerror = function () { resolve(null); };
+      } catch (e) {
+        resolve(null);
+      }
+    });
+    return blobDbPromise;
+  }
+
+  async function idbPutPageBlob(page) {
+    if (!page || !page.id) return false;
+    const db = await openBlobDb();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(BLOB_STORE, 'readwrite');
+        tx.objectStore(BLOB_STORE).put({
+          key: page.id,
+          originalDataUrl: page.originalDataUrl || '',
+          processedDataUrl: page.processedDataUrl || ''
+        });
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (e) {
+        resolve(false);
+      }
+    });
+  }
+
+  async function idbGetPageBlob(pageId) {
+    if (!pageId) return null;
+    const db = await openBlobDb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(BLOB_STORE, 'readonly');
+        const req = tx.objectStore(BLOB_STORE).get(pageId);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (e) {
+        resolve(null);
+      }
+    });
+  }
+
+  async function hydrateRecordImages(rec) {
+    if (!rec || !Array.isArray(rec.pages)) return rec;
+    let changed = false;
+    for (const pg of rec.pages) {
+      if (pg && pg.id && (!pg.originalDataUrl || !pg.processedDataUrl) && pg.blobStored) {
+        const blob = await idbGetPageBlob(pg.id);
+        if (blob) {
+          pg.originalDataUrl = blob.originalDataUrl || pg.originalDataUrl || '';
+          pg.processedDataUrl = blob.processedDataUrl || pg.processedDataUrl || '';
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+
+  function stripHeavyBlobsForLocalStorage(rawStore) {
+    const canOffload = !!global.indexedDB;
+    if (!canOffload) return rawStore;
+    const clone = Object.assign({}, rawStore, {
+      records: (rawStore.records || []).map((r) => Object.assign({}, r, {
+        pages: (r.pages || []).map((pg) => {
+          if (!pg) return pg;
+          const copy = Object.assign({}, pg);
+          if (copy.originalDataUrl || copy.processedDataUrl) {
+            idbPutPageBlob(copy);
+            copy.blobStored = true;
+            delete copy.originalDataUrl;
+            delete copy.processedDataUrl;
+          }
+          return copy;
+        })
+      }))
+    });
+    return clone;
+  }
+
+  function saveStore() {
+    if (!store) return false;
+    try {
+      if (!global.localStorage) return false;
+      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(stripHeavyBlobsForLocalStorage(store)));
+      return true;
+    } catch (e) {
+      statusMessage = 'Cảnh báo: bộ nhớ cục bộ gần đầy, hãy xuất sao lưu JSON hoặc xóa bản tạm.';
+      return false;
+    }
+  }
+
+  function logAudit(action, recordId, detail) {
+    if (!store) loadStore();
+    store.auditLog.unshift({
+      id: uid('log'),
+      ts: new Date().toISOString(),
+      action,
+      recordId: recordId || '',
+      detail: String(detail || '')
+    });
+    if (store.auditLog.length > 300) store.auditLog = store.auditLog.slice(0, 300);
+    saveStore();
+  }
+
+  // ==================== HASHING (SHA-256 + PERCEPTUAL dHash) ====================
+  async function sha256Hex(textOrBytes) {
+    try {
+      if (global.crypto && global.crypto.subtle) {
+        const data = typeof textOrBytes === 'string'
+          ? new TextEncoder().encode(textOrBytes)
+          : textOrBytes;
+        const buf = await global.crypto.subtle.digest('SHA-256', data);
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch (e) {
+      // fallback below
+    }
+    const s = typeof textOrBytes === 'string' ? textOrBytes : Array.from(textOrBytes || []).join(',');
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 = (Math.imul(h2, 31) + c) >>> 0;
+    }
+    return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+  }
+
+  // 64-bit difference hash (9x8 grayscale grid)
+  function computeDHashFromImageData(rgba, width, height) {
+    const gw = 9;
+    const gh = 8;
+    const gray = new Float32Array(gw * gh);
+    for (let y = 0; y < gh; y++) {
+      const sy = Math.min(height - 1, Math.floor((y + 0.5) * height / gh));
+      for (let x = 0; x < gw; x++) {
+        const sx = Math.min(width - 1, Math.floor((x + 0.5) * width / gw));
+        const idx = (sy * width + sx) * 4;
+        gray[y * gw + x] = 0.299 * rgba[idx] + 0.587 * rgba[idx + 1] + 0.114 * rgba[idx + 2];
+      }
+    }
+    let hex = '';
+    for (let y = 0; y < gh; y++) {
+      let byte = 0;
+      for (let x = 0; x < 8; x++) {
+        const bit = gray[y * gw + x] > gray[y * gw + x + 1] ? 1 : 0;
+        byte = (byte << 1) | bit;
+      }
+      hex += byte.toString(16).padStart(2, '0');
+    }
+    return hex;
+  }
+
+  function hammingDistanceHex(a, b) {
+    if (!a || !b || a.length !== b.length) return 64;
+    let dist = 0;
+    for (let i = 0; i < a.length; i++) {
+      let x = parseInt(a[i], 16) ^ parseInt(b[i], 16);
+      while (x) { dist += x & 1; x >>= 1; }
+    }
+    return dist;
+  }
+
+  // ==================== REAL COMPUTER VISION (EDGE, HOMOGRAPHY, ENHANCE) ====================
+  // Sobel edge-based document quad detector (returns normalized corners 0..1 + confidence)
+  function detectDocumentCorners(imageData) {
+    const w = imageData.width;
+    const h = imageData.height;
+    const data = imageData.data;
+    const gray = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) {
+      gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+    }
+
+    // Sobel gradient magnitude
+    const edgePts = [];
+    const stride = Math.max(1, Math.floor(Math.min(w, h) / 180));
+    let sumMag = 0;
+    let cntMag = 0;
+    for (let y = 2; y < h - 2; y += stride) {
+      for (let x = 2; x < w - 2; x += stride) {
+        const gx = -gray[(y - 1) * w + (x - 1)] + gray[(y - 1) * w + (x + 1)]
+          - 2 * gray[y * w + (x - 1)] + 2 * gray[y * w + (x + 1)]
+          - gray[(y + 1) * w + (x - 1)] + gray[(y + 1) * w + (x + 1)];
+        const gy = -gray[(y - 1) * w + (x - 1)] - 2 * gray[(y - 1) * w + x] - gray[(y - 1) * w + (x + 1)]
+          + gray[(y + 1) * w + (x - 1)] + 2 * gray[(y + 1) * w + x] + gray[(y + 1) * w + (x + 1)];
+        const mag = Math.hypot(gx, gy);
+        sumMag += mag;
+        cntMag++;
+        if (mag > 65) edgePts.push([x, y, mag]);
+      }
+    }
+
+    const avgMag = cntMag ? sumMag / cntMag : 0;
+    if (edgePts.length < 30 || avgMag < 4) {
+      return {
+        detected: false,
+        confidence: 0,
+        corners: [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }],
+        reason: 'Ảnh ít tương phản, không tự xác định được mép tài liệu — vui lòng kéo chỉnh 4 góc thủ công.'
+      };
+    }
+
+    // Extreme points for TL, TR, BR, BL using sum/diff projections
+    let tl = edgePts[0], tr = edgePts[0], br = edgePts[0], bl = edgePts[0];
+    let minSum = Infinity, maxSum = -Infinity, minDiff = Infinity, maxDiff = -Infinity;
+    for (let i = 0; i < edgePts.length; i++) {
+      const [x, y] = edgePts[i];
+      const s = x + y;
+      const d = x - y;
+      if (s < minSum) { minSum = s; tl = edgePts[i]; }
+      if (s > maxSum) { maxSum = s; br = edgePts[i]; }
+      if (d > maxDiff) { maxDiff = d; tr = edgePts[i]; }
+      if (d < minDiff) { minDiff = d; bl = edgePts[i]; }
+    }
+
+    const area = 0.5 * Math.abs(
+      (tl[0] * tr[1] - tr[0] * tl[1]) +
+      (tr[0] * br[1] - br[0] * tr[1]) +
+      (br[0] * bl[1] - bl[0] * br[1]) +
+      (bl[0] * tl[1] - tl[0] * bl[1])
+    );
+    const ratio = area / (w * h);
+    const detected = ratio >= 0.18 && ratio <= 0.99;
+    const confidence = detected ? Math.min(92, Math.round(45 + Math.min(ratio, 0.85) * 52)) : 28;
+
+    if (!detected) {
+      return {
+        detected: false,
+        confidence,
+        corners: [{ x: 0.05, y: 0.05 }, { x: 0.95, y: 0.05 }, { x: 0.95, y: 0.95 }, { x: 0.05, y: 0.95 }],
+        reason: 'Diện tích vùng nhận diện bất thường — vui lòng kéo chỉnh 4 góc thủ công.'
+      };
+    }
+
+    return {
+      detected: true,
+      confidence,
+      areaRatio: Number(ratio.toFixed(3)),
+      corners: [
+        { x: Math.max(0, Math.min(1, tl[0] / w)), y: Math.max(0, Math.min(1, tl[1] / h)) },
+        { x: Math.max(0, Math.min(1, tr[0] / w)), y: Math.max(0, Math.min(1, tr[1] / h)) },
+        { x: Math.max(0, Math.min(1, br[0] / w)), y: Math.max(0, Math.min(1, br[1] / h)) },
+        { x: Math.max(0, Math.min(1, bl[0] / w)), y: Math.max(0, Math.min(1, bl[1] / h)) }
+      ],
+      reason: 'Đã phát hiện 4 góc tài liệu bằng Sobel edge map.'
+    };
+  }
+
+  // Solve 8x8 linear system for projective homography H (dst -> src)
+  function solveLinear8(A, b) {
+    const n = 8;
+    const M = A.map((row, i) => row.slice().concat([b[i]]));
+    for (let i = 0; i < n; i++) {
+      let maxRow = i;
+      for (let r = i + 1; r < n; r++) {
+        if (Math.abs(M[r][i]) > Math.abs(M[maxRow][i])) maxRow = r;
+      }
+      const tmp = M[i]; M[i] = M[maxRow]; M[maxRow] = tmp;
+      const pivot = M[i][i];
+      if (Math.abs(pivot) < 1e-10) return null;
+      for (let c = i; c <= n; c++) M[i][c] /= pivot;
+      for (let r = 0; r < n; r++) {
+        if (r === i) continue;
+        const factor = M[r][i];
+        for (let c = i; c <= n; c++) M[r][c] -= factor * M[i][c];
+      }
+    }
+    return M.map((row) => row[n]);
+  }
+
+  function computeHomography(dstPts, srcPts) {
+    const A = [];
+    const b = [];
+    for (let i = 0; i < 4; i++) {
+      const x = dstPts[i].x, y = dstPts[i].y;
+      const u = srcPts[i].x, v = srcPts[i].y;
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]);
+      b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
+      b.push(v);
+    }
+    const h = solveLinear8(A, b);
+    if (!h) return null;
+    return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1];
+  }
+
+  // Real perspective warp using homography (works in browser canvas)
+  function warpPerspective(srcCanvas, cornersNorm, filterMode, rotationDeg) {
+    const sw = srcCanvas.width;
+    const sh = srcCanvas.height;
+    const srcPts = cornersNorm.map((c) => ({ x: c.x * sw, y: c.y * sh }));
+    const widthTop = Math.hypot(srcPts[1].x - srcPts[0].x, srcPts[1].y - srcPts[0].y);
+    const widthBot = Math.hypot(srcPts[2].x - srcPts[3].x, srcPts[2].y - srcPts[3].y);
+    const heightL = Math.hypot(srcPts[3].x - srcPts[0].x, srcPts[3].y - srcPts[0].y);
+    const heightR = Math.hypot(srcPts[2].x - srcPts[1].x, srcPts[2].y - srcPts[1].y);
+    let dw = Math.max(200, Math.round(Math.max(widthTop, widthBot)));
+    let dh = Math.max(200, Math.round(Math.max(heightL, heightR)));
+    const maxDim = 1500;
+    if (dw > maxDim || dh > maxDim) {
+      const scale = maxDim / Math.max(dw, dh);
+      dw = Math.round(dw * scale);
+      dh = Math.round(dh * scale);
+    }
+
+    const dstPts = [{ x: 0, y: 0 }, { x: dw - 1, y: 0 }, { x: dw - 1, y: dh - 1 }, { x: 0, y: dh - 1 }];
+    const H = computeHomography(dstPts, srcPts);
+    const sCtx = srcCanvas.getContext('2d');
+    const srcData = sCtx.getImageData(0, 0, sw, sh).data;
+
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = dw;
+    outCanvas.height = dh;
+    const oCtx = outCanvas.getContext('2d');
+    const outImg = oCtx.createImageData(dw, dh);
+    const out = outImg.data;
+
+    if (H) {
+      for (let y = 0; y < dh; y++) {
+        for (let x = 0; x < dw; x++) {
+          const denom = H[6] * x + H[7] * y + H[8];
+          const sx = Math.round((H[0] * x + H[1] * y + H[2]) / denom);
+          const sy = Math.round((H[3] * x + H[4] * y + H[5]) / denom);
+          const oIdx = (y * dw + x) * 4;
+          if (sx >= 0 && sx < sw && sy >= 0 && sy < sh) {
+            const sIdx = (sy * sw + sx) * 4;
+            out[oIdx] = srcData[sIdx];
+            out[oIdx + 1] = srcData[sIdx + 1];
+            out[oIdx + 2] = srcData[sIdx + 2];
+            out[oIdx + 3] = 255;
+          } else {
+            out[oIdx] = 255; out[oIdx + 1] = 255; out[oIdx + 2] = 255; out[oIdx + 3] = 255;
+          }
+        }
+      }
+      applyFilterToImageData(outImg, filterMode || 'document');
+      oCtx.putImageData(outImg, 0, 0);
+    } else {
+      oCtx.drawImage(srcCanvas, 0, 0, dw, dh);
+      const fallbackImg = oCtx.getImageData(0, 0, dw, dh);
+      applyFilterToImageData(fallbackImg, filterMode || 'document');
+      oCtx.putImageData(fallbackImg, 0, 0);
+    }
+
+    const rot = ((Number(rotationDeg) || 0) % 360 + 360) % 360;
+    if (rot === 0) return outCanvas;
+    const rCanvas = document.createElement('canvas');
+    if (rot === 90 || rot === 270) {
+      rCanvas.width = dh;
+      rCanvas.height = dw;
+    } else {
+      rCanvas.width = dw;
+      rCanvas.height = dh;
+    }
+    const rCtx = rCanvas.getContext('2d');
+    rCtx.translate(rCanvas.width / 2, rCanvas.height / 2);
+    rCtx.rotate((rot * Math.PI) / 180);
+    rCtx.drawImage(outCanvas, -dw / 2, -dh / 2);
+    return rCanvas;
+  }
+
+  // Image enhancement: color (kept crisp), document (contrast boost), bw (Otsu threshold)
+  function applyFilterToImageData(imageData, mode) {
+    const d = imageData.data;
+    const n = imageData.width * imageData.height;
+    if (mode === 'color') return imageData;
+
+    if (mode === 'bw') {
+      const hist = new Uint32Array(256);
+      const lum = new Uint8Array(n);
+      for (let i = 0; i < n; i++) {
+        const g = Math.round(0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]);
+        lum[i] = g;
+        hist[g]++;
+      }
+      // Otsu threshold
+      let sum = 0;
+      for (let t = 0; t < 256; t++) sum += t * hist[t];
+      let sumB = 0, wB = 0, maxVar = 0, threshold = 140;
+      for (let t = 0; t < 256; t++) {
+        wB += hist[t];
+        if (!wB) continue;
+        const wF = n - wB;
+        if (!wF) break;
+        sumB += t * hist[t];
+        const mB = sumB / wB;
+        const mF = (sum - sumB) / wF;
+        const v = wB * wF * (mB - mF) * (mB - mF);
+        if (v > maxVar) { maxVar = v; threshold = t; }
+      }
+      for (let i = 0; i < n; i++) {
+        const val = lum[i] > threshold ? 255 : 0;
+        d[i * 4] = val; d[i * 4 + 1] = val; d[i * 4 + 2] = val;
+      }
+      return imageData;
+    }
+
+    // 'document': boost contrast + whiten light paper background
+    for (let i = 0; i < n; i++) {
+      const p = i * 4;
+      for (let c = 0; c < 3; c++) {
+        let v = (d[p + c] - 128) * 1.32 + 138;
+        if (v > 228) v = 255;
+        d[p + c] = Math.max(0, Math.min(255, Math.round(v)));
+      }
+    }
+    return imageData;
+  }
+
+  // Edge dark-ink cutoff check (detects possible cropped content near borders)
+  function checkBorderCutoff(imageData) {
+    const w = imageData.width;
+    const h = imageData.height;
+    const d = imageData.data;
+    const pad = Math.max(2, Math.round(Math.min(w, h) * 0.015));
+    let dark = 0;
+    let total = 0;
+    for (let x = 0; x < w; x += 2) {
+      for (const y of [pad, h - 1 - pad]) {
+        const idx = (y * w + x) * 4;
+        const g = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+        if (g < 85) dark++;
+        total++;
+      }
+    }
+    for (let y = 0; y < h; y += 2) {
+      for (const x of [pad, w - 1 - pad]) {
+        const idx = (y * w + x) * 4;
+        const g = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+        if (g < 85) dark++;
+        total++;
+      }
+    }
+    const ratio = total ? dark / total : 0;
+    return { ratio: Number(ratio.toFixed(3)), suspected: ratio > 0.28 };
+  }
+
+  // ==================== PURE-JS MULTI-PAGE PDF 1.4 BUILDER ====================
+  function base64ToUint8(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function buildMultiPagePdf(jpegPages) {
+    // jpegPages: [{ dataUrl, width, height }]
+    const encoder = new TextEncoder();
+    const chunks = [];
+    let offset = 0;
+    const offsets = [0];
+
+    function pushStr(str) {
+      const bytes = encoder.encode(str);
+      chunks.push(bytes);
+      offset += bytes.length;
+    }
+    function pushBytes(bytes) {
+      chunks.push(bytes);
+      offset += bytes.length;
+    }
+    function startObj(id) {
+      offsets[id] = offset;
+      pushStr(`${id} 0 obj\n`);
+    }
+    function endObj() {
+      pushStr('\nendobj\n');
+    }
+
+    pushStr('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');
+
+    const n = jpegPages.length;
+    const pagesObjId = 2;
+    const firstPageObjId = 3;
+    const kids = [];
+    for (let i = 0; i < n; i++) kids.push(`${firstPageObjId + i * 3} 0 R`);
+
+    startObj(1);
+    pushStr(`<< /Type /Catalog /Pages ${pagesObjId} 0 R >>`);
+    endObj();
+
+    startObj(2);
+    pushStr(`<< /Type /Pages /Kids [ ${kids.join(' ')} ] /Count ${n} >>`);
+    endObj();
+
+    for (let i = 0; i < n; i++) {
+      const p = jpegPages[i];
+      const pageId = firstPageObjId + i * 3;
+      const contentId = pageId + 1;
+      const imgId = pageId + 2;
+      const pw = 595.28; // A4 width pt
+      const ph = Math.max(200, Math.min(841.89, pw * ((p.height || 1400) / (p.width || 1000))));
+      const drawW = pw;
+      const drawH = ph;
+      const b64 = String(p.dataUrl || '').split(',')[1] || '';
+      const imgBytes = base64ToUint8(b64);
+
+      startObj(pageId);
+      pushStr(`<< /Type /Page /Parent ${pagesObjId} 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im0 ${imgId} 0 R >> >> /Contents ${contentId} 0 R >>`);
+      endObj();
+
+      const stream = `q\n${drawW.toFixed(2)} 0 0 ${drawH.toFixed(2)} 0 0 cm\n/Im0 Do\nQ\n`;
+      startObj(contentId);
+      pushStr(`<< /Length ${stream.length} >>\nstream\n${stream}endstream`);
+      endObj();
+
+      startObj(imgId);
+      pushStr(`<< /Type /XObject /Subtype /Image /Width ${p.width || 1000} /Height ${p.height || 1400} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${imgBytes.length} >>\nstream\n`);
+      pushBytes(imgBytes);
+      pushStr('\nendstream');
+      endObj();
+    }
+
+    const xrefOffset = offset;
+    const totalObjs = offsets.length;
+    pushStr(`xref\n0 ${totalObjs}\n0000000000 65535 f \n`);
+    for (let i = 1; i < totalObjs; i++) {
+      pushStr(String(offsets[i]).padStart(10, '0') + ' 00000 n \n');
+    }
+    pushStr(`trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`);
+
+    const totalLen = chunks.reduce((s, c) => s + c.length, 0);
+    const merged = new Uint8Array(totalLen);
+    let pos = 0;
+    for (const c of chunks) { merged.set(c, pos); pos += c.length; }
+    return merged;
+  }
+
+  // ==================== AI DOCUMENT RECOGNITION (20 TYPES) ====================
+  function classifyDocument(rawText) {
+    const t = normText(rawText);
+    if (!t) {
+      return {
+        primary: DOC_TYPES.find((d) => d.id === 'other'),
+        candidates: [{ id: 'other', name: 'Chứng từ kế toán khác', confidence: 0 }],
+        multiDetected: [],
+        needsUserConfirmation: true,
+        reason: 'Chưa có văn bản OCR để nhận diện.'
+      };
+    }
+
+    const scored = DOC_TYPES.filter((d) => d.id !== 'other').map((d) => {
+      let hits = 0;
+      d.kw.forEach((kw) => {
+        if (t.includes(normText(kw))) hits += kw.includes(' ') ? 2 : 1;
+      });
+      const maxPts = Math.max(2, d.kw.reduce((s, k) => s + (k.includes(' ') ? 2 : 1), 0));
+      let conf = Math.min(96, Math.round((hits / maxPts) * 120));
+      // Strong exact-phrase boost for Vietnamese primary headings
+      if (d.id === 'vat_in' && t.includes('hoa don gia tri gia tang')) conf = Math.max(conf, 84);
+      if (d.id === 'receipt' && t.includes('phieu thu')) conf = Math.max(conf, 88);
+      if (d.id === 'payment' && t.includes('phieu chi')) conf = Math.max(conf, 88);
+      if (d.id === 'stock_in' && t.includes('phieu nhap kho')) conf = Math.max(conf, 88);
+      if (d.id === 'stock_out' && t.includes('phieu xuat kho')) conf = Math.max(conf, 88);
+      if (d.id === 'bank_statement' && (t.includes('sao ke') || t.includes('bank statement'))) conf = Math.max(conf, 86);
+      if (d.id === 'payment_order' && t.includes('uy nhiem chi')) conf = Math.max(conf, 85);
+      if (d.id === 'debit_note' && t.includes('giay bao no')) conf = Math.max(conf, 85);
+      if (d.id === 'credit_note' && t.includes('giay bao co')) conf = Math.max(conf, 85);
+      return { id: d.id, name: d.name, voucherType: d.voucherType, hits, confidence: conf };
+    }).filter((x) => x.hits > 0).sort((a, b) => b.confidence - a.confidence);
+
+    if (!scored.length) {
+      return {
+        primary: DOC_TYPES.find((d) => d.id === 'other'),
+        candidates: [{ id: 'other', name: 'Chứng từ kế toán khác', confidence: 20 }],
+        multiDetected: [],
+        needsUserConfirmation: true,
+        reason: 'Không đủ từ khóa đặc trưng — vui lòng tự chọn loại chứng từ.'
+      };
+    }
+
+    const top = scored[0];
+    const second = scored[1];
+    const multiDetected = scored.filter((x) => x.confidence >= 55);
+    const ambiguous = top.confidence < 60 || (second && top.confidence - second.confidence < 15);
+
+    return {
+      primary: DOC_TYPES.find((d) => d.id === top.id),
+      candidates: scored.slice(0, 5),
+      multiDetected,
+      needsUserConfirmation: ambiguous,
+      reason: ambiguous
+        ? 'Độ chắc chắn chưa cao hoặc có nhiều loại chứng từ gần nhau — cần người dùng xác nhận.'
+        : `Nhận diện tự động (${top.confidence}%).`
+    };
+  }
+
+  // ==================== VIETNAMESE NUMBER-WORDS PARSER ====================
+  function parseVietnameseAmountWords(text) {
+    const t = normText(text).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!t) return null;
+    const digits = { khong: 0, mot: 1, mốt: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5, sau: 6, bay: 7, tam: 8, chin: 9 };
+    const scales = { ty: 1e9, ti: 1e9, trieu: 1e6, nghin: 1e3, ngan: 1e3 };
+    const tokens = t.split(' ');
+    let total = 0;
+    let group = 0;
+    let current = 0;
+    let matchedAny = false;
+
+    for (let i = 0; i < tokens.length; i++) {
+      const w = tokens[i];
+      if (w === 'dong' || w === 'chan' || w === 'le' || w === 'linh' || w === 'vnd') continue;
+      if (w === 'ruoi') {
+        const prev = tokens[i - 1];
+        const next = tokens[i + 1];
+        if (next && Object.prototype.hasOwnProperty.call(scales, next)) {
+          // "năm trăm rưỡi nghìn" = 550 nghìn; "một triệu rưỡi" xử lý ở cuối
+          group += prev === 'tram' ? 50 : prev === 'muoi' ? 5 : 0.5;
+          matchedAny = true;
+        }
+        continue;
+      }
+      if (Object.prototype.hasOwnProperty.call(digits, w)) {
+        current = digits[w];
+        matchedAny = true;
+      } else if (w === 'muoi') {
+        if (current === 0) current = 1;
+        group += current * 10;
+        current = 0;
+        matchedAny = true;
+      } else if (w === 'tram') {
+        group += (current || 1) * 100;
+        current = 0;
+        matchedAny = true;
+      } else if (Object.prototype.hasOwnProperty.call(scales, w)) {
+        group += current;
+        if (group === 0) group = 1;
+        total += group * scales[w];
+        group = 0;
+        current = 0;
+        matchedAny = true;
+      }
+    }
+    let result = total + group + current;
+    if (tokens[tokens.length - 1] === 'ruoi' || (tokens[tokens.length - 2] === 'ruoi' && tokens[tokens.length - 1] === 'dong')) {
+      // "một triệu rưỡi" = 1.500.000; "năm trăm rưỡi" = 550
+      const scaleTok = [...tokens].reverse().find((w) => Object.prototype.hasOwnProperty.call(scales, w));
+      result += scaleTok ? scales[scaleTok] / 2 : 50;
+    }
+    if (matchedAny && result === 0 && tokens.includes('khong')) return 0;
+    return matchedAny && result > 0 ? result : null;
+  }
+
+  // ==================== STRUCTURED OCR EXTRACTORS ====================
+  function makeField(value, confidence, bbox, source) {
+    return {
+      value: value === null || value === undefined ? '' : String(value),
+      confidence: Math.max(0, Math.min(100, Math.round(confidence || 0))),
+      bbox: bbox || null, // normalized { x, y, w, h }
+      verified: false,
+      userValue: null,
+      source: source || 'ocr',
+      history: []
+    };
+  }
+
+  function matchLine(rawText, regexList, defaultConf) {
+    for (const rx of regexList) {
+      const m = rawText.match(rx);
+      if (m && m[1]) {
+        const val = m[1].trim();
+        if (val) return { value: val, confidence: defaultConf || 76 };
+      }
+    }
+    return { value: '', confidence: 0 };
+  }
+
+  function extractLineItems(rawText) {
+    const lines = String(rawText || '').split(/\r?\n/);
+    const items = [];
+    for (const line of lines) {
+      // Match table rows: <name> <unit?> <qty> <unitPrice> <amount>
+      const m = line.match(/^\s*(?:\d+\s+)?(.{3,55}?)\s+(cái|chiếc|bộ|kg|lít|hộp|tháng|gói|tờ|ram|pcs|unit|lần|dịch vụ)?\s*(\d+(?:[.,]\d+)?)\s+([\d.,]{4,})\s+([\d.,]{4,})\s*$/i);
+      if (m) {
+        const qty = parseNumberVN(m[3]);
+        const unitPrice = parseNumberVN(m[4]);
+        const amount = parseNumberVN(m[5]);
+        if (qty > 0 && amount > 0) {
+          items.push({
+            name: m[1].trim(),
+            unit: (m[2] || '').trim(),
+            qty,
+            unitPrice,
+            amount
+          });
+        }
+      }
+    }
+    return items;
+  }
+
+  function extractBankTransactions(rawText) {
+    const lines = String(rawText || '').split(/\r?\n/);
+    const txs = [];
+    for (const line of lines) {
+      const m = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([\d.,]{4,})(?:\s+([\d.,]{4,}))?\s*$/);
+      if (m) {
+        const val1 = parseNumberVN(m[4]);
+        const val2 = m[5] ? parseNumberVN(m[5]) : 0;
+        txs.push({
+          date: m[1],
+          txCode: (m[2] || '').trim(),
+          desc: m[3].trim(),
+          debit: val1,
+          credit: 0,
+          balance: val2,
+          fee: 0
+        });
+      }
+    }
+    return txs;
+  }
+
+  function extractStructuredData(rawText, docTypeId, wordBoxes) {
+    const text = String(rawText || '');
+    const msts = text.match(/\b\d{10}(?:-\d{3})?\b/g) || [];
+    const dateMatch = text.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})/) || text.match(/ngày\s*(\d{1,2})\s*tháng\s*(\d{1,2})\s*năm\s*(20\d{2})/i);
+    let isoDate = '';
+    if (dateMatch) {
+      isoDate = `${dateMatch[3]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[1]).padStart(2, '0')}`;
+    }
+
+    const findBox = (val) => {
+      if (!val || !Array.isArray(wordBoxes) || !wordBoxes.length) return null;
+      const needle = normText(val).slice(0, 18);
+      if (!needle) return null;
+      const hit = wordBoxes.find((b) => normText(b.text).includes(needle) || needle.includes(normText(b.text)));
+      return hit ? hit.bbox : null;
+    };
+
+    const fields = {};
+    const addF = (k, val, conf) => {
+      fields[k] = makeField(val, val ? conf : 0, findBox(val), 'ocr');
+    };
+
+    let sellerName = matchLine(text, [/(?:tên người bán|đơn vị bán hàng)\s*[:\-]\s*(.+)/i, /(?<!mst\s)(?:người bán)\s*[:\-]\s*(.+)/i], 78);
+    if (/^\d{10}(-\d{3})?$/.test(String(sellerName.value || '').trim())) sellerName = { value: '', confidence: 0 };
+    const buyerName = matchLine(text, [/(?:tên người mua|đơn vị mua hàng|người mua|khách hàng)\s*[:\-]\s*(.+)/i], 76);
+    let docNo = matchLine(text, [/(?:số hóa đơn|số hđ|số phiếu|mã chứng từ|số)\s*[:\-#]?\s*([A-Z0-9\-\/]{1,20})/i], 82);
+    if (docNo.value && !/\d/.test(docNo.value)) docNo = { value: '', confidence: 0 };
+    const series = matchLine(text, [/(?:ký hiệu|serial)\s*[:\-]?\s*([A-Z0-9]{2,10})/i], 80);
+    const lookupCode = matchLine(text, [/(?:mã tra cứu|mã bí mật|mã cqt)\s*[:\-]?\s*([A-Z0-9\-]{4,40})/i], 78);
+    const subtotalM = matchLine(text, [/(?:cộng tiền hàng|tiền hàng|thành tiền chưa thuế)\s*[:\-]?\s*([\d.,]{4,})/i], 80);
+    const vatRateM = matchLine(text, [/(?:thuế suất gtgt|thuế suất|gtgt|vat)\s*[:\-]?\s*(0|5|8|10)\s*%/i], 82);
+    const vatAmtM = matchLine(text, [/(?:tiền thuế gtgt|tiền thuế)\s*[:\-]?\s*([\d.,]{3,})/i], 79);
+    const totalM = matchLine(text, [/(?:tổng cộng tiền thanh toán|tổng thanh toán|tổng tiền|số tiền)\s*[:\-]?\s*([\d.,]{4,})/i], 82);
+    const wordsM = matchLine(text, [/(?:số tiền viết bằng chữ|viết bằng chữ|bằng chữ)\s*[:\-]\s*(.+)/i], 74);
+    const payMethodM = matchLine(text, [/(?:hình thức thanh toán|httt)\s*[:\-]\s*(.+)/i], 78);
+
+    addF('docNo', docNo.value, docNo.confidence);
+    addF('series', series.value, series.confidence);
+    addF('lookupCode', lookupCode.value, lookupCode.confidence);
+    addF('docDate', isoDate, isoDate ? 82 : 0);
+    addF('sellerName', sellerName.value, sellerName.confidence);
+    addF('sellerMst', msts[0] || '', msts[0] ? 86 : 0);
+    addF('buyerName', buyerName.value, buyerName.confidence);
+    addF('buyerMst', msts[1] || '', msts[1] ? 82 : 0);
+    addF('subtotal', subtotalM.value ? parseNumberVN(subtotalM.value) : '', subtotalM.confidence);
+    addF('vatRate', vatRateM.value, vatRateM.confidence);
+    addF('vatAmount', vatAmtM.value ? parseNumberVN(vatAmtM.value) : '', vatAmtM.confidence);
+    addF('total', totalM.value ? parseNumberVN(totalM.value) : '', totalM.confidence);
+    addF('amountInWords', wordsM.value, wordsM.confidence);
+    addF('paymentMethod', payMethodM.value, payMethodM.confidence);
+
+    if (docTypeId === 'receipt' || docTypeId === 'payment') {
+      const person = matchLine(text, [/(?:họ và tên người nộp tiền|người nộp tiền|người nhận tiền|họ tên)\s*[:\-]\s*(.+)/i], 76);
+      const addr = matchLine(text, [/(?:địa chỉ)\s*[:\-]\s*(.+)/i], 72);
+      const reason = matchLine(text, [/(?:lý do nộp|lý do chi|nội dung)\s*[:\-]\s*(.+)/i], 76);
+      const preparer = matchLine(text, [/(?:người lập phiếu|người lập)\s*[:\-]\s*(.+)/i], 68);
+      const approver = matchLine(text, [/(?:giám đốc|người duyệt|thủ trưởng)\s*[:\-]\s*(.+)/i], 68);
+      addF('person', person.value, person.confidence);
+      addF('address', addr.value, addr.confidence);
+      addF('reason', reason.value, reason.confidence);
+      addF('preparer', preparer.value, preparer.confidence);
+      addF('approver', approver.value, approver.confidence);
+    }
+
+    if (docTypeId === 'bank_statement') {
+      const bank = matchLine(text, [/(?:ngân hàng|bank)\s*[:\-]\s*(.+)/i], 80);
+      const accNo = matchLine(text, [/(?:số tài khoản|account no|stk)\s*[:\-]?\s*([0-9]{6,22})/i], 82);
+      const owner = matchLine(text, [/(?:chủ tài khoản|account name)\s*[:\-]\s*(.+)/i], 74);
+      addF('bankName', bank.value, bank.confidence);
+      addF('bankAccountNo', accNo.value, accNo.confidence);
+      addF('bankOwner', owner.value, owner.confidence);
+    }
+
+    if (docTypeId === 'stock_in' || docTypeId === 'stock_out') {
+      const wh = matchLine(text, [/(?:nhập tại kho|xuất tại kho|kho)\s*[:\-]\s*(.+)/i], 76);
+      const deliverer = matchLine(text, [/(?:người giao hàng|người giao)\s*[:\-]\s*(.+)/i], 70);
+      const receiver = matchLine(text, [/(?:người nhận hàng|người nhận)\s*[:\-]\s*(.+)/i], 70);
+      addF('warehouse', wh.value, wh.confidence);
+      addF('deliverer', deliverer.value, deliverer.confidence);
+      addF('receiver', receiver.value, receiver.confidence);
+    }
+
+    const lineItems = (docTypeId === 'bank_statement') ? [] : extractLineItems(text);
+    const bankTxs = (docTypeId === 'bank_statement') ? extractBankTransactions(text) : [];
+
+    return { fields, lineItems, bankTxs };
+  }
+
+  function getFieldVal(rec, key) {
+    const f = rec && rec.fields && rec.fields[key];
+    if (!f) return '';
+    return f.userValue !== null && f.userValue !== undefined ? String(f.userValue) : String(f.value || '');
+  }
+
+  // ==================== 12-CHECK DATA QUALITY GATE ====================
+  function validateOcrQuality(rec) {
+    const checks = [];
+    const docNo = getFieldVal(rec, 'docNo');
+    const docDate = getFieldVal(rec, 'docDate');
+    const sellerMst = getFieldVal(rec, 'sellerMst');
+    const buyerMst = getFieldVal(rec, 'buyerMst');
+    const subtotal = parseNumberVN(getFieldVal(rec, 'subtotal'));
+    const vatRate = parseNumberVN(getFieldVal(rec, 'vatRate'));
+    const vatAmount = parseNumberVN(getFieldVal(rec, 'vatAmount'));
+    const total = parseNumberVN(getFieldVal(rec, 'total'));
+    const words = getFieldVal(rec, 'amountInWords');
+    const payMethod = normText(getFieldVal(rec, 'paymentMethod'));
+
+    // 1. Invoice / Doc number structure
+    const isInv = ['vat_in', 'vat_out', 'sales_invoice'].includes(rec.docTypeId);
+    if (!docNo) checks.push({ id: 1, name: 'Cấu trúc số chứng từ/HĐ', status: 'fail', msg: 'Thiếu số chứng từ / số hóa đơn.' });
+    else if (isInv && !/^\d{1,8}$/.test(docNo)) checks.push({ id: 1, name: 'Cấu trúc số chứng từ/HĐ', status: 'warn', msg: `Số HĐ "${docNo}" không đúng dạng 1–8 chữ số.` });
+    else checks.push({ id: 1, name: 'Cấu trúc số chứng từ/HĐ', status: 'pass', msg: `Hợp lệ (${docNo}).` });
+
+    // 2. Date validity
+    const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(docDate || '') && (() => {
+      const [y, m, d] = docDate.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+    })();
+    if (!docDate || !dateOk) {
+      checks.push({ id: 2, name: 'Ngày chứng từ hợp lý', status: 'fail', msg: 'Thiếu, sai định dạng hoặc ngày không tồn tại trên lịch (VD 31/02).' });
+    } else if (docDate > todayISO()) {
+      checks.push({ id: 2, name: 'Ngày chứng từ hợp lý', status: 'warn', msg: `Ngày ${docDate} nằm ở tương lai.` });
+    } else {
+      checks.push({ id: 2, name: 'Ngày chứng từ hợp lý', status: 'pass', msg: `Hợp lệ (${docDate}).` });
+    }
+
+    // 3. MST format
+    const mstRx = /^\d{10}(?:-\d{3})?$/;
+    if (isInv && !sellerMst) checks.push({ id: 3, name: 'Định dạng MST', status: 'warn', msg: 'Thiếu MST người bán.' });
+    else if ((sellerMst && !mstRx.test(sellerMst)) || (buyerMst && !mstRx.test(buyerMst))) {
+      checks.push({ id: 3, name: 'Định dạng MST', status: 'fail', msg: 'MST phải gồm 10 chữ số hoặc 10-3 chữ số.' });
+    } else {
+      checks.push({ id: 3, name: 'Định dạng MST', status: 'pass', msg: sellerMst ? `Hợp lệ (${sellerMst}).` : 'Không yêu cầu MST.' });
+    }
+
+    // 4. Sum line items vs subtotal
+    const items = rec.lineItems || [];
+    if (items.length && subtotal > 0) {
+      const sumItems = items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+      const diff = Math.abs(sumItems - subtotal);
+      checks.push({
+        id: 4,
+        name: 'Tổng các dòng hàng vs tiền hàng',
+        status: diff <= 1 ? 'pass' : (diff <= 1000 ? 'warn' : 'fail'),
+        msg: diff <= 1000 ? `Khớp (${fmt(sumItems)}).` : `Lệch ${fmt(diff)}: tổng dòng ${fmt(sumItems)} ≠ tiền hàng ${fmt(subtotal)}.`
+      });
+    } else {
+      checks.push({ id: 4, name: 'Tổng các dòng hàng vs tiền hàng', status: 'pass', msg: 'Chưa có bảng chi tiết để đối chiếu.' });
+    }
+
+    // 5. VAT math
+    if (subtotal > 0 && vatRate >= 0 && vatAmount >= 0) {
+      const expectedVat = Math.round(subtotal * vatRate / 100);
+      const diffVat = Math.abs(expectedVat - vatAmount);
+      if (vatRate === 0 && vatAmount === 0) checks.push({ id: 5, name: 'Thuế GTGT theo thuế suất', status: 'pass', msg: 'Thuế suất 0% / không chịu thuế.' });
+      else checks.push({
+        id: 5,
+        name: 'Thuế GTGT theo thuế suất',
+        status: diffVat <= 1 ? 'pass' : (diffVat <= 1000 ? 'warn' : 'fail'),
+        msg: diffVat <= 1000 ? `Khớp (${fmt(vatAmount)}).` : `Lệch ${fmt(diffVat)}: ${fmt(subtotal)} × ${vatRate}% = ${fmt(expectedVat)} ≠ ${fmt(vatAmount)}.`
+      });
+    } else {
+      checks.push({ id: 5, name: 'Thuế GTGT theo thuế suất', status: 'pass', msg: 'Không phát sinh đối chiếu thuế.' });
+    }
+
+    // 6. Total = subtotal + VAT
+    if (subtotal > 0 && total > 0) {
+      const expectedTotal = subtotal + vatAmount;
+      const diffT = Math.abs(expectedTotal - total);
+      checks.push({
+        id: 6,
+        name: 'Tổng thanh toán = Tiền hàng + Thuế',
+        status: diffT <= 1 ? 'pass' : (diffT <= 1000 ? 'warn' : 'fail'),
+        msg: diffT <= 1000 ? `Khớp (${fmt(total)}).` : `Lệch ${fmt(diffT)}: ${fmt(expectedTotal)} ≠ ${fmt(total)}.`
+      });
+    } else {
+      checks.push({ id: 6, name: 'Tổng thanh toán = Tiền hàng + Thuế', status: total > 0 ? 'pass' : 'warn', msg: total > 0 ? `Tổng: ${fmt(total)}.` : 'Chưa có tổng thanh toán.' });
+    }
+
+    // 7. Amount in words vs numbers
+    if (words && total > 0) {
+      const parsedWords = parseVietnameseAmountWords(words);
+      if (parsedWords === null) checks.push({ id: 7, name: 'Số tiền bằng chữ vs bằng số', status: 'warn', msg: 'Chưa tự đọc được câu tiền bằng chữ — vui lòng kiểm tra mắt.' });
+      else {
+        const diffW = Math.abs(parsedWords - total);
+        checks.push({
+          id: 7,
+          name: 'Số tiền bằng chữ vs bằng số',
+          status: diffW <= 1 ? 'pass' : (diffW <= 1000 ? 'warn' : 'fail'),
+          msg: diffW <= 1000 ? `Khớp (${fmt(parsedWords)}).` : `Lệch! Bằng chữ=${fmt(parsedWords)} ≠ Bằng số=${fmt(total)}.`
+        });
+      }
+    } else {
+      checks.push({ id: 7, name: 'Số tiền bằng chữ vs bằng số', status: 'pass', msg: 'Không có dòng tiền bằng chữ.' });
+    }
+
+    // 8. Missing page marker
+    const pageFrac = String(rec.rawText || '').match(/trang\s*(\d+)\s*\/\s*(\d+)/i);
+    if (pageFrac && Number(pageFrac[2]) > (rec.pages || []).length) {
+      checks.push({ id: 8, name: 'Dấu hiệu thiếu trang', status: 'warn', msg: `Văn bản ghi "${pageFrac[0]}" nhưng mới có ${(rec.pages || []).length} trang.` });
+    } else {
+      checks.push({ id: 8, name: 'Dấu hiệu thiếu trang', status: 'pass', msg: `Đủ trang (${(rec.pages || []).length || 1} trang).` });
+    }
+
+    // 9. Cropped border ink check
+    const cutoffPage = (rec.pages || []).find((p) => p.borderCutoff && p.borderCutoff.suspected);
+    if (cutoffPage) {
+      checks.push({ id: 9, name: 'Dấu hiệu bị cắt mất nội dung', status: 'warn', msg: 'Mép ảnh có tỷ lệ mực cao — kiểm tra xem có bị mất góc/chữ không.' });
+    } else {
+      checks.push({ id: 9, name: 'Dấu hiệu bị cắt mất nội dung', status: 'pass', msg: 'Không phát hiện mất góc rõ rệt.' });
+    }
+
+    // 10. Duplicate detection summary
+    const dups = rec.duplicates || [];
+    checks.push({
+      id: 10,
+      name: 'Cảnh báo trùng chứng từ',
+      status: dups.length ? 'warn' : 'pass',
+      msg: dups.length ? `Phát hiện ${dups.length} dấu hiệu nghi trùng (chỉ cảnh báo, không tự xóa).` : 'Không phát hiện trùng.'
+    });
+
+    // 11. Low-confidence OCR fields
+    const lowFields = Object.entries(rec.fields || {})
+      .filter(([, f]) => f.value && f.userValue === null && !f.verified && f.confidence < 70)
+      .map(([k]) => k);
+    checks.push({
+      id: 11,
+      name: 'Trường OCR độ tin cậy thấp (<70%)',
+      status: lowFields.length ? 'warn' : 'pass',
+      msg: lowFields.length ? `Cần kiểm tra lại: ${lowFields.join(', ')}.` : 'Tất cả trường đã trích xuất >=70% hoặc đã xác minh.'
+    });
+
+    // 12. Contradictions & NĐ 181/2025 cash threshold
+    const contradictions = [];
+    if (sellerMst && buyerMst && sellerMst === buyerMst) contradictions.push('MST người bán trùng MST người mua.');
+    if (isInv && (payMethod.includes('tien mat') || /(^|\s)tm(\s|$)/.test(payMethod)) && total >= 5000000) {
+      contradictions.push('HĐ >= 5.000.000đ thanh toán tiền mặt (cảnh báo điều kiện khấu trừ GTGT theo NĐ 181/2025/NĐ-CP).');
+    }
+    checks.push({
+      id: 12,
+      name: 'Mâu thuẫn nghiệp vụ',
+      status: contradictions.length ? 'warn' : 'pass',
+      msg: contradictions.length ? contradictions.join(' ') : 'Không phát hiện mâu thuẫn.'
+    });
+
+    const fails = checks.filter((c) => c.status === 'fail').length;
+    const warns = checks.filter((c) => c.status === 'warn').length;
+    const score = Math.max(0, 100 - fails * 15 - warns * 6);
+    return { score, fails, warns, checks };
+  }
+
+  // ==================== SMART DUPLICATE DETECTION ====================
+  function jaccardSimilarity(a, b) {
+    const setA = new Set(normText(a).split(' ').filter((w) => w.length > 2));
+    const setB = new Set(normText(b).split(' ').filter((w) => w.length > 2));
+    if (!setA.size || !setB.size) return 0;
+    let inter = 0;
+    setA.forEach((w) => { if (setB.has(w)) inter++; });
+    return inter / (setA.size + setB.size - inter);
+  }
+
+  function detectDuplicates(candidate, existingRecords) {
+    const list = existingRecords || (store ? store.records : []);
+    const alerts = [];
+    const docNo = getFieldVal(candidate, 'docNo');
+    const sellerMst = getFieldVal(candidate, 'sellerMst');
+    const lookupCode = getFieldVal(candidate, 'lookupCode');
+    const docDate = getFieldVal(candidate, 'docDate');
+    const total = parseNumberVN(getFieldVal(candidate, 'total'));
+
+    for (const r of list) {
+      if (r.id === candidate.id) continue;
+      const reasons = [];
+      if (candidate.fileHash && r.fileHash && candidate.fileHash === r.fileHash) reasons.push('Trùng SHA-256 tệp (file giống hệt)');
+      if (candidate.dHash && r.dHash && hammingDistanceHex(candidate.dHash, r.dHash) <= 10) reasons.push(`Trùng perceptual dHash (khoảng cách ${hammingDistanceHex(candidate.dHash, r.dHash)})`);
+      if (docNo && docNo === getFieldVal(r, 'docNo') && (!sellerMst || sellerMst === getFieldVal(r, 'sellerMst'))) reasons.push(`Trùng số chứng từ/HĐ "${docNo}"`);
+      if (lookupCode && lookupCode === getFieldVal(r, 'lookupCode')) reasons.push(`Trùng mã tra cứu "${lookupCode}"`);
+      if (total > 0 && total === parseNumberVN(getFieldVal(r, 'total')) && docDate && docDate === getFieldVal(r, 'docDate')) reasons.push(`Cùng số tiền (${fmt(total)}) và ngày (${docDate})`);
+      const sim = jaccardSimilarity(candidate.rawText, r.rawText);
+      if (sim >= 0.78) reasons.push(`Nội dung OCR giống nhau ${Math.round(sim * 100)}%`);
+      if (reasons.length) {
+        alerts.push({ matchId: r.id, matchDocNo: getFieldVal(r, 'docNo') || r.title, reasons });
+      }
+    }
+    return alerts;
+  }
+
+  // ==================== REGIME-AWARE AI ACCOUNTING SUGGESTER ====================
+  function suggestAccountingEntry(rec) {
+    const accApi = global.AccountingPro;
+    const accState = accApi && accApi.getState ? accApi.getState() : null;
+    const regime = (accState && accState.regime) || 'TT99_2025';
+    const docTypeId = rec.docTypeId || 'other';
+    const text = normText(rec.rawText || '');
+    const subtotal = parseNumberVN(getFieldVal(rec, 'subtotal'));
+    const vatAmount = parseNumberVN(getFieldVal(rec, 'vatAmount'));
+    const total = parseNumberVN(getFieldVal(rec, 'total')) || (subtotal + vatAmount);
+    const payMethod = normText(getFieldVal(rec, 'paymentMethod'));
+    const isCash = payMethod.includes('tien mat') || /(^|\s)tm(\s|$)/.test(payMethod);
+    const payAcc = isCash ? '1111' : (payMethod.includes('chuyen khoan') || payMethod.includes('ck') ? '1121' : '331');
+
+    let debitAccount = regime === 'TT133_2016' ? '6422' : '6427';
+    let creditAccount = payAcc;
+    let vatAccount = '';
+    let expenseItem = 'Chi phí quản lý';
+    let costCenter = 'Văn phòng';
+    let note = '';
+
+    if (docTypeId === 'vat_in' || docTypeId === 'sales_invoice') {
+      if (text.includes('hang hoa') || text.includes('nhap kho') || text.includes('ton kho')) {
+        debitAccount = '156';
+        expenseItem = 'Hàng hóa nhập kho';
+        costCenter = 'Kho hàng';
+      } else if (text.includes('may tinh') || text.includes('thiet bi') || text.includes('tai san co dinh')) {
+        debitAccount = '211';
+        expenseItem = 'Mua tài sản cố định (cần xác nhận nguyên giá/thời gian sử dụng, không tự kết luận chỉ theo số tiền)';
+        costCenter = 'Đầu tư TSCĐ';
+      } else if (text.includes('van phong pham') || text.includes('giay in') || text.includes('muc in')) {
+        debitAccount = regime === 'TT133_2016' ? '6422' : '6423';
+        expenseItem = 'Văn phòng phẩm';
+        costCenter = 'Hành chính';
+      } else {
+        debitAccount = regime === 'TT133_2016' ? '6422' : '6427';
+        expenseItem = 'Chi phí dịch vụ mua ngoài';
+      }
+      creditAccount = payAcc;
+      vatAccount = vatAmount > 0 ? '1331' : '';
+      note = `Đề xuất theo chế độ ${regime}; kiểm tra lại mục đích sử dụng trước khi ghi sổ.`;
+    } else if (docTypeId === 'vat_out') {
+      debitAccount = isCash ? '1111' : (payMethod.includes('chuyen khoan') ? '1121' : '131');
+      creditAccount = '511';
+      vatAccount = vatAmount > 0 ? '3331' : '';
+      expenseItem = 'Doanh thu bán hàng/dịch vụ';
+      costCenter = 'Kinh doanh';
+    } else if (docTypeId === 'receipt') {
+      debitAccount = '1111';
+      creditAccount = '131';
+      expenseItem = 'Thu tiền khách hàng';
+    } else if (docTypeId === 'payment') {
+      debitAccount = '331';
+      creditAccount = '1111';
+      expenseItem = 'Chi tiền mặt';
+    } else if (docTypeId === 'debit_note' || docTypeId === 'payment_order') {
+      debitAccount = text.includes('phi') ? (regime === 'TT133_2016' ? '6422' : '6427') : '331';
+      creditAccount = '1121';
+      expenseItem = 'Chi qua ngân hàng';
+    } else if (docTypeId === 'credit_note') {
+      debitAccount = '1121';
+      creditAccount = '131';
+      expenseItem = 'Thu qua ngân hàng';
+    } else if (docTypeId === 'stock_in') {
+      debitAccount = '156';
+      creditAccount = '331';
+      expenseItem = 'Nhập kho hàng hóa';
+    } else if (docTypeId === 'stock_out') {
+      debitAccount = '632';
+      creditAccount = '156';
+      expenseItem = 'Xuất kho giá vốn';
+    } else if (docTypeId === 'payroll') {
+      // TT99: 6421 = chi phí nhân viên quản lý; TT133: 6421 = chi phí bán hàng, 6422 = quản lý DN
+      debitAccount = regime === 'TT133_2016' ? '6422' : '6421';
+      creditAccount = '334';
+      expenseItem = 'Chi phí tiền lương';
+    } else if (docTypeId === 'fixed_asset_doc') {
+      debitAccount = '211';
+      creditAccount = '331';
+      expenseItem = 'Ghi tăng TSCĐ';
+    }
+
+    if (['bank_statement', 'contract', 'other'].includes(docTypeId)) {
+      return {
+        debitAccount: '', creditAccount: '', vatAccount: '', expenseItem: 'Chưa tự đề xuất định khoản',
+        costCenter: '', totalAmount: total, baseAmount: total, vatAmount, lines: [],
+        party: '', description: 'Chứng từ đối chiếu/tham khảo — không tự ghi sổ, cần kế toán xác định giao dịch cụ thể.',
+        note: 'Sao kê/hợp đồng/chứng từ khác chỉ để đối chiếu, không tự tạo bút toán tổng. Hãy tách từng giao dịch rồi ghi sổ.',
+        regime, requiresManualEntry: true
+      };
+    }
+    const baseAmt = vatAccount && subtotal > 0 ? subtotal : total;
+    const lines = [];
+    if (docTypeId === 'vat_out' && vatAccount) {
+      lines.push({ side: 'Nợ', account: debitAccount, amount: total });
+      lines.push({ side: 'Có', account: creditAccount, amount: baseAmt });
+      lines.push({ side: 'Có', account: vatAccount, amount: vatAmount });
+    } else if (vatAccount && vatAmount > 0) {
+      lines.push({ side: 'Nợ', account: debitAccount, amount: baseAmt });
+      lines.push({ side: 'Nợ', account: vatAccount, amount: vatAmount });
+      lines.push({ side: 'Có', account: creditAccount, amount: total });
+    } else {
+      lines.push({ side: 'Nợ', account: debitAccount, amount: total });
+      lines.push({ side: 'Có', account: creditAccount, amount: total });
+    }
+
+    return {
+      regime,
+      debitAccount,
+      creditAccount,
+      vatAccount,
+      baseAmount: baseAmt,
+      vatAmount,
+      totalAmount: total,
+      party: getFieldVal(rec, 'sellerName') || getFieldVal(rec, 'buyerName') || getFieldVal(rec, 'person') || '',
+      costCenter,
+      expenseItem,
+      description: `${rec.docTypeName || 'Chứng từ'} #${getFieldVal(rec, 'docNo') || 'chưa rõ'} - ${getFieldVal(rec, 'reason') || expenseItem}`,
+      lines,
+      note
+    };
+  }
+
+  // ==================== RECORD PIPELINE ====================
+  function newScanRecord(title) {
+    return {
+      id: uid('ssa'),
+      title: title || 'Chứng từ quét mới',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      status: 'draft', // draft | pending | confirmed | posted
+      step: 1,
+      pages: [], // [{ id, originalDataUrl, processedDataUrl, width, height, corners, detectedMeta, filterMode, rotation, borderCutoff }]
+      activePageIdx: 0,
+      rawText: '',
+      ocrEngine: 'local', // local | manual | gemini-opt-in
+      docTypeId: 'other',
+      docTypeName: 'Chứng từ kế toán khác',
+      classification: null,
+      fields: {},
+      lineItems: [],
+      bankTxs: [],
+      quality: null,
+      duplicates: [],
+      suggestion: null,
+      fileHash: '',
+      dHash: '',
+      versions: [],
+      linkedVoucherId: '',
+      linkedJournalId: ''
+    };
+  }
+
+  function runAnalysisPipeline(rec, rawText, wordBoxes, engineName) {
+    rec.rawText = String(rawText || '');
+    rec.ocrEngine = engineName || rec.ocrEngine || 'manual';
+    rec.step = 2;
+
+    const cls = classifyDocument(rec.rawText);
+    rec.classification = cls;
+    if (cls.primary) {
+      rec.docTypeId = cls.primary.id;
+      rec.docTypeName = cls.primary.name;
+    }
+
+    rec.step = 3;
+    const ext = extractStructuredData(rec.rawText, rec.docTypeId, wordBoxes || []);
+    rec.fields = ext.fields;
+    rec.lineItems = ext.lineItems;
+    rec.bankTxs = ext.bankTxs;
+
+    rec.step = 4;
+    rec.duplicates = detectDuplicates(rec, store ? store.records : []);
+    rec.step = 5;
+    rec.quality = validateOcrQuality(rec);
+    rec.step = 6;
+    rec.suggestion = suggestAccountingEntry(rec);
+    rec.status = 'pending';
+    rec.updatedAt = new Date().toISOString();
+    rec.versions.push({ ts: rec.updatedAt, note: `Phân tích OCR (${rec.ocrEngine}) — ${rec.docTypeName}` });
+    saveStore();
+    logAudit('analyze', rec.id, `${rec.docTypeName} | score=${rec.quality.score} | dup=${rec.duplicates.length}`);
+    return rec;
+  }
+
+  async function processImageFileToPage(fileOrDataUrl) {
+    const dataUrl = typeof fileOrDataUrl === 'string'
+      ? fileOrDataUrl
+      : await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('Không đọc được ảnh.'));
+          reader.readAsDataURL(fileOrDataUrl);
+        });
+
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Ảnh không hợp lệ.'));
+      el.src = dataUrl;
+    });
+
+    const maxSide = 1400;
+    let w = img.naturalWidth || img.width;
+    let h = img.naturalHeight || img.height;
+    if (w > maxSide || h > maxSide) {
+      const sc = maxSide / Math.max(w, h);
+      w = Math.round(w * sc);
+      h = Math.round(h * sc);
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+
+    // Preserve immutable original snapshot (downscaled cleanly if huge)
+    const originalDataUrl = canvas.toDataURL('image/jpeg', 0.86);
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const dHash = computeDHashFromImageData(imgData.data, w, h);
+    const detectedMeta = store.settings.autoEdgeDetect
+      ? detectDocumentCorners(imgData)
+      : { detected: false, confidence: 0, corners: [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }], reason: 'Tắt tự nhận diện mép.' };
+
+    const filterMode = store.settings.defaultFilter || 'document';
+    const warped = warpPerspective(canvas, detectedMeta.corners, filterMode, 0);
+    const wCtx = warped.getContext('2d');
+    const borderCutoff = checkBorderCutoff(wCtx.getImageData(0, 0, warped.width, warped.height));
+    const processedDataUrl = warped.toDataURL('image/jpeg', 0.84);
+    const fileHash = await sha256Hex(originalDataUrl);
+
+    return {
+      id: uid('pg'),
+      originalDataUrl,
+      processedDataUrl,
+      width: warped.width,
+      height: warped.height,
+      origWidth: w,
+      origHeight: h,
+      corners: detectedMeta.corners.map((c) => ({ x: c.x, y: c.y })),
+      detectedMeta,
+      filterMode,
+      rotation: 0,
+      borderCutoff,
+      fileHash,
+      dHash
+    };
+  }
+
+  async function runLocalTesseract(dataUrl) {
+    if (!global.Tesseract || typeof global.Tesseract.recognize !== 'function') {
+      return { ok: false, error: 'Chưa nạp Tesseract.js trên thiết bị. Bạn có thể dán văn bản OCR hoặc bật Gemini opt-in.' };
+    }
+    const res = await global.Tesseract.recognize(dataUrl, 'vie+eng');
+    const text = (res && res.data && res.data.text) || '';
+    const words = (res && res.data && res.data.words) || [];
+    const wordBoxes = words.slice(0, 250).map((w) => ({
+      text: w.text || '',
+      confidence: Math.round(w.confidence || 0),
+      bbox: w.bbox || null
+    }));
+    return { ok: true, text, wordBoxes, engine: 'local-tesseract' };
+  }
+
+  function confirmAndPostToAccounting(rec) {
+    if (!rec) return { ok: false, error: 'Không có bản ghi scan.' };
+    if (rec.status === 'posted' && rec.linkedJournalId) {
+      return { ok: false, error: 'Chứng từ này đã được ghi sổ rồi — chặn ghi trùng.' };
+    }
+    const accApi = global.AccountingPro;
+    if (!accApi || !accApi.addVoucher || !accApi.postJournalEntry) {
+      return { ok: false, error: 'Accounting Pro chưa sẵn sàng.' };
+    }
+    // Luôn tính lại gợi ý theo trường người dùng đã sửa (không dùng gợi ý cũ)
+    rec.suggestion = suggestAccountingEntry(rec);
+    const total = parseNumberVN(getFieldVal(rec, 'total')) || rec.suggestion.totalAmount || 0;
+    const vatRate = parseNumberVN(getFieldVal(rec, 'vatRate')) || 0;
+    const docDate = getFieldVal(rec, 'docDate') || todayISO();
+    const docNo = getFieldVal(rec, 'docNo') || rec.id.toUpperCase();
+    const dt = DOC_TYPES.find((d) => d.id === rec.docTypeId) || DOC_TYPES[DOC_TYPES.length - 1];
+    const jeLines = rec.suggestion.lines.map((ln) => ({
+      account: ln.account,
+      debit: ln.side === 'Nợ' ? ln.amount : 0,
+      credit: ln.side === 'Có' ? ln.amount : 0
+    }));
+
+    // Tiền kiểm bút toán TRƯỚC khi lưu chứng từ: lỗi cân/TK/ngày thì không lưu gì cả
+    let periodOnlyBlock = false;
+    if (accApi.validateJournalEntry) {
+      const pre = accApi.validateJournalEntry({ date: docDate, desc: rec.suggestion.description, lines: jeLines });
+      if (!pre.ok) {
+        periodOnlyBlock = pre.errors.every((e) => e.includes('ĐÃ KHÓA') || e.includes('nằm ngoài kỳ'));
+        if (!periodOnlyBlock) {
+          return { ok: false, error: 'Chưa ghi sổ — cần sửa trước: ' + pre.errors.join(' '), errors: pre.errors };
+        }
+      }
+    }
+
+    const vRes = accApi.addVoucher({
+      type: dt.voucherType,
+      docNo,
+      docDate,
+      postDate: docDate,
+      party: rec.suggestion.party || 'Chưa rõ đối tượng',
+      amount: total,
+      vatRate,
+      debitAcc: rec.suggestion.debitAccount,
+      creditAcc: rec.suggestion.creditAccount,
+      desc: rec.suggestion.description,
+      enteredBy: 'Smart Scan Accounting',
+      sourceRef: 'smartscan:' + rec.id,
+      attachment: (rec.pages || []).length ? `${rec.pages.length} trang scan (bản gốc bảo toàn)` : ''
+    });
+    if (!vRes || !vRes.ok) {
+      return { ok: false, error: (vRes && ((vRes.errors || []).join(' ') || vRes.error)) || 'Không lưu được vào kho chứng từ.' };
+    }
+    // Ghi sổ lại sau khi người dùng sửa trường: cập nhật chứng từ cũ (có lưu vết), không tạo bản sao
+    if (vRes.duplicate && vRes.voucher) {
+      const v = vRes.voucher;
+      const changed = v.amount !== total || v.docNo !== docNo || v.docDate !== docDate;
+      if (changed) {
+        v.amount = total; v.docNo = docNo; v.docDate = docDate; v.postDate = docDate;
+        v.vatRate = vatRate; v.debitAcc = rec.suggestion.debitAccount; v.creditAcc = rec.suggestion.creditAccount;
+        v.party = rec.suggestion.party || v.party; v.desc = rec.suggestion.description;
+        if (!Array.isArray(v.history)) v.history = [];
+        v.history.push({ at: new Date().toISOString(), action: 'Cập nhật từ Smart Scan', note: 'Người dùng sửa trường OCR rồi ghi sổ lại' });
+        if (accApi.saveState) accApi.saveState();
+      }
+    }
+    rec.linkedVoucherId = (vRes.voucher && vRes.voucher.id) || 'linked';
+    rec.step = 8;
+
+    const jRes = periodOnlyBlock
+      ? { ok: false, errors: ['Kỳ kế toán chưa mở/đã khóa cho ngày ' + docDate + ' — chứng từ đã lưu kho, chưa ghi sổ.'] }
+      : accApi.postJournalEntry({
+          date: docDate,
+          voucherId: rec.linkedVoucherId,
+          idempotencyKey: 'smartscan:' + rec.id,
+          desc: rec.suggestion.description,
+          lines: jeLines
+        });
+
+    if (jRes && jRes.ok) {
+      rec.linkedJournalId = (jRes.entry && jRes.entry.id) || 'posted';
+      rec.step = 10;
+      rec.status = 'posted';
+    } else {
+      rec.step = 9;
+      rec.status = 'confirmed';
+    }
+    rec.updatedAt = new Date().toISOString();
+    if (!Array.isArray(rec.versions)) rec.versions = [];
+    const journalError = jRes && (jRes.error || (jRes.errors || []).join('; '));
+    rec.versions.push({ ts: rec.updatedAt, note: rec.status === 'posted' ? 'Đã xác nhận, lưu kho chứng từ & ghi sổ' : `Đã lưu kho chứng từ (chưa ghi sổ: ${journalError || 'kiểm tra kỳ/TK'})` });
+    if (!store) loadStore();
+    const saved = saveStore();
+    logAudit('confirm_post', rec.id, `voucher=${rec.linkedVoucherId} journal=${rec.linkedJournalId || ''}`);
+    return { ok: true, status: rec.status, journalOk: !!(jRes && jRes.ok), journalError: journalError || '', storeSaved: saved };
+  }
+
+  // ==================== AUDITPRO SCANNER BRIDGE ====================
+  function openExistingAuditProCamera() {
+    if (typeof global.switchTab === 'function') global.switchTab('scan');
+    if (typeof global.switchScanTab === 'function') global.switchScanTab('capture');
+    if (typeof global.toggleLiveCamera === 'function') {
+      setTimeout(() => { try { global.toggleLiveCamera(); } catch (e) { /* user can tap camera button */ } }, 120);
+    }
+  }
+
+  async function importFromAuditProQueue() {
+    const q = global.APP && Array.isArray(global.APP.scanPages) ? global.APP.scanPages : [];
+    if (!q.length) {
+      statusMessage = 'Hàng đợi camera AuditPro đang trống. Hãy chụp ảnh hoặc chọn "Tải từ thiết bị".';
+      render();
+      return;
+    }
+    const rec = ensureActiveRecord();
+    for (const dataUrl of q) {
+      const page = await processImageFileToPage(dataUrl);
+      rec.pages.push(page);
+    }
+    rec.fileHash = rec.pages[0].fileHash;
+    rec.dHash = rec.pages[0].dHash;
+    rec.activePageIdx = rec.pages.length - 1;
+    saveStore();
+    logAudit('import_auditpro_queue', rec.id, `Nhập ${q.length} trang từ camera AuditPro`);
+    statusMessage = `Đã nhập ${q.length} trang từ camera AuditPro (bản gốc được bảo toàn).`;
+    uiView = 'scan';
+    render();
+  }
+
+  function ensureActiveRecord() {
+    if (!store) loadStore();
+    let rec = store.records.find((r) => r.id === activeRecordId);
+    if (!rec) {
+      rec = newScanRecord('Chứng từ #' + (store.records.length + 1));
+      store.records.unshift(rec);
+      activeRecordId = rec.id;
+      saveStore();
+    }
+    return rec;
+  }
+
+  // ==================== CANVAS RENDERING & 4-CORNER DRAG ====================
+  function drawActiveCanvas() {
+    const canvas = document.getElementById('ssaMainCanvas');
+    const rec = store && store.records.find((r) => r.id === activeRecordId);
+    if (!canvas || !rec || !rec.pages.length) return;
+    const page = rec.pages[rec.activePageIdx] || rec.pages[0];
+    const mode = canvas.dataset.mode || 'processed'; // original | processed | crop
+    const img = new Image();
+    img.onload = function () {
+      const maxW = 540;
+      const sc = Math.min(1, maxW / img.width);
+      canvas.width = Math.round(img.width * sc);
+      canvas.height = Math.round(img.height * sc);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      // Highlight selected OCR field bounding box if available
+      if (selectedFieldKey && rec.fields && rec.fields[selectedFieldKey] && rec.fields[selectedFieldKey].bbox) {
+        const b = rec.fields[selectedFieldKey].bbox;
+        const rx = (b.x0 / (page.width || img.width)) * canvas.width;
+        const ry = (b.y0 / (page.height || img.height)) * canvas.height;
+        const rw = ((b.x1 - b.x0) / (page.width || img.width)) * canvas.width;
+        const rh = ((b.y1 - b.y0) / (page.height || img.height)) * canvas.height;
+        ctx.strokeStyle = '#2563eb';
+        ctx.lineWidth = 3;
+        ctx.fillStyle = 'rgba(37, 99, 235, 0.2)';
+        ctx.fillRect(rx, ry, Math.max(20, rw), Math.max(14, rh));
+        ctx.strokeRect(rx, ry, Math.max(20, rw), Math.max(14, rh));
+      }
+
+      // Draw draggable 4 corners in crop mode
+      if (mode === 'crop' && Array.isArray(page.corners)) {
+        const pts = page.corners.map((c) => ({ x: c.x * canvas.width, y: c.y * canvas.height }));
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
+        ctx.closePath();
+        ctx.strokeStyle = '#14b8a6';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(20, 184, 166, 0.14)';
+        ctx.fill();
+        pts.forEach((p, idx) => {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 10, 0, Math.PI * 2);
+          ctx.fillStyle = '#0f766e';
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 10px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(idx + 1), p.x, p.y);
+        });
+      }
+    };
+    img.src = (mode === 'original' || mode === 'crop') ? page.originalDataUrl : page.processedDataUrl;
+  }
+
+  function bindCanvasDrag() {
+    const canvas = document.getElementById('ssaMainCanvas');
+    if (!canvas || canvas.dataset.bound === '1') return;
+    canvas.dataset.bound = '1';
+
+    function getPos(ev) {
+      const r = canvas.getBoundingClientRect();
+      const pt = ev.touches && ev.touches[0] ? ev.touches[0] : ev;
+      return {
+        x: Math.max(0, Math.min(1, (pt.clientX - r.left) / r.width)),
+        y: Math.max(0, Math.min(1, (pt.clientY - r.top) / r.height))
+      };
+    }
+
+    function onStart(ev) {
+      if (canvas.dataset.mode !== 'crop') return;
+      const rec = store.records.find((r) => r.id === activeRecordId);
+      const page = rec && rec.pages[rec.activePageIdx];
+      if (!page) return;
+      const pos = getPos(ev);
+      let best = -1, bestD = 0.09;
+      page.corners.forEach((c, i) => {
+        const d = Math.hypot(c.x - pos.x, c.y - pos.y);
+        if (d < bestD) { bestD = d; best = i; }
+      });
+      draggingCorner = best;
+      if (best >= 0) ev.preventDefault();
+    }
+
+    function onMove(ev) {
+      if (draggingCorner < 0 || canvas.dataset.mode !== 'crop') return;
+      const rec = store.records.find((r) => r.id === activeRecordId);
+      const page = rec && rec.pages[rec.activePageIdx];
+      if (!page) return;
+      const pos = getPos(ev);
+      page.corners[draggingCorner] = pos;
+      drawActiveCanvas();
+      ev.preventDefault();
+    }
+
+    function onEnd() {
+      if (draggingCorner >= 0) {
+        draggingCorner = -1;
+        saveStore();
+      }
+    }
+
+    canvas.addEventListener('pointerdown', onStart);
+    canvas.addEventListener('pointermove', onMove);
+    if (!globalPointerUpBound) {
+      global.addEventListener('pointerup', onEnd);
+      globalPointerUpBound = true;
+    }
+  }
+
+  async function reprocessActivePage(newFilter, rotateDelta) {
+    const rec = store.records.find((r) => r.id === activeRecordId);
+    const page = rec && rec.pages[rec.activePageIdx];
+    if (!page) return;
+    if (newFilter) page.filterMode = newFilter;
+    if (rotateDelta) page.rotation = ((page.rotation || 0) + rotateDelta + 360) % 360;
+
+    const img = await new Promise((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = rej;
+      i.src = page.originalDataUrl;
+    });
+    const srcC = document.createElement('canvas');
+    srcC.width = img.width;
+    srcC.height = img.height;
+    srcC.getContext('2d').drawImage(img, 0, 0);
+
+    const warped = warpPerspective(srcC, page.corners, page.filterMode, page.rotation);
+    page.width = warped.width;
+    page.height = warped.height;
+    page.borderCutoff = checkBorderCutoff(warped.getContext('2d').getImageData(0, 0, warped.width, warped.height));
+    page.processedDataUrl = warped.toDataURL('image/jpeg', 0.84);
+    rec.updatedAt = new Date().toISOString();
+    rec.versions.push({ ts: rec.updatedAt, note: `Cắt/chỉnh ảnh (${page.filterMode}, xoay ${page.rotation}°)` });
+    saveStore();
+    logAudit('reprocess_page', rec.id, `filter=${page.filterMode} rot=${page.rotation}`);
+    statusMessage = 'Đã áp dụng cắt phối cảnh / bộ lọc (bản gốc vẫn được giữ nguyên).';
+    render();
+  }
+
+  // ==================== UI RENDERING ====================
+  function renderStepBar(step) {
+    return `<div class="ssa-steps">${WORKFLOW_STEPS.map((label, i) => {
+      const s = i + 1;
+      const cls = s < step ? 'done' : (s === step ? 'active' : '');
+      return `<div class="ssa-step ${cls}">${esc(label)}</div>`;
+    }).join('')}</div>`;
+  }
+
+  function renderHome() {
+    const recs = store.records || [];
+    const pendingCnt = recs.filter((r) => r.status === 'pending' || r.status === 'draft').length;
+    const processedCnt = recs.filter((r) => r.status === 'confirmed' || r.status === 'posted').length;
+
+    return `
+      <div class="ssa-home-grid">
+        <button class="ssa-action-tile primary" data-ssa-act="capture-single">
+          <span class="ssa-tile-ico">📷</span>
+          <span class="ssa-tile-title">QUÉT TÀI LIỆU</span>
+          <span class="ssa-tile-sub">Mở camera iPhone chụp ngay</span>
+        </button>
+        <button class="ssa-action-tile" data-ssa-act="upload-device">
+          <span class="ssa-tile-ico">📁</span>
+          <span class="ssa-tile-title">TẢI TỪ THIẾT BỊ</span>
+          <span class="ssa-tile-sub">Chọn ảnh hóa đơn / sao kê</span>
+        </button>
+        <button class="ssa-action-tile" data-ssa-act="capture-multi">
+          <span class="ssa-tile-ico">🗂️</span>
+          <span class="ssa-tile-title">QUÉT NHIỀU TRANG</span>
+          <span class="ssa-tile-sub">Ghép nhiều trang & xuất PDF</span>
+        </button>
+        <button class="ssa-action-tile" data-ssa-act="view-history">
+          <span class="ssa-tile-ico">🕒</span>
+          <span class="ssa-tile-title">LỊCH SỬ QUÉT</span>
+          <span class="ssa-tile-sub">${recs.length} hồ sơ đã lưu</span>
+        </button>
+        <button class="ssa-action-tile" data-ssa-act="view-pending">
+          <span class="ssa-tile-ico">⏳</span>
+          <span class="ssa-tile-title">CHỜ XÁC NHẬN</span>
+          <span class="ssa-tile-sub">${pendingCnt} chứng từ cần duyệt</span>
+        </button>
+        <button class="ssa-action-tile" data-ssa-act="view-processed">
+          <span class="ssa-tile-ico">✅</span>
+          <span class="ssa-tile-title">ĐÃ XỬ LÝ</span>
+          <span class="ssa-tile-sub">${processedCnt} chứng từ đã lưu/ghi sổ</span>
+        </button>
+      </div>
+
+      <div class="ssa-card">
+        <div class="ssa-card-head">
+          <h4 class="ssa-card-title">Dùng chung Camera Scanner của AuditPro</h4>
+          <span class="ssa-badge">Không trùng lặp mã nguồn</span>
+        </div>
+        <div class="ssa-toolbar">
+          <button class="ssa-btn secondary" data-ssa-act="open-auditpro-cam">Mở Camera AuditPro</button>
+          <button class="ssa-btn" data-ssa-act="import-auditpro-queue">Nhập trang từ hàng đợi AuditPro</button>
+          <button class="ssa-btn" data-ssa-act="new-manual-ocr">Dán văn bản OCR</button>
+          <button class="ssa-btn" data-ssa-act="export-backup">Sao lưu JSON</button>
+          <button class="ssa-btn danger" data-ssa-act="clear-temp">Xóa bản tạm</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRecordList(filterMode) {
+    let list = store.records || [];
+    let title = 'Lịch sử quét';
+    if (filterMode === 'pending') {
+      list = list.filter((r) => r.status === 'pending' || r.status === 'draft');
+      title = 'Chứng từ chờ xác nhận';
+    } else if (filterMode === 'processed') {
+      list = list.filter((r) => r.status === 'confirmed' || r.status === 'posted');
+      title = 'Chứng từ đã xử lý';
+    }
+
+    return `
+      <div class="ssa-card">
+        <div class="ssa-card-head">
+          <h4 class="ssa-card-title">${esc(title)} (${list.length})</h4>
+          <button class="ssa-btn" data-ssa-act="back-home">← Màn hình chính</button>
+        </div>
+        ${list.length ? list.map((r) => `
+          <div class="ssa-history-item">
+            <div>
+              <div style="font-weight:800;font-size:13px">${esc(r.docTypeName || r.title)} ${getFieldVal(r, 'docNo') ? '#' + esc(getFieldVal(r, 'docNo')) : ''}</div>
+              <div class="ssa-muted">${esc(getFieldVal(r, 'docDate') || r.createdAt.slice(0, 10))} · ${r.pages.length} trang · ${fmt(parseNumberVN(getFieldVal(r, 'total')))}</div>
+              <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
+                <span class="ssa-badge ${r.status === 'posted' ? 'ok' : (r.status === 'pending' ? 'warn' : '')}">${esc(r.status)}</span>
+                ${r.quality ? `<span class="ssa-badge ${r.quality.fails ? 'danger' : 'ok'}">CL ${esc(r.quality.score)}/100</span>` : ''}
+                ${r.duplicates && r.duplicates.length ? `<span class="ssa-badge warn">Nghi trùng (${r.duplicates.length})</span>` : ''}
+              </div>
+            </div>
+            <div class="ssa-toolbar">
+              <button class="ssa-btn primary" data-ssa-open="${esc(r.id)}">Mở xử lý</button>
+            </div>
+          </div>
+        `).join('') : '<div class="ssa-muted">Chưa có chứng từ nào trong mục này.</div>'}
+      </div>
+    `;
+  }
+
+  function renderScanWorkspace() {
+    const rec = ensureActiveRecord();
+    const page = rec.pages[rec.activePageIdx] || rec.pages[0] || null;
+    const fieldOrder = [
+      ['docNo', 'Số HĐ / Chứng từ'], ['series', 'Ký hiệu'], ['lookupCode', 'Mã tra cứu'],
+      ['docDate', 'Ngày lập (YYYY-MM-DD)'], ['sellerName', 'Tên người bán'], ['sellerMst', 'MST người bán'],
+      ['buyerName', 'Tên người mua'], ['buyerMst', 'MST người mua'], ['subtotal', 'Tiền hàng chưa thuế'],
+      ['vatRate', 'Thuế suất GTGT (%)'], ['vatAmount', 'Tiền thuế GTGT'], ['total', 'Tổng thanh toán'],
+      ['amountInWords', 'Số tiền bằng chữ'], ['paymentMethod', 'Hình thức thanh toán']
+    ];
+    if (rec.docTypeId === 'receipt' || rec.docTypeId === 'payment') {
+      fieldOrder.push(['person', 'Người nộp/nhận tiền'], ['address', 'Địa chỉ'], ['reason', 'Lý do thu/chi'], ['preparer', 'Người lập'], ['approver', 'Người duyệt']);
+    }
+    if (rec.docTypeId === 'bank_statement') {
+      fieldOrder.push(['bankName', 'Ngân hàng'], ['bankAccountNo', 'Số tài khoản'], ['bankOwner', 'Chủ tài khoản']);
+    }
+    if (rec.docTypeId === 'stock_in' || rec.docTypeId === 'stock_out') {
+      fieldOrder.push(['warehouse', 'Kho'], ['deliverer', 'Người giao'], ['receiver', 'Người nhận']);
+    }
+
+    const q = rec.quality || validateOcrQuality(rec);
+    const sug = rec.suggestion || suggestAccountingEntry(rec);
+
+    return `
+      ${renderStepBar(rec.step || 1)}
+      <div class="ssa-toolbar" style="justify-content:space-between">
+        <button class="ssa-btn" data-ssa-act="back-home">← Màn hình chính</button>
+        <div class="ssa-toolbar">
+          <button class="ssa-btn" data-ssa-act="capture-multi">+ Thêm trang</button>
+          <button class="ssa-btn" data-ssa-act="export-pdf" ${rec.pages.length ? '' : 'disabled'}>Xuất PDF (${rec.pages.length} tr)</button>
+          <button class="ssa-btn secondary" data-ssa-act="run-local-ocr" ${page ? '' : 'disabled'}>Chạy OCR cục bộ</button>
+        </div>
+      </div>
+
+      <div class="ssa-split">
+        <!-- LEFT / TOP: IMAGE & SCANNER CONTROLS -->
+        <div class="ssa-card">
+          <div class="ssa-card-head">
+            <h4 class="ssa-card-title">Ảnh chứng từ (bản gốc bảo toàn)</h4>
+            ${page && page.detectedMeta ? `<span class="ssa-badge ${page.detectedMeta.detected ? 'ok' : 'warn'}">Mép: ${page.detectedMeta.confidence}%</span>` : ''}
+          </div>
+          ${page ? `
+            <div class="ssa-canvas-box">
+              <canvas id="ssaMainCanvas" data-mode="processed"></canvas>
+            </div>
+            <div class="ssa-toolbar" style="margin-top:8px">
+              <button class="ssa-btn" data-ssa-mode="processed">Đã xử lý</button>
+              <button class="ssa-btn" data-ssa-mode="original">Bản gốc</button>
+              <button class="ssa-btn" data-ssa-mode="crop">Kéo 4 góc</button>
+              <button class="ssa-btn primary" data-ssa-act="apply-crop">Áp dụng cắt</button>
+              <button class="ssa-btn" data-ssa-act="rotate-90">↻ 90°</button>
+            </div>
+            <div class="ssa-toolbar" style="margin-top:6px">
+              <button class="ssa-btn ${page.filterMode === 'color' ? 'primary' : ''}" data-ssa-filter="color">Màu</button>
+              <button class="ssa-btn ${page.filterMode === 'document' ? 'primary' : ''}" data-ssa-filter="document">Tài liệu</button>
+              <button class="ssa-btn ${page.filterMode === 'bw' ? 'primary' : ''}" data-ssa-filter="bw">Đen trắng (Otsu)</button>
+              <button class="ssa-btn danger" data-ssa-act="retake-page">Chụp lại trang</button>
+            </div>
+            ${rec.pages.length > 1 ? `
+              <div class="ssa-pages-strip">
+                ${rec.pages.map((p, i) => `
+                  <div class="ssa-page-thumb ${i === rec.activePageIdx ? 'active' : ''}" data-ssa-page="${i}">
+                    <img src="${esc(p.processedDataUrl)}" alt="Trang ${i + 1}" />
+                    Trang ${i + 1}
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          ` : `
+            <div class="ssa-muted" style="padding:20px 0;text-align:center">Chưa có ảnh. Hãy chụp/tải ảnh hoặc dán văn bản OCR bên phải để thử ngay.</div>
+          `}
+        </div>
+
+        <!-- RIGHT / BOTTOM: OCR, CLASSIFICATION & EDITABLE FIELDS -->
+        <div class="ssa-card">
+          <div class="ssa-card-head">
+            <h4 class="ssa-card-title">Nhận diện & Dữ liệu OCR</h4>
+            ${rec.classification && rec.classification.needsUserConfirmation ? '<span class="ssa-badge warn">Cần xác nhận loại CT</span>' : '<span class="ssa-badge ok">Đã nhận diện</span>'}
+          </div>
+
+          <div class="ssa-field">
+            <label>Loại chứng từ (20 loại)</label>
+            <select id="ssaDocTypeSelect">
+              ${DOC_TYPES.map((d) => `<option value="${esc(d.id)}" ${d.id === rec.docTypeId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
+            </select>
+          </div>
+
+          <div class="ssa-field">
+            <label>Văn bản OCR (có thể dán/sửa trực tiếp) <button type="button" class="ssa-btn" style="min-height:28px;padding:0 8px" data-ssa-act="analyze-text">Phân tích lại</button></label>
+            <textarea id="ssaRawTextInput" rows="4" placeholder="Dán văn bản OCR hoặc chạy OCR cục bộ...">${esc(rec.rawText)}</textarea>
+          </div>
+
+          <div class="ssa-grid-2">
+            ${fieldOrder.map(([k, lbl]) => {
+              const f = (rec.fields && rec.fields[k]) || { value: '', confidence: 0, verified: false, userValue: null };
+              const val = f.userValue !== null && f.userValue !== undefined ? f.userValue : (f.value || '');
+              const isLow = f.value && f.userValue === null && !f.verified && f.confidence < 70;
+              return `
+                <div class="ssa-field ${isLow ? 'low-conf' : ''} ${selectedFieldKey === k ? 'selected' : ''}" data-ssa-fieldbox="${esc(k)}">
+                  <label>
+                    <span>${esc(lbl)}</span>
+                    <span class="ssa-badge ${isLow ? 'warn' : (f.verified ? 'ok' : '')}">${f.verified ? 'Đã kiểm' : (f.confidence ? f.confidence + '%' : 'Trống')}</span>
+                  </label>
+                  <input type="text" data-ssa-field="${esc(k)}" value="${esc(val)}" />
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      </div>
+
+      ${rec.lineItems && rec.lineItems.length ? `
+        <div class="ssa-card">
+          <h4 class="ssa-card-title" style="margin-bottom:8px">Bảng hàng hóa/dịch vụ (${rec.lineItems.length} dòng)</h4>
+          <div class="ssa-table-wrap">
+            <table class="ssa-table">
+              <thead><tr><th>Tên hàng/DV</th><th>ĐVT</th><th>SL</th><th>Đơn giá</th><th>Thành tiền</th></tr></thead>
+              <tbody>
+                ${rec.lineItems.map((it) => `<tr><td>${esc(it.name)}</td><td>${esc(it.unit)}</td><td>${esc(it.qty)}</td><td>${fmt(it.unitPrice)}</td><td>${fmt(it.amount)}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+
+      ${rec.bankTxs && rec.bankTxs.length ? `
+        <div class="ssa-card">
+          <h4 class="ssa-card-title" style="margin-bottom:8px">Bảng sao kê ngân hàng (${rec.bankTxs.length} dòng)</h4>
+          <div class="ssa-table-wrap">
+            <table class="ssa-table">
+              <thead><tr><th>Ngày</th><th>Mã GD</th><th>Nội dung</th><th>Phát sinh</th><th>Số dư</th></tr></thead>
+              <tbody>
+                ${rec.bankTxs.map((t) => `<tr><td>${esc(t.date)}</td><td>${esc(t.txCode)}</td><td>${esc(t.desc)}</td><td>${fmt(t.debit || t.credit)}</td><td>${fmt(t.balance)}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- QUALITY GATE (12 CHECKS) -->
+      <div class="ssa-card">
+        <div class="ssa-card-head">
+          <h4 class="ssa-card-title">Kiểm tra chất lượng dữ liệu (12 tiêu chí)</h4>
+          <span class="ssa-badge ${q.fails ? 'danger' : (q.warns ? 'warn' : 'ok')}">Điểm CL: ${esc(q.score)}/100 (${esc(q.fails)} lỗi · ${esc(q.warns)} cảnh báo)</span>
+        </div>
+        <div class="ssa-check-list">
+          ${q.checks.map((c) => `
+            <div class="ssa-check-item ${esc(c.status)}">
+              <div><strong>${c.id}. ${esc(c.name)}</strong> — ${esc(c.msg)}</div>
+              <span class="ssa-badge ${c.status === 'fail' ? 'danger' : (c.status === 'warn' ? 'warn' : 'ok')}">${c.status === 'pass' ? 'Đạt' : (c.status === 'warn' ? 'Lưu ý' : 'Lỗi')}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+
+      <!-- DUPLICATE DETECTION -->
+      ${rec.duplicates && rec.duplicates.length ? `
+        <div class="ssa-card" style="border-color:#d97706">
+          <h4 class="ssa-card-title" style="margin-bottom:6px">⚠️ Cảnh báo chứng từ nghi trùng (chỉ cảnh báo, không tự xóa)</h4>
+          ${rec.duplicates.map((d) => `<div class="ssa-muted">• Khớp với <strong>${esc(d.matchDocNo)}</strong>: ${esc(d.reasons.join('; '))}</div>`).join('')}
+        </div>
+      ` : ''}
+
+      <!-- AI ACCOUNTING SUGGESTION -->
+      <div class="ssa-card">
+        <div class="ssa-card-head">
+          <h4 class="ssa-card-title">Đề xuất hạch toán tự động (Chế độ ${esc(sug.regime)})</h4>
+          <span class="ssa-badge warn">Bắt buộc xác nhận trước khi ghi sổ</span>
+        </div>
+        <div class="ssa-table-wrap">
+          <table class="ssa-table">
+            <thead><tr><th>Vế</th><th>Tài khoản</th><th>Số tiền</th></tr></thead>
+            <tbody>
+              ${sug.lines.map((ln) => `<tr><td><strong>${esc(ln.side)}</strong></td><td>${esc(ln.account)}</td><td>${fmt(ln.amount)}</td></tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="ssa-muted" style="margin-top:6px">Diễn giải: ${esc(sug.description)} · Bộ phận: ${esc(sug.costCenter)} · Khoản mục: ${esc(sug.expenseItem)}</div>
+        <div class="ssa-toolbar" style="margin-top:10px">
+          <button class="ssa-btn primary" data-ssa-act="confirm-post" ${rec.status === 'posted' ? 'disabled' : ''}>${rec.status === 'posted' ? '✅ Đã ghi sổ' : '✅ Xác nhận, lưu kho & ghi sổ kế toán'}</button>
+          <span class="ssa-muted">${rec.status === 'posted' ? 'Đã ghi sổ liên kết Sổ cái.' : (rec.status === 'confirmed' ? 'Đã lưu kho chứng từ.' : '')}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderPanel(container) {
+    if (container) hostEl = container;
+    if (!hostEl) return;
+    if (!store) loadStore();
+
+    hostEl.innerHTML = `
+      <div class="ssa-wrap">
+        <div class="ssa-banner">
+          <div>
+            <h3>SMART SCAN ACCOUNTING</h3>
+            <p>Quét tài liệu iPhone · Cắt phối cảnh thực · OCR Việt/Anh · 12 kiểm tra chất lượng · Chống trùng & gợi ý hạch toán</p>
+          </div>
+          <span class="ssa-badge">v1.0 · Local-first</span>
+        </div>
+
+        <div class="ssa-security-bar">
+          <label class="ssa-consent">
+            <input type="checkbox" id="ssaExternalAiToggle" ${store.settings.allowExternalAI ? 'checked' : ''} />
+            <span>Cho phép gửi ảnh lên AI bên ngoài (mặc định TẮT để bảo mật tài liệu)</span>
+          </label>
+          <span class="ssa-badge ok">Không lưu API key trong frontend</span>
+        </div>
+
+        <div class="ssa-status"><strong>Cách dùng:</strong> 1 Chụp/tải chứng từ → 2 Kiểm tra OCR và số tiền → 3 Xác nhận định khoản rồi lưu. AI chỉ gợi ý, anh duyệt mới ghi sổ. <button type="button" class="ssa-btn" data-ssa-act="open-guide">📖 Hướng dẫn</button></div>
+        ${statusMessage ? `<div class="ssa-status">${esc(statusMessage)}</div>` : ''}
+
+        <input type="file" id="ssaInputCamera" accept="image/*" capture="environment" style="display:none" />
+        <input type="file" id="ssaInputMulti" accept="image/*" multiple style="display:none" />
+
+        ${uiView === 'home' ? renderHome() : ''}
+        ${uiView === 'scan' ? renderScanWorkspace() : ''}
+        ${uiView === 'history' ? renderRecordList('all') : ''}
+        ${uiView === 'pending' ? renderRecordList('pending') : ''}
+        ${uiView === 'processed' ? renderRecordList('processed') : ''}
+      </div>
+    `;
+
+    bindEvents();
+    if (uiView === 'scan') {
+      drawActiveCanvas();
+      bindCanvasDrag();
+    }
+  }
+
+  function render() {
+    if (hostEl) renderPanel(hostEl);
+  }
+
+  function bindEvents() {
+    if (!hostEl) return;
+
+    const aiToggle = document.getElementById('ssaExternalAiToggle');
+    if (aiToggle) {
+      aiToggle.addEventListener('change', () => {
+        store.settings.allowExternalAI = aiToggle.checked;
+        saveStore();
+        logAudit('toggle_external_ai', '', aiToggle.checked ? 'ON' : 'OFF');
+      });
+    }
+
+    const camInput = document.getElementById('ssaInputCamera');
+    if (camInput) {
+      camInput.addEventListener('change', async () => {
+        const file = camInput.files && camInput.files[0];
+        if (!file) return;
+        statusMessage = 'Đang nhận diện mép, hiệu chỉnh phối cảnh & tạo bản quét...';
+        render();
+        const rec = ensureActiveRecord();
+        const page = await processImageFileToPage(file);
+        rec.pages.push(page);
+        rec.activePageIdx = rec.pages.length - 1;
+        if (!rec.fileHash) rec.fileHash = page.fileHash;
+        if (!rec.dHash) rec.dHash = page.dHash;
+        rec.step = 2;
+        saveStore();
+        logAudit('capture_page', rec.id, `pages=${rec.pages.length}`);
+        statusMessage = page.detectedMeta.detected
+          ? `Đã tự nhận diện mép (${page.detectedMeta.confidence}%). Bạn có thể kéo 4 góc để tinh chỉnh.`
+          : page.detectedMeta.reason;
+        uiView = 'scan';
+        render();
+      });
+    }
+
+    const multiInput = document.getElementById('ssaInputMulti');
+    if (multiInput) {
+      multiInput.addEventListener('change', async () => {
+        const files = Array.from(multiInput.files || []);
+        if (!files.length) return;
+        statusMessage = `Đang xử lý ${files.length} trang...`;
+        render();
+        const rec = ensureActiveRecord();
+        for (const f of files) {
+          const page = await processImageFileToPage(f);
+          rec.pages.push(page);
+        }
+        rec.activePageIdx = rec.pages.length - 1;
+        if (!rec.fileHash && rec.pages[0]) rec.fileHash = rec.pages[0].fileHash;
+        if (!rec.dHash && rec.pages[0]) rec.dHash = rec.pages[0].dHash;
+        saveStore();
+        logAudit('upload_multi', rec.id, `added=${files.length} total=${rec.pages.length}`);
+        statusMessage = `Đã thêm ${files.length} trang (tổng ${rec.pages.length} trang).`;
+        uiView = 'scan';
+        render();
+      });
+    }
+
+    hostEl.querySelectorAll('[data-ssa-act]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const act = btn.dataset.ssaAct;
+        if (act === 'capture-single') {
+          activeRecordId = null;
+          ensureActiveRecord();
+          if (camInput) camInput.click();
+        } else if (act === 'capture-multi' || act === 'upload-device') {
+          if (act === 'upload-device') { activeRecordId = null; ensureActiveRecord(); }
+          if (multiInput) multiInput.click();
+        } else if (act === 'view-history') { uiView = 'history'; render(); }
+        else if (act === 'view-pending') { uiView = 'pending'; render(); }
+        else if (act === 'view-processed') { uiView = 'processed'; render(); }
+        else if (act === 'back-home') { uiView = 'home'; statusMessage = ''; render(); }
+        else if (act === 'open-guide') { if (typeof window !== 'undefined' && typeof window.switchTab === 'function') window.switchTab('guide'); }
+        else if (act === 'open-auditpro-cam') { openExistingAuditProCamera(); }
+        else if (act === 'import-auditpro-queue') { await importFromAuditProQueue(); }
+        else if (act === 'new-manual-ocr') { activeRecordId = null; ensureActiveRecord(); uiView = 'scan'; render(); }
+        else if (act === 'analyze-text') {
+          const rec = ensureActiveRecord();
+          const txt = (document.getElementById('ssaRawTextInput') || {}).value || '';
+          runAnalysisPipeline(rec, txt, [], 'manual');
+          statusMessage = `Đã phân tích: ${rec.docTypeName} · Điểm CL ${rec.quality.score}/100.`;
+          render();
+        } else if (act === 'run-local-ocr') {
+          const rec = ensureActiveRecord();
+          const page = rec.pages[rec.activePageIdx];
+          if (!page) return;
+          statusMessage = 'Đang chạy OCR cục bộ trên thiết bị (vie+eng)...';
+          render();
+          const res = await runLocalTesseract(page.processedDataUrl);
+          if (res.ok) {
+            runAnalysisPipeline(rec, res.text, res.wordBoxes, res.engine);
+            statusMessage = `OCR cục bộ xong: ${rec.docTypeName} · Điểm CL ${rec.quality.score}/100.`;
+          } else {
+            statusMessage = res.error;
+          }
+          render();
+        } else if (act === 'apply-crop') {
+          await reprocessActivePage(null, 0);
+        } else if (act === 'rotate-90') {
+          await reprocessActivePage(null, 90);
+        } else if (act === 'retake-page') {
+          const rec = ensureActiveRecord();
+          if (rec.pages.length) rec.pages.splice(rec.activePageIdx, 1);
+          rec.activePageIdx = Math.max(0, rec.pages.length - 1);
+          saveStore();
+          if (camInput) camInput.click();
+          else render();
+        } else if (act === 'export-pdf') {
+          const rec = ensureActiveRecord();
+          if (!rec.pages.length) return;
+          const bytes = buildMultiPagePdf(rec.pages.map((p) => ({ dataUrl: p.processedDataUrl, width: p.width, height: p.height })));
+          const blob = new Blob([bytes], { type: 'application/pdf' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `smart-scan-${getFieldVal(rec, 'docNo') || rec.id}.pdf`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          logAudit('export_pdf', rec.id, `pages=${rec.pages.length} bytes=${bytes.length}`);
+          statusMessage = `Đã xuất PDF gồm ${rec.pages.length} trang (${Math.round(bytes.length / 1024)} KB).`;
+          render();
+        } else if (act === 'confirm-post') {
+          const rec = ensureActiveRecord();
+          const res = confirmAndPostToAccounting(rec);
+          statusMessage = res.ok
+            ? (res.journalOk ? 'Đã xác nhận, lưu kho chứng từ & ghi sổ kế toán!' : `Đã lưu kho chứng từ (chưa ghi sổ: ${res.journalError || 'kiểm tra kỳ/TK'}).`)
+            : `Không thể ghi sổ: ${res.error}`;
+          render();
+        } else if (act === 'export-backup') {
+          const blob = new Blob([JSON.stringify(store, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `auditpro-smart-scan-backup-${todayISO()}.json`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+        } else if (act === 'clear-temp') {
+          const before = store.records.length;
+          store.records = store.records.filter((r) => r.status !== 'draft' || r.pages.length > 0);
+          const removed = before - store.records.length;
+          saveStore();
+          logAudit('clear_temp', '', `removed=${removed}`);
+          statusMessage = `Đã dọn ${removed} bản nháp rỗng (giữ nguyên toàn bộ chứng từ đã quét).`;
+          render();
+        }
+      });
+    });
+
+    hostEl.querySelectorAll('[data-ssa-open]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeRecordId = btn.dataset.ssaOpen;
+        uiView = 'scan';
+        const _rec = store.records.find((r) => r.id === activeRecordId);
+        if (_rec) hydrateRecordImages(_rec).then((ch) => { if (ch) render(); });
+        render();
+      });
+    });
+
+    hostEl.querySelectorAll('[data-ssa-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const c = document.getElementById('ssaMainCanvas');
+        if (c) { c.dataset.mode = btn.dataset.ssaMode; drawActiveCanvas(); }
+      });
+    });
+
+    hostEl.querySelectorAll('[data-ssa-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => reprocessActivePage(btn.dataset.ssaFilter, 0));
+    });
+
+    hostEl.querySelectorAll('[data-ssa-page]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const rec = ensureActiveRecord();
+        rec.activePageIdx = Number(el.dataset.ssaPage) || 0;
+        render();
+      });
+    });
+
+    const dtSel = document.getElementById('ssaDocTypeSelect');
+    if (dtSel) {
+      dtSel.addEventListener('change', () => {
+        const rec = ensureActiveRecord();
+        const found = DOC_TYPES.find((d) => d.id === dtSel.value);
+        if (found) {
+          rec.docTypeId = found.id;
+          rec.docTypeName = found.name;
+          rec.quality = validateOcrQuality(rec);
+          rec.suggestion = suggestAccountingEntry(rec);
+          saveStore();
+          logAudit('change_doc_type', rec.id, found.name);
+          render();
+        }
+      });
+    }
+
+    hostEl.querySelectorAll('[data-ssa-field]').forEach((inp) => {
+      const key = inp.dataset.ssaField;
+      inp.addEventListener('focus', () => {
+        selectedFieldKey = key;
+        drawActiveCanvas();
+      });
+      inp.addEventListener('change', () => {
+        const rec = ensureActiveRecord();
+        if (!rec.fields[key]) rec.fields[key] = makeField('', 0, null, 'user');
+        const oldVal = getFieldVal(rec, key);
+        rec.fields[key].userValue = inp.value;
+        rec.fields[key].verified = true;
+        rec.fields[key].history.push({ ts: new Date().toISOString(), from: oldVal, to: inp.value });
+        rec.quality = validateOcrQuality(rec);
+        rec.duplicates = detectDuplicates(rec, store.records);
+        rec.suggestion = suggestAccountingEntry(rec);
+        rec.updatedAt = new Date().toISOString();
+        saveStore();
+        logAudit('edit_field', rec.id, `${key}: "${oldVal}" -> "${inp.value}"`);
+        render();
+      });
+    });
+  }
+
+  global.SmartScanAccounting = {
+    STORAGE_KEY,
+    SCHEMA_VERSION,
+    DOC_TYPES,
+    WORKFLOW_STEPS,
+    loadStore,
+    saveStore,
+    getStore: function () { return store || loadStore(); },
+    detectDocumentCorners,
+    computeHomography,
+    applyFilterToImageData,
+    computeDHashFromImageData,
+    hammingDistanceHex,
+    buildMultiPagePdf,
+    classifyDocument,
+    parseVietnameseAmountWords,
+    extractStructuredData,
+    validateOcrQuality,
+    detectDuplicates,
+    suggestAccountingEntry,
+    runAnalysisPipeline,
+    confirmAndPostToAccounting,
+    newScanRecord,
+    BLOB_DB_NAME,
+    stripHeavyBlobsForLocalStorage,
+    hydrateRecordImages,
+    renderPanel,
+    render
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
