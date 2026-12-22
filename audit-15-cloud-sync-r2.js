@@ -11,6 +11,24 @@
       return String(url || '').trim().replace(/\/+$/, '');
     }
 
+    function formatCloudDateTimeVN(value) {
+      const raw = String(value || '').trim();
+      if (!raw) return '';
+      const d = new Date(raw);
+      if (Number.isNaN(d.getTime())) return raw.slice(0, 19).replace('T', ' ');
+      try {
+        const parts = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+        }).formatToParts(d);
+        const p = {};
+        parts.forEach((part) => { p[part.type] = part.value; });
+        return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+      } catch (e) {
+        return raw.slice(0, 19).replace('T', ' ');
+      }
+    }
+
     const LS_CLOUD_SESSION = 'auditpro_cloud_session_v2';
     const LS_CLOUD_SAVED_USER = 'auditpro_cloud_saved_username_v1';
     const LS_CLOUD_REMEMBER = 'auditpro_cloud_remember_v1';
@@ -130,10 +148,10 @@
       if (typeof renderCloudAccountUI === 'function') renderCloudAccountUI();
       const activeSes = getCloudSession();
       if (activeSes && activeSes.user) {
-        const last = cfg.lastSyncAt ? ` • Đồng bộ gần nhất: ${cfg.lastSyncAt.slice(0, 19).replace('T', ' ')}` : '';
+        const last = cfg.lastSyncAt ? ` • Đồng bộ gần nhất: ${formatCloudDateTimeVN(cfg.lastSyncAt)}` : '';
         setCloudSyncStatus(`Đã đăng nhập @${activeSes.user.username} (${activeSes.user.role}) • ${cfg.url}${last}`, 'ok');
       } else if (cfg.url && cfg.token) {
-        const last = cfg.lastSyncAt ? ` • Đồng bộ gần nhất: ${cfg.lastSyncAt.slice(0, 19).replace('T', ' ')}` : '';
+        const last = cfg.lastSyncAt ? ` • Đồng bộ gần nhất: ${formatCloudDateTimeVN(cfg.lastSyncAt)}` : '';
         setCloudSyncStatus(`Đã cấu hình URL: ${cfg.url}${last} — hãy đăng nhập tài khoản để dùng Backend v2.`, 'info');
       } else {
         setCloudSyncStatus('Hãy đăng nhập bằng tài khoản AuditPro (tên đăng nhập & mật khẩu) ở khung trên.', 'info');
@@ -252,7 +270,7 @@
       }
       const rows = backups.slice(0, 15).map((b) => {
         const id = esc(b.id || '');
-        const when = esc(String(b.created_at || '').slice(0, 19).replace('T', ' '));
+        const when = esc(formatCloudDateTimeVN(b.created_at));
         const cnt = Number(b.record_count) || 0;
         const sha = esc(String(b.checksum_sha256 || '').slice(0, 10));
         const note = b.note ? ` • ${esc(b.note)}` : '';
@@ -802,7 +820,7 @@
       const rows = list.slice(0, 20).map((f) => {
         const keyAttr = esc(f.key || '');
         const nameEsc = esc(f.name || f.key || 'file');
-        const when = esc(String(f.uploaded_at || '').slice(0, 19).replace('T', ' '));
+        const when = esc(formatCloudDateTimeVN(f.uploaded_at));
         return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:10px;margin-top:6px;flex-wrap:wrap;">
           <div class="text-xs" style="min-width:0;flex:1;"><strong>${nameEsc}</strong><br/><span class="text-muted">${_fmtBytes(f.size)} • ${when}</span></div>
           <button type="button" class="btn-secondary btn-sm" data-r2-download-key="${keyAttr}" data-r2-download-name="${nameEsc}">↓ Tải về</button>
