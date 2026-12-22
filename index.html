@@ -1773,8 +1773,8 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=929" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=929" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=931" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=931" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 </style>
@@ -1812,7 +1812,7 @@
       <div class="section-head">
         <div>
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.29 • Cá nhân, lưu cục bộ trên thiết bị</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.31 • Cá nhân, lưu cục bộ trên thiết bị</p>
         </div>
         <button class="btn-secondary btn-sm" onclick="refreshDashboard()">Làm mới</button>
       </div>
@@ -2457,6 +2457,7 @@
             <input type="password" id="backupEncPass" placeholder="Mật khẩu mã hóa AES-256 (tùy chọn — để trống nếu xuất thường)" style="flex:1; min-width:220px;" />
           </div>
           <button class="btn-primary" onclick="exportBackupJson()">↓ Xuất JSON sao lưu</button>
+          <button class="btn-accent" onclick="exportAllInOneBackup()">📦 Sao lưu tất cả (All-in-One)</button>
           <button class="btn-accent" onclick="exportAuditExcelWorkbook()">📊 Xuất Excel (.xlsx) đa sheet</button>
           <label class="btn-secondary" style="cursor:pointer;">
             <input type="file" class="ios-file-input" onchange="importBackupJson(this.files[0]); this.value='';" />
@@ -2491,7 +2492,7 @@
       </div>
 
       <div class="card" id="cloudSyncCard">
-        <div class="card-title">Đồng bộ đám mây (Cloudflare D1 + R2)</div>
+        <div class="card-title">Đồng bộ đám mây (Cloudflare Cloud)</div>
         <p class="text-sm text-muted" style="margin-top:0;">Lưu sao lưu và đồng bộ 13 kho dữ liệu lên Worker riêng của bạn. <strong>AUTH_TOKEN</strong> chỉ lưu cục bộ trong <span class="mono">localStorage</span> và <strong>không bao giờ</strong> được xuất vào file JSON sao lưu.</p>
         <div class="form-grid form-grid-2">
           <div class="field">
@@ -2517,7 +2518,7 @@
           <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Lưu trữ file chứng từ gốc (Cloudflare R2 — tối đa 18MB/file gốc)</div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <input type="file" id="r2EvidenceFileInput" multiple accept="image/*,.pdf,.xlsx,.xls,.csv,.doc,.docx,.txt" style="flex:1; min-width:190px; font-size:12px;" />
-            <button type="button" class="btn-accent btn-sm" onclick="uploadSelectedEvidenceToR2()">↑ Đẩy file lên R2</button>
+            <button type="button" class="btn-accent btn-sm" onclick="uploadSelectedEvidenceToR2()">↑ Đẩy file lên Cloud</button>
           </div>
           <div id="r2UploadStatus" class="text-xs text-muted mt-2"></div>
           <div id="r2FilesList" class="mt-2"></div>
@@ -11076,17 +11077,21 @@ importBackupJson = async function(file) {
         }
       }
 
-      // Hỗ trợ cả cấu trúc lồng raw.data (v5.0/v8.7) và cấu trúc phẳng cũ (v1-v3)
+      // Hỗ trợ cả cấu trúc All-in-One (v9.30+), cấu trúc lồng raw.data (v5.0/v8.7) và cấu trúc phẳng cũ (v1-v3)
+      const isAllInOne = raw.backup_type === 'all_in_one' && raw.bundle && typeof raw.bundle === 'object' && !Array.isArray(raw.bundle);
       const isNested = raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data);
-      const src = isNested ? raw.data : raw;
+      const src = isAllInOne
+        ? ((raw.bundle.audit && typeof raw.bundle.audit === 'object') ? raw.bundle.audit : (isNested ? raw.data : raw))
+        : (isNested ? raw.data : raw);
       if (!Array.isArray(src.audits) || !Array.isArray(src.findings)) {
         return toast('File sao lưu lỗi/không hợp lệ (dữ liệu hiện tại được giữ nguyên): Thiếu cấu trúc audits/findings hợp lệ của AuditPro.', 'error');
       }
 
-      // Kiểm tra chặt chẽ checksum SHA-256 (chặn khôi phục nếu file đã bị sửa đổi/hỏng)
+      // Kiểm tra chặt chẽ checksum SHA-256 (All-in-One băm toàn bộ raw.bundle; bản thường băm raw.data)
       let checksumWarn = '';
-      if (isNested && raw.checksum_sha256 && typeof computeSha256Hex === 'function') {
-        const actual = await computeSha256Hex(JSON.stringify(src));
+      if ((isAllInOne || isNested) && raw.checksum_sha256 && typeof computeSha256Hex === 'function') {
+        const checksumTarget = isAllInOne ? raw.bundle : src;
+        const actual = await computeSha256Hex(JSON.stringify(checksumTarget));
         if (actual !== raw.checksum_sha256) {
           return toast('Đã chặn khôi phục: mã kiểm tra SHA-256 không khớp (file sao lưu bị hỏng hoặc đã bị sửa đổi).', 'error');
         }
@@ -11136,19 +11141,51 @@ importBackupJson = async function(file) {
             });
           }
           applyMergedToMem();
+          let aioRestoredParts = [];
+          if (isAllInOne) {
+            try {
+              const acc = raw.bundle.accounting;
+              if (acc && typeof acc === 'object' && acc.state && typeof acc.state === 'object') {
+                const wsIdRaw = typeof acc.activeWorkspaceId === 'string' && acc.activeWorkspaceId.trim() ? acc.activeWorkspaceId.trim() : 'default';
+                const wsId = /^[a-zA-Z0-9_-]{1,48}$/.test(wsIdRaw) ? wsIdRaw : 'default';
+                const wsKey = wsId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${wsId}`;
+                if (Array.isArray(acc.workspaces) && acc.workspaces.length > 0) {
+                  localStorage.setItem('auditpro_acc_workspaces_v1', JSON.stringify(acc.workspaces));
+                }
+                localStorage.setItem('auditpro_acc_active_ws_v1', wsId);
+                localStorage.setItem(wsKey, JSON.stringify(acc.state));
+                if (window.AccountingPro) {
+                  if (typeof window.AccountingPro.loadState === 'function') window.AccountingPro.loadState();
+                  if (typeof window.AccountingPro.render === 'function') window.AccountingPro.render();
+                }
+                aioRestoredParts.push(`Kế toán (hồ sơ ${wsId})`);
+              }
+              if (raw.bundle.smart_scan !== null && raw.bundle.smart_scan !== undefined) {
+                const ssaVal = typeof raw.bundle.smart_scan === 'string' ? raw.bundle.smart_scan : JSON.stringify(raw.bundle.smart_scan);
+                localStorage.setItem('auditpro_smart_scan_accounting_v1', ssaVal);
+                aioRestoredParts.push('Smart Scan');
+              }
+            } catch (aioErr) {
+              checksumWarn += ' • Lưu ý: lỗi khôi phục Kế toán/Smart Scan';
+            }
+          }
+          const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog('Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.31' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${checksumWarn}.`);
           renderAll();
-          toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${checksumWarn}`, checksumWarn ? 'warn' : 'success');
+          toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
           renderAll();
           toast('Khôi phục thất bại — đã rollback toàn bộ dữ liệu trên đĩa & bộ nhớ: ' + (err && err.message ? err.message : err), 'error');
         }
       };
 
+      const aioConfirmHint = isAllInOne
+        ? ` • Kèm ${raw.bundle.accounting && raw.bundle.accounting.state ? 'dữ liệu Kế toán' : 'không có Kế toán'} & ${raw.bundle.smart_scan ? 'hàng đợi Smart Scan' : 'không có Smart Scan'}`
+        : '';
       openConfirm(
-        'Khôi phục sao lưu (Chế độ gộp đủ 13 store)',
-        `Tìm thấy ${src.audits.length} cuộc KT, ${src.findings.length} phát hiện, ${(src.procedures || []).length} thủ tục, ${(src.rcm || []).length} RCM (${presentStores.length}/13 store)${checksumWarn}. Hệ thống sẽ GỘP theo ID mà không xóa dữ liệu hiện có. Tiếp tục?`,
+        isAllInOne ? 'Khôi phục sao lưu All-in-One (Kiểm toán + Kế toán + Smart Scan)' : 'Khôi phục sao lưu (Chế độ gộp đủ 13 store)',
+        `Tìm thấy ${src.audits.length} cuộc KT, ${src.findings.length} phát hiện, ${(src.procedures || []).length} thủ tục, ${(src.rcm || []).length} RCM (${presentStores.length}/13 store)${aioConfirmHint}${checksumWarn}. Hệ thống sẽ GỘP theo ID mà không xóa dữ liệu hiện có. Tiếp tục?`,
         mergeImport
       );
     };
@@ -13522,7 +13559,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         if (typeof addLog === 'function') {
           await addLog('Sao lưu Cloud', `${res.id} • ${res.record_count} bản ghi`, '');
         }
-        if (typeof toast === 'function') toast('Đã sao lưu lên Cloudflare D1 + R2', 'success');
+        if (typeof toast === 'function') toast('Đã sao lưu lên Cloudflare Cloud', 'success');
         await loadCloudBackupsList();
         return res;
       } catch (err) {
@@ -13716,7 +13753,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       }
       const list = getR2FilesHistory();
       if (!list.length) {
-        box.innerHTML = '<div class="text-xs text-muted">Chưa có file chứng từ nào được đẩy lên R2 từ thiết bị này.</div>';
+        box.innerHTML = '<div class="text-xs text-muted">Chưa có file chứng từ nào được đẩy lên Cloud từ thiết bị này.</div>';
         return;
       }
       const rows = list.slice(0, 20).map((f) => {
@@ -13728,7 +13765,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           <button type="button" class="btn-secondary btn-sm" data-r2-download-key="${keyAttr}" data-r2-download-name="${nameEsc}">↓ Tải về</button>
         </div>`;
       }).join('');
-      box.innerHTML = `<div class="text-xs" style="font-weight:700;margin-top:4px;">File đã đẩy lên R2 (${list.length}):</div>${rows}`;
+      box.innerHTML = `<div class="text-xs" style="font-weight:700;margin-top:4px;">File đã đẩy lên Cloud (${list.length}):</div>${rows}`;
     }
 
     async function uploadEvidenceBlobToR2(name, contentType, arrayBuffer) {
@@ -13767,7 +13804,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const files = inp && inp.files ? Array.from(inp.files) : [];
       if (!files.length) {
         if (statusEl) statusEl.textContent = 'Vui lòng chọn ít nhất 1 file chứng từ trước.';
-        if (typeof toast === 'function') toast('Chưa chọn file để đẩy lên R2', 'warn');
+        if (typeof toast === 'function') toast('Chưa chọn file để đẩy lên Cloud', 'warn');
         return [];
       }
       const uploaded = [];
@@ -13788,9 +13825,9 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       if (inp) inp.value = '';
       if (statusEl) statusEl.textContent = `Đã đẩy xong ${uploaded.length} file lên Cloudflare R2.`;
       if (typeof addLog === 'function') {
-        await addLog('Tải chứng từ lên R2', `${uploaded.length} file (${uploaded.map((x) => x.name).join(', ').slice(0, 120)})`, '');
+        await addLog('Tải chứng từ lên Cloud', `${uploaded.length} file (${uploaded.map((x) => x.name).join(', ').slice(0, 120)})`, '');
       }
-      if (typeof toast === 'function') toast(`Đã đẩy ${uploaded.length} file lên R2`, 'success');
+      if (typeof toast === 'function') toast(`Đã đẩy ${uploaded.length} file lên Cloud`, 'success');
       return uploaded;
     }
 
@@ -14041,10 +14078,71 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           } catch (e) {}
         });
       }
+
+    /* ==================== v9.30: SAO LƯU GỘP ALL-IN-ONE ==================== */
+    async function exportAllInOneBackup() {
+      try {
+        const auditData = {
+          audits: APP.audits || [], findings: APP.findings || [], documents: APP.documents || [],
+          logs: APP.logs || [], risk_universe: APP.risk_universe || [], annual_plan: APP.annual_plan || [],
+          reviews: APP.reviews || [], samples: APP.samples || [], rcm: APP.rcm || [],
+          procedures: APP.procedures || [], employees: APP.employees || [], cases: APP.cases || [], library: APP.library || []
+        };
+        const accData = (window.AccountingPro && typeof window.AccountingPro.getState === 'function')
+          ? {
+              activeWorkspaceId: typeof window.AccountingPro.getActiveWorkspaceId === 'function' ? window.AccountingPro.getActiveWorkspaceId() : 'default',
+              workspaces: typeof window.AccountingPro.listWorkspaces === 'function' ? window.AccountingPro.listWorkspaces() : [{ id: 'default', name: 'Hồ sơ mặc định' }],
+              state: window.AccountingPro.getState()
+            }
+          : null;
+        let smartScanRaw = null;
+        try {
+          const ssaKey = 'auditpro_smart_scan_accounting_v1';
+          const raw = localStorage.getItem(ssaKey);
+          if (raw) smartScanRaw = JSON.parse(raw);
+        } catch (e) {}
+        const bundle = { audit: auditData, accounting: accData, smart_scan: smartScanRaw };
+        const checksum = await computeSha256Hex(JSON.stringify(bundle));
+        const payload = {
+          app: 'AuditPro',
+          backup_type: 'all_in_one',
+          version: '9.31',
+          schema_version: typeof DATA_SCHEMA_VERSION !== 'undefined' ? DATA_SCHEMA_VERSION : 4,
+          exported_at: new Date().toISOString(),
+          checksum_sha256: checksum,
+          data: auditData,
+          bundle
+        };
+        const passEl = document.getElementById('backupEncPass');
+        const pass = (passEl && passEl.value || '').trim();
+        let outStr = JSON.stringify(payload, null, 2);
+        let fileName = `AuditPro_AllInOne_v931_${todayISO()}.json`;
+        let isEnc = false;
+        if (pass && window.crypto && crypto.subtle && typeof encryptBackupPayload === 'function') {
+          const enc = await encryptBackupPayload(outStr, pass);
+          outStr = JSON.stringify(enc, null, 2);
+          fileName = `AuditPro_AllInOne_v931_${todayISO()}.enc.json`;
+          isEnc = true;
+        }
+        const blob = new Blob([outStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url; a.download = fileName;
+        document.body.appendChild(a); a.click(); a.remove();
+        URL.revokeObjectURL(url);
+        try { localStorage.setItem('auditpro_last_backup', new Date().toISOString()); } catch (e) {}
+        await addLog(isEnc ? 'Sao lưu All-in-One mã hóa' : 'Sao lưu All-in-One', `Kiểm toán + Kế toán + Smart Scan • SHA-256: ${checksum.slice(0, 16)}...`, '');
+        toast(isEnc ? 'Đã xuất sao lưu All-in-One (mã hóa AES-GCM)' : 'Đã xuất sao lưu All-in-One (Kiểm toán + Kế toán + Smart Scan)', 'success');
+      } catch (err) {
+        toast('Lỗi sao lưu All-in-One: ' + (err && err.message ? err.message : String(err)), 'error');
+      }
+    }
+    window.exportAllInOneBackup = exportAllInOneBackup;
+    /* ==================== END ALL-IN-ONE ==================== */
     })();
   </script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=929" defer></script>
-<script src="./accounting-pro.js?v=929" defer></script>
+    <script src="./smart-scan-accounting.js?v=931" defer></script>
+<script src="./accounting-pro.js?v=931" defer></script>
 </body>
 </html>

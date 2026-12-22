@@ -6,6 +6,70 @@
   'use strict';
 
   const STORAGE_KEY = 'auditpro_accounting_v1';
+
+  /* ==================== v9.30: ĐA HỒ SƠ / ĐA CÔNG TY ==================== */
+  const WS_LIST_KEY = 'auditpro_acc_workspaces_v1';
+  const WS_ACTIVE_KEY = 'auditpro_acc_active_ws_v1';
+
+  function getActiveWorkspaceId() {
+    try {
+      const ls = getStorage();
+      const id = ls && ls.getItem(WS_ACTIVE_KEY);
+      return id ? String(id) : 'default';
+    } catch (e) { return 'default'; }
+  }
+
+  function storageKeyForWorkspace(wsId) {
+    const id = String(wsId || 'default');
+    return id === 'default' ? STORAGE_KEY : `${STORAGE_KEY}_ws_${id}`;
+  }
+
+  function listWorkspaces() {
+    try {
+      const ls = getStorage();
+      const raw = ls && ls.getItem(WS_LIST_KEY);
+      const arr = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(arr) && arr.length) {
+        if (!arr.some((w) => w && w.id === 'default')) arr.unshift({ id: 'default', name: 'Hồ sơ mặc định' });
+        return arr;
+      }
+    } catch (e) {}
+    return [{ id: 'default', name: 'Hồ sơ mặc định' }];
+  }
+
+  function saveWorkspacesList(list) {
+    try {
+      const ls = getStorage();
+      if (ls) ls.setItem(WS_LIST_KEY, JSON.stringify(list));
+    } catch (e) {}
+  }
+
+  function createWorkspace(name) {
+    const clean = String(name || '').trim().slice(0, 60);
+    if (!clean) return { ok: false, error: 'Tên công ty/hồ sơ không được để trống.' };
+    const id = 'co_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    const list = listWorkspaces();
+    list.push({ id, name: clean, createdAt: new Date().toISOString() });
+    saveWorkspacesList(list);
+    return switchWorkspace(id);
+  }
+
+  function switchWorkspace(wsId) {
+    const list = listWorkspaces();
+    const target = list.find((w) => w && w.id === wsId);
+    if (!target) return { ok: false, error: 'Không tìm thấy hồ sơ công ty.' };
+    try {
+      if (state) saveState();
+      const ls = getStorage();
+      if (ls) ls.setItem(WS_ACTIVE_KEY, target.id);
+    } catch (e) {}
+    state = null;
+    loadState();
+    render();
+    return { ok: true, workspace: target };
+  }
+  /* ==================== END ĐA HỒ SƠ ==================== */
+
   const AUTO_BACKUP_KEY = 'auditpro_accounting_auto_backups_v1';
   function getStorage() {
     try { return global.localStorage || (typeof localStorage !== 'undefined' ? localStorage : null); } catch (e) { return null; }
@@ -333,7 +397,7 @@
 
   function loadState() {
     let raw = null;
-    try { const ls = getStorage(); raw = ls && ls.getItem(STORAGE_KEY); } catch (e) {}
+    try { const ls = getStorage(); raw = ls && ls.getItem(storageKeyForWorkspace(getActiveWorkspaceId())); } catch (e) {}
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
@@ -357,7 +421,7 @@
     try {
       const ls = getStorage();
       if (!ls) { notify('Trình duyệt không hỗ trợ lưu trữ cục bộ — dữ liệu chỉ giữ trong phiên này.', 'warn'); return true; }
-      ls.setItem(STORAGE_KEY, JSON.stringify(state));
+      ls.setItem(storageKeyForWorkspace(getActiveWorkspaceId()), JSON.stringify(state));
       return true;
     } catch (e) {
       notify('Không thể lưu dữ liệu kế toán (bộ nhớ đầy). Thao tác đã được hoàn tác.', 'error');
@@ -1264,6 +1328,115 @@
 
   // ==================== UI RENDERERS ====================
 
+
+  /* ==================== v9.30: KẾT CHUYỂN CUỐI KỲ 911→421 & MỨC TRỌNG YẾU ==================== */
+  let closingPreviewEntries = null;
+
+  function pickLeafAccount(preferredCodes) {
+    for (const c of preferredCodes) {
+      const a = findAccount(c);
+      if (!a || a.active === false) continue;
+      const hasChild = state.accounts.some((x) => x && x.code !== c && String(x.code).startsWith(c));
+      if (!hasChild) return c;
+    }
+    return preferredCodes[preferredCodes.length - 1];
+  }
+
+  function buildClosingEntries(closingDate) {
+    if (!state) loadState();
+    const dt = isValidIsoDate(closingDate) ? closingDate : (state.periodEnd || lastDayOfMonth(state.periodLabel));
+    const bal = computeAccountBalances();
+    const leafBal = bal.filter((a) => {
+      if (!a || (!a.closeD && !a.closeC)) return false;
+      return !state.accounts.some((x) => x && x.code !== a.code && String(x.code).startsWith(a.code));
+    });
+    const acc911 = pickLeafAccount(['911']);
+    const acc421 = pickLeafAccount(['4212', '421']);
+    const revLines = [];
+    const expLines = [];
+    let totalRev = 0;
+    let totalExp = 0;
+
+    leafBal.forEach((a) => {
+      const code = String(a.code);
+      if (/^(511|515|711)/.test(code) && a.closeC > 0) {
+        revLines.push({ account: code, debit: Math.round(a.closeC), credit: 0 });
+        totalRev += Math.round(a.closeC);
+      } else if (/^521/.test(code) && a.closeD > 0) {
+        expLines.push({ account: code, debit: 0, credit: Math.round(a.closeD) });
+        totalExp += Math.round(a.closeD);
+      } else if (/^(632|635|641|642|811|821)/.test(code) && a.closeD > 0) {
+        expLines.push({ account: code, debit: 0, credit: Math.round(a.closeD) });
+        totalExp += Math.round(a.closeD);
+      }
+    });
+
+    const entries = [];
+    if (totalRev > 0) {
+      entries.push({
+        date: dt,
+        desc: `Kết chuyển doanh thu & thu nhập kỳ ${state.periodLabel} sang TK ${acc911}`,
+        lines: [...revLines, { account: acc911, debit: 0, credit: totalRev }]
+      });
+    }
+    if (totalExp > 0) {
+      entries.push({
+        date: dt,
+        desc: `Kết chuyển chi phí & thuế TNDN kỳ ${state.periodLabel} sang TK ${acc911}`,
+        lines: [{ account: acc911, debit: totalExp, credit: 0 }, ...expLines]
+      });
+    }
+    const net911 = totalRev - totalExp;
+    if (net911 > 0) {
+      entries.push({
+        date: dt,
+        desc: `Kết chuyển LÃI sau thuế kỳ ${state.periodLabel} từ TK ${acc911} sang TK ${acc421}`,
+        lines: [{ account: acc911, debit: net911, credit: 0 }, { account: acc421, debit: 0, credit: net911 }]
+      });
+    } else if (net911 < 0) {
+      const loss = Math.abs(net911);
+      entries.push({
+        date: dt,
+        desc: `Kết chuyển LỖ kỳ ${state.periodLabel} từ TK ${acc911} sang TK ${acc421}`,
+        lines: [{ account: acc421, debit: loss, credit: 0 }, { account: acc911, debit: 0, credit: loss }]
+      });
+    }
+    return { date: dt, period: state.periodLabel, totalRev, totalExp, netProfit: net911, acc911, acc421, entries };
+  }
+
+  function postClosingEntries(closingDate) {
+    if (!state) loadState();
+    const preview = buildClosingEntries(closingDate);
+    if (!preview.entries.length) return { ok: false, error: 'Không có số dư doanh thu/chi phí nào cần kết chuyển.' };
+    if (isPeriodLocked(preview.date)) return { ok: false, error: `Kỳ ${preview.date.slice(0, 7)} ĐÃ KHÓA — không thể ghi bút toán kết chuyển.` };
+    createAutoBackup(`Trước khi kết chuyển kỳ ${state.periodLabel}`);
+    let posted = 0;
+    const errors = [];
+    for (const e of preview.entries) {
+      const r = postJournalEntry(e);
+      if (r && r.ok) posted++;
+      else errors.push((r && r.errors && r.errors.join('; ')) || (r && r.error) || 'Lỗi ghi bút toán kết chuyển');
+    }
+    closingPreviewEntries = null;
+    return { ok: errors.length === 0 && posted > 0, posted, errors, netProfit: preview.netProfit };
+  }
+
+  function computeMateriality(benchmarkType, overallPct, pmPct) {
+    const fs = computeFinancialStatements();
+    const bm = benchmarkType || 'revenue';
+    let base = 0, baseLabel = 'Doanh thu kỳ', defaultPct = 1;
+    if (bm === 'assets') { base = Math.abs(Number(fs.assets) || 0); baseLabel = 'Tổng Tài sản'; defaultPct = 1; }
+    else if (bm === 'profit') { base = Math.abs(Number(fs.netProfit) || 0); baseLabel = 'Lợi nhuận kỳ (trị tuyệt đối)'; defaultPct = 5; }
+    else { base = Math.abs(Number(fs.revenue) || 0); baseLabel = 'Doanh thu kỳ'; defaultPct = 1; }
+    const pct = (Number(overallPct) > 0 && Number(overallPct) <= 20) ? Number(overallPct) : defaultPct;
+    const pmRatio = (Number(pmPct) >= 30 && Number(pmPct) <= 90) ? Number(pmPct) : 75;
+    const overall = Math.round(base * (pct / 100));
+    const performance = Math.round(overall * (pmRatio / 100));
+    const trivial = Math.round(overall * 0.05);
+    return { benchmark: bm, baseLabel, base, pct, pmRatio, overall, performance, trivial };
+  }
+  /* ==================== END KẾT CHUYỂN & TRỌNG YẾU ==================== */
+
   /* ==================== v9.25: AI KẾ TOÁN CHAT THÔNG MINH ==================== */
   const AI_CHAT_CHIPS = [
     { label: '💰 Tiền & công nợ', q: 'Tổng quan tiền mặt, ngân hàng và công nợ phải thu phải trả hiện tại' },
@@ -1749,8 +1922,8 @@
             <div class="ap-acc-actions">
               <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">↓ Backup JSON</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">↓ Xuất NKC (.csv)</button>
-              <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">☁️ Đẩy lên R2</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">☁️ Kéo từ R2</button>
+              <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">☁️ Đẩy lên Cloud</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">☁️ Kéo từ Cloud</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="toggle-period-lock">${isPeriodLocked(state.periodLabel) ? '🔓 Mở kỳ ' + esc(state.periodLabel) : '🔒 Khóa kỳ ' + esc(state.periodLabel)}</button>
             </div>
           </div>
@@ -2131,6 +2304,16 @@
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Doanh thu − Chi phí</div><div class="ap-acc-kpi-val ${fs.netProfit >= 0 ? 'pos' : 'neg'}">${fmt(fs.netProfit)}</div></div>
           </div>
           <div class="ap-acc-note ${fs.balancedBS ? 'ok' : 'warn'}">${fs.balancedBS ? 'Bảng cân đối kế toán cân bằng (Tài sản = Nợ + VCSH + LN chưa kết chuyển).' : 'Cảnh báo: Tổng Tài sản chưa bằng Nợ + VCSH + LN chưa kết chuyển — kiểm tra bút toán kết chuyển/đầu kỳ.'}</div>
+          <div class="ap-acc-actions" style="margin-top:6px;">
+            <button type="button" class="btn-primary btn-sm" data-acc-act="closing-preview">⚡ Xem trước kết chuyển 911 → 421</button>
+            ${closingPreviewEntries && closingPreviewEntries.entries.length ? `<button type="button" class="btn-accent btn-sm" data-acc-act="closing-post">✅ Xác nhận ghi sổ kết chuyển (${closingPreviewEntries.entries.length} BT)</button>` : ''}
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="calc-mat">📐 Tính Mức trọng yếu kiểm toán</button>
+          </div>
+          ${closingPreviewEntries ? (closingPreviewEntries.entries.length
+            ? `<div class="ap-acc-note info"><strong>Xem trước kết chuyển kỳ ${esc(closingPreviewEntries.period)} (${esc(closingPreviewEntries.date)}):</strong> DT ${fmt(closingPreviewEntries.totalRev)} • CP ${fmt(closingPreviewEntries.totalExp)} • Lãi/Lỗ ròng ${fmt(closingPreviewEntries.netProfit)}<br/>` +
+              closingPreviewEntries.entries.map((e, i) => `${i + 1}. ${esc(e.desc)}`).join('<br/>') + `</div>`
+            : `<div class="ap-acc-note warn">Không có số dư doanh thu/chi phí nào cần kết chuyển ở kỳ hiện tại.</div>`) : ''}
+          <div id="accMatOut"></div>
           <div class="ap-acc-table-wrap">
             <table class="ap-acc-table">
               <thead><tr><th>TK</th><th>Tên tài khoản</th><th class="num">PS Nợ</th><th class="num">PS Có</th><th class="num">CK Nợ</th><th class="num">CK Có</th></tr></thead>
@@ -2226,6 +2409,12 @@
             </div>
             <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
           </div>
+          <div class="ap-acc-toolbar" style="margin-bottom:6px;">
+            <select id="accWorkspaceSelect" aria-label="Chọn hồ sơ công ty">
+              ${listWorkspaces().map((w) => `<option value="${esc(w.id)}" ${w.id === getActiveWorkspaceId() ? 'selected' : ''}>🏢 ${esc(w.name)}</option>`).join('')}
+            </select>
+            <button type="button" class="btn-secondary btn-sm" style="flex:0 0 auto;min-height:40px;" data-acc-act="ws-add">+ Công ty</button>
+          </div>
           <div class="ap-acc-toolbar">
             <select id="accRegimeSelect" aria-label="Chế độ kế toán">${regimeOpts}</select>
             <input id="accSearchInput" type="search" value="${esc(searchQuery)}" placeholder="Tìm nghiệp vụ, tài khoản, chứng từ..." />
@@ -2283,6 +2472,14 @@
     }
     const aiMsgsBox = root.querySelector('#accAiChatMsgs');
     if (aiMsgsBox && aiChatHistory.length) aiMsgsBox.scrollTop = aiMsgsBox.scrollHeight;
+    const wsSel = root.querySelector('#accWorkspaceSelect');
+    if (wsSel) {
+      wsSel.onchange = function () {
+        const res = switchWorkspace(this.value);
+        if (res.ok) notify(`Đã chuyển sang hồ sơ: ${res.workspace.name}`, 'success');
+        else notify(res.error, 'error');
+      };
+    }
     const invSel = root.querySelector('#accInvMethod');
     if (invSel) {
       invSel.onchange = function () {
@@ -2401,16 +2598,16 @@
       return;
     }
     if (act === 'r2-push') {
-      notify('Đang đẩy dữ liệu kế toán lên R2…', 'info');
-      syncAccountingToR2().then((r) => notify(r.ok ? 'Đã đẩy lên R2 (' + r.bytes + ' bytes).' : r.error, r.ok ? 'success' : 'error'))
+      notify('Đang đẩy dữ liệu kế toán lên Cloud…', 'info');
+      syncAccountingToR2().then((r) => notify(r.ok ? 'Đã đẩy lên Cloud (' + r.bytes + ' bytes).' : r.error, r.ok ? 'success' : 'error'))
         .catch((e) => notify('Lỗi đẩy R2: ' + (e && e.message), 'error'));
       return;
     }
     if (act === 'r2-pull') {
-      const okPull = typeof global.confirm === 'function' ? global.confirm('Kéo dữ liệu từ R2 sẽ THAY THẾ dữ liệu kế toán hiện tại (bản hiện tại được sao lưu dự phòng trong máy). Tiếp tục?') : true;
+      const okPull = typeof global.confirm === 'function' ? global.confirm('Kéo dữ liệu từ Cloud sẽ THAY THẾ dữ liệu kế toán hiện tại (bản hiện tại được sao lưu dự phòng trong máy). Tiếp tục?') : true;
       if (!okPull) return;
-      notify('Đang kéo dữ liệu từ R2…', 'info');
-      restoreAccountingFromR2().then((r) => { notify(r.ok ? 'Đã khôi phục từ R2: ' + r.accounts + ' TK, ' + r.vouchers + ' chứng từ.' : r.error, r.ok ? 'success' : 'error'); if (r.ok) render(); })
+      notify('Đang kéo dữ liệu từ Cloud…', 'info');
+      restoreAccountingFromR2().then((r) => { notify(r.ok ? 'Đã khôi phục từ Cloud: ' + r.accounts + ' TK, ' + r.vouchers + ' chứng từ.' : r.error, r.ok ? 'success' : 'error'); if (r.ok) render(); })
         .catch((e) => notify('Lỗi kéo R2: ' + (e && e.message), 'error'));
       return;
     }
@@ -2555,6 +2752,29 @@
           notify('Trình duyệt không hỗ trợ copy tự động', 'info');
         }
       }
+    } else if (act === 'ws-add') {
+      const name = typeof global.prompt === 'function' ? global.prompt('Nhập tên công ty / hồ sơ kế toán mới:') : '';
+      if (!name || !String(name).trim()) return;
+      const res = createWorkspace(name);
+      if (res.ok) notify(`Đã tạo & chuyển sang hồ sơ: ${res.workspace.name}`, 'success');
+      else notify(res.error, 'error');
+    } else if (act === 'closing-preview') {
+      closingPreviewEntries = buildClosingEntries(state.periodEnd || lastDayOfMonth(state.periodLabel));
+      render();
+    } else if (act === 'closing-post') {
+      const ok = typeof global.confirm === 'function' ? global.confirm('Xác nhận ghi sổ các bút toán kết chuyển cuối kỳ 911 → 421?') : true;
+      if (!ok) return;
+      const res = postClosingEntries(state.periodEnd || lastDayOfMonth(state.periodLabel));
+      notify(res.ok ? `Đã kết chuyển ${res.posted} bút toán (LN ròng ${fmt(res.netProfit)}).` : (res.error || (res.errors || []).join('; ')), res.ok ? 'success' : 'error');
+      render();
+    } else if (act === 'calc-mat') {
+      const fsNow = computeFinancialStatements();
+      const bm = fsNow.revenue > 0 ? 'revenue' : (fsNow.assets > 0 ? 'assets' : 'profit');
+      const m = computeMateriality(bm, bm === 'profit' ? 5 : 1, 75);
+      const box = root.querySelector('#accMatOut');
+      if (box) {
+        box.innerHTML = `<div class="ap-acc-note ok"><strong>📐 Mức trọng yếu kiểm toán (từ BCTC thật):</strong><br/>• Cơ sở: ${esc(m.baseLabel)} = <strong>${fmt(m.base)}</strong> (${m.pct}%)<br/>• Trọng yếu tổng thể (OM): <strong>${fmt(m.overall)}</strong><br/>• Trọng yếu thực hiện (PM ${m.pmRatio}%): <strong>${fmt(m.performance)}</strong><br/>• Sai sót nhỏ không đáng kể (CTT 5%): <strong>${fmt(m.trivial)}</strong></div>`;
+      }
     } else if (act === 'gen-ai-brief') {
       const fs = computeFinancialStatements();
       const diags = runDiagnostics();
@@ -2667,13 +2887,13 @@
     }
     const data = (parsed && parsed.data && Array.isArray(parsed.data.accounts)) ? parsed.data : parsed;
     if (!data || !Array.isArray(data.accounts) || !Array.isArray(data.vouchers || []) || !Array.isArray(data.journalEntries || [])) {
-      return { ok: false, error: 'Dữ liệu kéo từ R2 không đúng cấu trúc Accounting Pro.' };
+      return { ok: false, error: 'Dữ liệu kéo từ Cloud không đúng cấu trúc Accounting Pro.' };
     }
     if (parsed && parsed.checksum && parsed.data && checksumString(JSON.stringify(parsed.data)) !== parsed.checksum) {
       return { ok: false, error: 'Checksum bản sao lưu R2 không khớp — dữ liệu có thể đã hỏng/sửa, từ chối khôi phục.' };
     }
     const prevState = state;
-    createAutoBackup('Trước khi kéo dữ liệu từ R2');
+    createAutoBackup('Trước khi kéo dữ liệu từ Cloud');
     try {
       const ls0 = getStorage(); if (ls0) ls0.setItem(STORAGE_KEY + '_pre_restore_backup', JSON.stringify(prevState));
     } catch (e) {}
@@ -2726,6 +2946,13 @@
     checksumString,
     syncAccountingToR2,
     restoreAccountingFromR2,
+    listWorkspaces,
+    getActiveWorkspaceId,
+    switchWorkspace,
+    createWorkspace,
+    buildClosingEntries,
+    postClosingEntries,
+    computeMateriality,
     queryAiLocal: answerAccountingQueryLocal,
     askAi: sendAccountingAiChat,
     getAiChatHistory: function () { return aiChatHistory.slice(); },
