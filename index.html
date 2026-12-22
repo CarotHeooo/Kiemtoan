@@ -1773,8 +1773,8 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=927" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=927" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=928" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=928" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 </style>
@@ -1812,7 +1812,7 @@
       <div class="section-head">
         <div>
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.27 • Cá nhân, lưu cục bộ trên thiết bị</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.28 • Cá nhân, lưu cục bộ trên thiết bị</p>
         </div>
         <button class="btn-secondary btn-sm" onclick="refreshDashboard()">Làm mới</button>
       </div>
@@ -4598,13 +4598,18 @@
       return { audits, findings, documents };
     }
 
+    const LS_SKIP_SAMPLE_SEED = 'auditpro_skip_sample_seed_v1';
+    function isSampleSeedSkipped() { try { return localStorage.getItem(LS_SKIP_SAMPLE_SEED) === '1'; } catch (e) { return false; } }
+
     async function seedIfEmpty() {
+      if (isSampleSeedSkipped()) return;
       if (APP.audits.length === 0 && APP.findings.length === 0 && APP.documents.length === 0) {
         await resetToSampleData(false);
       }
     }
 
     async function resetToSampleData(showMsg = true) {
+      try { localStorage.removeItem(LS_SKIP_SAMPLE_SEED); } catch (e) {}
       await dbClear('audits');
       await dbClear('findings');
       await dbClear('documents');
@@ -7896,9 +7901,11 @@ async function sendAssistantMsg() {
         const stores = (typeof ALL_AUDITPRO_STORES !== 'undefined' && Array.isArray(ALL_AUDITPRO_STORES))
           ? ALL_AUDITPRO_STORES
           : ['audits','findings','documents','logs','risk_universe','annual_plan','reviews','samples','rcm','employees','cases','library','procedures'];
-        for (const s of stores) await dbClear(s);
+        for (const s of stores) { await dbClear(s); if (Array.isArray(APP[s])) APP[s] = []; }
+        try { localStorage.setItem(LS_SKIP_SAMPLE_SEED, '1'); } catch (e) {}
         renderAll();
-        toast(`Đã xóa sạch toàn bộ ${stores.length}/13 bảng dữ liệu cục bộ`, 'success');
+        if (typeof renderSmartAlerts === 'function') renderSmartAlerts();
+        toast(`Đã xóa sạch toàn bộ ${stores.length}/13 bảng (mở lại sẽ KHÔNG tự nạp dữ liệu mẫu)`, 'success');
       });
     }
 
@@ -7995,6 +8002,7 @@ async function sendAssistantMsg() {
     }
 
     async function seedPhase2IfEmpty() {
+      if (isSampleSeedSkipped()) return;
       if (APP.risk_universe.length === 0) {
         const defaults = [
           { id: 'rk_1', name: 'Quy trình Mua hàng & Phải trả NCC', type: 'Quy trình', owner: 'Phòng Mua hàng', prob: 4, impact: 5, score: 20, notes: 'Giá trị giao dịch lớn, nguy cơ chia nhỏ né hạn mức và trùng hóa đơn.' },
@@ -10109,6 +10117,7 @@ CHỈ trả về JSON đúng schema:
 
     /* ---- 6. Seed default RCM rows + Load v3 store on init ---- */
     async function seedRcmIfEmpty() {
+      if (isSampleSeedSkipped()) return;
       if (APP.rcm.length === 0) {
         const defs = [
           { id: 'rcm_1', audit_id: 'aud_muahang', code: 'RCM-01', risk: 'Thanh toán trùng lặp hóa đơn nhà cung cấp', control: 'ERP kiểm tra trùng (MST + Số HĐ) & KTT phê duyệt lệnh chi', tod: 'Cần cải thiện', toe: 'Không hiệu quả', ref: 'WP-01, EV-001' },
@@ -10440,6 +10449,7 @@ CHỈ trả về JSON đúng schema:
     }
 
     async function seedV4IfEmpty() {
+      if (isSampleSeedSkipped()) return;
       if (APP.employees.length === 0) {
         await dbPut('employees', { id: 'emp_1', code: 'IA-01', role: 'Audit Manager', name: 'Nguyễn Minh', spec: 'Tín dụng, Mua sắm, Quản trị rủi ro', exp: 9, coi: 'Không có' });
         await dbPut('employees', { id: 'emp_2', code: 'IA-02', role: 'Senior Internal Auditor', name: 'Trần Thu Lan', spec: 'Tài chính, Kế toán, Thu hồi nợ', exp: 5, coi: 'Không có' });
@@ -14010,7 +14020,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         const _age = _bk.length ? Date.now() - new Date(_bk[0].at).getTime() : Infinity;
         if (_age > 86400000) createAuditAutoBackup('Tự động khi mở app (bản cũ hơn 1 ngày)', false);
       } catch (e) {}
-      if (!APP.library || APP.library.length === 0) { await seedLegalLibrary(false); }
+      if (!isSampleSeedSkipped() && (!APP.library || APP.library.length === 0)) { await seedLegalLibrary(false); }
       populateSingleAuditSelect();
       loadCloudSyncUI();
       renderSlaTracker();
@@ -14034,7 +14044,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     })();
   </script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=927" defer></script>
-<script src="./accounting-pro.js?v=927" defer></script>
+    <script src="./smart-scan-accounting.js?v=928" defer></script>
+<script src="./accounting-pro.js?v=928" defer></script>
 </body>
 </html>
