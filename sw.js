@@ -1,11 +1,11 @@
-const CACHE_NAME = 'auditpro-cache-v9.26';
+const CACHE_NAME = 'auditpro-cache-v9.27';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './accounting-pro.css',
-  './accounting-pro.js',
-  './smart-scan-accounting.css',
-  './smart-scan-accounting.js',
+  './accounting-pro.css?v=927',
+  './accounting-pro.js?v=927',
+  './smart-scan-accounting.css?v=927',
+  './smart-scan-accounting.js?v=927',
   './manifest.json',
   './og-share-tu-v921.jpg',
   './icon-192.png',
@@ -70,6 +70,21 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.origin === self.location.origin) {
+    // Network-first cho JS/CSS để không bao giờ kẹt bản sửa lỗi cũ trên iPhone Safari
+    if (url.pathname.endsWith('.js') || url.pathname.endsWith('.css')) {
+      event.respondWith(
+        fetch(req)
+          .then((res) => {
+            if (res && res.status === 200) {
+              const clone = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+            }
+            return res;
+          })
+          .catch(() => caches.match(req))
+      );
+      return;
+    }
     event.respondWith(
       caches.match(req).then((cached) => {
         if (cached) return cached;
