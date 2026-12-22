@@ -1773,8 +1773,8 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=946" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=946" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=948" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=948" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 
@@ -1934,7 +1934,7 @@
       .auth-gate-overlay { display: none !important; }
     }
 
-    /* ==================== v9.46: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
+    /* ==================== v9.48: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
     html, body {
       overflow-x: clip;
       max-width: 100vw;
@@ -2042,7 +2042,7 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.46 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.48 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -8526,7 +8526,7 @@ async function sendAssistantMsg() {
           ${!a.locked ? `
           <div class="flex-gap mt-2">
             <input type="number" id="detMatOm" inputmode="numeric" value="${Number(a.materiality_om) > 0 ? a.materiality_om : ''}" placeholder="Nhập OM (VNĐ)" style="flex:1; min-height:38px;" />
-            <button class="btn-secondary btn-sm" onclick="saveAuditMateriality('${a.id}')">Lưu trọng yếu</button>
+            <button class="btn-secondary btn-sm" onclick="saveAuditMateriality('${escJs(a.id)}')">Lưu trọng yếu</button>
           </div>` : ''}
         </div>
 
@@ -11475,20 +11475,33 @@ importBackupJson = async function(file) {
           if (isAllInOne) {
             try {
               const acc = raw.bundle.accounting;
-              if (acc && typeof acc === 'object' && acc.state && typeof acc.state === 'object') {
+              if (acc && typeof acc === 'object' && ((acc.states && typeof acc.states === 'object') || (acc.state && typeof acc.state === 'object'))) {
                 const wsIdRaw = typeof acc.activeWorkspaceId === 'string' && acc.activeWorkspaceId.trim() ? acc.activeWorkspaceId.trim() : 'default';
-                const wsId = /^[a-zA-Z0-9_-]{1,48}$/.test(wsIdRaw) ? wsIdRaw : 'default';
-                const wsKey = wsId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${wsId}`;
+                const wsId = /^[a-zA-Z0-9_-]{1,48}$/.test(wsIdRaw) && !['__proto__','constructor','prototype'].includes(wsIdRaw) ? wsIdRaw : 'default';
                 if (Array.isArray(acc.workspaces) && acc.workspaces.length > 0) {
                   localStorage.setItem('auditpro_acc_workspaces_v1', JSON.stringify(acc.workspaces));
                 }
+                let restoredWsCount = 0;
+                if (acc.states && typeof acc.states === 'object') {
+                  Object.keys(acc.states).forEach((k) => {
+                    if (!/^[a-zA-Z0-9_-]{1,48}$/.test(k) || ['__proto__','constructor','prototype'].includes(k)) return;
+                    const st = acc.states[k];
+                    if (!st || typeof st !== 'object') return;
+                    const kKey = k === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${k}`;
+                    localStorage.setItem(kKey, JSON.stringify(st));
+                    restoredWsCount++;
+                  });
+                } else if (acc.state && typeof acc.state === 'object') {
+                  const wsKey = wsId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${wsId}`;
+                  localStorage.setItem(wsKey, JSON.stringify(acc.state));
+                  restoredWsCount = 1;
+                }
                 localStorage.setItem('auditpro_acc_active_ws_v1', wsId);
-                localStorage.setItem(wsKey, JSON.stringify(acc.state));
                 if (window.AccountingPro) {
                   if (typeof window.AccountingPro.loadState === 'function') window.AccountingPro.loadState();
                   if (typeof window.AccountingPro.render === 'function') window.AccountingPro.render();
                 }
-                aioRestoredParts.push(`Kế toán (hồ sơ ${wsId})`);
+                aioRestoredParts.push(`Kế toán (${restoredWsCount} hồ sơ)`);
               }
               if (raw.bundle.smart_scan !== null && raw.bundle.smart_scan !== undefined) {
                 const ssaVal = typeof raw.bundle.smart_scan === 'string' ? raw.bundle.smart_scan : JSON.stringify(raw.bundle.smart_scan);
@@ -11501,7 +11514,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.46' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.48' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -12245,7 +12258,7 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
       }
       const colorMap = { danger: '#dc2626', warn: '#d97706', info: '#0284c7' };
       box.innerHTML = alerts.map((a, i) =>
-        `<div class="${i >= 2 ? 'compact-extra' : ''}" onclick="switchTab('${a.tab}')" style="${i >= 2 ? 'display:none;' : ''}cursor:pointer; display:${i >= 2 ? 'none' : 'flex'}; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; margin-bottom:5px; border-radius:8px; border-left:3px solid ${colorMap[a.level] || '#0284c7'}; background:var(--surface-2);">
+        `<div class="${i >= 2 ? 'compact-extra' : ''}" onclick="switchTab('${escJs(a.tab)}')" style="${i >= 2 ? 'display:none;' : ''}cursor:pointer; display:${i >= 2 ? 'none' : 'flex'}; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; margin-bottom:5px; border-radius:8px; border-left:3px solid ${colorMap[a.level] || '#0284c7'}; background:var(--surface-2);">
           <span>${esc(a.text)}</span>
           <span style="color:var(--accent); font-weight:700; white-space:nowrap;">Xem →</span>
         </div>`
@@ -14045,22 +14058,33 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           if (actRaw && /^[a-zA-Z0-9_-]{1,48}$/.test(actRaw)) activeWorkspaceId = actRaw;
         } catch (e) {}
         const states = {};
+        const stateUpdatedAt = {};
+        let newestTs = '';
         let hasAnyState = false;
         const ids = new Set(['default', activeWorkspaceId, ...workspaces.map((w) => w && w.id).filter(Boolean)]);
         ids.forEach((id) => {
           const safeId = /^[a-zA-Z0-9_-]{1,48}$/.test(String(id)) ? String(id) : 'default';
+          if (['__proto__','constructor','prototype'].includes(safeId)) return;
           const key = safeId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${safeId}`;
           const raw = localStorage.getItem(key);
           if (raw) {
-            try { states[safeId] = JSON.parse(raw); hasAnyState = true; } catch (e) {}
+            try {
+              const parsed = JSON.parse(raw);
+              states[safeId] = parsed;
+              const ts = String((parsed && (parsed.updatedAt || parsed.lastAutoBackupAt)) || fallbackTs);
+              stateUpdatedAt[safeId] = ts;
+              if (!newestTs || ts > newestTs) newestTs = ts;
+              hasAnyState = true;
+            } catch (e) {}
           }
         });
         if (hasAnyState) {
+          const itemTs = newestTs || fallbackTs;
           out.push({
             store: 'app_state',
             id: 'accounting_state_v1',
-            data: { id: 'accounting_state_v1', activeWorkspaceId, workspaces, states, updated_at: fallbackTs },
-            updated_at: fallbackTs,
+            data: { id: 'accounting_state_v1', activeWorkspaceId, workspaces, states, stateUpdatedAt, updated_at: itemTs },
+            updated_at: itemTs,
             deleted: false
           });
         }
@@ -14081,34 +14105,59 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       return out;
     }
 
-    function applyAppStateItemFromCloud(it) {
-      if (!it || it.store !== 'app_state' || !it.data || typeof it.data !== 'object') return false;
+    function applyAppStateItemFromCloud(it, forceFull) {
+      if (!it || it.store !== 'app_state' || !it.data || typeof it.data !== 'object') return { applied: 0, skippedOlder: 0 };
       if (it.id === 'accounting_state_v1') {
         const d = it.data;
-        if (Array.isArray(d.workspaces) && d.workspaces.length) {
-          localStorage.setItem('auditpro_acc_workspaces_v1', JSON.stringify(d.workspaces));
-        }
-        const actId = (typeof d.activeWorkspaceId === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(d.activeWorkspaceId)) ? d.activeWorkspaceId : 'default';
-        localStorage.setItem('auditpro_acc_active_ws_v1', actId);
+        let appliedCount = 0;
+        let skippedOlder = 0;
         if (d.states && typeof d.states === 'object') {
           Object.keys(d.states).forEach((wsId) => {
-            if (!/^[a-zA-Z0-9_-]{1,48}$/.test(wsId)) return;
+            if (!/^[a-zA-Z0-9_-]{1,48}$/.test(wsId) || ['__proto__','constructor','prototype'].includes(wsId)) return;
             const key = wsId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${wsId}`;
-            localStorage.setItem(key, JSON.stringify(d.states[wsId]));
+            const remoteState = d.states[wsId];
+            if (!remoteState || typeof remoteState !== 'object') return;
+            const remoteTs = String((d.stateUpdatedAt && d.stateUpdatedAt[wsId]) || remoteState.updatedAt || it.updated_at || '');
+            let localTs = '';
+            const existingRaw = localStorage.getItem(key);
+            if (existingRaw) {
+              try {
+                const existing = JSON.parse(existingRaw);
+                localTs = String((existing && (existing.updatedAt || existing.lastAutoBackupAt)) || '');
+              } catch (e) {}
+            }
+            if (!forceFull && existingRaw && localTs && remoteTs && remoteTs < localTs) {
+              skippedOlder++;
+              return;
+            }
+            localStorage.setItem(key, JSON.stringify(remoteState));
+            appliedCount++;
           });
         }
-        if (window.AccountingPro) {
+        if (Array.isArray(d.workspaces) && d.workspaces.length) {
+          let curWs = [];
+          try { curWs = JSON.parse(localStorage.getItem('auditpro_acc_workspaces_v1') || '[]') || []; } catch (e) {}
+          const mergedMap = new Map();
+          curWs.concat(d.workspaces).forEach((w) => { if (w && w.id) mergedMap.set(w.id, w); });
+          localStorage.setItem('auditpro_acc_workspaces_v1', JSON.stringify(Array.from(mergedMap.values())));
+        }
+        const curActive = localStorage.getItem('auditpro_acc_active_ws_v1');
+        if (!curActive) {
+          const actId = (typeof d.activeWorkspaceId === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(d.activeWorkspaceId)) ? d.activeWorkspaceId : 'default';
+          localStorage.setItem('auditpro_acc_active_ws_v1', actId);
+        }
+        if (appliedCount > 0 && window.AccountingPro) {
           if (typeof window.AccountingPro.loadState === 'function') window.AccountingPro.loadState();
           if (typeof window.AccountingPro.render === 'function') window.AccountingPro.render();
         }
-        return true;
+        return { applied: appliedCount, skippedOlder };
       }
       if (it.id === 'smart_scan_queue_v1' && it.data.queue !== undefined) {
         const val = typeof it.data.queue === 'string' ? it.data.queue : JSON.stringify(it.data.queue);
         localStorage.setItem('auditpro_smart_scan_accounting_v1', val);
-        return true;
+        return { applied: 1, skippedOlder: 0 };
       }
-      return false;
+      return { applied: 0, skippedOlder: 0 };
     }
 
     async function clearLocalDataForAccountSwitch() {
@@ -14225,7 +14274,13 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         let appStateApplied = 0;
         for (const it of items) {
           if (it && it.store === 'app_state' && !it.deleted) {
-            if (applyAppStateItemFromCloud(it)) appStateApplied++;
+            const resState = applyAppStateItemFromCloud(it, forceFull);
+            if (resState && typeof resState === 'object') {
+              if (resState.applied > 0) appStateApplied += resState.applied;
+              if (resState.skippedOlder > 0) skippedOlder += resState.skippedOlder;
+            } else if (resState) {
+              appStateApplied++;
+            }
             continue;
           }
           if (!it || !ALL_AUDITPRO_STORES.includes(it.store) || !it.id) continue;
@@ -14653,11 +14708,24 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           procedures: APP.procedures || [], employees: APP.employees || [], cases: APP.cases || [], library: APP.library || []
         };
         const accData = (window.AccountingPro && typeof window.AccountingPro.getState === 'function')
-          ? {
-              activeWorkspaceId: typeof window.AccountingPro.getActiveWorkspaceId === 'function' ? window.AccountingPro.getActiveWorkspaceId() : 'default',
-              workspaces: typeof window.AccountingPro.listWorkspaces === 'function' ? window.AccountingPro.listWorkspaces() : [{ id: 'default', name: 'Hồ sơ mặc định' }],
-              state: window.AccountingPro.getState()
-            }
+          ? (() => {
+              const activeWorkspaceId = typeof window.AccountingPro.getActiveWorkspaceId === 'function' ? window.AccountingPro.getActiveWorkspaceId() : 'default';
+              const workspaces = typeof window.AccountingPro.listWorkspaces === 'function' ? window.AccountingPro.listWorkspaces() : [{ id: 'default', name: 'Hồ sơ mặc định' }];
+              const states = {};
+              const ids = new Set(['default', activeWorkspaceId, ...workspaces.map((w) => w && w.id).filter(Boolean)]);
+              ids.forEach((rawId) => {
+                const safeId = /^[a-zA-Z0-9_-]{1,48}$/.test(String(rawId)) ? String(rawId) : 'default';
+                if (safeId === '__proto__' || safeId === 'constructor' || safeId === 'prototype') return;
+                const wsKey = safeId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${safeId}`;
+                try {
+                  const rawWs = localStorage.getItem(wsKey);
+                  if (rawWs) states[safeId] = JSON.parse(rawWs);
+                } catch (e) {}
+              });
+              const cur = window.AccountingPro.getState();
+              if (cur && activeWorkspaceId && !states[activeWorkspaceId]) states[activeWorkspaceId] = cur;
+              return { activeWorkspaceId, workspaces, state: states[activeWorkspaceId] || cur, states };
+            })()
           : null;
         let smartScanRaw = null;
         try {
@@ -14722,7 +14790,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.46`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.48`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
@@ -15300,7 +15368,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     })();
   </script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=946" defer></script>
-<script src="./accounting-pro.js?v=946" defer></script>
+    <script src="./smart-scan-accounting.js?v=948" defer></script>
+<script src="./accounting-pro.js?v=948" defer></script>
 </body>
 </html>

@@ -75,6 +75,11 @@
     const id = String(wsId || getActiveWorkspaceId() || 'default').trim() || 'default';
     return id === 'default' ? AUTO_BACKUP_KEY : `${AUTO_BACKUP_KEY}_ws_${id}`;
   }
+  function r2KeyForWorkspace(wsId) {
+    const raw = String(wsId || getActiveWorkspaceId() || 'default').trim() || 'default';
+    const id = /^[a-zA-Z0-9_-]{1,64}$/.test(raw) ? raw : 'default';
+    return id === 'default' ? 'accounting-pro/state-latest.json' : `accounting-pro/ws_${id}/state-latest.json`;
+  }
   function getStorage() {
     try { return global.localStorage || (typeof localStorage !== 'undefined' ? localStorage : null); } catch (e) { return null; }
   }
@@ -326,7 +331,8 @@
       auditLinks: [],
       logs: [],
       selfReview: {},
-      lastAutoBackupAt: ''
+      lastAutoBackupAt: '',
+      updatedAt: ''
     };
   }
 
@@ -472,6 +478,7 @@
     try {
       const ls = getStorage();
       if (!ls) { notify('Trình duyệt không hỗ trợ lưu trữ cục bộ — dữ liệu chỉ giữ trong phiên này.', 'warn'); return true; }
+      if (state && typeof state === 'object') state.updatedAt = new Date().toISOString();
       ls.setItem(storageKeyForWorkspace(getActiveWorkspaceId()), JSON.stringify(state));
       return true;
     } catch (e) {
@@ -482,10 +489,10 @@
 
 
   // ==================== AUTO BACKUP + CLOSING CHECKLIST (1 người dùng) ====================
-  function listAutoBackups() {
+  function listAutoBackups(wsId) {
     try {
       const ls = getStorage();
-      const raw = ls && ls.getItem(AUTO_BACKUP_KEY);
+      const raw = ls && ls.getItem(autoBackupKeyForWorkspace(wsId));
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) ? arr.filter((x) => x && x.data && x.checksum) : [];
     } catch (e) { return []; }
@@ -494,30 +501,36 @@
   function createAutoBackup(reason) {
     if (!state) loadState();
     try {
+      const wsId = getActiveWorkspaceId();
       const dataJson = JSON.stringify(state);
       if (dataJson.length > 3500000) return { ok: false, error: 'Dữ liệu quá lớn cho sao lưu tự động trong máy, hãy xuất Backup JSON hoặc đẩy R2.' };
       const snap = {
         at: new Date().toISOString(),
+        workspaceId: wsId,
         reason: String(reason || 'Tự động'),
         checksum: checksumString(dataJson),
         data: JSON.parse(dataJson)
       };
-      const list = [snap].concat(listAutoBackups()).slice(0, 3);
+      const list = [snap].concat(listAutoBackups(wsId)).slice(0, 3);
       const ls = getStorage();
       if (!ls) return { ok: false, error: 'Trình duyệt không hỗ trợ lưu trữ cục bộ.' };
-      ls.setItem(autoBackupKeyForWorkspace(), JSON.stringify(list));
+      ls.setItem(autoBackupKeyForWorkspace(wsId), JSON.stringify(list));
       state.lastAutoBackupAt = snap.at;
       saveState();
-      return { ok: true, at: snap.at, count: list.length };
+      return { ok: true, at: snap.at, count: list.length, workspaceId: wsId };
     } catch (e) {
       return { ok: false, error: 'Không tạo được sao lưu tự động: ' + (e && e.message ? e.message : String(e)) };
     }
   }
 
   function restoreAutoBackup(index) {
-    const list = listAutoBackups();
+    const wsId = getActiveWorkspaceId();
+    const list = listAutoBackups(wsId);
     const snap = list[Number(index) || 0];
-    if (!snap) return { ok: false, error: 'Chưa có bản sao lưu tự động nào.' };
+    if (!snap) return { ok: false, error: 'Chưa có bản sao lưu tự động nào cho hồ sơ này.' };
+    if (snap.workspaceId && snap.workspaceId !== wsId) {
+      return { ok: false, error: `Bản sao lưu thuộc hồ sơ "${snap.workspaceId}", không khớp hồ sơ đang mở "${wsId}".` };
+    }
     const dataJson = JSON.stringify(snap.data);
     if (checksumString(dataJson) !== snap.checksum) return { ok: false, error: 'Bản sao lưu tự động đã hỏng (checksum không khớp), không khôi phục.' };
     const before = createAutoBackup('Trước khi khôi phục sao lưu tự động');
@@ -525,7 +538,7 @@
     state = migrateState(Object.assign(defaultState(), JSON.parse(dataJson)));
     addAccLog('Khôi phục sao lưu tự động', `Bản ${snap.at} • ${snap.reason || ''}`);
     if (!saveState()) return { ok: false, error: 'Không lưu được dữ liệu sau khôi phục (bộ nhớ đầy).' };
-    return { ok: true, at: snap.at };
+    return { ok: true, at: snap.at, workspaceId: wsId };
   }
 
   function computeClosingChecklist(period) {
@@ -622,22 +635,36 @@
         code: a.code, name: a.name, group: a.group, level: a.level,
         nature: a.nature, active: a.active !== false,
         openD: Number(a.openD) || 0, openC: Number(a.openC) || 0,
+        _priorD: 0, _priorC: 0,
         perD: 0, perC: 0, closeD: 0, closeC: 0
       });
     });
     state.journalEntries.forEach((je) => {
       if (!isPostedJE(je)) return;
-      if (!includeAll && state.periodStart && state.periodEnd && je.date) {
-        if (je.date < state.periodStart || je.date > state.periodEnd) return;
-      }
+      const dt = String(je.date || '').trim();
+      const isPrior = !includeAll && state.periodStart && dt && dt < state.periodStart;
+      const isFuture = !includeAll && state.periodEnd && dt && dt > state.periodEnd;
+      if (isFuture) return;
       (je.lines || []).forEach((ln) => {
         const row = map.get(String(ln.account || '').trim());
         if (!row) return;
-        row.perD += Number(ln.debit) || 0;
-        row.perC += Number(ln.credit) || 0;
+        const d = Number(ln.debit) || 0;
+        const c = Number(ln.credit) || 0;
+        if (isPrior) {
+          row._priorD += d;
+          row._priorC += c;
+        } else {
+          row.perD += d;
+          row.perC += c;
+        }
       });
     });
     map.forEach((row) => {
+      const openNet = (row.openD - row.openC) + (row._priorD - row._priorC);
+      if (openNet >= 0) { row.openD = Math.round(openNet); row.openC = 0; }
+      else { row.openD = 0; row.openC = Math.round(-openNet); }
+      delete row._priorD;
+      delete row._priorC;
       const net = (row.openD - row.openC) + (row.perD - row.perC);
       if (net >= 0) { row.closeD = Math.round(net); row.closeC = 0; }
       else { row.closeD = 0; row.closeC = Math.round(-net); }
@@ -1428,9 +1455,11 @@
     const o = opts || {};
     const grossOrNet = Math.max(0, Number(o.amount) || 0);
     const vatRate = Math.max(0, Number(o.vatRate) || 0);
-    const discount = Math.max(0, Number(o.discount) || 0);
+    const rawDiscount = Math.max(0, Number(o.discount) || 0);
     const isGross = o.isGross !== false;
     const netBeforeDisc = (isGross && vatRate > 0) ? Math.round((grossOrNet * 100) / (100 + vatRate)) : Math.round(grossOrNet);
+    const discount = Math.min(netBeforeDisc, rawDiscount);
+    const discountCapped = rawDiscount > netBeforeDisc;
     const netAfterDisc = Math.max(0, netBeforeDisc - discount);
     const vatAmt = vatRate > 0 ? Math.round((netAfterDisc * vatRate) / 100) : 0;
     const totalReceivable = netAfterDisc + vatAmt;
@@ -1449,16 +1478,18 @@
     if (discount > 0) lines.push({ account: discAcc, debit: discount, credit: 0, note: 'Chiết khấu/giảm giá bán' });
     if (netBeforeDisc > 0) lines.push({ account: revAcc, debit: 0, credit: netBeforeDisc, note: 'Doanh thu bán hàng' });
     if (vatAmt > 0) lines.push({ account: vatOutAcc, debit: 0, credit: vatAmt, note: `Thuế GTGT đầu ra ${vatRate}%` });
-    return { lines, netBeforeDisc, discount, netAfterDisc, vatAmt, totalReceivable, paidNow, creditLeft };
+    return { lines, netBeforeDisc, discount, discountCapped, netAfterDisc, vatAmt, totalReceivable, paidNow, creditLeft };
   }
 
   function buildPurchaseJournalLines(opts) {
     const o = opts || {};
     const grossOrNet = Math.max(0, Number(o.amount) || 0);
     const vatRate = Math.max(0, Number(o.vatRate) || 0);
-    const discount = Math.max(0, Number(o.discount) || 0);
+    const rawDiscount = Math.max(0, Number(o.discount) || 0);
     const isGross = o.isGross !== false;
     const netBeforeDisc = (isGross && vatRate > 0) ? Math.round((grossOrNet * 100) / (100 + vatRate)) : Math.round(grossOrNet);
+    const discount = Math.min(netBeforeDisc, rawDiscount);
+    const discountCapped = rawDiscount > netBeforeDisc;
     const netAfterDisc = Math.max(0, netBeforeDisc - discount);
     const vatAmt = vatRate > 0 ? Math.round((netAfterDisc * vatRate) / 100) : 0;
     const totalPayable = netAfterDisc + vatAmt;
@@ -1475,7 +1506,7 @@
     if (vatAmt > 0) lines.push({ account: vatInAcc, debit: vatAmt, credit: 0, note: `Thuế GTGT đầu vào ${vatRate}%` });
     if (paidNow > 0) lines.push({ account: payAcc, debit: 0, credit: paidNow, note: 'Trả ngay' });
     if (creditLeft > 0) lines.push({ account: apAcc, debit: 0, credit: creditLeft, note: 'Phải trả nhà cung cấp' });
-    return { lines, netBeforeDisc, discount, netAfterDisc, vatAmt, totalPayable, paidNow, creditLeft };
+    return { lines, netBeforeDisc, discount, discountCapped, netAfterDisc, vatAmt, totalPayable, paidNow, creditLeft };
   }
 
   function recordInventoryTxn(txn) {
@@ -3240,8 +3271,18 @@
     if (!cfg) {
       return { ok: false, error: 'Chưa cấu hình Cloudflare Worker URL & AUTH_TOKEN trong Cài đặt AuditPro → Đồng bộ Cloud.' };
     }
+    const wsId = getActiveWorkspaceId();
+    const r2Key = r2KeyForWorkspace(wsId);
+    const curState = state || loadState();
+    const dataJson = JSON.stringify(curState);
+    const envelope = {
+      workspaceId: wsId,
+      updatedAt: curState.updatedAt || new Date().toISOString(),
+      checksum: checksumString(dataJson),
+      data: JSON.parse(dataJson)
+    };
+    const payload = JSON.stringify(envelope);
     const base = String(cfg.apiUrl).replace(/\/+$/, '');
-    const payload = JSON.stringify(state || loadState());
     const res = await fetch(base + '/api/files/upload', {
       method: 'POST',
       headers: {
@@ -3249,36 +3290,43 @@
         'Authorization': 'Bearer ' + cfg.authToken
       },
       body: JSON.stringify({
-        key: 'accounting-pro/state-latest.json',
+        key: r2Key,
         contentType: 'application/json',
         dataBase64: utf8ToB64(payload)
       })
     });
     if (!res.ok) return { ok: false, error: 'Cloudflare R2 trả về HTTP ' + res.status };
     const data = await res.json().catch(() => ({}));
-    return { ok: true, key: data.key || 'accounting-pro/state-latest.json', bytes: payload.length };
+    return { ok: true, key: data.key || r2Key, workspaceId: wsId, bytes: payload.length };
   }
 
-  async function restoreAccountingFromR2() {
+  async function restoreAccountingFromR2(opts) {
     const cfg = getCloudCfg();
     if (!cfg) {
       return { ok: false, error: 'Chưa cấu hình Cloudflare Worker URL & AUTH_TOKEN trong Cài đặt AuditPro → Đồng bộ Cloud.' };
     }
+    const wsId = getActiveWorkspaceId();
+    const r2Key = r2KeyForWorkspace(wsId);
+    const force = !!(opts && opts.force);
     const base = String(cfg.apiUrl).replace(/\/+$/, '');
-    const key = encodeURIComponent('accounting-pro/state-latest.json');
+    const key = encodeURIComponent(r2Key);
     const res = await fetch(base + '/api/files/' + key, {
       method: 'GET',
       headers: { 'Authorization': 'Bearer ' + cfg.authToken }
     });
-    if (!res.ok) return { ok: false, error: 'Chưa có bản sao lưu trên R2 hoặc lỗi HTTP ' + res.status };
+    if (!res.ok) return { ok: false, error: 'Chưa có bản sao lưu trên R2 cho hồ sơ này hoặc lỗi HTTP ' + res.status };
     const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
     let parsed = null;
     if (ct.includes('application/json')) {
       const body = await res.json();
       if (body && body.dataBase64) parsed = JSON.parse(b64ToUtf8(body.dataBase64));
       else if (body && body.accounts) parsed = body;
+      else if (body && body.data && Array.isArray(body.data.accounts)) parsed = body;
     } else {
       parsed = JSON.parse(await res.text());
+    }
+    if (parsed && parsed.workspaceId && parsed.workspaceId !== wsId) {
+      return { ok: false, error: `Bản sao lưu R2 thuộc hồ sơ "${parsed.workspaceId}", không khớp hồ sơ đang mở "${wsId}".` };
     }
     const data = (parsed && parsed.data && Array.isArray(parsed.data.accounts)) ? parsed.data : parsed;
     if (!data || !Array.isArray(data.accounts) || !Array.isArray(data.vouchers || []) || !Array.isArray(data.journalEntries || [])) {
@@ -3287,15 +3335,20 @@
     if (parsed && parsed.checksum && parsed.data && checksumString(JSON.stringify(parsed.data)) !== parsed.checksum) {
       return { ok: false, error: 'Checksum bản sao lưu R2 không khớp — dữ liệu có thể đã hỏng/sửa, từ chối khôi phục.' };
     }
-    const prevState = state;
+    const prevState = state || loadState();
+    const remoteTs = String((parsed && parsed.updatedAt) || (data && data.updatedAt) || '');
+    const localTs = String((prevState && prevState.updatedAt) || '');
+    if (!force && localTs && remoteTs && remoteTs < localTs) {
+      return { ok: false, skippedOlder: true, error: 'Dữ liệu Kế toán trên máy mới hơn bản sao lưu R2 — đã từ chối ghi đè.' };
+    }
     createAutoBackup('Trước khi kéo dữ liệu từ Cloud');
     try {
-      const ls0 = getStorage(); if (ls0) ls0.setItem(STORAGE_KEY + '_pre_restore_backup', JSON.stringify(prevState));
+      const ls0 = getStorage(); if (ls0) ls0.setItem(storageKeyForWorkspace(wsId) + '_pre_restore_backup', JSON.stringify(prevState));
     } catch (e) {}
     state = migrateState(Object.assign(defaultState(), data));
     if (!saveState()) { state = prevState; return { ok: false, error: 'Không lưu được dữ liệu khôi phục (bộ nhớ đầy) — đã giữ nguyên dữ liệu hiện tại.' }; }
     render();
-    return { ok: true, accounts: state.accounts.length, vouchers: (state.vouchers || []).length };
+    return { ok: true, workspaceId: wsId, key: r2Key, accounts: state.accounts.length, vouchers: (state.vouchers || []).length };
   }
 
   global.AccountingPro = {
@@ -3350,6 +3403,7 @@
     computeMateriality,
     setActivePeriod,
     autoBackupKeyForWorkspace,
+    r2KeyForWorkspace,
     importJsonBackup,
     buildSaleJournalLines,
     buildPurchaseJournalLines,
