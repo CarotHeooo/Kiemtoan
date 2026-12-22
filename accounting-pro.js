@@ -405,6 +405,7 @@
   }
 
   function addAccLog(action, detail) {
+    if (!state) loadState();
     state.logs.unshift({
       id: uid('al'),
       at: new Date().toISOString(),
@@ -603,6 +604,7 @@
 
   // ==================== CORE ACCOUNTING ENGINE ====================
   function findAccount(code) {
+    if (!state) loadState();
     const c = String(code || '').trim();
     return state.accounts.find((a) => a.code === c) || null;
   }
@@ -644,6 +646,7 @@
   }
 
   function validateJournalEntry(entry) {
+    if (!state) loadState();
     const errors = [];
     const warnings = [];
     if (!entry || typeof entry !== 'object') return { ok: false, errors: ['Bút toán rỗng.'], warnings };
@@ -710,6 +713,7 @@
   }
 
   function nextJeCode(prefix) {
+    if (!state) loadState();
     let n = state.journalEntries.length + 1;
     let code = prefix + String(n).padStart(4, '0');
     while (state.journalEntries.some((j) => j.code === code)) { n += 1; code = prefix + String(n).padStart(4, '0'); }
@@ -717,6 +721,7 @@
   }
 
   function postJournalEntry(entry) {
+    if (!state) loadState();
     if (entry && entry.idempotencyKey) {
       const existing = state.journalEntries.find((j) => j.idempotencyKey === entry.idempotencyKey && !j.voided);
       if (existing) return { ok: true, entry: existing, duplicate: true, warnings: ['Bút toán đã ghi trước đó (chặn ghi trùng).'] };
@@ -809,6 +814,7 @@
   }
 
   function addVoucher(v) {
+    if (!state) loadState();
     v = v || {};
     // Chuẩn hóa alias từ Smart Scan / module khác
     if (!v.debitAcc && v.debitAccount) v = Object.assign({}, v, { debitAcc: v.debitAccount });
@@ -882,6 +888,7 @@
   }
 
   function reconcileBank(statementRows) {
+    if (!state) loadState();
     const ledger = state.journalEntries
       .filter((j) => isPostedJE(j))
       .flatMap((j) => (j.lines || [])
@@ -964,6 +971,7 @@
   }
 
   function computeAging(kind, refDate) {
+    if (!state) loadState();
     const today = refDate ? new Date(refDate + 'T00:00:00') : new Date(todayISO() + 'T00:00:00');
     const bRaw = Array.isArray(state.agingBuckets) ? state.agingBuckets.map(Number).filter((x) => Number.isFinite(x) && x > 0) : [];
     const b = bRaw.length === 3 && new Set(bRaw).size === 3 ? bRaw.slice().sort((x, y) => x - y) : [30, 60, 90];
@@ -1033,7 +1041,7 @@
             if (need > 0) costOut += need * (qty > 0 ? val / qty : 0);
             qty -= tq;
             val -= costOut;
-          } else if (state.invMethod === 'SPECIFIC') {
+          } else if (activeMethod === 'SPECIFIC') {
             if (!(tu > 0)) { invalidTxns++; return; }
             qty -= tq;
             val -= tq * tu;
@@ -1066,6 +1074,7 @@
   }
 
   function computePayroll(gross, dependents, bonus, deduction) {
+    if (!state) loadState();
     const p = state.payrollPolicy;
     const warnings = [];
     const clamp = (x, label) => {
@@ -1244,6 +1253,7 @@
   }
 
   function runDiagnostics() {
+    if (!state) loadState();
     const fs = computeFinancialStatements();
     const findings = [];
     if (!fs.balancedTB) {
@@ -1583,6 +1593,7 @@
   }
 
   function exportLedgerCsv() {
+    if (!state) loadState();
     const rows = [['Ma_BT', 'Ngay', 'Dien_giai', 'Tai_khoan', 'No', 'Co', 'Ghi_chu']];
     state.journalEntries.filter((j) => isPostedJE(j)).forEach((j) => {
       (j.lines || []).forEach((l) => {
@@ -1614,6 +1625,7 @@
   let closingPreviewEntries = null;
 
   function pickLeafAccount(preferredCodes) {
+    if (!state) loadState();
     for (const c of preferredCodes) {
       const a = findAccount(c);
       if (!a || a.active === false) continue;
