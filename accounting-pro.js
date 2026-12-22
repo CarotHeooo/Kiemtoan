@@ -1301,7 +1301,14 @@
     const tax = computeTaxSummary();
     const ar = computeAging('ar');
     const ap = computeAging('ap');
-    const inv = computeInventorySummary();
+    const invArr = computeInventorySummary();
+    const invList = Array.isArray(invArr) ? invArr : [];
+    const invTotalVal = invList.reduce((s, it) => s + (Number(it.value) || 0), 0);
+    const invNegCount = invList.filter((it) => it.negative || it.negativeValue).length;
+    const arTotal = (ar && ar.buckets && Number(ar.buckets.total)) || 0;
+    const arOverdue = (ar && ar.buckets) ? ((Number(ar.buckets.d1) || 0) + (Number(ar.buckets.d2) || 0) + (Number(ar.buckets.d3) || 0) + (Number(ar.buckets.over) || 0)) : 0;
+    const apTotal = (ap && ap.buckets && Number(ap.buckets.total)) || 0;
+    const apOverdue = (ap && ap.buckets) ? ((Number(ap.buckets.d1) || 0) + (Number(ap.buckets.d2) || 0) + (Number(ap.buckets.d3) || 0) + (Number(ap.buckets.over) || 0)) : 0;
     const diags = runDiagnostics();
     const checklist = computeClosingChecklist(state.periodLabel);
     const bal = computeAccountBalances();
@@ -1322,11 +1329,11 @@
     return [
       `KỲ KẾ TOÁN: ${state.periodLabel} | CHẾ ĐỘ: ${REGIMES[state.regime].label} | KHÓA KỲ: ${isPeriodLocked(state.periodLabel) ? 'ĐÃ KHÓA' : 'CHƯA KHÓA'}`,
       `KPI: Tiền & NH=${Math.round(fs.cashTotal)}đ | Phải thu 131=${Math.round(fs.ar131)}đ | Phải trả 331=${Math.round(fs.ap331)}đ | Doanh thu=${Math.round(fs.revenue)}đ | Chi phí=${Math.round(fs.expenses)}đ | LN kỳ=${Math.round(fs.netProfit)}đ`,
-      `BCTC: Tổng Tài sản=${Math.round(fs.totalAssets)}đ | Tổng Nguồn vốn=${Math.round(fs.totalEquityLiab)}đ | CĐPS cân=${fs.balancedTB ? 'CÓ' : 'KHÔNG'} | BCTC cân=${fs.balancedBS ? 'CÓ' : 'KHÔNG'}`,
+      `BCTC: Tổng Tài sản=${Math.round(fs.assets)}đ | Tổng Nguồn vốn=${Math.round(fs.liabilities + fs.equity + fs.unclosedProfit)}đ | CĐPS cân=${fs.balancedTB ? 'CÓ' : 'KHÔNG'} | BCTC cân=${fs.balancedBS ? 'CÓ' : 'KHÔNG'}`,
       `THUẾ GTGT: Đầu vào=${Math.round(tax.vatIn)}đ | Đầu ra=${Math.round(tax.vatOut)}đ | Phải nộp=${Math.round(tax.vatPayable)}đ | CT thuế lỗi=${tax.invalidCount || 0}`,
-      `CÔNG NỢ: AR tổng=${Math.round(ar.total)}đ (quá hạn=${Math.round((ar.buckets.d31_60 || 0) + (ar.buckets.d61_90 || 0) + (ar.buckets.over90 || 0))}đ) | AP tổng=${Math.round(ap.total)}đ (quá hạn=${Math.round((ap.buckets.d31_60 || 0) + (ap.buckets.d61_90 || 0) + (ap.buckets.over90 || 0))}đ)`,
-      `TỒN KHO: Giá trị=${Math.round(inv.totalValue)}đ | Mặt hàng=${inv.items.length} | Lỗi âm=${inv.invalidCount || 0}`,
-      `CHECKLIST KHÓA SỔ: Đạt ${checklist.pass} • Cảnh báo ${checklist.warn} • Lỗi ${checklist.fail}`,
+      `CÔNG NỢ: AR tổng=${Math.round(arTotal)}đ (quá hạn=${Math.round(arOverdue)}đ) | AP tổng=${Math.round(apTotal)}đ (quá hạn=${Math.round(apOverdue)}đ)`,
+      `TỒN KHO: Giá trị=${Math.round(invTotalVal)}đ | Mặt hàng=${invList.length} | Lỗi âm=${invNegCount}`,
+      `CHECKLIST KHÓA SỔ: Đạt ${checklist.passCount} • Cảnh báo ${checklist.warnCount} • Lỗi ${checklist.failCount}`,
       `CHẨN ĐOÁN (${diags.length}): ${diags.map((d) => `[${d.sev}] ${d.msg}`).join(' | ') || 'Không có cảnh báo'}`,
       `SỐ DƯ TK PHÁT SINH (${activeAccs.length}): ${activeAccs.join(' ; ') || 'Chưa có phát sinh'}`,
       `BÚT TOÁN GẦN NHẤT (${(state.journalEntries || []).length} tổng): ${recentJes.join(' || ') || 'Chưa có bút toán'}`,
@@ -1413,13 +1420,15 @@
     if (/(tiền|ngân hàng|sao kê|công nợ|phải thu|phải trả|quá hạn|131|331|111|112)/.test(q)) {
       const ar = computeAging('ar');
       const ap = computeAging('ap');
-      const arOver = (ar.buckets.d31_60 || 0) + (ar.buckets.d61_90 || 0) + (ar.buckets.over90 || 0);
-      const apOver = (ap.buckets.d31_60 || 0) + (ap.buckets.d61_90 || 0) + (ap.buckets.over90 || 0);
+      const arB = (ar && ar.buckets) || {};
+      const apB = (ap && ap.buckets) || {};
+      const arOver = (Number(arB.d1) || 0) + (Number(arB.d2) || 0) + (Number(arB.d3) || 0) + (Number(arB.over) || 0);
+      const apOver = (Number(apB.d1) || 0) + (Number(apB.d2) || 0) + (Number(apB.d3) || 0) + (Number(apB.over) || 0);
       parts.push(
         `💰 Tiền & Công nợ kỳ ${state.periodLabel}:`,
         `• Tiền mặt & Ngân hàng (111/112): ${fmt(fs.cashTotal)}`,
-        `• Phải thu khách hàng (131): ${fmt(fs.ar131)} (theo dõi tuổi nợ: ${fmt(ar.total)}, quá hạn >30 ngày: ${fmt(arOver)})`,
-        `• Phải trả NCC (331): ${fmt(fs.ap331)} (theo dõi tuổi nợ: ${fmt(ap.total)}, quá hạn >30 ngày: ${fmt(apOver)})`
+        `• Phải thu khách hàng (131): ${fmt(fs.ar131)} (theo dõi tuổi nợ: ${fmt(Number(arB.total) || 0)}, quá hạn: ${fmt(arOver)})`,
+        `• Phải trả NCC (331): ${fmt(fs.ap331)} (theo dõi tuổi nợ: ${fmt(Number(apB.total) || 0)}, quá hạn: ${fmt(apOver)})`
       );
       links.push({ label: 'Mở Tiền & NH →', mod: 'cash_bank' }, { label: 'Mở Công nợ →', mod: 'ar_ap' });
       return { text: parts.join('\n'), mode: 'local', source: 'Số dư thực tế kỳ ' + state.periodLabel, links };
@@ -1432,7 +1441,7 @@
         `• Doanh thu: ${fmt(fs.revenue)}`,
         `• Chi phí: ${fmt(fs.expenses)}`,
         `• Lợi nhuận kỳ: ${fmt(fs.netProfit)}`,
-        `• Tổng Tài sản: ${fmt(fs.totalAssets)} | Tổng Nguồn vốn: ${fmt(fs.totalEquityLiab)}`,
+        `• Tổng Tài sản: ${fmt(fs.assets)} | Tổng Nguồn vốn: ${fmt(fs.liabilities + fs.equity + fs.unclosedProfit)}`,
         `• CĐPS cân bằng: ${fs.balancedTB ? 'ĐẠT ✅' : 'LỆCH ❌'} | BCTC cân bằng: ${fs.balancedBS ? 'ĐẠT ✅' : 'LỆCH ❌'}`
       );
       links.push({ label: 'Mở BCTC →', mod: 'reports' }, { label: 'Mở Hạch toán →', mod: 'journal' });
@@ -1455,12 +1464,15 @@
 
     // 6. Inventory & Fixed assets
     if (/(tồn kho|ton kho|hàng hóa|tscđ|tscd|khấu hao|tài sản cố định)/.test(q)) {
-      const inv = computeInventorySummary();
+      const invArr = computeInventorySummary();
+      const invList = Array.isArray(invArr) ? invArr : [];
+      const invVal = invList.reduce((s, it) => s + (Number(it.value) || 0), 0);
+      const invNeg = invList.filter((it) => it.negative || it.negativeValue).length;
       const assets = state.fixedAssets || [];
       const monthlyDep = assets.reduce((s, a) => s + computeMonthlyDepreciation(a), 0);
       parts.push(
         `📦 Tồn kho & Tài sản cố định:`,
-        `• Tồn kho: ${inv.items.length} mặt hàng | Tổng giá trị: ${fmt(inv.totalValue)} | Dòng lỗi âm: ${inv.invalidCount || 0}`,
+        `• Tồn kho: ${invList.length} mặt hàng | Tổng giá trị: ${fmt(invVal)} | Dòng lỗi âm: ${invNeg}`,
         `• TSCĐ: ${assets.length} tài sản | Khấu hao tháng ước tính: ${fmt(monthlyDep)}`
       );
       links.push({ label: 'Mở Tồn kho →', mod: 'inventory' }, { label: 'Mở TSCĐ →', mod: 'assets' });
@@ -1474,7 +1486,7 @@
       parts.push(
         `⚠️ Soát lỗi & Khóa sổ kỳ ${state.periodLabel}:`,
         `• Trạng thái khóa kỳ: ${isPeriodLocked(state.periodLabel) ? 'ĐÃ KHÓA 🔒' : 'CHƯA KHÓA'}`,
-        `• Checklist: Đạt ${ck.pass} • Cảnh báo ${ck.warn} • Lỗi ${ck.fail}`,
+        `• Checklist: Đạt ${ck.passCount} • Cảnh báo ${ck.warnCount} • Lỗi ${ck.failCount}`,
         `• Chẩn đoán (${diags.length}):` + (diags.length ? '\n' + diags.map((d) => `  - [${d.sev.toUpperCase()}] ${d.msg}`).join('\n') : ' Chưa phát hiện bất thường.'),
         `• Kiểm tra chéo 4 lớp:\n` + rev.layers.map((l) => `  - ${l.name} [${l.status}]: ${l.summary}`).join('\n')
       );
@@ -1533,94 +1545,131 @@
     return { text: parts.join('\n'), mode: 'local', source: 'Ảnh chụp dữ liệu kỳ ' + state.periodLabel, links };
   }
 
+  let aiChatReqSeq = 0;
+
+  function withTimeout(promise, ms, msg) {
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error(msg || 'Quá thời gian chờ (' + Math.round(ms / 1000) + 's)')), ms);
+      Promise.resolve(promise).then(
+        (v) => { clearTimeout(t); resolve(v); },
+        (e) => { clearTimeout(t); reject(e); }
+      );
+    });
+  }
+
   async function sendAccountingAiChat(rawQuestion) {
     const q = String(rawQuestion || '').trim();
     if (!q || aiChatBusy) return null;
+    const reqId = ++aiChatReqSeq;
     const nowTime = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
     aiChatHistory.push({ role: 'user', text: q, time: nowTime });
     aiChatBusy = true;
     render();
 
-    const providers = getAvailableAiProviders();
-    const canLive = !aiUseLocalOnly && providers.length > 0 && typeof global.callSingleProvider === 'function';
     let reply = null;
+    try {
+      const providers = getAvailableAiProviders();
+      const canLive = !aiUseLocalOnly && providers.length > 0 && typeof global.callSingleProvider === 'function';
 
-    if (canLive) {
-      const ctx = buildAccountingAiContext();
-      const recentHist = aiChatHistory.slice(-7, -1).map((m) =>
-        `${m.role === 'user' ? 'Người dùng' : 'Trợ lý'}: ${String(m.text || '').slice(0, 500)}`
-      ).join('\n');
-      const systemPrompt = [
-        'Bạn là Chuyên gia Kế toán trưởng, Kiểm toán viên nội bộ và Thuế Việt Nam năm 2026 trong ứng dụng AuditPro (Accounting Pro).',
-        'NGUYÊN TẮC BẮT BUỘC:',
-        '1. CHỈ dựa trên số liệu thực tế trong BỐI CẢNH DỮ LIỆU dưới đây. Tuyệt đối KHÔNG bịa số tiền, chứng từ, hay ngày tháng.',
-        '2. Nếu dữ liệu bằng 0 hoặc chưa có phát sinh, nói rõ chưa có dữ liệu thay vì giả định.',
-        '3. Khi đề cập quy định thuế 2026 (NQ 110/2025 giảm trừ 15,5tr/6,2tr; Luật TNCN 109/2025 biểu 5 bậc; Luật TNDN 67/2025 15%/17%/20%; NĐ 181/2025 hóa đơn >=5tr không dùng tiền mặt), nhắc ngắn gọn cần chuyên gia xác nhận với hồ sơ thực tế.',
-        '4. Trả lời bằng tiếng Việt ngắn gọn, rõ ràng, gạch đầu dòng dễ đọc trên điện thoại. Không tự sửa/ghi sổ.',
-        '',
-        '=== BỐI CẢNH DỮ LIỆU KẾ TOÁN THỰC TẾ ===',
-        ctx
-      ].join('\n');
-      const userPrompt = recentHist
-        ? `Lịch sử gần đây:\n${recentHist}\n\nCâu hỏi mới: ${q}`
-        : q;
-
-      let lastErr = '';
-      for (const p of providers) {
-        try {
-          const out = await global.callSingleProvider({
-            provider: p.provider,
-            model: p.model,
-            apiKey: p.apiKey,
-            system: systemPrompt,
-            userText: userPrompt,
-            imagesBase64: []
-          });
-          if (out && String(out).trim()) {
-            const localHint = answerAccountingQueryLocal(q);
-            reply = {
-              role: 'assistant',
-              text: String(out).trim(),
-              mode: 'live',
-              source: `AI trực tiếp: ${p.label}`,
-              links: localHint.links || [],
-              time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-            };
-            break;
-          }
-        } catch (err) {
-          lastErr = (err && err.message) ? err.message : String(err);
+      if (canLive) {
+        let ctx = '';
+        try { ctx = buildAccountingAiContext(); } catch (ctxErr) {
+          ctx = `KỲ KẾ TOÁN: ${state ? state.periodLabel : ''} (lỗi gom bối cảnh: ${ctxErr && ctxErr.message ? ctxErr.message : String(ctxErr)})`;
         }
-      }
-      if (!reply) {
-        const fb = answerAccountingQueryLocal(q);
+        const recentHist = aiChatHistory.slice(-7, -1).map((m) =>
+          `${m.role === 'user' ? 'Người dùng' : 'Trợ lý'}: ${String(m.text || '').slice(0, 500)}`
+        ).join('\n');
+        const systemPrompt = [
+          'Bạn là Chuyên gia Kế toán trưởng, Kiểm toán viên nội bộ và Thuế Việt Nam năm 2026 trong ứng dụng AuditPro (Accounting Pro).',
+          'NGUYÊN TẮC BẮT BUỘC:',
+          '1. CHỈ dựa trên số liệu thực tế trong BỐI CẢNH DỮ LIỆU dưới đây. Tuyệt đối KHÔNG bịa số tiền, chứng từ, hay ngày tháng.',
+          '2. Nếu dữ liệu bằng 0 hoặc chưa có phát sinh, nói rõ chưa có dữ liệu thay vì giả định.',
+          '3. Khi đề cập quy định thuế 2026 (NQ 110/2025 giảm trừ 15,5tr/6,2tr; Luật TNCN 109/2025 biểu 5 bậc; Luật TNDN 67/2025 15%/17%/20%; NĐ 181/2025 hóa đơn >=5tr không dùng tiền mặt), nhắc ngắn gọn cần chuyên gia xác nhận với hồ sơ thực tế.',
+          '4. Trả lời bằng tiếng Việt ngắn gọn, rõ ràng, gạch đầu dòng dễ đọc trên điện thoại. Không tự sửa/ghi sổ.',
+          '',
+          '=== BỐI CẢNH DỮ LIỆU KẾ TOÁN THỰC TẾ ===',
+          ctx
+        ].join('\n');
+        const userPrompt = recentHist
+          ? `Lịch sử gần đây:\n${recentHist}\n\nCâu hỏi mới: ${q}`
+          : q;
+
+        let lastErr = '';
+        for (const p of providers) {
+          if (reqId !== aiChatReqSeq) return null;
+          try {
+            const out = await withTimeout(
+              global.callSingleProvider({
+                provider: p.provider,
+                model: p.model,
+                apiKey: p.apiKey,
+                system: systemPrompt,
+                userText: userPrompt,
+                imagesBase64: []
+              }),
+              25000,
+              `AI ${p.provider} phản hồi quá 25 giây`
+            );
+            if (reqId !== aiChatReqSeq) return null;
+            if (out && String(out).trim()) {
+              const localHint = answerAccountingQueryLocal(q);
+              reply = {
+                role: 'assistant',
+                text: String(out).trim(),
+                mode: 'live',
+                source: `AI trực tiếp: ${p.label}`,
+                links: localHint.links || [],
+                time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+              };
+              break;
+            }
+          } catch (err) {
+            lastErr = (err && err.message) ? err.message : String(err);
+          }
+        }
+        if (!reply && reqId === aiChatReqSeq) {
+          const fb = answerAccountingQueryLocal(q);
+          reply = {
+            role: 'assistant',
+            text: `${fb.text}\n\n(Lưu ý: Không gọi được AI trực tiếp — ${lastErr || 'lỗi kết nối/quota'}. Đã tự động trả lời bằng dữ liệu sổ sách cục bộ.)`,
+            mode: 'local',
+            source: fb.source + ' (fallback)',
+            links: fb.links || [],
+            time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+          };
+        }
+      } else {
+        const loc = answerAccountingQueryLocal(q);
         reply = {
           role: 'assistant',
-          text: `${fb.text}\n\n(Lưu ý: Không gọi được AI trực tiếp — ${lastErr || 'lỗi kết nối/quota'}. Đã tự động trả lời bằng dữ liệu sổ sách cục bộ.)`,
+          text: loc.text,
           mode: 'local',
-          source: fb.source + ' (fallback)',
-          links: fb.links || [],
+          source: loc.source,
+          links: loc.links || [],
           time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
         };
       }
-    } else {
-      const loc = answerAccountingQueryLocal(q);
+    } catch (fatalErr) {
       reply = {
         role: 'assistant',
-        text: loc.text,
+        text: `Không xử lý được câu hỏi này (${fatalErr && fatalErr.message ? fatalErr.message : String(fatalErr)}). Bạn thử hỏi lại hoặc chuyển sang "Chỉ truy vấn cục bộ".`,
         mode: 'local',
-        source: loc.source,
-        links: loc.links || [],
+        source: 'Khôi phục lỗi an toàn',
+        links: [{ label: 'Mở Tổng quan →', mod: 'overview' }],
         time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
       };
+    } finally {
+      if (reqId === aiChatReqSeq) {
+        if (reply) {
+          aiChatHistory.push(reply);
+          if (aiChatHistory.length > 40) aiChatHistory = aiChatHistory.slice(-40);
+        }
+        aiChatBusy = false;
+        render();
+        const box = global.document && global.document.getElementById('accAiChatMsgs');
+        if (box) box.scrollTop = box.scrollHeight;
+      }
     }
-
-    aiChatHistory.push(reply);
-    if (aiChatHistory.length > 40) aiChatHistory = aiChatHistory.slice(-40);
-    aiChatBusy = false;
-    render();
-    const box = global.document && global.document.getElementById('accAiChatMsgs');
-    if (box) box.scrollTop = box.scrollHeight;
     return reply;
   }
 
@@ -2468,10 +2517,13 @@
       const q = btn.getAttribute('data-ai-q') || '';
       if (q) sendAccountingAiChat(q);
     } else if (act === 'ai-clear') {
+      aiChatReqSeq++;
       aiChatHistory = [];
       aiChatBusy = false;
       render();
     } else if (act === 'ai-toggle-mode') {
+      aiChatReqSeq++;
+      aiChatBusy = false;
       aiUseLocalOnly = !aiUseLocalOnly;
       render();
     } else if (act === 'ai-jump') {
