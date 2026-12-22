@@ -1773,13 +1773,122 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=935" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=935" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=936" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=936" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
+
+    /* ==================== v9.36: MANDATORY LOGIN GATE & HEADER USER PILL ==================== */
+    .header-user-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      max-width: 155px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.06);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 999px;
+    }
+    .header-user-pill:active { opacity: 0.8; }
+    .dash-head-tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    body.auth-locked {
+      overflow: hidden !important;
+      touch-action: none;
+    }
+    .auth-gate-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at top, #172a4f 0%, #0b1426 65%, #070d18 100%);
+      overflow-y: auto;
+    }
+    .auth-gate-overlay.open {
+      display: flex;
+    }
+    .auth-gate-card {
+      width: 100%;
+      max-width: 400px;
+      background: rgba(15, 28, 52, 0.96);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 18px;
+      padding: 22px 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      color: #f1f5f9;
+    }
+    .auth-gate-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .auth-gate-logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      font-size: 20px;
+      font-weight: 800;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    @media print {
+      .auth-gate-overlay { display: none !important; }
+    }
 </style>
 </head>
 <body>
+  <!-- v9.36: Khung đăng nhập bắt buộc khi mở site -->
+  <div id="cloudAuthGate" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="authGateTitle">
+    <div class="auth-gate-card">
+      <div class="auth-gate-brand">
+        <div class="auth-gate-logo">A</div>
+        <div>
+          <h2 id="authGateTitle" style="margin:0; font-size:19px; line-height:1.2;">Đăng nhập AuditPro</h2>
+          <p class="text-xs text-muted" style="margin:2px 0 0;">Dữ liệu tách riêng theo từng tài khoản trên Cloudflare</p>
+        </div>
+      </div>
+      <form id="gateLoginForm" method="post" autocomplete="on" onsubmit="event.preventDefault(); gateLoginSubmit();">
+        <div class="field" style="margin-bottom:10px;">
+          <label for="gateLoginUser">Tên đăng nhập</label>
+          <input type="text" id="gateLoginUser" name="username" placeholder="VD: admin hoặc tên tài khoản" autocapitalize="none" autocorrect="off" autocomplete="username" spellcheck="false" required />
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <label for="gateLoginPass">Mật khẩu</label>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <input type="password" id="gateLoginPass" name="password" placeholder="Nhập mật khẩu" autocomplete="current-password" required style="flex:1; min-width:0;" />
+            <button type="button" id="gateLoginPassToggle" class="btn-secondary btn-sm" aria-label="Hiện hoặc ẩn mật khẩu" onclick="toggleGatePassVisibility()" style="white-space:nowrap;">Hiện</button>
+          </div>
+        </div>
+        <label style="display:flex; align-items:flex-start; gap:8px; margin-bottom:12px; font-size:12px; color:#cbd5e1; cursor:pointer;">
+          <input type="checkbox" id="gateRememberMe" checked style="margin-top:2px; width:16px; height:16px; flex-shrink:0;" />
+          <span>Ghi nhớ đăng nhập (tự điền tên &amp; giữ phiên trên máy này; mật khẩu lưu an toàn bằng Keychain / Face ID).</span>
+        </label>
+        <button type="submit" id="gateLoginSubmitBtn" class="btn-primary" style="width:100%; justify-content:center; min-height:44px; font-size:15px;">🔑 Đăng nhập</button>
+        <div id="gateLoginMsg" class="alert alert-info text-xs mt-2" style="display:none;"></div>
+      </form>
+      <p class="text-xs text-muted" style="margin:12px 0 0; line-height:1.45;">Không có đăng ký công khai. Liên hệ <strong>Admin</strong> để được cấp tài khoản riêng.</p>
+    </div>
+  </div>
   <!-- Header -->
   <header class="app-header">
     <div class="header-inner">
@@ -1788,11 +1897,10 @@
         <button type="button" class="hdr-mode-tab" data-hdr-mode="accounting" onclick="switchTab('accounting')">Kế Toán</button>
       </div>
       <div class="header-status">
-        <span id="headerRolePill" class="role-pill">Thực hiện</span>
-        <button class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <span id="headerRolePill" class="role-pill" style="display:none;">Thực hiện</span>
+        <button type="button" id="headerUserPill" class="header-user-pill" title="Tài khoản đang đăng nhập — bấm để quản lý / đăng xuất" onclick="openCloudAccountPanel()">
+          <span>👤</span><span id="headerUserName">Chưa đăng nhập</span>
         </button>
-        <span id="aiStatusPill" class="pill-status"><span class="dot warn"></span>Chưa có key</span>
       </div>
     </div>
   </header>
@@ -1809,12 +1917,18 @@
         </div>
         <div id="smartAlertsBox" class="text-xs"></div>
       </div>
-      <div class="section-head">
-        <div>
+      <div class="section-head" style="flex-wrap:wrap; gap:8px;">
+        <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.35 • Cá nhân, lưu cục bộ trên thiết bị</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.36 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
-        <button class="btn-secondary btn-sm" onclick="refreshDashboard()">Làm mới</button>
+        <div class="dash-head-tools">
+          <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </button>
+          <span id="aiStatusPill" class="pill-status"><span class="dot warn"></span>Chưa có key</span>
+          <button type="button" class="btn-secondary btn-sm" onclick="refreshDashboard()">Làm mới</button>
+        </div>
       </div>
 
       <div class="quick-actions">
@@ -11232,7 +11346,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.35' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.36' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -14390,7 +14504,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         const payload = {
           app: 'AuditPro',
           backup_type: 'all_in_one',
-          version: '9.35',
+          version: '9.36',
           schema_version: typeof DATA_SCHEMA_VERSION !== 'undefined' ? DATA_SCHEMA_VERSION : 4,
           exported_at: new Date().toISOString(),
           checksum_sha256: checksum,
@@ -14400,12 +14514,12 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         const passEl = document.getElementById('backupEncPass');
         const pass = (passEl && passEl.value || '').trim();
         let outStr = JSON.stringify(payload, null, 2);
-        let fileName = `AuditPro_AllInOne_v935_${todayISO()}.json`;
+        let fileName = `AuditPro_AllInOne_v936_${todayISO()}.json`;
         let isEnc = false;
         if (pass && window.crypto && crypto.subtle && typeof encryptBackupPayload === 'function') {
           const enc = await encryptBackupPayload(outStr, pass);
           outStr = JSON.stringify(enc, null, 2);
-          fileName = `AuditPro_AllInOne_v935_${todayISO()}.enc.json`;
+          fileName = `AuditPro_AllInOne_v936_${todayISO()}.enc.json`;
           isEnc = true;
         }
         const blob = new Blob([outStr], { type: 'application/json' });
@@ -14442,7 +14556,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.35`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.36`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
@@ -14529,12 +14643,144 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
+    function updateHeaderUserBadge(ses) {
+      const nameEl = document.getElementById('headerUserName');
+      const pillEl = document.getElementById('headerUserPill');
+      if (!nameEl) return;
+      if (ses && ses.user) {
+        const label = String(ses.user.display_name || ses.user.username || '').trim() || 'Đã đăng nhập';
+        nameEl.textContent = label;
+        if (pillEl) pillEl.setAttribute('title', `@${ses.user.username || ''} (${ses.user.role || 'user'}) — bấm để quản lý / đăng xuất`);
+      } else {
+        nameEl.textContent = 'Chưa đăng nhập';
+        if (pillEl) pillEl.setAttribute('title', 'Chưa đăng nhập — bấm để mở khung đăng nhập');
+      }
+    }
+
+    function openCloudAccountPanel() {
+      const ses = getCloudSession();
+      if (!ses || !ses.user) {
+        showCloudAuthGate();
+        return;
+      }
+      if (typeof switchTab === 'function') switchTab('more');
+      setTimeout(() => {
+        const card = document.getElementById('cloudSyncCard');
+        if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    }
+
+    function showCloudAuthGate() {
+      const gate = document.getElementById('cloudAuthGate');
+      if (!gate) return;
+      gate.classList.add('open');
+      if (document.body) document.body.classList.add('auth-locked');
+      const remEl = document.getElementById('gateRememberMe');
+      const rem = getCloudRememberPref();
+      if (remEl) remEl.checked = rem;
+      const uEl = document.getElementById('gateLoginUser');
+      if (uEl && !uEl.value && rem) {
+        try {
+          const savedU = localStorage.getItem(LS_CLOUD_SAVED_USER) || '';
+          if (savedU) uEl.value = savedU;
+        } catch (e) {}
+      }
+    }
+
+    function hideCloudAuthGate() {
+      const gate = document.getElementById('cloudAuthGate');
+      if (gate) gate.classList.remove('open');
+      if (document.body) document.body.classList.remove('auth-locked');
+    }
+
+    function toggleGatePassVisibility() {
+      const passEl = document.getElementById('gateLoginPass');
+      const btnEl = document.getElementById('gateLoginPassToggle');
+      if (!passEl) return;
+      const show = passEl.type === 'password';
+      passEl.type = show ? 'text' : 'password';
+      if (btnEl) btnEl.textContent = show ? 'Ẩn' : 'Hiện';
+    }
+
+    async function gateLoginSubmit() {
+      const uEl = document.getElementById('gateLoginUser');
+      const pEl = document.getElementById('gateLoginPass');
+      const remEl = document.getElementById('gateRememberMe');
+      const msgEl = document.getElementById('gateLoginMsg');
+      const btnEl = document.getElementById('gateLoginSubmitBtn');
+      const username = String(uEl ? uEl.value : '').trim().toLowerCase();
+      const password = String(pEl ? pEl.value : '');
+      const remember = remEl ? Boolean(remEl.checked) : true;
+      const showMsg = (txt, isErr) => {
+        if (!msgEl) return;
+        msgEl.style.display = '';
+        msgEl.className = 'alert text-xs mt-2 ' + (isErr ? 'alert-danger' : 'alert-info');
+        msgEl.textContent = txt;
+      };
+      if (!username || !password) return showMsg('Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.', true);
+      const url = (typeof getCloudSyncConfig === 'function' ? getCloudSyncConfig().url : DEFAULT_CLOUD_WORKER_URL) || DEFAULT_CLOUD_WORKER_URL;
+      if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Đang đăng nhập...'; }
+      showMsg('Đang xác thực & tải dữ liệu riêng từ Cloudflare...', false);
+      try {
+        const resp = await fetch(url + '/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok || !data.token) {
+          throw new Error(data.error || `HTTP ${resp.status}`);
+        }
+        const prevUserId = (function () { try { return localStorage.getItem(LS_ACTIVE_CLOUD_USER) || ''; } catch (e) { return ''; } })();
+        const newUserId = String(data.user && data.user.id || '');
+        if (newUserId && prevUserId !== newUserId && typeof clearLocalDataForAccountSwitch === 'function') {
+          await clearLocalDataForAccountSwitch();
+        }
+        try { if (newUserId) localStorage.setItem(LS_ACTIVE_CLOUD_USER, newUserId); } catch (e) {}
+        setCloudRememberPref(remember);
+        try {
+          if (remember && username) localStorage.setItem(LS_CLOUD_SAVED_USER, username);
+          else localStorage.removeItem(LS_CLOUD_SAVED_USER);
+        } catch (e) {}
+        setCloudSession({ token: data.token, expires_at: data.expires_at, user: data.user, telegram_linked: false }, remember);
+        if (pEl) { pEl.value = ''; pEl.type = 'password'; }
+        const tgBtn = document.getElementById('gateLoginPassToggle');
+        if (tgBtn) tgBtn.textContent = 'Hiện';
+        if (msgEl) msgEl.style.display = 'none';
+        hideCloudAuthGate();
+        await cloudRefreshAccount();
+        if (typeof cloudSyncPull === 'function') await cloudSyncPull(true);
+        if (data.user && data.user.role === 'admin' && typeof adminLoadUsersList === 'function') adminLoadUsersList();
+        if (typeof toast === 'function') toast(`Xin chào ${data.user.display_name || data.user.username}!`, 'success');
+      } catch (err) {
+        showMsg('Đăng nhập thất bại: ' + (err && err.message ? err.message : String(err)), true);
+      } finally {
+        if (btnEl) { btnEl.disabled = false; btnEl.textContent = '🔑 Đăng nhập'; }
+      }
+    }
+
+    function initCloudAuthGate() {
+      const ses = getCloudSession();
+      updateHeaderUserBadge(ses);
+      if (!ses || !ses.user) {
+        showCloudAuthGate();
+      } else {
+        hideCloudAuthGate();
+      }
+    }
+
     function renderCloudAccountUI() {
       const loginForm = document.getElementById('cloudLoginForm');
       const infoBox = document.getElementById('cloudAccountInfo');
       const sumEl = document.getElementById('cloudAccountSummary');
       const adminBox = document.getElementById('cloudAdminUsersBox');
       const ses = getCloudSession();
+      updateHeaderUserBadge(ses);
+      if (!ses || !ses.user) {
+        showCloudAuthGate();
+      } else {
+        hideCloudAuthGate();
+      }
       if (!loginForm || !infoBox) return;
       if (!ses || !ses.user) {
         loginForm.style.display = '';
@@ -14769,6 +15015,22 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     window.adminLoadUsersList = adminLoadUsersList;
     window.adminCreateUserAccount = adminCreateUserAccount;
     window.adminToggleUser = adminToggleUser;
+    if (typeof window !== 'undefined') {
+      window.openCloudAccountPanel = openCloudAccountPanel;
+      window.showCloudAuthGate = showCloudAuthGate;
+      window.hideCloudAuthGate = hideCloudAuthGate;
+      window.toggleGatePassVisibility = toggleGatePassVisibility;
+      window.gateLoginSubmit = gateLoginSubmit;
+      window.initCloudAuthGate = initCloudAuthGate;
+      window.updateHeaderUserBadge = updateHeaderUserBadge;
+    }
+    if (typeof document !== 'undefined') {
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => { try { initCloudAuthGate(); } catch (e) {} });
+      } else {
+        try { initCloudAuthGate(); } catch (e) {}
+      }
+    }
     window.clearLocalDataForAccountSwitch = clearLocalDataForAccountSwitch;
     window.collectAppStateItemsForCloud = collectAppStateItemsForCloud;
     window.applyAppStateItemFromCloud = applyAppStateItemFromCloud;
@@ -14776,7 +15038,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     })();
   </script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=935" defer></script>
-<script src="./accounting-pro.js?v=935" defer></script>
+    <script src="./smart-scan-accounting.js?v=936" defer></script>
+<script src="./accounting-pro.js?v=936" defer></script>
 </body>
 </html>
