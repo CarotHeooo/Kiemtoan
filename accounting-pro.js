@@ -1743,12 +1743,29 @@
         return { ok: false, error: `Tồn kho "${item.code}" chỉ còn ${avail}, không đủ để xuất ${qty}. (Dùng allowNegative: true nếu cố ý xuất âm kiểm thử.)` };
       }
     }
-    const row = { id: uid('itx'), date: dt, itemId: item.id, itemCode: item.code, dir: kind, kind, qty, unitCost: Math.round(unitCost), note: String(t.note || '').trim(), lot: String(t.lot || '').trim() };
+    let effUnit = Math.round(unitCost);
+    if (kind === 'OUT' && !(effUnit > 0)) {
+      const cur = computeInventorySummary().find((r) => r.id === item.id);
+      effUnit = cur ? Math.round(cur.unitAvg || 0) : 0;
+    }
+    const row = { id: uid('itx'), date: dt, itemId: item.id, itemCode: item.code, dir: kind, kind, qty, unitCost: effUnit, note: String(t.note || '').trim(), lot: String(t.lot || '').trim() };
     if (!Array.isArray(state.inventoryTxns)) state.inventoryTxns = [];
     state.inventoryTxns.push(row);
-    addAccLog(kind === 'IN' ? 'Nhập kho' : 'Xuất kho', `${item.code}: ${qty} × ${fmt(unitCost)} (${dt})`);
+    addAccLog(kind === 'IN' ? 'Nhập kho' : 'Xuất kho', `${item.code}: ${qty} × ${fmt(effUnit)} (${dt})`);
+    // Tu ghi so cai de so chi tiet kho va so cai khong lech (tat bang postJournal:false)
+    let journal = null;
+    const amount = Math.round(qty * effUnit);
+    if (t.postJournal !== false && amount > 0) {
+      const invAcc = pickLeafAccount([String(t.account || item.account || '152'), '152']);
+      const lines = kind === 'IN'
+        ? [{ account: invAcc, debit: amount, credit: 0 }, { account: pickLeafAccount([String(t.counterAccount || '331'), '331']), debit: 0, credit: amount }]
+        : [{ account: pickLeafAccount([String(t.counterAccount || '632'), '632']), debit: amount, credit: 0 }, { account: invAcc, debit: 0, credit: amount }];
+      const jr = postJournalEntry({ date: dt, desc: `${kind === 'IN' ? 'Nhập kho' : 'Xuất kho'} ${item.code} ${qty} x ${fmt(effUnit)}`, lines, idempotencyKey: 'inv:' + row.id });
+      if (!jr.ok) { state.inventoryTxns.pop(); return { ok: false, error: 'Chưa ghi kho vì bút toán lỗi: ' + (jr.errors || []).join(' ') }; }
+      journal = jr.entry; row.journalId = journal.id;
+    }
     if (!saveState()) { state.inventoryTxns.pop(); return { ok: false, error: 'Không lưu được giao dịch kho.' }; }
-    return { ok: true, txn: row };
+    return { ok: true, txn: row, journal };
   }
 
   function postMonthlyDepreciation(dateStr, expenseAccCode) {
@@ -1820,11 +1837,27 @@
     if (!Number.isFinite(nextPaid) || nextPaid < 0 || nextPaid > Number(item.amount || 0)) {
       return { ok: false, error: `Số tiền thanh toán phải từ 0 đến ${fmt(item.amount)}.` };
     }
-    const prev = item.paid;
+    const prev = Number(item.paid) || 0;
     item.paid = Math.round(nextPaid);
     addAccLog('Cập nhật thanh toán công nợ', `${item.party}: ${fmt(prev)} → ${fmt(item.paid)}`);
+    // Tu ghi so tien thu/chi theo chenh lech da thanh toan
+    let journal = null;
+    const delta = item.paid - prev;
+    if (delta !== 0) {
+      const isAR = String(item.kind || '').toUpperCase() !== 'AP';
+      const cashAcc = pickLeafAccount(['1111', '111']);
+      const debtAcc = pickLeafAccount([isAR ? '131' : '331']);
+      const amt = Math.abs(delta);
+      const thu = (isAR && delta > 0) || (!isAR && delta < 0);
+      const lines = thu
+        ? [{ account: cashAcc, debit: amt, credit: 0 }, { account: debtAcc, debit: 0, credit: amt }]
+        : [{ account: debtAcc, debit: amt, credit: 0 }, { account: cashAcc, debit: 0, credit: amt }];
+      const jr = postJournalEntry({ date: todayISO(), desc: `${thu ? 'Thu' : 'Chi'} công nợ ${item.party}`, lines, idempotencyKey: 'arap:' + item.id + ':' + prev + '>' + item.paid + ':' + todayISO() });
+      if (!jr.ok) { item.paid = prev; return { ok: false, error: 'Chưa cập nhật công nợ vì bút toán lỗi: ' + (jr.errors || []).join(' ') }; }
+      journal = jr.entry;
+    }
     if (!saveState()) { item.paid = prev; return { ok: false, error: 'Không lưu được cập nhật công nợ.' }; }
-    return { ok: true, item };
+    return { ok: true, item, journal };
   }
 
   function deleteArApItem(id) {

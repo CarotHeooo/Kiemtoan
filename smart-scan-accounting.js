@@ -113,7 +113,7 @@
     return {
       schemaVersion: SCHEMA_VERSION,
       settings: {
-        allowExternalAI: false, // STRICT opt-in (default OFF)
+        allowExternalAI: false, companyMst: '', // MST doanh nghiep de phan biet hoa don mua/ban
         preferLocalOcr: true,
         autoEdgeDetect: true,
         defaultFilter: 'document',
@@ -722,7 +722,7 @@
       const maxPts = Math.max(2, d.kw.reduce((s, k) => s + (k.includes(' ') ? 2 : 1), 0));
       let conf = Math.min(96, Math.round((hits / maxPts) * 120));
       // Strong exact-phrase boost for Vietnamese primary headings
-      if (d.id === 'vat_in' && t.includes('hoa don gia tri gia tang')) conf = Math.max(conf, 84);
+      if ((d.id === 'vat_in' || d.id === 'vat_out') && t.includes('hoa don gia tri gia tang')) conf = Math.max(conf, 84);
       if (d.id === 'receipt' && t.includes('phieu thu')) conf = Math.max(conf, 88);
       if (d.id === 'payment' && t.includes('phieu chi')) conf = Math.max(conf, 88);
       if (d.id === 'stock_in' && t.includes('phieu nhap kho')) conf = Math.max(conf, 88);
@@ -744,6 +744,27 @@
       };
     }
 
+    // Phan biet mua/ban bang MST doanh nghiep nam o muc Nguoi ban hay Nguoi mua
+    try {
+      const myMst = String((store && store.settings && store.settings.companyMst) || '').replace(/[^0-9-]/g, '');
+      if (myMst && t.includes('hoa don')) {
+        const iBan = t.indexOf('nguoi ban'); const iMua = t.indexOf('nguoi mua');
+        const iMine = t.replace(/[^0-9a-z-]/g, ' ').indexOf(myMst);
+        const rawMine = t.indexOf(myMst);
+        const pos = rawMine >= 0 ? rawMine : iMine;
+        if (pos >= 0 && iBan >= 0 && iMua > iBan) {
+          const isSeller = pos > iBan && pos < iMua;
+          const isBuyer = pos > iMua;
+          scored.forEach((x) => {
+            if (isSeller && x.id === 'vat_out') x.confidence = 96;
+            if (isSeller && x.id === 'vat_in') x.confidence = Math.min(x.confidence, 40);
+            if (isBuyer && x.id === 'vat_in') x.confidence = 96;
+            if (isBuyer && x.id === 'vat_out') x.confidence = Math.min(x.confidence, 40);
+          });
+          scored.sort((a, b) => b.confidence - a.confidence);
+        }
+      }
+    } catch (e) {}
     const top = scored[0];
     const second = scored[1];
     const multiDetected = scored.filter((x) => x.confidence >= 55);
@@ -2049,10 +2070,10 @@
 
         <div class="ssa-security-bar">
           <label class="ssa-consent">
-            <input type="checkbox" id="ssaExternalAiToggle" ${store.settings.allowExternalAI ? 'checked' : ''} />
-            <span>Cho phép gửi ảnh lên AI bên ngoài (mặc định TẮT để bảo mật tài liệu)</span>
+            <span>MST doanh nghiệp (để phân biệt hóa đơn mua/bán):</span>
+            <input type="text" id="ssaCompanyMst" inputmode="numeric" placeholder="VD: 0312345678" value="${esc((store.settings && store.settings.companyMst) || '')}" style="max-width:150px" />
           </label>
-          <span class="ssa-badge ok">Không lưu API key trong frontend</span>
+          <span class="ssa-badge ok">Ảnh chỉ xử lý trên thiết bị, không gửi AI bên ngoài</span>
         </div>
 
         <div class="ssa-status"><strong>Cách dùng:</strong> 1 Chụp/tải chứng từ → 2 Kiểm tra OCR và số tiền → 3 Xác nhận định khoản rồi lưu. AI chỉ gợi ý, anh duyệt mới ghi sổ. <button type="button" class="ssa-btn" data-ssa-act="open-guide">📖 Hướng dẫn</button></div>
@@ -2083,12 +2104,13 @@
   function bindEvents() {
     if (!hostEl) return;
 
-    const aiToggle = document.getElementById('ssaExternalAiToggle');
-    if (aiToggle) {
-      aiToggle.addEventListener('change', () => {
-        store.settings.allowExternalAI = aiToggle.checked;
+    const mstInput = document.getElementById('ssaCompanyMst');
+    if (mstInput) {
+      mstInput.addEventListener('change', () => {
+        store.settings.companyMst = mstInput.value.replace(/[^0-9-]/g, '');
         saveStore();
-        logAudit('toggle_external_ai', '', aiToggle.checked ? 'ON' : 'OFF');
+        statusMessage = store.settings.companyMst ? 'Đã lưu MST doanh nghiệp để phân biệt hóa đơn mua/bán.' : 'Đã xóa MST doanh nghiệp.';
+        render();
       });
     }
 
@@ -2239,16 +2261,22 @@
           render();
         } else if (act === 'run-local-ocr') {
           const rec = ensureActiveRecord();
-          const page = rec.pages[rec.activePageIdx];
-          if (!page) return;
-          statusMessage = 'Đang chạy OCR cục bộ trên thiết bị (vie+eng)...';
+          if (!rec.pages.length) return;
+          statusMessage = `Đang chạy OCR cục bộ ${rec.pages.length} trang trên thiết bị (vie+eng)...`;
           render();
-          const res = await runLocalTesseract(page.processedDataUrl);
-          if (res.ok) {
-            runAnalysisPipeline(rec, res.text, res.wordBoxes, res.engine);
-            statusMessage = `OCR cục bộ xong: ${rec.docTypeName} · Điểm CL ${rec.quality.score}/100.`;
+          const texts = []; const boxes = []; let lastErr = '';
+          for (let pi = 0; pi < rec.pages.length; pi++) {
+            const pg = rec.pages[pi];
+            if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) {} }
+            const r1 = await runLocalTesseract(pg.processedDataUrl || pg.originalDataUrl);
+            if (r1.ok && r1.text) { texts.push(`[Trang ${pi + 1}]\n` + r1.text); boxes.push(...(r1.wordBoxes || [])); }
+            else if (r1.error) lastErr = r1.error;
+          }
+          if (texts.length) {
+            runAnalysisPipeline(rec, texts.join('\n\n'), boxes, 'local-tesseract');
+            statusMessage = `OCR cục bộ xong ${texts.length}/${rec.pages.length} trang: ${rec.docTypeName} · Điểm CL ${rec.quality.score}/100.`;
           } else {
-            statusMessage = res.error;
+            statusMessage = lastErr || 'OCR không đọc được trang nào.';
           }
           render();
         } else if (act === 'apply-crop') {
