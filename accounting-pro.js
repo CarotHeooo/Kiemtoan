@@ -1001,7 +1001,8 @@
     return { rows, buckets, limits: b };
   }
 
-  function computeInventorySummary() {
+  function computeInventorySummary(methodOverride) {
+    const activeMethod = methodOverride || state.invMethod;
     const items = state.inventoryItems.map((it) => {
       const txns = state.inventoryTxns.filter((t) => t.itemId === it.id).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
       let qty = Number(it.openQty) || 0;
@@ -1018,7 +1019,7 @@
           val += tq * tu;
           fifoLayers.push({ qty: tq, unit: tu });
         } else if (t.dir === 'OUT') {
-          if (state.invMethod === 'FIFO') {
+          if (activeMethod === 'FIFO') {
             let need = tq, costOut = 0;
             for (const layer of fifoLayers) {
               if (need <= 0) break;
@@ -1476,7 +1477,15 @@
     const item = (state.inventoryItems || []).find((x) => String(x.code).toLowerCase() === code.toLowerCase());
     if (!item) return { ok: false, error: 'Không tìm thấy mã vật tư: ' + code };
     if (isPeriodLocked(dt)) return { ok: false, error: `Kỳ ${dt.slice(0, 7)} ĐÃ KHÓA.` };
-    const row = { id: uid('itx'), date: dt, itemCode: item.code, kind, qty, unitCost: Math.round(unitCost), note: String(t.note || '').trim(), lot: String(t.lot || '').trim() };
+    if (kind === 'OUT' && !t.allowNegative) {
+      const curList = computeInventorySummary();
+      const curRow = Array.isArray(curList) ? curList.find((r) => r.id === item.id) : null;
+      const avail = curRow ? Number(curRow.qty) || 0 : (Number(item.openQty) || 0);
+      if (qty > avail) {
+        return { ok: false, error: `Tồn kho "${item.code}" chỉ còn ${avail}, không đủ để xuất ${qty}. (Dùng allowNegative: true nếu cố ý xuất âm kiểm thử.)` };
+      }
+    }
+    const row = { id: uid('itx'), date: dt, itemId: item.id, itemCode: item.code, dir: kind, kind, qty, unitCost: Math.round(unitCost), note: String(t.note || '').trim(), lot: String(t.lot || '').trim() };
     if (!Array.isArray(state.inventoryTxns)) state.inventoryTxns = [];
     state.inventoryTxns.push(row);
     addAccLog(kind === 'IN' ? 'Nhập kho' : 'Xuất kho', `${item.code}: ${qty} × ${fmt(unitCost)} (${dt})`);
@@ -2193,6 +2202,8 @@
             <h3 class="ap-acc-section-title">Cảnh báo & Kiểm tra nhanh</h3>
             <div class="ap-acc-actions">
               <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">↓ Backup JSON</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="import-json-btn">↑ Nhập JSON</button>
+              <input type="file" id="accImportJsonInput" accept="application/json,.json" style="display:none;" />
               <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">↓ Xuất NKC (.csv)</button>
               <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">☁️ Đẩy lên Cloud</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">☁️ Kéo từ Cloud</button>
@@ -2332,6 +2343,8 @@
           <div class="ap-acc-actions">
             <button type="button" class="btn-secondary btn-sm" data-acc-act="preview-je">Xem trước & Kiểm tra</button>
             <button type="button" class="btn-primary btn-sm" data-acc-act="post-je">Ghi sổ bút toán</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="tpl-sale-vat">🧾 Bán tách VAT</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="tpl-buy-vat">🛒 Mua tách VAT</button>
           </div>
           <div id="accJeMsg"></div>
           <div class="ap-acc-table-wrap">
@@ -2390,7 +2403,7 @@
           </div>
           <div class="ap-acc-table-wrap">
             <table class="ap-acc-table">
-              <thead><tr><th>Loại</th><th>Đối tượng</th><th>Số HĐ</th><th>Hạn TT</th><th class="num">Còn lại</th><th>Tuổi nợ</th></tr></thead>
+              <thead><tr><th>Loại</th><th>Đối tượng</th><th>Số HĐ</th><th>Hạn TT</th><th class="num">Còn lại</th><th>Tuổi nợ</th><th>Thao tác</th></tr></thead>
               <tbody>
                 ${ar.rows.concat(ap.rows).length ? ar.rows.concat(ap.rows).map((r) => `<tr>
                   <td>${r.kind === 'AR' ? 'Phải thu' : 'Phải trả'}</td>
@@ -2399,7 +2412,8 @@
                   <td>${esc(r.dueDate || '')}</td>
                   <td class="num">${fmt(r.remain)}</td>
                   <td><span class="ap-acc-tag ${r.daysOver > 60 ? 'err' : r.daysOver > 0 ? 'warn' : 'ok'}">${esc(r.bucketLabel)}</span></td>
-                </tr>`).join('') : '<tr><td colspan="6">Chưa có khoản công nợ nào.</td></tr>'}
+                  <td style="white-space:nowrap;"><button type="button" class="btn-secondary btn-sm" data-acc-act="arap-pay" data-id="${esc(r.id)}">Trả</button> <button type="button" class="btn-secondary btn-sm" data-acc-act="arap-del" data-id="${esc(r.id)}">Xóa</button></td>
+                </tr>`).join('') : '<tr><td colspan="7">Chưa có khoản công nợ nào.</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -2425,6 +2439,14 @@
             <div class="ap-acc-field"><label>Giá trị đầu kỳ (VNĐ)</label><input id="accInvVal" type="number" value="0" /></div>
           </div>
           <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-inv">+ Thêm mã hàng</button></div>
+          <div class="ap-acc-form-grid cols-3" style="margin-top:8px;">
+            <div class="ap-acc-field"><label>Mã VT (nhập/xuất)</label><input id="accTxCode" placeholder="SP01" /></div>
+            <div class="ap-acc-field"><label>Loại phiếu</label><select id="accTxDir"><option value="IN">Nhập kho (IN)</option><option value="OUT">Xuất kho (OUT)</option></select></div>
+            <div class="ap-acc-field"><label>Số lượng</label><input id="accTxQty" type="number" min="0" placeholder="10" /></div>
+            <div class="ap-acc-field"><label>Đơn giá nhập (VNĐ)</label><input id="accTxCost" type="number" min="0" value="0" /></div>
+            <div class="ap-acc-field"><label>Ngày ghi</label><input id="accTxDate" type="date" value="${todayISO()}" /></div>
+          </div>
+          <div class="ap-acc-actions"><button type="button" class="btn-secondary btn-sm" data-acc-act="inv-txn">📦 Ghi phiếu nhập/xuất kho</button></div>
           <div class="ap-acc-table-wrap">
             <table class="ap-acc-table">
               <thead><tr><th>Mã</th><th>Tên</th><th class="num">SL tồn</th><th class="num">Đơn giá BQ</th><th class="num">Giá trị tồn</th><th>Cảnh báo</th></tr></thead>
@@ -2458,7 +2480,7 @@
             <div class="ap-acc-field"><label>Số tháng SD</label><input id="accFaMonths" type="number" value="36" /></div>
             <div class="ap-acc-field"><label>Bộ phận sử dụng</label><input id="accFaDept" placeholder="Văn phòng" /></div>
           </div>
-          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-fa">+ Ghi tăng TSCĐ</button></div>
+          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-fa">+ Ghi tăng TSCĐ</button><button type="button" class="btn-secondary btn-sm" data-acc-act="post-dep">📝 Ghi khấu hao tháng</button></div>
           <div class="ap-acc-table-wrap">
             <table class="ap-acc-table">
               <thead><tr><th>Mã</th><th>Tên TSCĐ</th><th>Bộ phận</th><th class="num">Nguyên giá</th><th class="num">Tháng SD</th><th class="num">KH/tháng</th></tr></thead>
@@ -2489,7 +2511,7 @@
             <div class="ap-acc-field"><label>Số người phụ thuộc</label><input id="accPrDep" type="number" value="0" min="0" /></div>
             <div class="ap-acc-field"><label>Thưởng/Phụ cấp (VNĐ)</label><input id="accPrBonus" type="number" value="0" /></div>
           </div>
-          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-pr">Tính & Thêm vào bảng lương</button></div>
+          <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-pr">Tính & Thêm vào bảng lương</button><button type="button" class="btn-secondary btn-sm" data-acc-act="post-payroll">📝 Ghi bút toán lương</button></div>
           <div class="ap-acc-table-wrap">
             <table class="ap-acc-table">
               <thead><tr><th>Nhân viên</th><th class="num">Tổng TN</th><th class="num">BH (NLĐ)</th><th class="num">Thuế TNCN</th><th class="num">Thực lĩnh</th></tr></thead>
@@ -2889,6 +2911,80 @@
       const ym = val('accPeriodPicker');
       const r = setActivePeriod(ym);
       notify(r.ok ? `Đã chuyển sang kỳ ${r.period}` : r.error, r.ok ? 'success' : 'error');
+      if (r.ok) render();
+      return;
+    }
+    if (act === 'import-json-btn') {
+      const inp = root.querySelector('#accImportJsonInput');
+      if (inp) {
+        inp.value = '';
+        inp.onchange = function () {
+          const f = inp.files && inp.files[0];
+          if (!f) return;
+          const reader = new FileReader();
+          reader.onload = function () {
+            const r = importJsonBackup(String(reader.result || ''));
+            notify(r.ok ? `Đã khôi phục ${r.accounts} TK, ${r.journalEntries} bút toán` : r.error, r.ok ? 'success' : 'error');
+            if (r.ok) render();
+          };
+          reader.readAsText(f, 'utf-8');
+        };
+        inp.click();
+      }
+      return;
+    }
+    if (act === 'tpl-sale-vat' || act === 'tpl-buy-vat') {
+      const isSale = act === 'tpl-sale-vat';
+      const amtStr = typeof global.prompt === 'function' ? global.prompt(isSale ? 'Tổng tiền BÁN (gồm VAT, VNĐ):' : 'Tổng tiền MUA (gồm VAT, VNĐ):', '11000000') : '';
+      if (!amtStr) return;
+      const vatStr = typeof global.prompt === 'function' ? global.prompt('Thuế suất GTGT (%):', '10') : '10';
+      const discStr = typeof global.prompt === 'function' ? global.prompt('Chiết khấu / giảm giá trước VAT (VNĐ):', '0') : '0';
+      const paidStr = typeof global.prompt === 'function' ? global.prompt(isSale ? 'Khách trả ngay (VNĐ):' : 'Trả ngay NCC (VNĐ):', '0') : '0';
+      const opts = { amount: parseMoneyVN(amtStr) || 0, vatRate: Number(vatStr) || 0, discount: parseMoneyVN(discStr) || 0, paidNow: parseMoneyVN(paidStr) || 0, isGross: true };
+      const built = isSale ? buildSaleJournalLines(opts) : buildPurchaseJournalLines(opts);
+      const dt = val('accJeDate') || todayISO();
+      const desc = val('accJeDesc').trim() || (isSale ? `Bán hàng tách VAT ${opts.vatRate}%` : `Mua hàng tách VAT ${opts.vatRate}%`);
+      const res = postJournalEntry({ date: dt, desc, lines: built.lines });
+      notify(res.ok ? `Đã ghi sổ ${res.entry.code} (${built.lines.length} dòng tách VAT)` : (res.errors || []).join(' | '), res.ok ? 'success' : 'error');
+      if (res.ok) render();
+      return;
+    }
+    if (act === 'inv-txn') {
+      const r = recordInventoryTxn({ itemCode: val('accTxCode'), kind: val('accTxDir'), qty: Number(val('accTxQty')), unitCost: Number(val('accTxCost')), date: val('accTxDate') });
+      notify(r.ok ? `Đã ghi ${r.txn.dir} ${r.txn.qty} ${r.txn.itemCode}` : r.error, r.ok ? 'success' : 'error');
+      if (r.ok) render();
+      return;
+    }
+    if (act === 'post-dep') {
+      const r = postMonthlyDepreciation(state.periodEnd || lastDayOfMonth(state.periodLabel));
+      notify(r.ok ? `Đã ghi khấu hao tháng (${r.entry.code})` : (r.error || (r.errors || []).join(' | ')), r.ok ? 'success' : 'error');
+      if (r.ok) render();
+      return;
+    }
+    if (act === 'post-payroll') {
+      const gross = Number(val('accPrGross')) || 0;
+      const dep = Number(val('accPrDep')) || 0;
+      const bonus = Number(val('accPrBonus')) || 0;
+      const r = postPayrollEntry(state.periodEnd || lastDayOfMonth(state.periodLabel), gross, dep, bonus, 0);
+      notify(r.ok ? `Đã ghi bút toán lương & BH (${r.entry.code})` : (r.error || (r.errors || []).join(' | ')), r.ok ? 'success' : 'error');
+      if (r.ok) render();
+      return;
+    }
+    if (act === 'arap-pay') {
+      const id = btn.getAttribute('data-id');
+      const it = (state.arApItems || []).find((x) => x && x.id === id);
+      if (!it) return;
+      const paidStr = typeof global.prompt === 'function' ? global.prompt(`Tổng số tiền đã thanh toán cho ${it.party} (tối đa ${fmt(it.amount)}):`, String(it.amount)) : '';
+      if (paidStr === null || paidStr === '') return;
+      const r = updateArApPayment(id, parseMoneyVN(paidStr));
+      notify(r.ok ? 'Đã cập nhật thanh toán công nợ' : r.error, r.ok ? 'success' : 'error');
+      if (r.ok) render();
+      return;
+    }
+    if (act === 'arap-del') {
+      const id = btn.getAttribute('data-id');
+      const r = deleteArApItem(id);
+      notify(r.ok ? 'Đã xóa khoản công nợ' : r.error, r.ok ? 'success' : 'error');
       if (r.ok) render();
       return;
     }
