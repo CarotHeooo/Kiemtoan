@@ -219,6 +219,9 @@
   let state = null;
   let activeModule = 'overview';
   let searchQuery = '';
+  let aiChatHistory = [];
+  let aiChatBusy = false;
+  let aiUseLocalOnly = false;
 
   const MODULES = [
     { id: 'overview', ico: '📊', title: 'Tổng quan', sub: 'KPI, tìm kiếm & lối tắt' },
@@ -1244,6 +1247,421 @@
   }
 
   // ==================== UI RENDERERS ====================
+
+  /* ==================== v9.25: AI KẾ TOÁN CHAT THÔNG MINH ==================== */
+  const AI_CHAT_CHIPS = [
+    { label: '💰 Tiền & công nợ', q: 'Tổng quan tiền mặt, ngân hàng và công nợ phải thu phải trả hiện tại' },
+    { label: '📊 Lãi lỗ & BCTC', q: 'Tình hình doanh thu, chi phí, lợi nhuận và cân đối kế toán hiện tại' },
+    { label: '🧾 Thuế GTGT/TNCN', q: 'Tổng hợp thuế GTGT đầu vào, đầu ra, phải nộp và quy định thuế 2026' },
+    { label: '🧮 Thử TNCN 30tr', q: 'Tính lương 30 triệu 1 người phụ thuộc' },
+    { label: '⚠️ Soát lỗi & khóa sổ', q: 'Có lỗi, bất thường hoặc cảnh báo nào trước khi khóa kỳ không?' },
+    { label: '📒 Bút toán gần nhất', q: 'Liệt kê các bút toán gần nhất và kiểm tra bên AuditPro' }
+  ];
+
+  function getAvailableAiProviders() {
+    const out = [];
+    const seen = new Set();
+    const push = (provider, model, apiKey, label) => {
+      const k = String(apiKey || '').trim();
+      const pv = String(provider || '').trim().toLowerCase();
+      if (!k || !pv || seen.has(pv + ':' + k.slice(-6))) return;
+      seen.add(pv + ':' + k.slice(-6));
+      const fallbackModels = {
+        openai: 'gpt-4o-mini',
+        gemini: 'gemini-2.5-flash',
+        anthropic: 'claude-3-5-haiku-latest',
+        groq: 'llama-3.3-70b-versatile',
+        openrouter: 'openai/gpt-4o-mini'
+      };
+      out.push({
+        provider: pv,
+        model: String(model || '').trim() || fallbackModels[pv] || 'gpt-4o-mini',
+        apiKey: k,
+        label: label || `${pv}/${String(model || '').trim() || fallbackModels[pv] || ''}`
+      });
+    };
+    const prefs = (global.APP && global.APP.prefs) ? global.APP.prefs : null;
+    if (prefs && prefs.apiKey) push(prefs.provider || 'openai', prefs.model, prefs.apiKey, `${prefs.provider || 'openai'}/${prefs.model || 'default'}`);
+    try {
+      const pool = typeof global.getAiPool === 'function'
+        ? global.getAiPool()
+        : JSON.parse((global.localStorage && global.localStorage.getItem('auditpro_ai_pool_v1')) || '[]');
+      if (Array.isArray(pool)) {
+        pool.forEach((it, idx) => {
+          if (it && it.key) push(it.provider, it.model, it.key, `dự phòng #${idx + 1} (${it.provider})`);
+        });
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  function buildAccountingAiContext() {
+    if (!state) loadState();
+    const fs = computeFinancialStatements();
+    const tax = computeTaxSummary();
+    const ar = computeAging('ar');
+    const ap = computeAging('ap');
+    const inv = computeInventorySummary();
+    const diags = runDiagnostics();
+    const checklist = computeClosingChecklist(state.periodLabel);
+    const bal = computeAccountBalances();
+    const activeAccs = (Array.isArray(bal) ? bal : Object.values(bal))
+      .filter((a) => a && (a.openD || a.openC || a.perD || a.perC || a.closeD || a.closeC))
+      .slice(0, 40)
+      .map((a) => `${a.code} (${a.name}): Dư Nợ ${Math.round(a.closeD)} / Dư Có ${Math.round(a.closeC)}`);
+    const recentJes = (state.journalEntries || []).slice(-12).map((j) => {
+      const lines = (j.lines || []).map((l) => `TK ${l.account}: Nợ ${l.debit || 0}/Có ${l.credit || 0}`).join('; ');
+      return `${j.code || j.id} | ${j.date} | ${j.desc || ''} | ${lines}${j.reversedBy ? ' [ĐÃ ĐẢO]' : ''}`;
+    });
+    const recentVcs = (state.vouchers || []).slice(-12).map((v) =>
+      `${v.type} | ${v.docNo} | ${v.docDate} | ${v.party || ''} | ${Math.round(v.amount || 0)}đ | VAT ${v.vatRate || 0}%`
+    );
+    const auditCount = (global.APP && Array.isArray(global.APP.audits)) ? global.APP.audits.length : 0;
+    const findCount = (global.APP && Array.isArray(global.APP.findings)) ? global.APP.findings.length : 0;
+    const docCount = (global.APP && Array.isArray(global.APP.documents)) ? global.APP.documents.length : 0;
+    return [
+      `KỲ KẾ TOÁN: ${state.periodLabel} | CHẾ ĐỘ: ${REGIMES[state.regime].label} | KHÓA KỲ: ${isPeriodLocked(state.periodLabel) ? 'ĐÃ KHÓA' : 'CHƯA KHÓA'}`,
+      `KPI: Tiền & NH=${Math.round(fs.cashTotal)}đ | Phải thu 131=${Math.round(fs.ar131)}đ | Phải trả 331=${Math.round(fs.ap331)}đ | Doanh thu=${Math.round(fs.revenue)}đ | Chi phí=${Math.round(fs.expenses)}đ | LN kỳ=${Math.round(fs.netProfit)}đ`,
+      `BCTC: Tổng Tài sản=${Math.round(fs.totalAssets)}đ | Tổng Nguồn vốn=${Math.round(fs.totalEquityLiab)}đ | CĐPS cân=${fs.balancedTB ? 'CÓ' : 'KHÔNG'} | BCTC cân=${fs.balancedBS ? 'CÓ' : 'KHÔNG'}`,
+      `THUẾ GTGT: Đầu vào=${Math.round(tax.vatIn)}đ | Đầu ra=${Math.round(tax.vatOut)}đ | Phải nộp=${Math.round(tax.vatPayable)}đ | CT thuế lỗi=${tax.invalidCount || 0}`,
+      `CÔNG NỢ: AR tổng=${Math.round(ar.total)}đ (quá hạn=${Math.round((ar.buckets.d31_60 || 0) + (ar.buckets.d61_90 || 0) + (ar.buckets.over90 || 0))}đ) | AP tổng=${Math.round(ap.total)}đ (quá hạn=${Math.round((ap.buckets.d31_60 || 0) + (ap.buckets.d61_90 || 0) + (ap.buckets.over90 || 0))}đ)`,
+      `TỒN KHO: Giá trị=${Math.round(inv.totalValue)}đ | Mặt hàng=${inv.items.length} | Lỗi âm=${inv.invalidCount || 0}`,
+      `CHECKLIST KHÓA SỔ: Đạt ${checklist.pass} • Cảnh báo ${checklist.warn} • Lỗi ${checklist.fail}`,
+      `CHẨN ĐOÁN (${diags.length}): ${diags.map((d) => `[${d.sev}] ${d.msg}`).join(' | ') || 'Không có cảnh báo'}`,
+      `SỐ DƯ TK PHÁT SINH (${activeAccs.length}): ${activeAccs.join(' ; ') || 'Chưa có phát sinh'}`,
+      `BÚT TOÁN GẦN NHẤT (${(state.journalEntries || []).length} tổng): ${recentJes.join(' || ') || 'Chưa có bút toán'}`,
+      `CHỨNG TỪ GẦN NHẤT (${(state.vouchers || []).length} tổng): ${recentVcs.join(' || ') || 'Chưa có chứng từ'}`,
+      `CẦU NỐI AUDITPRO (chỉ đọc): ${auditCount} cuộc kiểm toán | ${findCount} phát hiện | ${docCount} chứng từ kiểm toán`
+    ].join('\n');
+  }
+
+  function parseVnMoneyFromText(raw) {
+    const s = String(raw || '').toLowerCase().replace(/,/g, '.');
+    const m = s.match(/(\d+(?:\.\d+)?)\s*(tỷ|ty|triệu|trieu|tr|củ|cu|nghìn|nghin|k)?\b/);
+    if (!m) return 0;
+    const num = parseFloat(m[1]);
+    if (!isFinite(num) || num <= 0) return 0;
+    const unit = m[2] || '';
+    if (unit === 'tỷ' || unit === 'ty') return Math.round(num * 1e9);
+    if (unit === 'triệu' || unit === 'trieu' || unit === 'tr' || unit === 'củ' || unit === 'cu') return Math.round(num * 1e6);
+    if (unit === 'nghìn' || unit === 'nghin' || unit === 'k') return Math.round(num * 1e3);
+    return Math.round(num);
+  }
+
+  function answerAccountingQueryLocal(question) {
+    if (!state) loadState();
+    const qRaw = String(question || '').trim();
+    const q = qRaw.toLowerCase();
+    const fs = computeFinancialStatements();
+    const tax = computeTaxSummary();
+    const diags = runDiagnostics();
+    const links = [];
+    const parts = [];
+
+    // 1. Live PIT / Payroll calculator in chat
+    if (/(lương|luong|tncn|thu nhập cá nhân|người phụ thuộc|npt)/.test(q) && /\d/.test(q)) {
+      const grossMatch = q.match(/(?:lương|luong|gross|tncn)?\s*(\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|tỷ|ty|k)?)\b/);
+      const depMatch = q.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt|con)/);
+      const gross = grossMatch ? parseVnMoneyFromText(grossMatch[1]) : 0;
+      const deps = depMatch ? Math.min(20, Math.max(0, parseInt(depMatch[1], 10))) : 0;
+      if (gross >= 1000000) {
+        const pr = computePayroll(gross, deps, 0, 0);
+        if (pr && typeof pr.pit === 'number') {
+          parts.push(
+            `🧮 Tính thuế TNCN năm 2026 (áp dụng NQ 110/2025 & Luật TNCN 109/2025):`,
+            `• Lương Gross: ${fmt(gross)} | Người phụ thuộc: ${deps}`,
+            `• BH bắt buộc NLĐ (10,5%, có áp trần): ${fmt(pr.empIns)}`,
+            `• Giảm trừ bản thân: ${fmt(state.taxPolicy.personalDeduction)} | NPT: ${fmt(deps * state.taxPolicy.dependentDeduction)}`,
+            `• Thu nhập tính thuế: ${fmt(pr.taxable)}`,
+            `• Thuế TNCN phải nộp: ${fmt(pr.pit)}`,
+            `• Thực lĩnh (Net): ${fmt(pr.net)}`
+          );
+          links.push({ label: 'Mở Lương & BH →', mod: 'payroll' }, { label: 'Mở Thuế →', mod: 'tax' });
+          return { text: parts.join('\n'), mode: 'local', source: 'Bộ tính lương/TNCN 2026 trong máy', links };
+        }
+      }
+    }
+
+    // 2. Account code lookup (e.g., "tk 111", "tài khoản 131")
+    const accMatch = q.match(/(?:tk|tài khoản|tai khoan)\s*(\d{3,4})\b/) || q.match(/^\s*(\d{3,4})\s*$/);
+    if (accMatch) {
+      const code = accMatch[1];
+      const bal = computeAccountBalances();
+      const balArr = Array.isArray(bal) ? bal : Object.values(bal);
+      const info = balArr.find((a) => a && String(a.code) === code);
+      if (!info) {
+        parts.push(`Không tìm thấy TK ${code} trong hệ thống tài khoản ${REGIMES[state.regime].label}.`);
+      } else {
+        const related = (state.journalEntries || []).filter((j) =>
+          (j.lines || []).some((l) => String(l.account) === code)
+        ).slice(-5);
+        parts.push(
+          `📘 Tài khoản ${code} — ${info.name}:`,
+          `• Dư đầu kỳ: Nợ ${fmt(info.openD)} | Có ${fmt(info.openC)}`,
+          `• Phát sinh kỳ: Nợ ${fmt(info.perD)} | Có ${fmt(info.perC)}`,
+          `• Dư cuối kỳ: Nợ ${fmt(info.closeD)} | Có ${fmt(info.closeC)}`,
+          `• Bút toán liên quan gần nhất (${related.length}):` + (related.length
+            ? '\n' + related.map((j) => `  - ${j.code || j.id} (${j.date}): ${j.desc || '(không diễn giải)'}`).join('\n')
+            : ' chưa có phát sinh.')
+        );
+      }
+      links.push({ label: 'Mở Tài khoản (CoA) →', mod: 'coa' }, { label: 'Mở Hạch toán →', mod: 'journal' });
+      return { text: parts.join('\n'), mode: 'local', source: 'Sổ cái / CĐPS trong máy', links };
+    }
+
+    // 3. Cash, bank, AR/AP & aging
+    if (/(tiền|ngân hàng|sao kê|công nợ|phải thu|phải trả|quá hạn|131|331|111|112)/.test(q)) {
+      const ar = computeAging('ar');
+      const ap = computeAging('ap');
+      const arOver = (ar.buckets.d31_60 || 0) + (ar.buckets.d61_90 || 0) + (ar.buckets.over90 || 0);
+      const apOver = (ap.buckets.d31_60 || 0) + (ap.buckets.d61_90 || 0) + (ap.buckets.over90 || 0);
+      parts.push(
+        `💰 Tiền & Công nợ kỳ ${state.periodLabel}:`,
+        `• Tiền mặt & Ngân hàng (111/112): ${fmt(fs.cashTotal)}`,
+        `• Phải thu khách hàng (131): ${fmt(fs.ar131)} (theo dõi tuổi nợ: ${fmt(ar.total)}, quá hạn >30 ngày: ${fmt(arOver)})`,
+        `• Phải trả NCC (331): ${fmt(fs.ap331)} (theo dõi tuổi nợ: ${fmt(ap.total)}, quá hạn >30 ngày: ${fmt(apOver)})`
+      );
+      links.push({ label: 'Mở Tiền & NH →', mod: 'cash_bank' }, { label: 'Mở Công nợ →', mod: 'ar_ap' });
+      return { text: parts.join('\n'), mode: 'local', source: 'Số dư thực tế kỳ ' + state.periodLabel, links };
+    }
+
+    // 4. Revenue, expense, profit, BCTC & CĐPS
+    if (/(doanh thu|chi phí|lợi nhuận|lãi|bctc|cân đối|cđps|tài sản|nguồn vốn|kết chuyển)/.test(q) || /(?:^|\s)lỗ(?:\s|[?!.,]|$)/.test(q)) {
+      parts.push(
+        `📊 Kết quả kinh doanh & BCTC kỳ ${state.periodLabel}:`,
+        `• Doanh thu: ${fmt(fs.revenue)}`,
+        `• Chi phí: ${fmt(fs.expenses)}`,
+        `• Lợi nhuận kỳ: ${fmt(fs.netProfit)}`,
+        `• Tổng Tài sản: ${fmt(fs.totalAssets)} | Tổng Nguồn vốn: ${fmt(fs.totalEquityLiab)}`,
+        `• CĐPS cân bằng: ${fs.balancedTB ? 'ĐẠT ✅' : 'LỆCH ❌'} | BCTC cân bằng: ${fs.balancedBS ? 'ĐẠT ✅' : 'LỆCH ❌'}`
+      );
+      links.push({ label: 'Mở BCTC →', mod: 'reports' }, { label: 'Mở Hạch toán →', mod: 'journal' });
+      return { text: parts.join('\n'), mode: 'local', source: 'BCTC tính trực tiếp từ bút toán', links };
+    }
+
+    // 5. Tax queries
+    if (/(thuế|thue|gtgt|vat|tndn|tncn|hóa đơn|hoa don|khấu trừ)/.test(q)) {
+      parts.push(
+        `🧾 Tổng hợp Thuế kỳ ${state.periodLabel}:`,
+        `• GTGT đầu vào: ${fmt(tax.vatIn)}`,
+        `• GTGT đầu ra: ${fmt(tax.vatOut)}`,
+        `• GTGT tạm tính phải nộp: ${fmt(tax.vatPayable)}`,
+        `• Chứng từ thuế không hợp lệ đã loại: ${tax.invalidCount || 0}`,
+        `• Mốc 2026: Giảm trừ BT ${fmt(state.taxPolicy.personalDeduction)} / NPT ${fmt(state.taxPolicy.dependentDeduction)} (NQ 110/2025). TNDN ${state.taxPolicy.citRatePct}% phổ thông (Luật TNDN 67/2025: 15% ≤3 tỷ, 17% >3–50 tỷ).`
+      );
+      links.push({ label: 'Mở Thuế →', mod: 'tax' }, { label: 'Mở Chứng từ →', mod: 'vouchers' });
+      return { text: parts.join('\n'), mode: 'local', source: 'Phân hệ Thuế trong máy', links };
+    }
+
+    // 6. Inventory & Fixed assets
+    if (/(tồn kho|ton kho|hàng hóa|tscđ|tscd|khấu hao|tài sản cố định)/.test(q)) {
+      const inv = computeInventorySummary();
+      const assets = state.fixedAssets || [];
+      const monthlyDep = assets.reduce((s, a) => s + computeMonthlyDepreciation(a), 0);
+      parts.push(
+        `📦 Tồn kho & Tài sản cố định:`,
+        `• Tồn kho: ${inv.items.length} mặt hàng | Tổng giá trị: ${fmt(inv.totalValue)} | Dòng lỗi âm: ${inv.invalidCount || 0}`,
+        `• TSCĐ: ${assets.length} tài sản | Khấu hao tháng ước tính: ${fmt(monthlyDep)}`
+      );
+      links.push({ label: 'Mở Tồn kho →', mod: 'inventory' }, { label: 'Mở TSCĐ →', mod: 'assets' });
+      return { text: parts.join('\n'), mode: 'local', source: 'Sổ tồn kho & TSCĐ', links };
+    }
+
+    // 7. Anomalies, errors, closing checklist & 4-layer review
+    if (/(lỗi|loi|sai|bất thường|bat thuong|cảnh báo|canh bao|soát|khóa sổ|khoa so|khóa kỳ|checklist|4 lớp|kiểm tra chéo)/.test(q)) {
+      const ck = computeClosingChecklist(state.periodLabel);
+      const rev = runFourLayerReview();
+      parts.push(
+        `⚠️ Soát lỗi & Khóa sổ kỳ ${state.periodLabel}:`,
+        `• Trạng thái khóa kỳ: ${isPeriodLocked(state.periodLabel) ? 'ĐÃ KHÓA 🔒' : 'CHƯA KHÓA'}`,
+        `• Checklist: Đạt ${ck.pass} • Cảnh báo ${ck.warn} • Lỗi ${ck.fail}`,
+        `• Chẩn đoán (${diags.length}):` + (diags.length ? '\n' + diags.map((d) => `  - [${d.sev.toUpperCase()}] ${d.msg}`).join('\n') : ' Chưa phát hiện bất thường.'),
+        `• Kiểm tra chéo 4 lớp:\n` + rev.layers.map((l) => `  - ${l.name} [${l.status}]: ${l.summary}`).join('\n')
+      );
+      links.push({ label: 'Mở Tổng quan →', mod: 'overview' }, { label: 'Mở Hạch toán →', mod: 'journal' });
+      return { text: parts.join('\n'), mode: 'local', source: 'Bộ chẩn đoán & AI 4 lớp', links };
+    }
+
+    // 8. Journal entries, vouchers & AuditPro bridge
+    if (/(bút toán|but toan|nkc|chứng từ|chung tu|kiểm toán|audit|phát hiện|finding|bt-)/.test(q)) {
+      const jes = state.journalEntries || [];
+      const vcs = state.vouchers || [];
+      const recent = jes.slice(-5);
+      const aCount = (global.APP && Array.isArray(global.APP.audits)) ? global.APP.audits.length : 0;
+      const fCount = (global.APP && Array.isArray(global.APP.findings)) ? global.APP.findings.length : 0;
+      const dCount = (global.APP && Array.isArray(global.APP.documents)) ? global.APP.documents.length : 0;
+      parts.push(
+        `📒 Sổ Nhật ký chung, Chứng từ & Cầu nối AuditPro:`,
+        `• Tổng bút toán đã lưu: ${jes.length} | Tổng chứng từ: ${vcs.length}`,
+        recent.length ? '• Bút toán gần nhất:\n' + recent.map((j) => `  - ${j.code || j.id} (${j.date}): ${j.desc || '(không diễn giải)'}`).join('\n') : '• Chưa có bút toán nào trong kỳ.',
+        `• Cầu nối AuditPro (chỉ đọc): ${aCount} cuộc kiểm toán • ${fCount} phát hiện • ${dCount} chứng từ kiểm toán.`
+      );
+      links.push({ label: 'Mở Chứng từ →', mod: 'vouchers' }, { label: 'Mở Hạch toán →', mod: 'journal' });
+      return { text: parts.join('\n'), mode: 'local', source: 'Sổ cái & cầu nối AuditPro', links };
+    }
+
+    // 9. Keyword search inside vouchers & journal entries
+    const kw = q.replace(/[?!.,;:]/g, '').trim();
+    if (kw.length >= 2) {
+      const matchedVc = (state.vouchers || []).filter((v) =>
+        `${v.docNo} ${v.party} ${v.desc} ${v.type}`.toLowerCase().includes(kw)
+      ).slice(0, 5);
+      const matchedJe = (state.journalEntries || []).filter((j) =>
+        `${j.code} ${j.desc}`.toLowerCase().includes(kw)
+      ).slice(0, 5);
+      if (matchedVc.length || matchedJe.length) {
+        parts.push(`🔎 Tìm thấy cho "${qRaw}":`);
+        if (matchedVc.length) parts.push('• Chứng từ:\n' + matchedVc.map((v) => `  - ${v.docNo} (${v.docDate}) | ${v.party} | ${fmt(v.amount)}`).join('\n'));
+        if (matchedJe.length) parts.push('• Bút toán:\n' + matchedJe.map((j) => `  - ${j.code || j.id} (${j.date}) | ${j.desc}`).join('\n'));
+        links.push({ label: 'Mở Chứng từ →', mod: 'vouchers' }, { label: 'Mở Hạch toán →', mod: 'journal' });
+        return { text: parts.join('\n'), mode: 'local', source: 'Tìm kiếm trực tiếp trên dữ liệu', links };
+      }
+    }
+
+    // 10. Default smart snapshot + guidance
+    parts.push(
+      `Tôi đang đọc trực tiếp sổ sách kỳ ${state.periodLabel} (${REGIMES[state.regime].label}):`,
+      `• Tiền & NH: ${fmt(fs.cashTotal)} | Phải thu: ${fmt(fs.ar131)} | Phải trả: ${fmt(fs.ap331)}`,
+      `• Doanh thu: ${fmt(fs.revenue)} | Chi phí: ${fmt(fs.expenses)} | LN kỳ: ${fmt(fs.netProfit)}`,
+      `• GTGT tạm tính phải nộp: ${fmt(tax.vatPayable)} | Cảnh báo hiện có: ${diags.length}`,
+      `Bạn có thể hỏi trực tiếp: "TK 111", "Tính lương 30 triệu 1 người phụ thuộc", "Lãi lỗ & BCTC", "Soát lỗi khóa sổ", hoặc gõ số hóa đơn / tên nhà cung cấp để tìm nhanh.`
+    );
+    if (!getAvailableAiProviders().length) {
+      parts.push(`💡 Mẹo: Bạn chưa nhập API key nên tôi đang trả lời bằng bộ truy vấn dữ liệu cục bộ (0 tốn phí, chạy offline). Muốn phân tích chuyên sâu tự do hơn, hãy thêm key ở mục Cài đặt AI.`);
+    }
+    links.push({ label: 'Mở BCTC →', mod: 'reports' }, { label: 'Mở Smart Scan →', mod: 'smart_scan' });
+    return { text: parts.join('\n'), mode: 'local', source: 'Ảnh chụp dữ liệu kỳ ' + state.periodLabel, links };
+  }
+
+  async function sendAccountingAiChat(rawQuestion) {
+    const q = String(rawQuestion || '').trim();
+    if (!q || aiChatBusy) return null;
+    const nowTime = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+    aiChatHistory.push({ role: 'user', text: q, time: nowTime });
+    aiChatBusy = true;
+    render();
+
+    const providers = getAvailableAiProviders();
+    const canLive = !aiUseLocalOnly && providers.length > 0 && typeof global.callSingleProvider === 'function';
+    let reply = null;
+
+    if (canLive) {
+      const ctx = buildAccountingAiContext();
+      const recentHist = aiChatHistory.slice(-7, -1).map((m) =>
+        `${m.role === 'user' ? 'Người dùng' : 'Trợ lý'}: ${String(m.text || '').slice(0, 500)}`
+      ).join('\n');
+      const systemPrompt = [
+        'Bạn là Chuyên gia Kế toán trưởng, Kiểm toán viên nội bộ và Thuế Việt Nam năm 2026 trong ứng dụng AuditPro (Accounting Pro).',
+        'NGUYÊN TẮC BẮT BUỘC:',
+        '1. CHỈ dựa trên số liệu thực tế trong BỐI CẢNH DỮ LIỆU dưới đây. Tuyệt đối KHÔNG bịa số tiền, chứng từ, hay ngày tháng.',
+        '2. Nếu dữ liệu bằng 0 hoặc chưa có phát sinh, nói rõ chưa có dữ liệu thay vì giả định.',
+        '3. Khi đề cập quy định thuế 2026 (NQ 110/2025 giảm trừ 15,5tr/6,2tr; Luật TNCN 109/2025 biểu 5 bậc; Luật TNDN 67/2025 15%/17%/20%; NĐ 181/2025 hóa đơn >=5tr không dùng tiền mặt), nhắc ngắn gọn cần chuyên gia xác nhận với hồ sơ thực tế.',
+        '4. Trả lời bằng tiếng Việt ngắn gọn, rõ ràng, gạch đầu dòng dễ đọc trên điện thoại. Không tự sửa/ghi sổ.',
+        '',
+        '=== BỐI CẢNH DỮ LIỆU KẾ TOÁN THỰC TẾ ===',
+        ctx
+      ].join('\n');
+      const userPrompt = recentHist
+        ? `Lịch sử gần đây:\n${recentHist}\n\nCâu hỏi mới: ${q}`
+        : q;
+
+      let lastErr = '';
+      for (const p of providers) {
+        try {
+          const out = await global.callSingleProvider({
+            provider: p.provider,
+            model: p.model,
+            apiKey: p.apiKey,
+            system: systemPrompt,
+            userText: userPrompt,
+            imagesBase64: []
+          });
+          if (out && String(out).trim()) {
+            const localHint = answerAccountingQueryLocal(q);
+            reply = {
+              role: 'assistant',
+              text: String(out).trim(),
+              mode: 'live',
+              source: `AI trực tiếp: ${p.label}`,
+              links: localHint.links || [],
+              time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+            };
+            break;
+          }
+        } catch (err) {
+          lastErr = (err && err.message) ? err.message : String(err);
+        }
+      }
+      if (!reply) {
+        const fb = answerAccountingQueryLocal(q);
+        reply = {
+          role: 'assistant',
+          text: `${fb.text}\n\n(Lưu ý: Không gọi được AI trực tiếp — ${lastErr || 'lỗi kết nối/quota'}. Đã tự động trả lời bằng dữ liệu sổ sách cục bộ.)`,
+          mode: 'local',
+          source: fb.source + ' (fallback)',
+          links: fb.links || [],
+          time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+        };
+      }
+    } else {
+      const loc = answerAccountingQueryLocal(q);
+      reply = {
+        role: 'assistant',
+        text: loc.text,
+        mode: 'local',
+        source: loc.source,
+        links: loc.links || [],
+        time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+      };
+    }
+
+    aiChatHistory.push(reply);
+    if (aiChatHistory.length > 40) aiChatHistory = aiChatHistory.slice(-40);
+    aiChatBusy = false;
+    render();
+    const box = global.document && global.document.getElementById('accAiChatMsgs');
+    if (box) box.scrollTop = box.scrollHeight;
+    return reply;
+  }
+
+  function renderAiChatHtml() {
+    const providers = getAvailableAiProviders();
+    const hasKey = providers.length > 0 && typeof global.callSingleProvider === 'function';
+    const isLive = hasKey && !aiUseLocalOnly;
+    const statusCls = aiChatBusy ? 'busy' : (isLive ? 'live' : '');
+    const statusTxt = aiChatBusy
+      ? '⏳ Đang phân tích...'
+      : (isLive ? `🟢 AI trực tiếp: ${providers[0].provider}` : '🔵 Truy vấn cục bộ (0 cần key)');
+    const msgsHtml = aiChatHistory.length
+      ? aiChatHistory.map((m, idx) => {
+          if (m.role === 'user') {
+            return `<div class="ap-ai-msg user">${esc(m.text)}</div>`;
+          }
+          const jumpHtml = (m.links && m.links.length)
+            ? `<div class="ap-ai-msg-links">${m.links.map((l) => `<button type="button" class="ap-ai-jump" data-acc-act="ai-jump" data-jump-mod="${esc(l.mod)}">${esc(l.label)}</button>`).join('')}</div>`
+            : '';
+          return `<div class="ap-ai-msg assistant">${esc(m.text)}${jumpHtml}<div class="ap-ai-msg-meta"><span>${esc(m.source || 'AI Kế toán')} • ${esc(m.time || '')}</span><button type="button" class="ap-ai-copy" data-acc-act="ai-copy-msg" data-msg-idx="${idx}">Sao chép</button></div></div>`;
+        }).join('')
+      : `<div class="ap-ai-empty">👋 Chào bạn! Hỏi thẳng về sổ sách kỳ <strong>${esc(state.periodLabel)}</strong> — ví dụ: <em>"TK 111"</em>, <em>"Tính lương 30 triệu 1 người phụ thuộc"</em>, <em>"Lãi lỗ &amp; BCTC"</em>, <em>"Soát lỗi khóa sổ"</em>, hoặc bấm nhanh chip gợi ý bên trên.</div>`;
+
+    return `
+      <div class="ap-ai-head">
+        <span class="ap-ai-status ${statusCls}">${esc(statusTxt)}</span>
+        ${hasKey ? `<button type="button" class="ap-ai-mode-btn" data-acc-act="ai-toggle-mode">${aiUseLocalOnly ? 'Bật AI trực tiếp' : 'Chỉ truy vấn cục bộ'}</button>` : ''}
+      </div>
+      <div class="ap-ai-chips">
+        ${AI_CHAT_CHIPS.map((c) => `<button type="button" class="ap-ai-chip" data-acc-act="ai-chip" data-ai-q="${esc(c.q)}">${esc(c.label)}</button>`).join('')}
+      </div>
+      <div class="ap-ai-msgs" id="accAiChatMsgs">${msgsHtml}</div>
+      <div class="ap-ai-composer">
+        <textarea id="accAiChatInput" rows="1" placeholder="Hỏi số liệu, thuế, TK 111, tìm chứng từ... (Enter gửi)"></textarea>
+        <button type="button" class="ap-ai-send" data-acc-act="ai-send" ${aiChatBusy ? 'disabled' : ''}>Gửi</button>
+        ${aiChatHistory.length ? `<button type="button" class="ap-ai-clear" data-acc-act="ai-clear" title="Xóa lịch sử chat">Xóa</button>` : ''}
+      </div>
+    `;
+  }
+  /* ==================== END AI KẾ TOÁN CHAT ==================== */
+
   function renderModuleContent() {
     const fs = computeFinancialStatements();
     if (activeModule === 'smart_scan') {
@@ -1690,23 +2108,23 @@
       const diags = runDiagnostics();
       const auditCount = (global.APP && Array.isArray(global.APP.audits)) ? global.APP.audits.length : 0;
       const docCount = (global.APP && Array.isArray(global.APP.documents)) ? global.APP.documents.length : 0;
+      const rev = runFourLayerReview();
       return `
         <div class="ap-acc-section">
-          <h3 class="ap-acc-section-title">AI Accounting Assistant & Cầu nối AuditPro</h3>
-          <div class="ap-acc-note">AI chỉ phân tích khi bạn bấm nút và <strong>tuyệt đối không tự tạo số liệu, không tự ghi sổ, không tự sửa dữ liệu gốc</strong>.</div>
-          ${diags.map((d) => `<div class="ap-acc-note ${d.sev}">${esc(d.msg)}</div>`).join('')}
-          ${(() => {
-            const rev = runFourLayerReview();
-            return `<div class="ap-acc-note" style="margin-top:8px"><strong>Kiểm tra chéo AI 4 lớp (${esc(rev.regime)}):</strong><br/>` +
-              rev.layers.map((l) => `• <strong>${esc(l.name)}</strong> [${esc(l.status)}]: ${esc(l.summary)}`).join('<br/>') +
-              `</div>`;
-          })()}
-          <div class="ap-acc-note info"><strong>Cầu nối chỉ đọc tới AuditPro:</strong> Hiện thấy <strong>${auditCount}</strong> cuộc kiểm toán và <strong>${docCount}</strong> chứng từ bên phân hệ Kiểm toán (không tự sửa chéo).</div>
-          <div class="ap-acc-actions">
-            <button type="button" class="btn-primary btn-sm" data-acc-act="gen-ai-brief">Tạo bản tóm tắt gửi AI (copy)</button>
-            <button type="button" class="btn-secondary btn-sm" data-acc-act="sync-from-audit">Đọc chứng từ từ AuditPro (xác nhận)</button>
-          </div>
-          <div id="accAiOut"></div>
+          <h3 class="ap-acc-section-title">🤖 Chat AI Kế toán (Truy vấn dữ liệu thật)</h3>
+          ${renderAiChatHtml()}
+          <details class="ap-ai-details">
+            <summary>Kiểm tra chéo 4 lớp (${esc(rev.regime)}) &amp; Cầu nối AuditPro (${auditCount} cuộc • ${docCount} CT)</summary>
+            <div style="margin-top:8px;display:flex;flex-direction:column;gap:6px;">
+              ${diags.map((d) => `<div class="ap-acc-note ${d.sev}">${esc(d.msg)}</div>`).join('')}
+              <div class="ap-acc-note"><strong>Kiểm tra chéo AI 4 lớp:</strong><br/>${rev.layers.map((l) => `• <strong>${esc(l.name)}</strong> [${esc(l.status)}]: ${esc(l.summary)}`).join('<br/>')}</div>
+              <div class="ap-acc-actions">
+                <button type="button" class="btn-primary btn-sm" data-acc-act="gen-ai-brief">Tạo bản tóm tắt (copy)</button>
+                <button type="button" class="btn-secondary btn-sm" data-acc-act="sync-from-audit">Đọc chứng từ từ AuditPro</button>
+              </div>
+              <div id="accAiOut"></div>
+            </div>
+          </details>
         </div>`;
     }
     return '';
@@ -1750,7 +2168,7 @@
           <button type="button" class="ap-acc-ai-hero" data-acc-nav="ai">🤖 AI Kế toán <span>Chẩn đoán số liệu • Hỏi đáp • Cầu nối AuditPro</span></button>
         </div>
         <div class="ap-acc-nav-strip">
-          ${MODULES.map((m) => `<button type="button" class="ap-acc-pill ${activeModule === m.id ? 'active' : ''}" data-acc-nav="${m.id}">${m.ico} ${esc(m.title)}</button>`).join('')}
+          ${MODULES.filter((m) => m.id !== 'ai').map((m) => `<button type="button" class="ap-acc-pill ${activeModule === m.id ? 'active' : ''}" data-acc-nav="${m.id}">${m.ico} ${esc(m.title)}</button>`).join('')}
         </div>
         ${renderModuleContent()}
       </div>`;
@@ -1788,6 +2206,18 @@
         if (nextInp) { nextInp.focus(); nextInp.setSelectionRange(searchQuery.length, searchQuery.length); }
       };
     }
+    const aiInput = root.querySelector('#accAiChatInput');
+    if (aiInput) {
+      aiInput.onkeydown = function (ev) {
+        if (ev.key === 'Enter' && !ev.shiftKey) {
+          ev.preventDefault();
+          const txt = this.value;
+          if (txt.trim()) { this.value = ''; sendAccountingAiChat(txt); }
+        }
+      };
+    }
+    const aiMsgsBox = root.querySelector('#accAiChatMsgs');
+    if (aiMsgsBox && aiChatHistory.length) aiMsgsBox.scrollTop = aiMsgsBox.scrollHeight;
     const invSel = root.querySelector('#accInvMethod');
     if (invSel) {
       invSel.onchange = function () {
@@ -2028,6 +2458,35 @@
       if (box) box.innerHTML = res.ok
         ? `<div class="ap-acc-note ok">Lãi gộp đơn vị: <strong>${fmt(res.cm)}</strong> (${res.cmRatio}%) • Sản lượng hòa vốn: <strong>${res.bepQty.toLocaleString('vi-VN')}</strong> SP • Doanh thu hòa vốn: <strong>${fmt(res.bepRevenue)}</strong>.</div>`
         : `<div class="ap-acc-note err">${esc(res.note)}</div>`;
+    } else if (act === 'ai-send') {
+      const inp = root.querySelector('#accAiChatInput');
+      const txt = inp ? inp.value : '';
+      if (!String(txt || '').trim()) return notify('Nhập câu hỏi trước khi gửi nhé.', 'info');
+      if (inp) inp.value = '';
+      sendAccountingAiChat(txt);
+    } else if (act === 'ai-chip') {
+      const q = btn.getAttribute('data-ai-q') || '';
+      if (q) sendAccountingAiChat(q);
+    } else if (act === 'ai-clear') {
+      aiChatHistory = [];
+      aiChatBusy = false;
+      render();
+    } else if (act === 'ai-toggle-mode') {
+      aiUseLocalOnly = !aiUseLocalOnly;
+      render();
+    } else if (act === 'ai-jump') {
+      const mod = btn.getAttribute('data-jump-mod');
+      if (mod) openModule(mod);
+    } else if (act === 'ai-copy-msg') {
+      const idx = Number(btn.getAttribute('data-msg-idx'));
+      const m = aiChatHistory[idx];
+      if (m && m.text) {
+        if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.writeText) {
+          global.navigator.clipboard.writeText(m.text).then(() => notify('Đã sao chép trả lời AI', 'success')).catch(() => notify('Không sao chép được tự động', 'warn'));
+        } else {
+          notify('Trình duyệt không hỗ trợ copy tự động', 'info');
+        }
+      }
     } else if (act === 'gen-ai-brief') {
       const fs = computeFinancialStatements();
       const diags = runDiagnostics();
@@ -2199,6 +2658,10 @@
     checksumString,
     syncAccountingToR2,
     restoreAccountingFromR2,
+    queryAiLocal: answerAccountingQueryLocal,
+    askAi: sendAccountingAiChat,
+    getAiChatHistory: function () { return aiChatHistory.slice(); },
+    clearAiChat: function () { aiChatHistory = []; aiChatBusy = false; render(); },
     openModule,
     getActiveModule: function () { return activeModule; },
     render

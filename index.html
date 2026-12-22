@@ -1812,7 +1812,7 @@
       <div class="section-head">
         <div>
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.20 • Cá nhân, lưu cục bộ trên thiết bị</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.25 • Cá nhân, lưu cục bộ trên thiết bị</p>
         </div>
         <button class="btn-secondary btn-sm" onclick="refreshDashboard()">Làm mới</button>
       </div>
@@ -3206,9 +3206,9 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         Smart Scan
       </button>
-      <button type="button" class="tab-btn tab-btn-ai" data-acc-bottom="ai" onclick="if(window.AccountingPro)AccountingPro.openModule('ai')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/><path d="M9 17h6"/></svg>
-        AI Kế toán
+      <button type="button" class="tab-btn" data-acc-bottom="vouchers" onclick="if(window.AccountingPro)AccountingPro.openModule('vouchers')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
+        Chứng từ
       </button>
       <button type="button" class="tab-btn" data-acc-bottom="journal" onclick="if(window.AccountingPro)AccountingPro.openModule('journal')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="10" y2="11"/><line x1="14" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="10" y2="15"/><line x1="14" y1="15" x2="16" y2="15"/><line x1="8" y1="19" x2="16" y2="19"/></svg>
@@ -10933,9 +10933,6 @@ CHỈ trả về JSON đúng schema:
     exportBackupJson = async function() {
       const passEl = document.getElementById('backupEncPass');
       const pass = (passEl && passEl.value || '').trim();
-      if (pass && _prevExportBackupJson) {
-        return _prevExportBackupJson();
-      }
       const dataObj = {
         audits: APP.audits || [],
         findings: APP.findings || [],
@@ -10965,18 +10962,34 @@ CHỈ trả về JSON đúng schema:
         },
         data: dataObj
       };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      let outStr = JSON.stringify(payload, null, 2);
+      let fileName = `AuditPro_FullBackup_v5_${todayISO()}.json`;
+      let isEnc = false;
+      if (pass && window.crypto && crypto.subtle && typeof encryptBackupPayload === 'function') {
+        try {
+          const enc = await encryptBackupPayload(outStr, pass);
+          outStr = JSON.stringify(enc, null, 2);
+          fileName = `AuditPro_FullBackup_v5_${todayISO()}.enc.json`;
+          isEnc = true;
+        } catch (err) {
+          toast('Lỗi mã hóa sao lưu (file chưa được xuất): ' + (err && err.message ? err.message : String(err)), 'error');
+          return;
+        }
+      } else if (pass && _prevExportBackupJson) {
+        return _prevExportBackupJson();
+      }
+      const blob = new Blob([outStr], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `AuditPro_FullBackup_v5_${todayISO()}.json`;
+      a.download = fileName;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
       try { localStorage.setItem('auditpro_last_backup', new Date().toISOString()); } catch (e) {}
-      await addLog('Sao lưu toàn bộ v5.0', `13 store • SHA-256: ${checksum.slice(0, 16)}...`, '');
-      toast('Đã xuất JSON đầy đủ v5.0 kèm mã SHA-256', 'success');
+      await addLog(isEnc ? 'Sao lưu mã hóa AES-GCM v5.0' : 'Sao lưu toàn bộ v5.0', `13 store • SHA-256: ${checksum.slice(0, 16)}...`, '');
+      toast(isEnc ? 'Đã xuất JSON mã hóa AES-GCM v5.0 kèm SHA-256' : 'Đã xuất JSON đầy đủ v5.0 kèm mã SHA-256', 'success');
     };
 
     // v8.7 Unified Restore (FIND-CRIT-01/02/03): hỗ trợ phẳng (v1-v3), lồng data (v5.0/v8.7), giải mã .enc.json và đủ 13/13 store
