@@ -1773,8 +1773,8 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=931" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=931" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=933" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=933" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 </style>
@@ -1812,7 +1812,7 @@
       <div class="section-head">
         <div>
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.31 • Cá nhân, lưu cục bộ trên thiết bị</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.33 • Cá nhân, lưu cục bộ trên thiết bị</p>
         </div>
         <button class="btn-secondary btn-sm" onclick="refreshDashboard()">Làm mới</button>
       </div>
@@ -2492,25 +2492,79 @@
       </div>
 
       <div class="card" id="cloudSyncCard">
-        <div class="card-title">Đồng bộ đám mây (Cloudflare Cloud)</div>
-        <p class="text-sm text-muted" style="margin-top:0;">Lưu sao lưu và đồng bộ 13 kho dữ liệu lên Worker riêng của bạn. <strong>AUTH_TOKEN</strong> chỉ lưu cục bộ trong <span class="mono">localStorage</span> và <strong>không bao giờ</strong> được xuất vào file JSON sao lưu.</p>
-        <div class="form-grid form-grid-2">
-          <div class="field">
-            <label for="cloudWorkerUrl">Worker URL</label>
-            <input type="url" id="cloudWorkerUrl" placeholder="https://auditpro-api.maxtnoob.workers.dev" autocapitalize="off" autocomplete="off" spellcheck="false" />
+        <div class="card-title">Đồng bộ đám mây & Tài khoản (Cloudflare Cloud v2)</div>
+        <p class="text-sm text-muted" style="margin-top:0;">Đăng nhập bằng tài khoản AuditPro do admin tạo. Mỗi tài khoản có <strong>ngăn dữ liệu D1/R2 riêng biệt</strong> và liên kết <strong>Telegram riêng</strong>. Token phiên chỉ lưu cục bộ trên máy này và không bao giờ xuất vào file sao lưu.</p>
+        <div class="field" style="margin-bottom:8px;">
+          <label for="cloudWorkerUrl">Worker URL</label>
+          <input type="url" id="cloudWorkerUrl" placeholder="https://auditpro-api.maxtnoob.workers.dev" autocapitalize="off" autocomplete="off" spellcheck="false" />
+        </div>
+        <div id="cloudAccountBox" style="padding:10px; border:1px solid var(--border); border-radius:10px; margin-bottom:10px;">
+          <div id="cloudLoginForm">
+            <div class="form-grid form-grid-2">
+              <div class="field">
+                <label for="cloudLoginUser">Tên đăng nhập</label>
+                <input type="text" id="cloudLoginUser" placeholder="VD: admin" autocapitalize="none" autocomplete="username" spellcheck="false" />
+              </div>
+              <div class="field">
+                <label for="cloudLoginPass">Mật khẩu</label>
+                <input type="password" id="cloudLoginPass" placeholder="Nhập mật khẩu" autocomplete="current-password" />
+              </div>
+            </div>
+            <div class="flex-gap mt-2">
+              <button type="button" class="btn-primary" onclick="cloudLoginAccount()">🔑 Đăng nhập Cloud</button>
+              <button type="button" class="btn-secondary" onclick="saveCloudSyncConfig()">Lưu URL</button>
+            </div>
           </div>
-          <div class="field">
-            <label for="cloudAuthToken">AUTH_TOKEN (mã bí mật)</label>
-            <input type="password" id="cloudAuthToken" placeholder="Nhập AUTH_TOKEN đã đặt trên Cloudflare" autocomplete="off" />
+          <div id="cloudAccountInfo" style="display:none;">
+            <div id="cloudAccountSummary" class="text-sm" style="margin-bottom:8px;"></div>
+            <div class="flex-gap">
+              <button type="button" class="btn-primary btn-sm" onclick="cloudCreateTelegramLinkCode()">🔗 Tạo mã liên kết Telegram</button>
+              <button type="button" class="btn-secondary btn-sm" onclick="cloudTestTelegramLink()">📨 Thử Telegram</button>
+              <button type="button" class="btn-secondary btn-sm" onclick="cloudUnlinkTelegram()">🔓 Hủy TG</button>
+              <button type="button" class="btn-secondary btn-sm" onclick="cloudRefreshAccount()">↻ Làm mới</button>
+              <button type="button" class="btn-secondary btn-sm" onclick="cloudLogoutAccount()">🚪 Đăng xuất</button>
+            </div>
+            <div id="cloudTgLinkResult" class="text-xs mt-2" style="display:none;"></div>
+            <details id="cloudAdminUsersBox" style="display:none; margin-top:10px; padding-top:10px; border-top:1px solid var(--border);">
+              <summary class="text-xs" style="font-weight:700; cursor:pointer;">👥 Quản lý tài khoản (Chỉ Admin)</summary>
+              <div class="form-grid form-grid-2 mt-2">
+                <div class="field">
+                  <label for="adminNewUsername">Tên đăng nhập mới</label>
+                  <input type="text" id="adminNewUsername" placeholder="3-32 ký tự thường" autocapitalize="none" spellcheck="false" />
+                </div>
+                <div class="field">
+                  <label for="adminNewDisplayName">Tên hiển thị</label>
+                  <input type="text" id="adminNewDisplayName" placeholder="VD: Nguyễn Văn A" />
+                </div>
+              </div>
+              <div class="field mt-2">
+                <label for="adminNewPassword">Mật khẩu tạm (tối thiểu 8 ký tự)</label>
+                <input type="password" id="adminNewPassword" placeholder="Nhập mật khẩu tạm" autocomplete="new-password" />
+              </div>
+              <div class="flex-gap mt-2">
+                <button type="button" class="btn-primary btn-sm" onclick="adminCreateUserAccount()">+ Tạo tài khoản</button>
+                <button type="button" class="btn-secondary btn-sm" onclick="adminLoadUsersList()">↻ Danh sách user</button>
+              </div>
+              <div id="adminUsersList" class="text-xs mt-2"></div>
+            </details>
           </div>
         </div>
+        <details style="margin-bottom:8px;">
+          <summary class="text-xs text-muted" style="cursor:pointer;">Cấu hình kỹ thuật cũ (AUTH_TOKEN — chỉ dùng khi cài webhook/tạo admin đầu)</summary>
+          <div class="field mt-2">
+            <label for="cloudAuthToken">AUTH_TOKEN (tùy chọn)</label>
+            <input type="password" id="cloudAuthToken" placeholder="Chỉ dùng cho thao tác kỹ thuật" autocomplete="off" />
+          </div>
+          <button type="button" class="btn-secondary btn-sm mt-2" onclick="saveCloudSyncConfig()">Lưu AUTH_TOKEN</button>
+        </details>
         <div class="flex-gap mt-2">
-          <button type="button" class="btn-primary" onclick="saveCloudSyncConfig()">Lưu cấu hình</button>
           <button type="button" class="btn-secondary" onclick="testCloudSyncConnection()">🔌 Kiểm tra kết nối</button>
           <button type="button" class="btn-accent" onclick="cloudBackupNow()">☁ Sao lưu lên Cloud</button>
           <button type="button" class="btn-secondary" onclick="cloudSyncPush()">↑ Đẩy (Push)</button>
           <button type="button" class="btn-secondary" onclick="cloudSyncPull()">↓ Kéo (Pull)</button>
           <button type="button" class="btn-secondary" onclick="loadCloudBackupsList()">↻ Danh sách sao lưu</button>
+          <button type="button" class="btn-primary" onclick="sendTelegramReport()">📨 Gửi báo cáo Telegram</button>
+          <button type="button" class="btn-secondary" onclick="copyTelegramReport()">📋 Copy tóm tắt (Zalo/Tele)</button>
         </div>
         <div id="cloudSyncStatus" class="alert alert-info text-xs mt-2">Chưa kết nối Cloud Sync. Nhập Worker URL và AUTH_TOKEN rồi bấm Lưu cấu hình.</div>
         <div id="cloudBackupList" class="mt-2"></div>
@@ -11171,7 +11225,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.31' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.33' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -13366,6 +13420,32 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       return String(url || '').trim().replace(/\/+$/, '');
     }
 
+    const LS_CLOUD_SESSION = 'auditpro_cloud_session_v2';
+    function getCloudSession() {
+      try {
+        const raw = localStorage.getItem(LS_CLOUD_SESSION);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.token) return null;
+        if (parsed.expires_at && String(parsed.expires_at) <= new Date().toISOString()) {
+          localStorage.removeItem(LS_CLOUD_SESSION);
+          return null;
+        }
+        return parsed;
+      } catch (e) { return null; }
+    }
+    function setCloudSession(ses) {
+      try {
+        if (!ses || !ses.token) localStorage.removeItem(LS_CLOUD_SESSION);
+        else localStorage.setItem(LS_CLOUD_SESSION, JSON.stringify({
+          token: String(ses.token),
+          expires_at: String(ses.expires_at || ''),
+          user: ses.user || null,
+          telegram_linked: Boolean(ses.telegram_linked)
+        }));
+      } catch (e) {}
+    }
+
     function getCloudSyncConfig() {
       let cfg = { url: DEFAULT_CLOUD_WORKER_URL, token: '', lastPullAt: '', lastSyncAt: '' };
       try {
@@ -13380,6 +13460,8 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
           }
         }
       } catch (e) {}
+      const ses = getCloudSession();
+      if (ses && ses.token) cfg.token = String(ses.token).trim();
       return cfg;
     }
 
@@ -13407,11 +13489,16 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const tokEl = document.getElementById('cloudAuthToken');
       if (urlEl) urlEl.value = cfg.url || DEFAULT_CLOUD_WORKER_URL;
       if (tokEl) tokEl.value = cfg.token || '';
-      if (cfg.url && cfg.token) {
+      if (typeof renderCloudAccountUI === 'function') renderCloudAccountUI();
+      const activeSes = getCloudSession();
+      if (activeSes && activeSes.user) {
         const last = cfg.lastSyncAt ? ` • Đồng bộ gần nhất: ${cfg.lastSyncAt.slice(0, 19).replace('T', ' ')}` : '';
-        setCloudSyncStatus(`Đã cấu hình: ${cfg.url}${last}`, 'info');
+        setCloudSyncStatus(`Đã đăng nhập @${activeSes.user.username} (${activeSes.user.role}) • ${cfg.url}${last}`, 'ok');
+      } else if (cfg.url && cfg.token) {
+        const last = cfg.lastSyncAt ? ` • Đồng bộ gần nhất: ${cfg.lastSyncAt.slice(0, 19).replace('T', ' ')}` : '';
+        setCloudSyncStatus(`Đã cấu hình URL: ${cfg.url}${last} — hãy đăng nhập tài khoản để dùng Backend v2.`, 'info');
       } else {
-        setCloudSyncStatus('Chưa nhập AUTH_TOKEN. Nhập Worker URL và AUTH_TOKEN rồi bấm Lưu cấu hình.', 'info');
+        setCloudSyncStatus('Hãy đăng nhập bằng tài khoản AuditPro (tên đăng nhập & mật khẩu) ở khung trên.', 'info');
       }
       if (typeof renderR2FilesList === 'function') renderR2FilesList();
       const listEl = document.getElementById('cloudBackupList');
@@ -13463,7 +13550,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       try { data = await resp.json(); } catch (_) {}
       if (!resp.ok) {
         const msg = (data && data.error) ? data.error : `HTTP ${resp.status}`;
-        if (resp.status === 401) throw new Error(`Sai hoặc thiếu AUTH_TOKEN (401): ${msg}`);
+        if (resp.status === 401) throw new Error(`Chưa đăng nhập hoặc phiên đã hết hạn (401): ${msg}`);
         throw new Error(msg);
       }
       return data;
@@ -14106,7 +14193,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         const payload = {
           app: 'AuditPro',
           backup_type: 'all_in_one',
-          version: '9.31',
+          version: '9.33',
           schema_version: typeof DATA_SCHEMA_VERSION !== 'undefined' ? DATA_SCHEMA_VERSION : 4,
           exported_at: new Date().toISOString(),
           checksum_sha256: checksum,
@@ -14116,12 +14203,12 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         const passEl = document.getElementById('backupEncPass');
         const pass = (passEl && passEl.value || '').trim();
         let outStr = JSON.stringify(payload, null, 2);
-        let fileName = `AuditPro_AllInOne_v931_${todayISO()}.json`;
+        let fileName = `AuditPro_AllInOne_v933_${todayISO()}.json`;
         let isEnc = false;
         if (pass && window.crypto && crypto.subtle && typeof encryptBackupPayload === 'function') {
           const enc = await encryptBackupPayload(outStr, pass);
           outStr = JSON.stringify(enc, null, 2);
-          fileName = `AuditPro_AllInOne_v931_${todayISO()}.enc.json`;
+          fileName = `AuditPro_AllInOne_v933_${todayISO()}.enc.json`;
           isEnc = true;
         }
         const blob = new Blob([outStr], { type: 'application/json' });
@@ -14139,10 +14226,314 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     }
     window.exportAllInOneBackup = exportAllInOneBackup;
     /* ==================== END ALL-IN-ONE ==================== */
+
+    /* ==================== v9.32: BÁO CÁO TELEGRAM / ZALO ==================== */
+    function formatVndShort(n) {
+      const v = Number(n) || 0;
+      return Math.round(v).toLocaleString('vi-VN') + 'đ';
+    }
+
+    function buildTelegramSummaryReport() {
+      const audits = Array.isArray(APP.audits) ? APP.audits : [];
+      const findings = Array.isArray(APP.findings) ? APP.findings : [];
+      const procedures = Array.isArray(APP.procedures) ? APP.procedures : [];
+      const samples = Array.isArray(APP.samples) ? APP.samples : [];
+      const highCount = findings.filter((f) => f && /cao|high|nghiêm trọng|critical/i.test(String(f.severity || f.risk || f.level || ''))).length;
+      const medCount = findings.filter((f) => f && /trung bình|medium|tb/i.test(String(f.severity || f.risk || f.level || ''))).length;
+      const lowCount = Math.max(0, findings.length - highCount - medCount);
+      const now = new Date();
+      const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+      const lines = [
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.33`,
+        `🕒 ${stamp}`,
+        ``,
+        `🔍 KIỂM TOÁN`,
+        `• Cuộc kiểm toán: ${audits.length}`,
+        `• Phát hiện: ${findings.length} (Cao: ${highCount} | TB: ${medCount} | Thấp: ${lowCount})`,
+        `• Thủ tục / Mẫu: ${procedures.length} / ${samples.length}`
+      ];
+
+      if (window.AccountingPro && typeof window.AccountingPro.computeFinancialStatements === 'function') {
+        try {
+          const fsData = window.AccountingPro.computeFinancialStatements() || {};
+          const wsName = (typeof window.AccountingPro.getActiveWorkspaceId === 'function') ? window.AccountingPro.getActiveWorkspaceId() : 'default';
+          const rev = Number(fsData.revenue) || 0;
+          const exp = Number(fsData.expenses) || 0;
+          const profit = (fsData.profit !== undefined ? Number(fsData.profit) : (rev - exp)) || 0;
+          lines.push(``);
+          lines.push(`📒 KẾ TOÁN (Hồ sơ: ${wsName})`);
+          lines.push(`• Doanh thu: ${formatVndShort(rev)}`);
+          lines.push(`• Chi phí: ${formatVndShort(exp)}`);
+          lines.push(`• Lợi nhuận: ${formatVndShort(profit)}`);
+          if (fsData.balancedBS !== undefined) {
+            lines.push(`• BCTC cân đối: ${fsData.balancedBS ? '✅ Có' : '⚠️ Cần kiểm tra'}`);
+          }
+          if (typeof window.AccountingPro.computeTaxSummary === 'function') {
+            const tx = window.AccountingPro.computeTaxSummary() || {};
+            if (tx.vatOut || tx.vatIn) {
+              lines.push(`• Thuế GTGT đầu ra / vào: ${formatVndShort(tx.vatOut)} / ${formatVndShort(tx.vatIn)}`);
+            }
+          }
+        } catch (e) {
+          lines.push(``);
+          lines.push(`📒 KẾ TOÁN: Không đọc được số liệu (${e && e.message ? e.message : 'lỗi nội bộ'})`);
+        }
+      }
+
+      lines.push(``);
+      lines.push(`🔒 Chỉ gửi số liệu tổng hợp (đã loại thông tin MST/CCCD/STK).`);
+      return lines.join('\n').slice(0, 3900);
+    }
+
+    async function copyTelegramReport() {
+      const text = buildTelegramSummaryReport();
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(text);
+          toast('Đã copy báo cáo tóm tắt — dán vào Zalo hoặc Telegram', 'success');
+          return { ok: true, text };
+        }
+      } catch (e) {}
+      if (typeof setCloudSyncStatus === 'function') setCloudSyncStatus(text, 'info');
+      toast('Đã tạo báo cáo tóm tắt (không truy cập được clipboard)', 'warn');
+      return { ok: false, text };
+    }
+
+    async function sendTelegramReport() {
+      const text = buildTelegramSummaryReport();
+      if (typeof setCloudSyncStatus === 'function') setCloudSyncStatus('Đang gửi báo cáo tóm tắt lên Telegram qua Cloud...', 'info');
+      try {
+        const res = await cloudApiFetch('/api/telegram', {
+          method: 'POST',
+          body: JSON.stringify({ text })
+        });
+        if (typeof setCloudSyncStatus === 'function') setCloudSyncStatus('Đã gửi báo cáo tóm tắt sang Telegram thành công.', 'ok');
+        await addLog('Gửi báo cáo Telegram', `Đã gửi tóm tắt (${text.length} ký tự) qua Cloud Worker.`, '');
+        toast('Đã gửi báo cáo sang Telegram', 'success');
+        return { ok: true, res };
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        if (typeof setCloudSyncStatus === 'function') {
+          setCloudSyncStatus(`Chưa gửi được Telegram: ${msg}. (Nếu báo 404, hãy thêm route POST /api/telegram vào worker.js hoặc bấm Copy tóm tắt).`, 'err');
+        }
+        toast('Chưa gửi được Telegram: ' + msg, 'error');
+        return { ok: false, error: msg, text };
+      }
+    }
+
+    window.buildTelegramSummaryReport = buildTelegramSummaryReport;
+    window.copyTelegramReport = copyTelegramReport;
+    window.sendTelegramReport = sendTelegramReport;
+    /* ==================== END TELEGRAM / ZALO ==================== */
+
+    /* ==================== v9.33: TÀI KHOẢN CLOUD v2, LIÊN KẾT TELEGRAM & ADMIN ==================== */
+    function escCloud(s) {
+      return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function renderCloudAccountUI() {
+      const loginForm = document.getElementById('cloudLoginForm');
+      const infoBox = document.getElementById('cloudAccountInfo');
+      const sumEl = document.getElementById('cloudAccountSummary');
+      const adminBox = document.getElementById('cloudAdminUsersBox');
+      const ses = getCloudSession();
+      if (!loginForm || !infoBox) return;
+      if (!ses || !ses.user) {
+        loginForm.style.display = '';
+        infoBox.style.display = 'none';
+        if (adminBox) adminBox.style.display = 'none';
+        return;
+      }
+      loginForm.style.display = 'none';
+      infoBox.style.display = '';
+      if (sumEl) {
+        const tgBadge = ses.telegram_linked ? '✅ Đã liên kết' : '⚪ Chưa liên kết';
+        const roleLabel = ses.user.role === 'admin' ? 'Admin' : 'Thành viên';
+        sumEl.innerHTML = `<strong>${escCloud(ses.user.display_name || ses.user.username)}</strong> (@${escCloud(ses.user.username)}) • Quyền: <strong>${roleLabel}</strong> • Telegram: <strong>${tgBadge}</strong>`;
+      }
+      if (adminBox) adminBox.style.display = ses.user.role === 'admin' ? '' : 'none';
+    }
+
+    async function cloudLoginAccount() {
+      const urlEl = document.getElementById('cloudWorkerUrl');
+      const userEl = document.getElementById('cloudLoginUser');
+      const passEl = document.getElementById('cloudLoginPass');
+      const url = normalizeCloudUrl(urlEl ? urlEl.value : DEFAULT_CLOUD_WORKER_URL);
+      const username = String(userEl ? userEl.value : '').trim().toLowerCase();
+      const password = String(passEl ? passEl.value : '');
+      if (!/^https?:\/\/[^/\s]+/i.test(url)) {
+        return setCloudSyncStatus('Worker URL không hợp lệ.', 'err');
+      }
+      if (!username || !password) {
+        return setCloudSyncStatus('Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.', 'warn');
+      }
+      const prev = getCloudSyncConfig();
+      persistCloudSyncConfig({ url, token: '', lastPullAt: prev.lastPullAt, lastSyncAt: prev.lastSyncAt });
+      setCloudSyncStatus('Đang đăng nhập...', 'info');
+      try {
+        const resp = await fetch(url + '/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.ok || !data.token) {
+          throw new Error(data.error || `HTTP ${resp.status}`);
+        }
+        setCloudSession({ token: data.token, expires_at: data.expires_at, user: data.user, telegram_linked: false });
+        if (passEl) passEl.value = '';
+        await cloudRefreshAccount();
+        if (data.user && data.user.role === 'admin') adminLoadUsersList();
+        toast(`Đã đăng nhập @${data.user.username}`, 'success');
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        setCloudSyncStatus('Đăng nhập thất bại: ' + msg, 'err');
+        toast('Đăng nhập thất bại: ' + msg, 'error');
+      }
+    }
+
+    async function cloudRefreshAccount() {
+      const ses = getCloudSession();
+      if (!ses) { renderCloudAccountUI(); return; }
+      try {
+        const me = await cloudApiFetch('/api/auth/me', { method: 'GET' });
+        setCloudSession({ token: ses.token, expires_at: ses.expires_at, user: me.user, telegram_linked: Boolean(me.telegram_linked) });
+        renderCloudAccountUI();
+        setCloudSyncStatus(`Đã đăng nhập @${me.user.username} • Telegram: ${me.telegram_linked ? 'Đã liên kết' : 'Chưa liên kết'}`, 'ok');
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        if (msg.includes('(401)')) {
+          setCloudSession(null);
+          renderCloudAccountUI();
+        }
+        setCloudSyncStatus('Không làm mới được tài khoản: ' + msg, 'warn');
+      }
+    }
+
+    async function cloudLogoutAccount() {
+      try { await cloudApiFetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+      setCloudSession(null);
+      const resEl = document.getElementById('cloudTgLinkResult');
+      if (resEl) { resEl.style.display = 'none'; resEl.innerHTML = ''; }
+      renderCloudAccountUI();
+      setCloudSyncStatus('Đã đăng xuất tài khoản Cloud.', 'info');
+      toast('Đã đăng xuất', 'info');
+    }
+
+    async function cloudCreateTelegramLinkCode() {
+      const resEl = document.getElementById('cloudTgLinkResult');
+      try {
+        const data = await cloudApiFetch('/api/telegram/link-code', { method: 'POST' });
+        const cmd = data.command || (`/link ${data.code}`);
+        if (resEl) {
+          resEl.style.display = '';
+          resEl.className = 'alert alert-info text-xs mt-2';
+          resEl.innerHTML = `Gửi lệnh này vào bot <strong>AuditPro</strong> trên Telegram (hết hạn sau 10 phút): <code style="font-size:13px;font-weight:700;">${escCloud(cmd)}</code> <button type="button" class="btn-secondary btn-sm" onclick="navigator.clipboard && navigator.clipboard.writeText('${escCloud(cmd)}').then(()=>toast('Đã copy ${escCloud(cmd)}','success'))">Copy</button>`;
+        }
+        toast('Đã tạo mã liên kết Telegram: ' + data.code, 'success');
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        setCloudSyncStatus('Lỗi tạo mã liên kết Telegram: ' + msg, 'err');
+        toast('Lỗi tạo mã Telegram: ' + msg, 'error');
+      }
+    }
+
+    async function cloudTestTelegramLink() {
+      try {
+        const data = await cloudApiFetch('/api/telegram/test', { method: 'GET' });
+        toast(data && data.ok ? 'Đã gửi tin thử sang Telegram' : 'Không gửi được tin thử', data && data.ok ? 'success' : 'error');
+        await cloudRefreshAccount();
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        toast('Thử Telegram thất bại: ' + msg, 'error');
+        setCloudSyncStatus('Thử Telegram thất bại: ' + msg, 'warn');
+      }
+    }
+
+    async function cloudUnlinkTelegram() {
+      try {
+        await cloudApiFetch('/api/telegram/link', { method: 'DELETE' });
+        await cloudRefreshAccount();
+        const resEl = document.getElementById('cloudTgLinkResult');
+        if (resEl) { resEl.style.display = 'none'; resEl.innerHTML = ''; }
+        toast('Đã hủy liên kết Telegram cho tài khoản này', 'info');
+      } catch (err) {
+        toast('Hủy liên kết thất bại: ' + (err && err.message ? err.message : String(err)), 'error');
+      }
+    }
+
+    async function adminLoadUsersList() {
+      const box = document.getElementById('adminUsersList');
+      if (!box) return;
+      try {
+        const data = await cloudApiFetch('/api/admin/users', { method: 'GET' });
+        const users = Array.isArray(data.users) ? data.users : [];
+        if (!users.length) { box.textContent = 'Chưa có tài khoản nào.'; return; }
+        box.innerHTML = users.map((u) => {
+          const st = u.disabled ? '🔒 Đã khóa' : '🟢 Hoạt động';
+          const actBtn = u.role === 'admin'
+            ? ''
+            : ` <button type="button" class="btn-secondary btn-sm" onclick="adminToggleUser('${escCloud(u.id)}', ${u.disabled ? 'false' : 'true'})">${u.disabled ? 'Mở khóa' : 'Khóa'}</button>`;
+          return `<div style="padding:5px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:6px;">
+            <span><strong>@${escCloud(u.username)}</strong> (${escCloud(u.display_name || u.username)}) • ${escCloud(u.role)} • ${st}</span>${actBtn}
+          </div>`;
+        }).join('');
+      } catch (err) {
+        box.textContent = 'Lỗi tải danh sách: ' + (err && err.message ? err.message : String(err));
+      }
+    }
+
+    async function adminCreateUserAccount() {
+      const uEl = document.getElementById('adminNewUsername');
+      const dEl = document.getElementById('adminNewDisplayName');
+      const pEl = document.getElementById('adminNewPassword');
+      const username = String(uEl ? uEl.value : '').trim().toLowerCase();
+      const display_name = String(dEl ? dEl.value : '').trim();
+      const password = String(pEl ? pEl.value : '');
+      if (!username || !password) return toast('Nhập tên đăng nhập và mật khẩu tạm.', 'warn');
+      try {
+        const data = await cloudApiFetch('/api/admin/users', {
+          method: 'POST',
+          body: JSON.stringify({ username, display_name, password })
+        });
+        if (uEl) uEl.value = '';
+        if (dEl) dEl.value = '';
+        if (pEl) pEl.value = '';
+        toast(`Đã tạo tài khoản @${data.user.username} (dữ liệu riêng trên Cloud)`, 'success');
+        await adminLoadUsersList();
+      } catch (err) {
+        toast('Tạo tài khoản lỗi: ' + (err && err.message ? err.message : String(err)), 'error');
+      }
+    }
+
+    async function adminToggleUser(id, disabled) {
+      try {
+        await cloudApiFetch('/api/admin/users/' + encodeURIComponent(id), {
+          method: 'PATCH',
+          body: JSON.stringify({ disabled: Boolean(disabled) })
+        });
+        toast(disabled ? 'Đã khóa tài khoản' : 'Đã mở khóa tài khoản', 'success');
+        await adminLoadUsersList();
+      } catch (err) {
+        toast('Cập nhật lỗi: ' + (err && err.message ? err.message : String(err)), 'error');
+      }
+    }
+
+    window.cloudLoginAccount = cloudLoginAccount;
+    window.cloudRefreshAccount = cloudRefreshAccount;
+    window.cloudLogoutAccount = cloudLogoutAccount;
+    window.cloudCreateTelegramLinkCode = cloudCreateTelegramLinkCode;
+    window.cloudTestTelegramLink = cloudTestTelegramLink;
+    window.cloudUnlinkTelegram = cloudUnlinkTelegram;
+    window.adminLoadUsersList = adminLoadUsersList;
+    window.adminCreateUserAccount = adminCreateUserAccount;
+    window.adminToggleUser = adminToggleUser;
+    /* ==================== END CLOUD v2 ACCOUNT ==================== */
     })();
   </script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=931" defer></script>
-<script src="./accounting-pro.js?v=931" defer></script>
+    <script src="./smart-scan-accounting.js?v=933" defer></script>
+<script src="./accounting-pro.js?v=933" defer></script>
 </body>
 </html>
