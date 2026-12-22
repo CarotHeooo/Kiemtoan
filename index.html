@@ -1773,8 +1773,8 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=937" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=937" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=938" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=938" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 
@@ -1823,19 +1823,22 @@
       flex-shrink: 0;
     }
     .header-user-dropdown {
-      position: absolute;
-      top: calc(100% + 8px);
-      right: 0;
-      width: min(300px, calc(100vw - 24px));
+      position: fixed;
+      top: calc(var(--safe-top, 0px) + var(--header-height, 58px) + 6px);
+      right: max(12px, var(--safe-right, 0px));
+      width: min(310px, calc(100vw - 24px));
+      max-height: calc(100vh - 96px);
+      overflow-y: auto;
       background: #0f1c34;
-      border: 1px solid rgba(148,163,184,0.32);
+      border: 1px solid rgba(56,189,248,0.45);
       border-radius: 14px;
       padding: 12px;
-      box-shadow: 0 18px 42px rgba(0,0,0,0.55);
+      box-shadow: 0 20px 50px rgba(0,0,0,0.72);
       color: #f1f5f9;
-      z-index: 1200;
+      z-index: 9990;
       display: none;
     }
+    .header-user-pill * { pointer-events: none; }
     .header-user-dropdown.open { display: block; }
     .hud-top {
       display: flex;
@@ -2015,7 +2018,7 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.37 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.38 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -11441,7 +11444,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.37' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.38' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -14599,7 +14602,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         const payload = {
           app: 'AuditPro',
           backup_type: 'all_in_one',
-          version: '9.37',
+          version: '9.38',
           schema_version: typeof DATA_SCHEMA_VERSION !== 'undefined' ? DATA_SCHEMA_VERSION : 4,
           exported_at: new Date().toISOString(),
           checksum_sha256: checksum,
@@ -14609,12 +14612,12 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         const passEl = document.getElementById('backupEncPass');
         const pass = (passEl && passEl.value || '').trim();
         let outStr = JSON.stringify(payload, null, 2);
-        let fileName = `AuditPro_AllInOne_v937_${todayISO()}.json`;
+        let fileName = `AuditPro_AllInOne_v938_${todayISO()}.json`;
         let isEnc = false;
         if (pass && window.crypto && crypto.subtle && typeof encryptBackupPayload === 'function') {
           const enc = await encryptBackupPayload(outStr, pass);
           outStr = JSON.stringify(enc, null, 2);
-          fileName = `AuditPro_AllInOne_v937_${todayISO()}.enc.json`;
+          fileName = `AuditPro_AllInOne_v938_${todayISO()}.enc.json`;
           isEnc = true;
         }
         const blob = new Blob([outStr], { type: 'application/json' });
@@ -14651,7 +14654,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.37`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.38`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
@@ -14755,7 +14758,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     function closeHeaderUserMenu() {
       const dd = document.getElementById('headerUserDropdown');
       const pill = document.getElementById('headerUserPill');
-      if (dd) dd.classList.remove('open');
+      if (dd) { dd.classList.remove('open'); dd.style.display = 'none'; }
       if (pill) pill.setAttribute('aria-expanded', 'false');
     }
 
@@ -14801,23 +14804,36 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       ].join('');
     }
 
-    function toggleHeaderUserMenu(ev) {
-      if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
-      const ses = getCloudSession();
-      if (!ses || !ses.user) {
-        showCloudAuthGate();
-        return;
-      }
+    function closeHeaderUserMenuSafe() {
       const dd = document.getElementById('headerUserDropdown');
       const pill = document.getElementById('headerUserPill');
-      if (!dd) return;
-      const willOpen = !dd.classList.contains('open');
-      if (willOpen) {
-        renderHeaderUserDropdown();
-        dd.classList.add('open');
-        if (pill) pill.setAttribute('aria-expanded', 'true');
-      } else {
-        closeHeaderUserMenu();
+      if (dd) { dd.classList.remove('open'); dd.style.display = 'none'; }
+      if (pill) pill.setAttribute('aria-expanded', 'false');
+    }
+
+    function toggleHeaderUserMenu(ev) {
+      try {
+        if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+        if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+        const ses = getCloudSession();
+        if (!ses || !ses.user) {
+          showCloudAuthGate();
+          return;
+        }
+        const dd = document.getElementById('headerUserDropdown');
+        const pill = document.getElementById('headerUserPill');
+        if (!dd) return;
+        const willOpen = !dd.classList.contains('open');
+        if (willOpen) {
+          renderHeaderUserDropdown();
+          dd.classList.add('open');
+          dd.style.display = 'block';
+          if (pill) pill.setAttribute('aria-expanded', 'true');
+        } else {
+          closeHeaderUserMenuSafe();
+        }
+      } catch (err) {
+        if (typeof toast === 'function') toast('Lỗi mở menu tài khoản: ' + (err && err.message ? err.message : String(err)), 'error');
       }
     }
 
@@ -15215,7 +15231,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     })();
   </script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=937" defer></script>
-<script src="./accounting-pro.js?v=937" defer></script>
+    <script src="./smart-scan-accounting.js?v=938" defer></script>
+<script src="./accounting-pro.js?v=938" defer></script>
 </body>
 </html>
