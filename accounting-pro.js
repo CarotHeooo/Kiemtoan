@@ -555,8 +555,14 @@
       else if (state.accounts.some((a) => a && a.code !== code && String(a.code).startsWith(code))) {
         errors.push(`Dòng ${idx + 1}: TK "${code}" là tài khoản tổng hợp (có TK chi tiết) — chỉ ghi sổ vào TK chi tiết để tránh cộng trùng cha/con.`);
       }
-      const d = Number(ln.debit) || 0;
-      const c = Number(ln.credit) || 0;
+      const rawD = ln.debit === '' || ln.debit === null || ln.debit === undefined ? 0 : Number(ln.debit);
+      const rawC = ln.credit === '' || ln.credit === null || ln.credit === undefined ? 0 : Number(ln.credit);
+      if (!Number.isFinite(rawD) || !Number.isFinite(rawC)) {
+        errors.push(`Dòng ${idx + 1}: số tiền Nợ/Có không hợp lệ (${String(ln.debit)} / ${String(ln.credit)}).`);
+        return;
+      }
+      const d = rawD;
+      const c = rawC;
       if (d < 0 || c < 0) errors.push(`Dòng ${idx + 1}: số tiền Nợ/Có không được âm.`);
       if (!isSafeMoneyAmount(d) || !isSafeMoneyAmount(c)) {
         errors.push(`Dòng ${idx + 1}: số tiền vượt ngưỡng an toàn (tối đa 90 nghìn tỷ VNĐ / dòng) — cần tách hoặc xác nhận lại.`);
@@ -811,8 +817,18 @@
     if (t.startsWith('-')) { neg = true; t = t.slice(1); }
     if (t.startsWith('+')) t = t.slice(1);
     if (!/^[\d.,]+$/.test(t)) return NaN;
-    if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
-    else if ((t.match(/\./g) || []).length > 1 || /^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    if (t.includes(',') && t.includes('.')) {
+      if (t.lastIndexOf('.') > t.lastIndexOf(',')) {
+        t = t.replace(/,/g, ''); // Định dạng quốc tế: 1,234,567.89
+      } else {
+        t = t.replace(/\./g, '').replace(',', '.'); // Định dạng Việt Nam: 1.234.567,89
+      }
+    } else if (t.includes(',')) {
+      if ((t.match(/,/g) || []).length > 1 || /^\d{1,3}(,\d{3})+$/.test(t)) t = t.replace(/,/g, '');
+      else t = t.replace(',', '.');
+    } else if ((t.match(/\./g) || []).length > 1 || /^\d{1,3}(\.\d{3})+$/.test(t)) {
+      t = t.replace(/\./g, '');
+    }
     const n = Number(t);
     return Number.isFinite(n) ? (neg ? -n : n) : NaN;
   }
