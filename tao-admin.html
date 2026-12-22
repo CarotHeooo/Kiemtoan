@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https: http://localhost:* http://127.0.0.1:*; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>AuditPro — Tạo admin đầu tiên</title>
+<style>
+  :root{color-scheme:dark;--bg:#0b1220;--card:#111c30;--card2:#0f1930;--line:#263653;--text:#f4f7ff;--muted:#a9b7d0;--blue:#2f7bff;--blue2:#1f63d8;--green:#22c55e;--red:#fb7185;--amber:#fbbf24;--radius:18px}
+  *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;background:radial-gradient(900px 500px at 50% -10%,#17325f 0,#0b1220 55%);color:var(--text);min-height:100vh;padding:22px 14px 42px}
+  .wrap{max-width:620px;margin:0 auto}.brand{display:flex;gap:12px;align-items:center;margin:4px 2px 18px}.logo{width:48px;height:48px;border-radius:14px;background:linear-gradient(145deg,#3b82f6,#1d4ed8);display:grid;place-items:center;font-size:25px;box-shadow:0 10px 28px rgba(37,99,235,.35)}
+  h1{font-size:28px;line-height:1.15;margin:0}.sub{color:var(--muted);margin-top:5px;line-height:1.45}.card{background:linear-gradient(180deg,rgba(255,255,255,.025),transparent),var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:0 18px 45px rgba(0,0,0,.28)}
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 16px}.step{background:var(--card2);border:1px solid var(--line);border-radius:13px;padding:10px;font-size:13px;color:var(--muted);line-height:1.35}.step b{display:block;color:var(--text);font-size:14px;margin-bottom:2px}
+  label{display:block;font-weight:700;font-size:14px;margin:15px 0 7px}label:first-of-type{margin-top:2px}.hint{font-weight:400;color:var(--muted);font-size:13px}
+  input{width:100%;border:1px solid var(--line);background:#0c1628;color:var(--text);border-radius:13px;padding:14px 14px;font-size:16px;outline:none}input:focus{border-color:#4f8cff;box-shadow:0 0 0 3px rgba(59,130,246,.22)}
+  .pwrow{display:flex;gap:8px}.pwrow input{flex:1;min-width:0}.showbtn{flex:0 0 auto;border:1px solid var(--line);background:#16233c;color:var(--text);border-radius:13px;padding:0 13px;font-weight:700}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid label{margin-top:15px}
+  button{cursor:pointer}button:disabled{opacity:.55;cursor:not-allowed}.primary{width:100%;border:0;border-radius:14px;background:linear-gradient(180deg,var(--blue),var(--blue2));color:white;font-size:17px;font-weight:800;padding:15px 16px;margin-top:20px;box-shadow:0 12px 28px rgba(37,99,235,.32)}
+  .secondary{width:100%;border:1px solid var(--line);border-radius:14px;background:#16233c;color:var(--text);font-size:15px;font-weight:750;padding:13px 16px;margin-top:10px}
+  .checkrow{display:flex;gap:9px;align-items:stretch;margin-top:9px}.checkrow button{flex:0 0 auto;border:1px solid var(--line);background:#16233c;color:var(--text);border-radius:12px;padding:0 14px;font-weight:750}.badge{flex:1;display:flex;align-items:center;border:1px dashed var(--line);border-radius:12px;padding:10px 12px;color:var(--muted);font-size:13px;line-height:1.35}.badge.ok{color:#bbf7d0;border-color:rgba(34,197,94,.55);background:rgba(34,197,94,.08)}.badge.err{color:#fecdd3;border-color:rgba(251,113,133,.55);background:rgba(251,113,133,.08)}
+  .status{display:none;border-radius:13px;padding:13px 14px;margin-top:16px;line-height:1.5;font-size:14px;white-space:pre-wrap}.status.show{display:block}.status.info{background:rgba(59,130,246,.12);border:1px solid rgba(96,165,250,.45)}.status.ok{background:rgba(34,197,94,.11);border:1px solid rgba(34,197,94,.5)}.status.err{background:rgba(244,63,94,.11);border:1px solid rgba(251,113,133,.55)}.status.warn{background:rgba(245,158,11,.11);border:1px solid rgba(251,191,36,.5)}
+  .success{display:none;margin-top:16px;border:1px solid rgba(34,197,94,.55);background:rgba(34,197,94,.1);border-radius:14px;padding:15px;line-height:1.55}.success.show{display:block}.success a{display:inline-block;margin-top:10px;color:white;background:#15803d;text-decoration:none;font-weight:800;border-radius:11px;padding:11px 14px}
+  .note{color:var(--muted);font-size:13px;line-height:1.55;margin-top:16px}.note code{color:#dbeafe}.warnbox{display:none;margin-bottom:14px;border:1px solid rgba(251,191,36,.55);background:rgba(245,158,11,.1);border-radius:13px;padding:12px 14px;line-height:1.5;font-size:14px}.warnbox.show{display:block}
+  @media(max-width:560px){.grid{grid-template-columns:1fr;gap:0}.steps{grid-template-columns:1fr}.step{padding:9px 11px}h1{font-size:25px}.card{padding:16px}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="brand"><div class="logo">🛡️</div><div><h1>Tạo admin AuditPro</h1><div class="sub">Chỉ tạo được <b>một admin đầu tiên</b>. Sau đó đường tạo admin tự khóa.</div></div></div>
+  <div id="originWarn" class="warnbox"></div>
+  <section class="card">
+    <div class="steps">
+      <div class="step"><b>1. Kiểm tra Worker</b>Phải là Backend v2.0</div>
+      <div class="step"><b>2. Nhập AUTH_TOKEN</b>Chỉ dùng một lần, không lưu</div>
+      <div class="step"><b>3. Tạo admin</b>Trang tự xác minh đăng nhập</div>
+    </div>
+    <form id="adminForm" novalidate>
+      <label for="workerUrl">Worker URL</label>
+      <input id="workerUrl" type="url" value="https://auditpro-api.maxtnoob.workers.dev" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <div class="checkrow"><button id="btnCheck" type="button">Kiểm tra Worker</button><div id="workerBadge" class="badge">Chưa kiểm tra.</div></div>
+
+      <label for="authToken">AUTH_TOKEN <span class="hint">— mã bí mật đã đặt trên Cloudflare</span></label>
+      <div class="pwrow"><input id="authToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Dán AUTH_TOKEN vào đây"><button class="showbtn" type="button" data-show="authToken">Hiện</button></div>
+
+      <div class="grid">
+        <div><label for="username">Tên đăng nhập admin</label><input id="username" type="text" value="admin" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32"></div>
+        <div><label for="displayName">Tên hiển thị</label><input id="displayName" type="text" autocomplete="name" maxlength="80" placeholder="VD: Quản trị AuditPro"></div>
+      </div>
+      <div class="hint" style="margin-top:7px">Tên đăng nhập: 3–32 ký tự, chữ thường không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang.</div>
+
+      <label for="password">Mật khẩu admin <span class="hint">— tối thiểu 8 ký tự</span></label>
+      <div class="pwrow"><input id="password" type="password" autocomplete="new-password" placeholder="Đặt mật khẩu admin"><button class="showbtn" type="button" data-show="password">Hiện</button></div>
+      <label for="passwordConfirm">Nhập lại mật khẩu</label>
+      <div class="pwrow"><input id="passwordConfirm" type="password" autocomplete="new-password" placeholder="Nhập lại đúng mật khẩu"><button class="showbtn" type="button" data-show="passwordConfirm">Hiện</button></div>
+
+      <button id="btnCreate" class="primary" type="submit">Tạo admin đầu tiên</button>
+      <button id="btnLogin" class="secondary" type="button">Admin đã có rồi — đăng nhập kiểm tra</button>
+      <div id="statusBox" class="status" role="status" aria-live="polite"></div>
+      <div id="successBox" class="success"></div>
+      <div class="note"><b>Bảo mật:</b> trang không lưu <code>AUTH_TOKEN</code> và không lưu mật khẩu. Sau khi tạo xong, trang chỉ lưu phiên đăng nhập admin trên trình duyệt này để bản AuditPro tài khoản dùng tiếp. Không gửi AUTH_TOKEN hoặc mật khẩu qua chat.</div>
+    </form>
+  </section>
+</main>
+<script>
+(function(){
+  'use strict';
+  var SESSION_KEY='auditpro_account_session_v1';
+  var workerReady=false, busy=false, checkedUrl='';
+  function $(id){return document.getElementById(id);}
+  function normalizeUrl(v){return String(v||'').trim().replace(/\/+$/,'');}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+  function setStatus(type,msg){var b=$('statusBox');b.className='status show '+type;b.textContent=msg;}
+  function clearStatus(){var b=$('statusBox');b.className='status';b.textContent='';}
+  function setBadge(type,msg){var b=$('workerBadge');b.className='badge'+(type?' '+type:'');b.textContent=msg;}
+  function setBusy(v,label){busy=v;$('btnCheck').disabled=v;$('btnCreate').disabled=v;$('btnLogin').disabled=v;if(label)$('btnCreate').textContent=label;else $('btnCreate').textContent='Tạo admin đầu tiên';}
+  function validWorkerUrl(url){try{var u=new URL(url);return u.protocol==='https:'||u.hostname==='localhost'||u.hostname==='127.0.0.1';}catch(e){return false;}}
+  function apiError(data,status){
+    var msg=(data&&data.error)||('Máy chủ trả lỗi HTTP '+status+'.');
+    var e=new Error(msg);e.status=status;e.data=data||{};return e;
+  }
+  async function api(workerUrl,path,options,token){
+    options=options||{};
+    var headers={'Accept':'application/json'};
+    if(options.body)headers['Content-Type']='application/json';
+    if(token)headers['Authorization']='Bearer '+token;
+    var res;
+    try{
+      res=await fetch(workerUrl+path,{method:options.method||'GET',headers:headers,body:options.body?JSON.stringify(options.body):undefined,cache:'no-store'});
+    }catch(err){
+      throw new Error('Không gọi được Worker. Kiểm tra mạng, Worker URL và mở trang này trên carotheooo.github.io (không mở file trực tiếp).');
+    }
+    var data=null;try{data=await res.json();}catch(e){}
+    if(!res.ok)throw apiError(data,res.status);
+    return data||{};
+  }
+  async function checkWorker(showStatus){
+    var url=normalizeUrl($('workerUrl').value);$('workerUrl').value=url;
+    workerReady=false;checkedUrl='';
+    if(!validWorkerUrl(url)){setBadge('err','Worker URL chưa hợp lệ.');if(showStatus)setStatus('err','Worker URL phải bắt đầu bằng https://');return null;}
+    setBadge('','Đang kiểm tra Worker…');
+    var health=await api(url,'/health');
+    var version=String(health.version||'');
+    var ready=version.indexOf('2.')===0&&health.auth==='admin-created-accounts'&&health.registration===false;
+    if(!ready){
+      setBadge('err','Worker đang là v'+(version||'?')+', chưa có tài khoản admin.');
+      if(showStatus)setStatus('warn','Worker chưa phải Backend v2.0 nên chưa tạo admin được.\nHãy up đè file auditpro-api/worker.js trong gói này lên Worker auditpro-api, chờ deploy xong rồi bấm Kiểm tra Worker lại.');
+      return health;
+    }
+    workerReady=true;checkedUrl=url;
+    setBadge('ok','✅ Backend v'+version+' · tài khoản do admin tạo · Telegram: '+(health.telegram?'đã cấu hình':'chưa cấu hình'));
+    if(showStatus)setStatus('ok','Worker đúng bản v2.0. Nhập AUTH_TOKEN và thông tin admin rồi bấm Tạo admin đầu tiên.');
+    return health;
+  }
+  function readForm(requireAuth){
+    var url=normalizeUrl($('workerUrl').value);
+    var username=String($('username').value||'').trim().toLowerCase();
+    var displayName=String($('displayName').value||'').trim();
+    var password=String($('password').value||'');
+    var confirm=String($('passwordConfirm').value||'');
+    var authToken=String($('authToken').value||'').trim();
+    $('username').value=username;
+    if(!validWorkerUrl(url))throw new Error('Worker URL chưa hợp lệ.');
+    if(requireAuth&&!authToken)throw new Error('Chưa nhập AUTH_TOKEN.');
+    if(!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(username))throw new Error('Tên đăng nhập gồm 3–32 ký tự: chữ thường không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang.');
+    if(password.length<8||password.length>128)throw new Error('Mật khẩu phải từ 8 đến 128 ký tự.');
+    if(requireAuth&&password!==confirm)throw new Error('Mật khẩu nhập lại chưa khớp.');
+    return {url:url,username:username,displayName:displayName||username,password:password,authToken:authToken};
+  }
+  async function ensureReady(url){
+    if(!workerReady||checkedUrl!==url){
+      var h=await checkWorker(false);
+      if(!workerReady)throw new Error('Worker chưa phải Backend v2.0. Hãy up đè auditpro-api/worker.js rồi kiểm tra lại.');
+      return h;
+    }
+  }
+  function saveSession(url,data){
+    var payload={worker_url:url,token:data.token,expires_at:data.expires_at||'',user:data.user||null,saved_at:new Date().toISOString()};
+    try{localStorage.setItem(SESSION_KEY,JSON.stringify(payload));}catch(e){}
+    return payload;
+  }
+  async function verifyAndSave(url,data,mode){
+    if(!data||!data.token)throw new Error('Máy chủ không trả phiên đăng nhập.');
+    var me=await api(url,'/api/auth/me',{},data.token);
+    var user=me.user||data.user||{};
+    if(user.role!=='admin')throw new Error('Tài khoản đăng nhập được nhưng không phải admin.');
+    saveSession(url,{token:data.token,expires_at:data.expires_at,user:user});
+    $('authToken').value='';$('password').value='';$('passwordConfirm').value='';
+    var title=mode==='created'?'✅ Đã tạo admin và đăng nhập kiểm tra thành công.':'✅ Đăng nhập admin thành công.';
+    setStatus('ok',title);
+    var box=$('successBox');
+    box.innerHTML='<b>'+esc(user.display_name||user.username)+'</b> (@'+esc(user.username)+')<br>Quyền: <b>admin</b>'+(me.telegram_linked?'<br>Telegram: đã liên kết':'<br>Telegram: chưa liên kết')+'<br><a href="./">Mở AuditPro</a>';
+    box.className='success show';
+    return user;
+  }
+  async function createAdmin(ev){
+    ev.preventDefault();if(busy)return;clearStatus();$('successBox').className='success';
+    try{
+      var f=readForm(true);setBusy(true,'Đang tạo admin…');
+      await ensureReady(f.url);
+      setStatus('info','Đang tạo admin đầu tiên…');
+      var data=await api(f.url,'/api/auth/bootstrap',{method:'POST',body:{username:f.username,display_name:f.displayName,password:f.password}},f.authToken);
+      await verifyAndSave(f.url,data,'created');
+    }catch(err){
+      if(err&&err.status===409){
+        setStatus('warn','Admin đã được tạo trước đó nên đường tạo admin đầu tiên đã khóa.\nNếu đây là admin của anh, giữ nguyên tên đăng nhập + mật khẩu rồi bấm “Admin đã có rồi — đăng nhập kiểm tra”.');
+      }else if(err&&err.status===401){
+        setStatus('err','AUTH_TOKEN chưa đúng. Kiểm tra lại mã bí mật AUTH_TOKEN trên Cloudflare, không nhập mật khẩu admin vào ô này.');
+      }else{
+        setStatus('err',err&&err.message?err.message:String(err));
+      }
+    }finally{setBusy(false);}
+  }
+  async function loginCheck(){
+    if(busy)return;clearStatus();$('successBox').className='success';
+    try{
+      var f=readForm(false);setBusy(true);
+      await ensureReady(f.url);
+      setStatus('info','Đang đăng nhập kiểm tra…');
+      var data=await api(f.url,'/api/auth/login',{method:'POST',body:{username:f.username,password:f.password}});
+      await verifyAndSave(f.url,data,'login');
+    }catch(err){
+      setStatus('err',err&&err.message?err.message:String(err));
+    }finally{setBusy(false);}
+  }
+  async function checkExistingSession(){
+    var raw=null;try{raw=localStorage.getItem(SESSION_KEY);}catch(e){}
+    if(!raw)return;
+    try{
+      var s=JSON.parse(raw);if(!s||!s.worker_url||!s.token)return;
+      $('workerUrl').value=s.worker_url;
+      var me=await api(normalizeUrl(s.worker_url),'/api/auth/me',{},s.token);
+      if(me.user&&me.user.role==='admin'){
+        workerReady=true;checkedUrl=normalizeUrl(s.worker_url);
+        setBadge('ok','✅ Backend v2.0 · máy này đang có phiên admin @'+me.user.username);
+        setStatus('ok','Máy này đã đăng nhập admin @'+me.user.username+'. Không cần tạo lại.');
+        var box=$('successBox');box.innerHTML='<b>'+esc(me.user.display_name||me.user.username)+'</b> (@'+esc(me.user.username)+')<br>Quyền: <b>admin</b><br><a href="./">Mở AuditPro</a>';box.className='success show';
+      }
+    }catch(e){/* Phiên cũ hết hạn: để người dùng tạo/đăng nhập lại. */}
+  }
+  $('adminForm').addEventListener('submit',createAdmin);
+  $('btnLogin').addEventListener('click',loginCheck);
+  $('btnCheck').addEventListener('click',async function(){if(busy)return;clearStatus();setBusy(true);try{await checkWorker(true);}catch(err){setBadge('err','Không kiểm tra được Worker.');setStatus('err',err.message||String(err));}finally{setBusy(false);}});
+  $('workerUrl').addEventListener('input',function(){workerReady=false;checkedUrl='';setBadge('','Worker URL đã đổi, bấm Kiểm tra Worker.');});
+  Array.prototype.forEach.call(document.querySelectorAll('[data-show]'),function(btn){
+    btn.addEventListener('click',function(){var input=$(btn.getAttribute('data-show'));var show=input.type==='password';input.type=show?'text':'password';btn.textContent=show?'Ẩn':'Hiện';input.focus();});
+  });
+  if(location.protocol==='file:'||(location.hostname!=='carotheooo.github.io'&&location.hostname!=='localhost'&&location.hostname!=='127.0.0.1')){
+    var w=$('originWarn');w.textContent='Trang này cần mở trên https://carotheooo.github.io/Kiemtoan/tao-admin.html để Worker cho phép gọi API. Mở file trực tiếp có thể bị chặn CORS.';w.className='warnbox show';
+  }
+  checkExistingSession();
+})();
+</script>
+</body>
+</html>
