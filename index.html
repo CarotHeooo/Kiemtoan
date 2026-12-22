@@ -36,10 +36,10 @@
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
-    <link rel="stylesheet" href="./app-main.css?v=9594" />
-  <link rel="stylesheet" href="./accounting-pro.css?v=9594" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=9594" />
-  <link rel="stylesheet" href="./app-responsive.css?v=9594" />
+    <link rel="stylesheet" href="./app-main.css?v=9595" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=9595" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=9595" />
+  <link rel="stylesheet" href="./app-responsive.css?v=9595" />
 </head>
 <body>
   <!-- v9.36: Khung đăng nhập bắt buộc khi mở site -->
@@ -682,161 +682,22 @@
       <div class="section-head">
         <div>
           <h1 class="section-title">Cài đặt & Bảo mật</h1>
-          <p class="section-desc">API key chỉ lưu cục bộ trên thiết bị, KHÔNG đưa vào sao lưu hay nhật ký</p>
+          <p class="section-desc">Bấm vào từng nhóm để mở. Khóa API chỉ lưu trên máy này.</p>
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-title">Cấu hình AI (gọi thẳng từ trình duyệt)</div>
-        <div class="form-grid form-grid-2">
-          <div class="field">
-            <label>Nhà cung cấp AI</label>
-            <select id="setProvider" onchange="onProviderChange()">
-              <option value="anthropic">Anthropic Claude (Mặc định)</option>
-              <option value="openai">OpenAI (GPT-4o)</option>
-              <option value="gemini">Google Gemini</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Mô hình</label>
-            <select id="setModelSelect" onchange="onModelSelectChange()"></select>
-          </div>
-          <div class="field hidden" id="customModelWrap" style="grid-column: 1 / -1;">
-            <label>Mã mô hình tùy chỉnh</label>
-            <input type="text" id="setCustomModel" placeholder="VD: claude-sonnet-4-20250514" />
-          </div>
-          <div class="field" style="grid-column: 1 / -1;">
-            <label>API Key (lưu riêng trong localStorage trên máy này)</label>
-            <div class="key-row">
-              <input type="password" id="setApiKey" placeholder="Dán API key của bạn..." autocomplete="off" spellcheck="false" />
-              <button type="button" class="btn-secondary btn-sm" style="min-height:44px;" onclick="toggleKeyVisibility()" id="btnToggleKey">Hiện</button>
-              <button type="button" class="btn-danger-soft btn-sm" style="min-height:44px;" onclick="deleteApiKey()">Xóa</button>
-            </div>
-            <p class="text-xs text-muted mt-2 mb-0" id="anthropicNote">Anthropic yêu cầu header <span class="mono">anthropic-dangerous-direct-browser-access: true</span> và <span class="mono">anthropic-version</span> (app đã tự gắn sẵn).</p>
-          </div>
-        </div>
-        <div class="mt-3 flex-gap">
-          <button class="btn-primary" onclick="saveSettings()">Lưu cấu hình AI</button>
-          <button class="btn-secondary" onclick="testPrimaryAi()">Kiểm tra kết nối</button>
-        </div>
-
-        <div class="mt-3" style="padding-top:12px; border-top:1px solid var(--border);">
-          <div style="font-weight:700; font-size:14px; margin-bottom:4px;">Danh sách API dự phòng (tự chuyển khi nghẽn)</div>
-          <p class="text-xs text-muted" style="margin:0 0 8px;">Khi API chính báo quá tải (<code>503 / 429 / high demand / timeout</code>), AuditPro sẽ tự động thử lần lượt các khóa dự phòng bên dưới. Tất cả khóa chỉ lưu cục bộ trong <code>localStorage</code>.</p>
-          <div class="form-grid form-grid-2">
-            <div class="field">
-              <label>Nhà cung cấp dự phòng</label>
-              <select id="poolProvider" onchange="onPoolProviderChange()">
-                <option value="gemini">Google Gemini</option>
-                <option value="groq">Groq (nhanh, ít nghẽn)</option>
-                <option value="openrouter">OpenRouter (nhiều model free)</option>
-                <option value="anthropic">Anthropic Claude</option>
-                <option value="openai">OpenAI (GPT-4o)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Mã mô hình</label>
-              <input type="text" id="poolModel" value="gemini-3.6-flash" placeholder="VD: openai/gpt-oss-120b" />
-            </div>
-            <div class="field" style="grid-column:1/-1;">
-              <label>API Key dự phòng</label>
-              <div class="key-row">
-                <input type="password" id="poolApiKey" placeholder="Dán API key dự phòng..." autocomplete="off" />
-                <button type="button" class="btn-primary btn-sm" style="min-height:44px;" onclick="addPoolKey()">+ Thêm</button>
-              </div>
-            </div>
-          </div>
-          <div id="aiPoolList" class="list-stack mt-2"></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">Tùy chọn ứng dụng & OCR</div>
-        <div class="form-grid form-grid-2">
-          <div class="field">
-            <label>Ngôn ngữ OCR dự phòng (Tesseract.js)</label>
-            <select id="setOcrLang" onchange="savePrefsSilent()">
-              <option value="vie+eng">Tiếng Việt + Anh (vie+eng)</option>
-              <option value="vie">Chỉ Tiếng Việt (vie)</option>
-              <option value="eng">Chỉ Tiếng Anh (eng)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Giao diện Sáng / Tối</label>
-            <select id="setTheme" onchange="applyThemeFromSelect()">
-              <option value="system">Theo hệ thống</option>
-              <option value="light">Chế độ Sáng</option>
-              <option value="dark">Chế độ Tối</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-grid form-grid-2 mt-2">
-          <div class="field">
-            <label>Vai trò làm việc hiện tại</label>
-            <select id="setUserRole" onchange="onRoleChange()">
-              <option value="Người thực hiện">Người thực hiện (KTV)</option>
-              <option value="Người soát xét">Người soát xét (Trưởng nhóm / KTV cao cấp)</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Hạn mức phát hiện chia nhỏ giao dịch (VNĐ)</label>
-            <input type="number" id="setSplitThreshold" inputmode="numeric" placeholder="20000000" onchange="savePrefsSilent()" />
-          </div>
-        </div>
-        <div class="switch-row mt-2">
-          <div>
-            <div style="font-weight:600; font-size:14px;">Che số tài khoản & MST trước khi gửi AI</div>
-            <div class="text-xs text-muted">Thay bằng mã giữ chỗ ([MST_1], [TK_1]) và tự khôi phục khi hiển thị kết quả</div>
-          </div>
-          <input type="checkbox" class="switch-input" id="setMaskSensitive" onchange="savePrefsSilent()" checked />
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">Sao lưu & Dữ liệu (IndexedDB)</div>
-        <div id="storageQuotaBox" class="alert alert-info text-xs">Đang kiểm tra dung lượng lưu trữ trình duyệt...</div>
-        <p class="text-sm text-muted" style="margin-top:0;">File xuất JSON chứa cuộc kiểm toán, phát hiện, chứng từ, ảnh và nhật ký — <strong>tuyệt đối không chứa API key</strong>.</p>
-        <div class="flex-gap">
-          <div style="width:100%; display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-            <input type="password" id="backupEncPass" placeholder="Mật khẩu mã hóa AES-256 (tùy chọn — để trống nếu xuất thường)" style="flex:1; min-width:220px;" />
-          </div>
-          <button class="btn-primary" onclick="exportBackupJson()">↓ Xuất JSON sao lưu</button>
-          <button class="btn-accent" onclick="exportAllInOneBackup()">📦 Sao lưu tất cả (All-in-One)</button>
-          <button class="btn-accent" onclick="exportAuditExcelWorkbook()">📊 Xuất Excel (.xlsx) đa sheet</button>
-          <label class="btn-secondary" style="cursor:pointer;">
-            <input type="file" class="ios-file-input" onchange="importBackupJson(this.files[0]); this.value='';" />
-            ↑ Nhập JSON
-          </label>
-          <label class="btn-secondary" style="cursor:pointer;">
-            <input type="file" class="ios-file-input" onchange="verifyBackupFileChecksum(this.files[0]); this.value='';" />
-            ✓ Kiểm tra Checksum
-          </label>
-          <button class="btn-secondary" onclick="confirmSeedReset()">↺ Khôi phục dữ liệu mẫu</button>
-          <button class="btn-danger-soft" onclick="confirmClearAll()">Xóa toàn bộ</button>
-        </div>
-        <div id="checksumResultBox" class="alert alert-info text-xs mt-2 hidden"></div>
-        <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
-          <div class="text-xs" style="font-weight:700;margin-bottom:6px;">Sao lưu tự động trong máy (giữ 3 bản gần nhất)</div>
-          <div id="auditAutoBackupStatus" class="text-xs text-muted" style="margin-bottom:8px;">Chưa kiểm tra.</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn-secondary btn-sm" onclick="createAuditAutoBackup('Sao lưu thủ công từ Cài đặt', true)">💾 Sao lưu ngay</button>
-            <button type="button" class="btn-secondary btn-sm" onclick="restoreAuditAutoBackup(0)">↩ Khôi phục bản gần nhất</button>
-            <button type="button" class="btn-ghost btn-sm" onclick="renderAuditAutoBackupStatus()">Làm mới trạng thái</button>
-          </div>
-        </div>
-        <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
-          <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Sao lưu riêng từng cuộc kiểm toán (có mã kiểm tra SHA-256)</div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <select id="singleAuditSelect" style="flex:1; min-width:200px;"></select>
-            <button type="button" class="btn-secondary btn-sm" onclick="exportSingleAuditBackup()">↓ Xuất JSON</button>
-            <button type="button" class="btn-accent btn-sm" onclick="exportAuditDossierZip()">📦 Xuất gói ZIP hồ sơ</button>
-            <button type="button" class="btn-secondary btn-sm" onclick="exportExitMeetingMinutes()">📝 Biên bản họp kết thúc</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="card" id="cloudSyncCard">
-        <div class="card-title">Đồng bộ đám mây & Tài khoản (Cloudflare Cloud v2)</div>
+            <style>
+        .settings-group{padding:0;margin-bottom:10px;overflow:hidden}
+        .settings-group>summary{list-style:none;cursor:pointer;padding:16px;font-weight:800;font-size:17px;display:flex;justify-content:space-between;align-items:center}
+        .settings-group>summary::-webkit-details-marker{display:none}
+        .settings-group>summary::after{content:'›';font-size:24px;opacity:.65;transition:transform .15s}
+        .settings-group[open]>summary::after{transform:rotate(90deg)}
+        .settings-group-body{padding:0 16px 16px}
+      </style>
+      <details class="card settings-group" id="cloudSyncCard">
+        <summary>☁️ Tài khoản, đám mây & Telegram</summary>
+        <div class="settings-group-body">
+        
         <p class="text-sm text-muted" style="margin-top:0;">Đăng nhập bằng tài khoản AuditPro do admin tạo. Mỗi tài khoản có <strong>ngăn dữ liệu D1/R2 riêng biệt</strong> và liên kết <strong>Telegram riêng</strong>. Token phiên chỉ lưu cục bộ trên máy này và không bao giờ xuất vào file sao lưu.</p>
         <div class="field" style="margin-bottom:8px;">
           <label for="cloudWorkerUrl">Worker URL</label>
@@ -953,10 +814,171 @@
           <div id="r2UploadStatus" class="text-xs text-muted mt-2"></div>
           <div id="r2FilesList" class="mt-2"></div>
         </div>
-      </div>
+              </div>
+      </details>
 
-      <div class="card">
-        <div class="card-title">Khóa ứng dụng bằng mã PIN</div>
+      <details class="card settings-group">
+        <summary>🤖 Cấu hình AI & khóa API</summary>
+        <div class="settings-group-body">
+        
+        <div class="form-grid form-grid-2">
+          <div class="field">
+            <label>Nhà cung cấp AI</label>
+            <select id="setProvider" onchange="onProviderChange()">
+              <option value="anthropic">Anthropic Claude (Mặc định)</option>
+              <option value="openai">OpenAI (GPT-4o)</option>
+              <option value="gemini">Google Gemini</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Mô hình</label>
+            <select id="setModelSelect" onchange="onModelSelectChange()"></select>
+          </div>
+          <div class="field hidden" id="customModelWrap" style="grid-column: 1 / -1;">
+            <label>Mã mô hình tùy chỉnh</label>
+            <input type="text" id="setCustomModel" placeholder="VD: claude-sonnet-4-20250514" />
+          </div>
+          <div class="field" style="grid-column: 1 / -1;">
+            <label>API Key (lưu riêng trong localStorage trên máy này)</label>
+            <div class="key-row">
+              <input type="password" id="setApiKey" placeholder="Dán API key của bạn..." autocomplete="off" spellcheck="false" />
+              <button type="button" class="btn-secondary btn-sm" style="min-height:44px;" onclick="toggleKeyVisibility()" id="btnToggleKey">Hiện</button>
+              <button type="button" class="btn-danger-soft btn-sm" style="min-height:44px;" onclick="deleteApiKey()">Xóa</button>
+            </div>
+            <p class="text-xs text-muted mt-2 mb-0" id="anthropicNote">Anthropic yêu cầu header <span class="mono">anthropic-dangerous-direct-browser-access: true</span> và <span class="mono">anthropic-version</span> (app đã tự gắn sẵn).</p>
+          </div>
+        </div>
+        <div class="mt-3 flex-gap">
+          <button class="btn-primary" onclick="saveSettings()">Lưu cấu hình AI</button>
+          <button class="btn-secondary" onclick="testPrimaryAi()">Kiểm tra kết nối</button>
+        </div>
+
+        <div class="mt-3" style="padding-top:12px; border-top:1px solid var(--border);">
+          <div style="font-weight:700; font-size:14px; margin-bottom:4px;">Danh sách API dự phòng (tự chuyển khi nghẽn)</div>
+          <p class="text-xs text-muted" style="margin:0 0 8px;">Khi API chính báo quá tải (<code>503 / 429 / high demand / timeout</code>), AuditPro sẽ tự động thử lần lượt các khóa dự phòng bên dưới. Tất cả khóa chỉ lưu cục bộ trong <code>localStorage</code>.</p>
+          <div class="form-grid form-grid-2">
+            <div class="field">
+              <label>Nhà cung cấp dự phòng</label>
+              <select id="poolProvider" onchange="onPoolProviderChange()">
+                <option value="gemini">Google Gemini</option>
+                <option value="groq">Groq (nhanh, ít nghẽn)</option>
+                <option value="openrouter">OpenRouter (nhiều model free)</option>
+                <option value="anthropic">Anthropic Claude</option>
+                <option value="openai">OpenAI (GPT-4o)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Mã mô hình</label>
+              <input type="text" id="poolModel" value="gemini-3.6-flash" placeholder="VD: openai/gpt-oss-120b" />
+            </div>
+            <div class="field" style="grid-column:1/-1;">
+              <label>API Key dự phòng</label>
+              <div class="key-row">
+                <input type="password" id="poolApiKey" placeholder="Dán API key dự phòng..." autocomplete="off" />
+                <button type="button" class="btn-primary btn-sm" style="min-height:44px;" onclick="addPoolKey()">+ Thêm</button>
+              </div>
+            </div>
+          </div>
+          <div id="aiPoolList" class="list-stack mt-2"></div>
+        </div>
+              </div>
+      </details>
+
+      <details class="card settings-group">
+        <summary>💾 Sao lưu dữ liệu trên máy</summary>
+        <div class="settings-group-body">
+        
+        <div id="storageQuotaBox" class="alert alert-info text-xs">Đang kiểm tra dung lượng lưu trữ trình duyệt...</div>
+        <p class="text-sm text-muted" style="margin-top:0;">File xuất JSON chứa cuộc kiểm toán, phát hiện, chứng từ, ảnh và nhật ký — <strong>tuyệt đối không chứa API key</strong>.</p>
+        <div class="flex-gap">
+          <div style="width:100%; display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+            <input type="password" id="backupEncPass" placeholder="Mật khẩu mã hóa AES-256 (tùy chọn — để trống nếu xuất thường)" style="flex:1; min-width:220px;" />
+          </div>
+          <button class="btn-primary" onclick="exportBackupJson()">↓ Xuất JSON sao lưu</button>
+          <button class="btn-accent" onclick="exportAllInOneBackup()">📦 Sao lưu tất cả (All-in-One)</button>
+          <button class="btn-accent" onclick="exportAuditExcelWorkbook()">📊 Xuất Excel (.xlsx) đa sheet</button>
+          <label class="btn-secondary" style="cursor:pointer;">
+            <input type="file" class="ios-file-input" onchange="importBackupJson(this.files[0]); this.value='';" />
+            ↑ Nhập JSON
+          </label>
+          <label class="btn-secondary" style="cursor:pointer;">
+            <input type="file" class="ios-file-input" onchange="verifyBackupFileChecksum(this.files[0]); this.value='';" />
+            ✓ Kiểm tra Checksum
+          </label>
+          <button class="btn-secondary" onclick="confirmSeedReset()">↺ Khôi phục dữ liệu mẫu</button>
+          <button class="btn-danger-soft" onclick="confirmClearAll()">Xóa toàn bộ</button>
+        </div>
+        <div id="checksumResultBox" class="alert alert-info text-xs mt-2 hidden"></div>
+        <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+          <div class="text-xs" style="font-weight:700;margin-bottom:6px;">Sao lưu tự động trong máy (giữ 3 bản gần nhất)</div>
+          <div id="auditAutoBackupStatus" class="text-xs text-muted" style="margin-bottom:8px;">Chưa kiểm tra.</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-secondary btn-sm" onclick="createAuditAutoBackup('Sao lưu thủ công từ Cài đặt', true)">💾 Sao lưu ngay</button>
+            <button type="button" class="btn-secondary btn-sm" onclick="restoreAuditAutoBackup(0)">↩ Khôi phục bản gần nhất</button>
+            <button type="button" class="btn-ghost btn-sm" onclick="renderAuditAutoBackupStatus()">Làm mới trạng thái</button>
+          </div>
+        </div>
+        <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
+          <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Sao lưu riêng từng cuộc kiểm toán (có mã kiểm tra SHA-256)</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <select id="singleAuditSelect" style="flex:1; min-width:200px;"></select>
+            <button type="button" class="btn-secondary btn-sm" onclick="exportSingleAuditBackup()">↓ Xuất JSON</button>
+            <button type="button" class="btn-accent btn-sm" onclick="exportAuditDossierZip()">📦 Xuất gói ZIP hồ sơ</button>
+            <button type="button" class="btn-secondary btn-sm" onclick="exportExitMeetingMinutes()">📝 Biên bản họp kết thúc</button>
+          </div>
+        </div>
+              </div>
+      </details>
+
+      <details class="card settings-group">
+        <summary>⚙️ Tùy chọn & đọc chữ (OCR)</summary>
+        <div class="settings-group-body">
+        
+        <div class="form-grid form-grid-2">
+          <div class="field">
+            <label>Ngôn ngữ OCR dự phòng (Tesseract.js)</label>
+            <select id="setOcrLang" onchange="savePrefsSilent()">
+              <option value="vie+eng">Tiếng Việt + Anh (vie+eng)</option>
+              <option value="vie">Chỉ Tiếng Việt (vie)</option>
+              <option value="eng">Chỉ Tiếng Anh (eng)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Giao diện Sáng / Tối</label>
+            <select id="setTheme" onchange="applyThemeFromSelect()">
+              <option value="system">Theo hệ thống</option>
+              <option value="light">Chế độ Sáng</option>
+              <option value="dark">Chế độ Tối</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid form-grid-2 mt-2">
+          <div class="field">
+            <label>Vai trò làm việc hiện tại</label>
+            <select id="setUserRole" onchange="onRoleChange()">
+              <option value="Người thực hiện">Người thực hiện (KTV)</option>
+              <option value="Người soát xét">Người soát xét (Trưởng nhóm / KTV cao cấp)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Hạn mức phát hiện chia nhỏ giao dịch (VNĐ)</label>
+            <input type="number" id="setSplitThreshold" inputmode="numeric" placeholder="20000000" onchange="savePrefsSilent()" />
+          </div>
+        </div>
+        <div class="switch-row mt-2">
+          <div>
+            <div style="font-weight:600; font-size:14px;">Che số tài khoản & MST trước khi gửi AI</div>
+            <div class="text-xs text-muted">Thay bằng mã giữ chỗ ([MST_1], [TK_1]) và tự khôi phục khi hiển thị kết quả</div>
+          </div>
+          <input type="checkbox" class="switch-input" id="setMaskSensitive" onchange="savePrefsSilent()" checked />
+        </div>
+              </div>
+      </details>
+
+      <details class="card settings-group">
+        <summary>🔒 Khóa app bằng mã PIN</summary>
+        <div class="settings-group-body">
+        
         <p class="text-sm text-muted" style="margin-top:0;">Mã PIN được băm <strong>SHA-256</strong> và chỉ lưu cục bộ trong <span class="mono">localStorage</span>. Để trống khi chưa cần khóa.</p>
         <div class="form-grid form-grid-2">
           <div class="field">
@@ -969,31 +991,32 @@
           </div>
         </div>
         <p id="pinStatusText" class="text-xs text-muted mt-2 mb-0"></p>
-      </div>
+              </div>
+      </details>
 
-      <div class="card">
-        <div class="card-title">
-          <span>Nhật ký thao tác (Chỉ thêm — bất biến)</span>
-          <div class="flex-gap">
-            <button class="btn-secondary btn-sm" onclick="exportLogsFile()">↓ Xuất nhật ký</button>
-          </div>
-        </div>
+      <details class="card settings-group">
+        <summary>🧾 Nhật ký thao tác</summary>
+        <div class="settings-group-body"><div class="flex-gap" style="margin-bottom:8px;"><button class="btn-secondary btn-sm" onclick="exportLogsFile()">↓ Xuất nhật ký</button></div>
+        
         <p class="text-xs text-muted" style="margin-top:0;">Theo chuẩn kiểm soát kiểm toán, nhật ký chỉ cho phép ghi thêm (không sửa/xóa từng dòng).</p>
         <div id="logsContainer" style="max-height:280px; overflow-y:auto;"></div>
-      </div>
+              </div>
+      </details>
 
-      <div class="card">
-        <div class="card-title">Hướng dẫn nhanh cho iPhone (Safari)</div>
+      <details class="card settings-group">
+        <summary>📱 Hướng dẫn dùng trên iPhone</summary>
+        <div class="settings-group-body">
+        
         <ol class="text-sm" style="padding-left:18px; margin:0; display:flex; flex-direction:column; gap:6px; color:var(--text-muted);">
           <li>Host tĩnh bộ file qua HTTPS bằng <strong>Netlify Drop</strong>, <strong>Cloudflare Pages</strong> hoặc <strong>GitHub Pages</strong>.</li>
           <li>Mở URL bằng <strong>Safari</strong> → bấm nút <strong>Chia sẻ</strong> → chọn <strong>Thêm vào Màn hình chính</strong>.</li>
           <li>Mở AuditPro từ màn hình chính, vào <strong>Cài đặt</strong> nhập API key một lần để kích hoạt AI Vision.</li>
           <li>Nếu bị từ chối quyền Camera: vào <strong>Cài đặt iOS → Safari → Camera → Cho phép</strong>.</li>
         </ol>
-      </div>
+              </div>
+      </details>
     </section>
 
-    <!-- ==================== 6. RỦI RO & KẾ HOẠCH NĂM ==================== -->
     <section id="view-riskplan" class="view">
       <div class="section-head">
         <div>
@@ -2402,28 +2425,28 @@
     </div>
   </div>
 
-  <script src="./audit-01-core-state-storage.js?v=9594"></script>
-  <script src="./audit-02-navigation-dashboard-audits-findings.js?v=9594"></script>
-  <script src="./audit-03-camera-ocr.js?v=9594"></script>
-  <script src="./audit-04-masking-ai.js?v=9594"></script>
-  <script src="./audit-05-documents-crosscheck-anomalies.js?v=9594"></script>
-  <script src="./audit-06-assistant-settings.js?v=9594"></script>
-  <script src="./audit-07-workpapers-sampling.js?v=9594"></script>
-  <script src="./audit-08-reviews-reports-risk-contract.js?v=9594"></script>
-  <script src="./audit-09-crop-search-security.js?v=9594"></script>
-  <script src="./audit-10-analytics-rcm-evidence.js?v=9594"></script>
-  <script src="./audit-11-finance-ai-pool.js?v=9594"></script>
-  <script src="./audit-12-excel-pdf-zip-sla.js?v=9594"></script>
-  <script src="./audit-13-root-cause-legal-enterprise.js?v=9594"></script>
-  <script src="./audit-14-intelligence-traceability.js?v=9594"></script>
-  <script src="./audit-15-cloud-sync-r2.js?v=9594"></script>
-  <script src="./audit-16-guide-auto-backup.js?v=9594"></script>
-  <script src="./audit-17-all-in-one-backup.js?v=9594"></script>
-  <script src="./audit-18-telegram-report.js?v=9594"></script>
-  <script src="./audit-19-cloud-account-admin.js?v=9594"></script>
-  <script src="./audit-20-bootstrap.js?v=9594"></script>
+  <script src="./audit-01-core-state-storage.js?v=9595"></script>
+  <script src="./audit-02-navigation-dashboard-audits-findings.js?v=9595"></script>
+  <script src="./audit-03-camera-ocr.js?v=9595"></script>
+  <script src="./audit-04-masking-ai.js?v=9595"></script>
+  <script src="./audit-05-documents-crosscheck-anomalies.js?v=9595"></script>
+  <script src="./audit-06-assistant-settings.js?v=9595"></script>
+  <script src="./audit-07-workpapers-sampling.js?v=9595"></script>
+  <script src="./audit-08-reviews-reports-risk-contract.js?v=9595"></script>
+  <script src="./audit-09-crop-search-security.js?v=9595"></script>
+  <script src="./audit-10-analytics-rcm-evidence.js?v=9595"></script>
+  <script src="./audit-11-finance-ai-pool.js?v=9595"></script>
+  <script src="./audit-12-excel-pdf-zip-sla.js?v=9595"></script>
+  <script src="./audit-13-root-cause-legal-enterprise.js?v=9595"></script>
+  <script src="./audit-14-intelligence-traceability.js?v=9595"></script>
+  <script src="./audit-15-cloud-sync-r2.js?v=9595"></script>
+  <script src="./audit-16-guide-auto-backup.js?v=9595"></script>
+  <script src="./audit-17-all-in-one-backup.js?v=9595"></script>
+  <script src="./audit-18-telegram-report.js?v=9595"></script>
+  <script src="./audit-19-cloud-account-admin.js?v=9595"></script>
+  <script src="./audit-20-bootstrap.js?v=9595"></script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=9594" defer></script>
-<script src="./accounting-pro.js?v=9594" defer></script>
+    <script src="./smart-scan-accounting.js?v=9595" defer></script>
+<script src="./accounting-pro.js?v=9595" defer></script>
 </body>
 </html>
