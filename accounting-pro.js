@@ -1111,8 +1111,22 @@
     const assets = tb.filter((r) => r.group === '1' || r.group === '2').reduce((s, r) => s + (r.closeD - r.closeC), 0);
     const liabilities = tb.filter((r) => r.group === '3').reduce((s, r) => s + (r.closeC - r.closeD), 0);
     const equity = tb.filter((r) => r.group === '4').reduce((s, r) => s + (r.closeC - r.closeD), 0);
-    const revenue = tb.filter((r) => r.group === '5' || r.group === '7').reduce((s, r) => s + (r.perC - r.perD), 0);
-    const expenses = tb.filter((r) => r.group === '6' || r.group === '8').reduce((s, r) => s + (r.perD - r.perC), 0);
+    // ACC-01: Tính DT/CP/LN kỳ loại trừ bút toán kết chuyển qua TK 911 (để sau kết chuyển không bị về 0)
+    const isClosingEntry = (e) => !!(e && (e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))));
+    let revenue = 0, expenses = 0, hasClosingInPeriod = false;
+    (state.journalEntries || []).forEach((e) => {
+      if (!isPostedJE(e)) return;
+      if (state.periodStart && state.periodEnd && e.date && (e.date < state.periodStart || e.date > state.periodEnd)) return;
+      if (isClosingEntry(e)) { hasClosingInPeriod = true; return; }
+      (e.lines || []).forEach((ln) => {
+        const code = String(ln.account || '');
+        const grp = code[0];
+        const d = Number(ln.debit) || 0;
+        const c = Number(ln.credit) || 0;
+        if (grp === '5' || grp === '7') revenue += (c - d);
+        else if (grp === '6' || grp === '8') expenses += (d - c);
+      });
+    });
     const netProfit = revenue - expenses;
     // Lợi nhuận chưa kết chuyển vào 421: số dư cuối kỳ nhóm 5/7/9 (Có-Nợ) trừ nhóm 6/8 (Nợ-Có).
     // Gồm cả số dư đầu kỳ P&L và trạng thái đã kết chuyển qua 911 nhưng chưa sang 421.
@@ -1134,6 +1148,7 @@
       revenue: Math.round(revenue),
       expenses: Math.round(expenses),
       netProfit: Math.round(netProfit),
+      hasClosingInPeriod,
       unclosedProfit: Math.round(unclosedProfit),
       cashTotal: Math.round(cash111 + bank112),
       cash111: Math.round(cash111),
@@ -1375,6 +1390,7 @@
     if (totalRev > 0) {
       entries.push({
         date: dt,
+        isClosing: true,
         desc: `Kết chuyển doanh thu & thu nhập kỳ ${state.periodLabel} sang TK ${acc911}`,
         lines: [...revLines, { account: acc911, debit: 0, credit: totalRev }]
       });
@@ -1382,6 +1398,7 @@
     if (totalExp > 0) {
       entries.push({
         date: dt,
+        isClosing: true,
         desc: `Kết chuyển chi phí & thuế TNDN kỳ ${state.periodLabel} sang TK ${acc911}`,
         lines: [{ account: acc911, debit: totalExp, credit: 0 }, ...expLines]
       });
@@ -1390,6 +1407,7 @@
     if (net911 > 0) {
       entries.push({
         date: dt,
+        isClosing: true,
         desc: `Kết chuyển LÃI sau thuế kỳ ${state.periodLabel} từ TK ${acc911} sang TK ${acc421}`,
         lines: [{ account: acc911, debit: net911, credit: 0 }, { account: acc421, debit: 0, credit: net911 }]
       });
@@ -1397,6 +1415,7 @@
       const loss = Math.abs(net911);
       entries.push({
         date: dt,
+        isClosing: true,
         desc: `Kết chuyển LỖ kỳ ${state.periodLabel} từ TK ${acc911} sang TK ${acc421}`,
         lines: [{ account: acc421, debit: loss, credit: 0 }, { account: acc911, debit: 0, credit: loss }]
       });

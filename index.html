@@ -1773,8 +1773,8 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=938" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=938" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=941" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=941" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 
@@ -1933,6 +1933,30 @@
     @media print {
       .auth-gate-overlay { display: none !important; }
     }
+
+    /* ==================== v9.41: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
+    html, body {
+      overflow-x: clip;
+      max-width: 100vw;
+      overscroll-behavior-x: none;
+      overscroll-behavior-y: none;
+    }
+    .app-main, .view, .section-head, .card {
+      max-width: 100%;
+      min-width: 0;
+      overflow-x: clip;
+    }
+    .app-header {
+      max-width: 100vw;
+      transform: translateZ(0);
+      -webkit-transform: translateZ(0);
+    }
+    .header-inner { min-width: 0; }
+    @media (max-width: 420px) {
+      .header-user-pill { max-width: 148px; padding: 3px 8px 3px 4px; gap: 5px; }
+      .header-user-pill #headerUserName { max-width: 86px; font-size: 11.5px; }
+      .app-header { padding-left: max(10px, var(--safe-left)); padding-right: max(10px, var(--safe-right)); }
+    }
 </style>
 </head>
 <body>
@@ -2018,7 +2042,7 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.38 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.41 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -3051,7 +3075,7 @@
           <p class="section-desc">Danh mục tham chiếu (người dùng cần tự xác minh hiệu lực hiện hành trước khi trích dẫn)</p>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button class="btn-secondary btn-sm" onclick="seedLegalLibrary(true)">↺ Nạp 10 văn bản chuẩn</button>
+          <button class="btn-secondary btn-sm" onclick="seedLegalLibrary(true)">↺ Nạp 11 văn bản chuẩn</button>
           <button class="btn-primary btn-sm" onclick="openLibModal()">+ Thêm văn bản</button>
         </div>
       </div>
@@ -9550,26 +9574,40 @@ CHỈ trả về JSON đúng schema:
       const hits = [];
       APP.audits.forEach((a) => {
         if ([a.code, a.name, a.scope].join(' ').toLowerCase().includes(q)) {
-          hits.push({ tag: 'Cuộc KT', title: `${a.code} — ${a.name}`, sub: a.status, fn: `closeModal('globalSearchModal'); openAuditDetail('${esc(a.id)}')` });
+          hits.push({ tag: 'Cuộc KT', title: `${a.code} — ${a.name}`, sub: a.status, kind: 'audit', id: String(a.id || '') });
         }
         (a.checklist || []).forEach((c) => {
           if ([c.code, c.text, c.note].join(' ').toLowerCase().includes(q)) {
-            hits.push({ tag: 'Thủ tục', title: `${c.code}: ${c.text}`, sub: `${a.code} • ${c.result}`, fn: `closeModal('globalSearchModal'); openAuditDetail('${esc(a.id)}')` });
+            hits.push({ tag: 'Thủ tục', title: `${c.code}: ${c.text}`, sub: `${a.code} • ${c.result}`, kind: 'audit', id: String(a.id || '') });
           }
         });
       });
       APP.findings.forEach((f) => {
         if ([f.title, f.condition, f.owner].join(' ').toLowerCase().includes(q)) {
-          hits.push({ tag: 'Phát hiện', title: f.title, sub: `${f.risk} • ${f.status}`, fn: `closeModal('globalSearchModal'); openFindingModal('${esc(f.id)}')` });
+          hits.push({ tag: 'Phát hiện', title: f.title, sub: `${f.risk} • ${f.status}`, kind: 'finding', id: String(f.id || '') });
         }
       });
       APP.documents.forEach((d) => {
         if ([d.doc_number, d.vendor, d.tax_code, d.notes].join(' ').toLowerCase().includes(q)) {
-          hits.push({ tag: 'Chứng từ', title: `${d.doc_type} ${d.doc_number} — ${d.vendor}`, sub: fmtMoney(d.total), fn: `closeModal('globalSearchModal'); openDocDetail('${esc(d.id)}')` });
+          hits.push({ tag: 'Chứng từ', title: `${d.doc_type} ${d.doc_number} — ${d.vendor}`, sub: fmtMoney(d.total), kind: 'doc', id: String(d.id || '') });
         }
       });
+      if (!box.dataset.gsBound) {
+        box.dataset.gsBound = '1';
+        box.addEventListener('click', (ev) => {
+          const card = ev.target && ev.target.closest ? ev.target.closest('[data-gs-kind]') : null;
+          if (!card) return;
+          const kind = card.getAttribute('data-gs-kind');
+          const id = card.getAttribute('data-gs-id') || '';
+          if (!id) return;
+          closeModal('globalSearchModal');
+          if (kind === 'audit') openAuditDetail(id);
+          else if (kind === 'finding') openFindingModal(id);
+          else if (kind === 'doc') openDocDetail(id);
+        });
+      }
       box.innerHTML = hits.slice(0, 30).map((h) => `
-        <div class="item-card" onclick="${h.fn}">
+        <div class="item-card" role="button" tabindex="0" data-gs-kind="${esc(h.kind)}" data-gs-id="${esc(h.id)}">
           <div class="flex-gap" style="justify-content:space-between;">
             <strong class="text-sm">${esc(h.title)}</strong>
             <span class="badge badge-navy">${esc(h.tag)}</span>
@@ -10690,7 +10728,7 @@ CHỈ trả về JSON đúng schema:
           <div class="item-top"><div><span class="text-xs text-muted mono">${esc(l.code)} • ${esc(l.issuer)}</span><h3 class="item-title">${esc(l.title)}</h3></div><span class="badge ${l.status==='Còn hiệu lực'?'badge-thap':'badge-tb'}">${esc(l.status)}</span></div>
           <div class="text-xs text-muted" style="margin-top:4px;">${l.effective ? `<strong>Hiệu lực:</strong> ${esc(l.effective)} • ` : ''}${esc(l.notes || '')}</div>
           ${l.url ? `<div style="margin-top:6px;"><a href="${esc(l.url)}" target="_blank" rel="noopener" class="text-xs" style="color:var(--accent); font-weight:600;" onclick="event.stopPropagation()">Xem nguồn chính thức ↗</a></div>` : ''}
-        </div>`).join('') || '<div class="card empty">Chưa có văn bản nào. Nhấn <strong>↺ Nạp 10 văn bản chuẩn</strong> để tải nhanh danh mục tham chiếu.</div>';
+        </div>`).join('') || '<div class="card empty">Chưa có văn bản nào. Nhấn <strong>↺ Nạp 11 văn bản chuẩn</strong> để tải nhanh danh mục tham chiếu.</div>';
     }
     function openLibModal(id = null) {
       const l = id ? APP.library.find((x) => x.id === id) : null;
@@ -11372,9 +11410,24 @@ importBackupJson = async function(file) {
 
       const fromVer = Number(raw.schema_version) || 1;
       const presentStores = ALL_AUDITPRO_STORES.filter((s) => Array.isArray(src[s]));
+      // DATA-02: Kiểm tra hình dạng từng bản ghi khi khôi phục sao lưu
+      function validateBackupRecordShape(store, rec) {
+        if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return false;
+        if (typeof rec.id !== 'string' || !rec.id.trim() || rec.id.length > 160) return false;
+        if (['__proto__', 'constructor', 'prototype'].includes(rec.id)) return false;
+        const isStrOrUndef = (v) => v === undefined || v === null || typeof v === 'string';
+        const isArrOrUndef = (v) => v === undefined || v === null || Array.isArray(v);
+        const isNumOrUndef = (v) => v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v));
+        if (store === 'audits') return isStrOrUndef(rec.code) && isStrOrUndef(rec.name) && isArrOrUndef(rec.checklist);
+        if (store === 'findings') return isStrOrUndef(rec.title) && isStrOrUndef(rec.risk) && isStrOrUndef(rec.status);
+        if (store === 'documents') return isStrOrUndef(rec.doc_number) && isStrOrUndef(rec.vendor) && isNumOrUndef(rec.total);
+        if (store === 'library') return isStrOrUndef(rec.code) && isStrOrUndef(rec.title) && isStrOrUndef(rec.notes);
+        return true;
+      }
       const mergeImport = async () => {
         const validByStore = {};
         let skippedLockedCount = 0;
+        let skippedInvalidCount = 0;
         presentStores.forEach((store) => {
           const localLockedIds = new Set(
             (Array.isArray(APP[store]) ? APP[store] : [])
@@ -11383,6 +11436,10 @@ importBackupJson = async function(file) {
           );
           validByStore[store] = src[store].filter((rec) => {
             if (!rec || typeof rec !== 'object' || typeof rec.id !== 'string' || !rec.id.trim()) return false;
+            if (!validateBackupRecordShape(store, rec)) {
+              skippedInvalidCount++;
+              return false;
+            }
             if (localLockedIds.has(rec.id)) {
               skippedLockedCount++;
               return false;
@@ -11444,7 +11501,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.38' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.41' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -11990,6 +12047,16 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
         notes: 'Nền tảng pháp lý về tổ chức bộ máy, tính độc lập, quy chế và chuẩn mực đạo đức của kiểm toán nội bộ tại doanh nghiệp niêm yết & tập đoàn.'
       },
       {
+        id: 'lib_90_2026_ttbtc',
+        code: '90/2026/TT-BTC',
+        title: 'Thông tư quy định về đăng ký thuế (thay thế TT 86/2024/TT-BTC)',
+        issuer: 'Bộ Tài chính',
+        effective: '01/07/2026',
+        status: 'Còn hiệu lực',
+        url: 'https://phapluat.gov.vn/legal-documents/0bc29250-7e6a-11f1-aa75-4d9976596c61',
+        notes: 'Ban hành 30/06/2026 (hiệu lực 01/07/2026); hướng dẫn Luật Quản lý thuế 108/2025/QH15 & NĐ 252/2026/NĐ-CP. Thay thế hoàn toàn TT 86/2024/TT-BTC và bãi bỏ Điều 10 TT 40/2025/TT-BTC. Điểm đối chiếu kiểm toán/kế toán trọng yếu: (1) MST 10 số cho đơn vị độc lập, NCCNN và MST nộp thay riêng của chủ quản nền tảng TMĐT/kinh tế số; MST 13 số (có dấu gạch ngang) cho đơn vị phụ thuộc & đối tượng nộp thay; (2) Dùng Số định danh cá nhân (VNeID) làm MST cho cá nhân, hộ gia đình, hộ kinh doanh; (3) Bổ sung đối tượng Thuế tối thiểu toàn cầu & cá nhân không cư trú trên nền tảng TMĐT; (4) Trả kết quả điện tử trong 02 ngày làm việc (không đổi GCN) / 03 ngày làm việc (cấp mới/đổi GCN); (5) Rủi ro Trạng thái 09 (chờ xác minh địa chỉ trụ sở) — quá 05 ngày làm việc không kê khai/phản hồi có thể bị khóa MST; (6) Chấm dứt MST đơn vị phụ thuộc phải hoàn thành nghĩa vụ thuế/hóa đơn hoặc đơn vị chủ quản cam kết kế thừa nợ thuế; tự động chấm dứt giảm trừ gia cảnh khi cơ quan chi trả đóng MST; (7) Trọn bộ 52 biểu mẫu mới: 01-ĐKT (tổ chức, thay 01-ĐK-TCT), 03-ĐKT (hộ/cá nhân KD), 08-MST (thay đổi thông tin, thời hạn 10 ngày làm việc), 20-ĐKT-TH (người phụ thuộc), 01/NCCNN & 01-1/NCCNN, 31/ĐKT, 40/TB-ĐKT. Xử phạt chậm thông báo đối chiếu NĐ 125/2020/NĐ-CP (sửa đổi bởi NĐ 310/2025/NĐ-CP & NĐ 291/2026/NĐ-CP).'
+      },
+      {
         id: 'lib_iia_gias_2024',
         code: 'IIA GIAS 2024',
         title: 'Global Internal Audit Standards (Chuẩn mực KTNB Toàn cầu)',
@@ -12024,7 +12091,7 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
       }
       if (typeof renderLibraryView === 'function') renderLibraryView();
       if (forceToast) {
-        toast(added ? `Đã nạp thêm ${added} văn bản & chuẩn mực chuẩn` : 'Thư viện đã có đầy đủ 10 văn bản chuẩn', added ? 'success' : 'info');
+        toast(added ? `Đã nạp thêm ${added} văn bản & chuẩn mực chuẩn` : 'Thư viện đã có đầy đủ 11 văn bản chuẩn', added ? 'success' : 'info');
       }
     }
 
@@ -14554,6 +14621,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         if (_age > 86400000) createAuditAutoBackup('Tự động khi mở app (bản cũ hơn 1 ngày)', false);
       } catch (e) {}
       if (!isSampleSeedSkipped() && (!APP.library || APP.library.length === 0)) { await seedLegalLibrary(false); }
+      if (!isSampleSeedSkipped() && Array.isArray(APP.library) && !APP.library.some((x) => x.id === 'lib_90_2026_ttbtc')) { await seedLegalLibrary(false); }
       populateSingleAuditSelect();
       loadCloudSyncUI();
       renderSlaTracker();
@@ -14602,7 +14670,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         const payload = {
           app: 'AuditPro',
           backup_type: 'all_in_one',
-          version: '9.38',
+          version: '9.39',
           schema_version: typeof DATA_SCHEMA_VERSION !== 'undefined' ? DATA_SCHEMA_VERSION : 4,
           exported_at: new Date().toISOString(),
           checksum_sha256: checksum,
@@ -14612,12 +14680,12 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         const passEl = document.getElementById('backupEncPass');
         const pass = (passEl && passEl.value || '').trim();
         let outStr = JSON.stringify(payload, null, 2);
-        let fileName = `AuditPro_AllInOne_v938_${todayISO()}.json`;
+        let fileName = `AuditPro_AllInOne_v939_${todayISO()}.json`;
         let isEnc = false;
         if (pass && window.crypto && crypto.subtle && typeof encryptBackupPayload === 'function') {
           const enc = await encryptBackupPayload(outStr, pass);
           outStr = JSON.stringify(enc, null, 2);
-          fileName = `AuditPro_AllInOne_v938_${todayISO()}.enc.json`;
+          fileName = `AuditPro_AllInOne_v939_${todayISO()}.enc.json`;
           isEnc = true;
         }
         const blob = new Blob([outStr], { type: 'application/json' });
@@ -14654,7 +14722,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.38`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.41`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
@@ -15231,7 +15299,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     })();
   </script>
   <input type="file" id="universalFileInput" multiple class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=938" defer></script>
-<script src="./accounting-pro.js?v=938" defer></script>
+    <script src="./smart-scan-accounting.js?v=941" defer></script>
+<script src="./accounting-pro.js?v=941" defer></script>
 </body>
 </html>
