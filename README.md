@@ -1,4 +1,4 @@
-# AuditPro PWA (bản hiện tại: v9.19 — Hội đồng chuyên gia Kế toán/Kiểm toán/AI/QA)
+# AuditPro PWA (bản hiện tại: v9.20 — Hội đồng chuyên gia Kế toán/Kiểm toán/AI/QA)
 
 ## Nội dung mới trong v9.19 (audit toàn diện v9.16, 2026-12-22)
 - Lương: áp trần BHXH/BHYT 50,6 triệu từ 01/7/2026 và trần BHTN mặc định vùng I 106,2 triệu, có cảnh báo khi vượt trần.
@@ -29,11 +29,11 @@
 - Kiểm thử: `node verify.mjs` 69/69 PASS. Chi tiết: `BAO-CAO-AUDIT-v9.13-BAN-VA-v9.16.md`.
 
 ## Tên file cố định để up đè trực tiếp lên GitHub (up cả bộ, một lượt)
-- `index.html` — ứng dụng Kiểm toán + shell PWA (`?v=919`)
+- `index.html` — ứng dụng Kiểm toán + shell PWA (`?v=920`)
 - `accounting-pro.js` / `accounting-pro.css` — Accounting Pro (TT99/2025 & TT133/2016)
 - `smart-scan-accounting.js` / `smart-scan-accounting.css` — Smart Scan OCR chứng từ
-- `sw.js` — Service Worker (`auditpro-cache-v9.19`, precache từng asset)
-- `manifest.json` — cấu hình PWA (`start_url: ./?v=919`)
+- `sw.js` — Service Worker (`auditpro-cache-v9.20`, precache từng asset)
+- `manifest.json` — cấu hình PWA (`start_url: ./?v=920`)
 - `verify.mjs` — bộ kiểm thử Node: `node verify.mjs` → 61/61 PASS
 - `BAO-CAO-AUDIT-v9.13-BAN-VA-v9.16.md` — báo cáo đánh giá/sửa lỗi đợt này
 
@@ -89,3 +89,6 @@
 - Hóa đơn ngoại tệ (USD/EUR/JPY...) bị FAIL, yêu cầu quy đổi VNĐ theo tỷ giá xác nhận.
 - Thuế suất/công nợ đã trả không phải số bị loại invalid; kho giá trị âm bị cảnh báo; sao kê 0đ là dòng không hợp lệ.
 - og-share cập nhật v9.19. Verify 99/99 PASS.
+
+## v9.20
+- Ảnh share đổi tên file mới `og-share-tu-v920.jpg` (1200x630) để Zalo/Facebook/Messenger không lấy cache ảnh v9.16 cũ. Share link `https://carotheooo.github.io/Kiemtoan/?v=920`.

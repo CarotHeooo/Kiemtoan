@@ -408,7 +408,7 @@
   .ap-acc-actions button{flex:0 0 auto;width:auto}
 }
 
-/* v9.19: AI Kế toán nổi bật nhất */
+/* v9.20: AI Kế toán nổi bật nhất */
 .ap-acc-ai-hero{width:100%;min-height:52px;margin-top:10px;border:0;border-radius:14px;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;font-size:17px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;padding:10px 12px;box-shadow:0 6px 18px rgba(37,99,235,.45)}
 .ap-acc-ai-hero span{font-size:12px;font-weight:600;opacity:.92}
 .ap-acc-ai-hero:active{transform:scale(.99)}
