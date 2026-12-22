@@ -222,6 +222,7 @@
 
   const MODULES = [
     { id: 'overview', ico: '📊', title: 'Tổng quan', sub: 'KPI, tìm kiếm & lối tắt' },
+    { id: 'ai', ico: '🤖', title: 'AI Kế toán', sub: 'Chẩn đoán & cầu nối AuditPro' },
     { id: 'smart_scan', ico: '📷', title: 'Smart Scan', sub: 'Quét, OCR, kiểm tra & gợi ý ĐK' },
     { id: 'coa', ico: '🗂️', title: 'Tài khoản (CoA)', sub: 'Hệ thống TK Loại 0–9' },
     { id: 'vouchers', ico: '🧾', title: 'Chứng từ', sub: '16 loại, lọc & kiểm tra' },
@@ -235,8 +236,7 @@
     { id: 'costing', ico: '🏭', title: 'Giá thành', sub: '621/622/627 & WIP' },
     { id: 'ledgers', ico: '📚', title: 'Sổ kế toán', sub: 'NKC, Sổ cái, Quỹ, Kho' },
     { id: 'reports', ico: '📈', title: 'BCTC', sub: 'CĐPS, CĐKT, KQKD, LCTT' },
-    { id: 'mgmt', ico: '🎯', title: 'QT & Hòa vốn', sub: 'Bộ phận, biên LN & BEP' },
-    { id: 'ai', ico: '🤖', title: 'AI Kế toán', sub: 'Chẩn đoán & cầu nối AuditPro' }
+    { id: 'mgmt', ico: '🎯', title: 'QT & Hòa vốn', sub: 'Bộ phận, biên LN & BEP' }
   ];
 
   // ==================== HELPERS ====================
@@ -766,7 +766,7 @@
     const exact = [], partial = [], bankOnly = [], dupBank = [], invalidRows = [];
     const seenBank = new Set();
     (statementRows || []).forEach((st) => {
-      if (!st || !isValidIsoDate(st.date) || !Number.isFinite(Number(st.amount))) { invalidRows.push(st); return; }
+      if (!st || !isValidIsoDate(st.date) || !Number.isFinite(Number(st.amount)) || Number(st.amount) === 0) { invalidRows.push(st); return; }
       const sig = `${st.date}|${Math.round(st.amount)}|${String(st.desc || '').toLowerCase()}`;
       if (seenBank.has(sig)) dupBank.push(st);
       else seenBank.add(sig);
@@ -816,13 +816,14 @@
 
   function computeAging(kind, refDate) {
     const today = refDate ? new Date(refDate + 'T00:00:00') : new Date(todayISO() + 'T00:00:00');
-    const b = Array.isArray(state.agingBuckets) && state.agingBuckets.length === 3 ? state.agingBuckets : [30, 60, 90];
+    const bRaw = Array.isArray(state.agingBuckets) ? state.agingBuckets.map(Number).filter((x) => Number.isFinite(x) && x > 0) : [];
+    const b = bRaw.length === 3 && new Set(bRaw).size === 3 ? bRaw.slice().sort((x, y) => x - y) : [30, 60, 90];
     const buckets = { notDue: 0, d1: 0, d2: 0, d3: 0, over: 0, total: 0, invalid: 0, overpaid: 0 };
     const rows = state.arApItems.filter((x) => x && x.kind === kind).map((x) => {
       const dueStr = String(x.dueDate || x.docDate || '');
       const amt = Number(x.amount);
-      const paid = Number(x.paid) || 0;
-      if (!Number.isFinite(amt) || amt <= 0 || paid < 0) {
+      const paid = (x.paid === '' || x.paid == null) ? 0 : Number(x.paid);
+      if (!Number.isFinite(amt) || amt <= 0 || !Number.isFinite(paid) || paid < 0) {
         buckets.invalid += Math.max(0, Number.isFinite(amt) ? amt : 0);
         return Object.assign({}, x, { remain: 0, overpaid: 0, daysOver: null, invalid: true, bucketLabel: 'Dữ liệu công nợ không hợp lệ (số tiền/đã trả)' });
       }
@@ -881,7 +882,8 @@
             if (need > 0) costOut += need * (qty > 0 ? val / qty : 0);
             qty -= tq;
             val -= costOut;
-          } else if (state.invMethod === 'SPECIFIC' && tu > 0) {
+          } else if (state.invMethod === 'SPECIFIC') {
+            if (!(tu > 0)) { invalidTxns++; return; }
             qty -= tq;
             val -= tq * tu;
           } else {
@@ -896,6 +898,7 @@
         qty: Number(qty.toFixed(2)), value: Math.round(val),
         unitAvg: qty > 0 ? Math.round(val / qty) : 0,
         negative: qty < 0,
+        negativeValue: val < -0.5,
         invalidOpening,
         invalidTxns
       };
@@ -937,7 +940,7 @@
       return n;
     };
     const totalIncome = g + b;
-    // v9.17: trần tiền lương đóng BHXH/BHYT 50,6tr từ 01/7/2026; BHTN mặc định vùng I 106,2tr (sửa trong chính sách nếu khác vùng)
+    // v9.18: trần tiền lương đóng BHXH/BHYT 50,6tr từ 01/7/2026; BHTN mặc định vùng I 106,2tr (sửa trong chính sách nếu khác vùng)
     const capBB = dedAmt(p.insCapBhxhBhyt, 'Trần BHXH/BHYT') || 50600000;
     const capTN = dedAmt(p.insCapBhtn, 'Trần BHTN') || 106200000;
     const baseBB = Math.min(g, capBB);
@@ -972,8 +975,8 @@
     const vatInByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     const vatOutByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     state.vouchers.filter((v) => !v.voided).forEach((v) => {
-      const r = Number(v.vatRate) || 0;
-      const amt = Number(v.amount) || 0;
+      const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
+      const amt = Number(v.amount);
       if (!Number.isFinite(r) || r < 0 || r > 100 || !Number.isFinite(amt) || amt <= 0) { invalidCount += 1; return; }
       if (!isValidIsoDate(v.docDate)) { invalidCount += 1; return; }
       if (state.periodStart && state.periodEnd && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) { outOfPeriodCount += 1; return; }
@@ -1028,6 +1031,10 @@
     const revenue = tb.filter((r) => r.group === '5' || r.group === '7').reduce((s, r) => s + (r.perC - r.perD), 0);
     const expenses = tb.filter((r) => r.group === '6' || r.group === '8').reduce((s, r) => s + (r.perD - r.perC), 0);
     const netProfit = revenue - expenses;
+    // Lợi nhuận chưa kết chuyển vào 421: số dư cuối kỳ nhóm 5/7/9 (Có-Nợ) trừ nhóm 6/8 (Nợ-Có).
+    // Gồm cả số dư đầu kỳ P&L và trạng thái đã kết chuyển qua 911 nhưng chưa sang 421.
+    const unclosedProfit = tb.filter((r) => ['5', '7', '9'].includes(r.group)).reduce((s, r) => s + (r.closeC - r.closeD), 0)
+      - tb.filter((r) => ['6', '8'].includes(r.group)).reduce((s, r) => s + (r.closeD - r.closeC), 0);
     const cash111 = tb.filter((r) => r.code.startsWith('111')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
     const bank112 = tb.filter((r) => r.code.startsWith('112')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
     const ar131 = tb.filter((r) => r.code.startsWith('131')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
@@ -1040,10 +1047,11 @@
       assets: Math.round(assets),
       liabilities: Math.round(liabilities),
       equity: Math.round(equity),
-      balancedBS: Math.round(assets) === Math.round(liabilities + equity + netProfit),
+      balancedBS: Math.round(assets) === Math.round(liabilities + equity + unclosedProfit),
       revenue: Math.round(revenue),
       expenses: Math.round(expenses),
       netProfit: Math.round(netProfit),
+      unclosedProfit: Math.round(unclosedProfit),
       cashTotal: Math.round(cash111 + bank112),
       cash111: Math.round(cash111),
       bank112: Math.round(bank112),
@@ -1077,6 +1085,10 @@
     const badInv = invSummary.filter((i) => i.invalidOpening || i.invalidTxns > 0);
     if (badInv.length) {
       findings.push({ sev: 'err', msg: `Kho có dữ liệu không hợp lệ (đầu kỳ âm/có giá trị không số lượng/giao dịch sai): ${badInv.map((x) => x.code).join(', ')}.` });
+    }
+    const negValInv = invSummary.filter((i) => i.negativeValue);
+    if (negValInv.length) {
+      findings.push({ sev: 'err', msg: `Kho còn số lượng nhưng giá trị ÂM (giá xuất đích danh/FIFO vượt giá trị tồn): ${negValInv.map((x) => x.code).join(', ')}.` });
     }
     const negInv = invSummary.filter((i) => i.negative);
     if (negInv.length) {
@@ -1635,7 +1647,7 @@
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Vốn CSH (4)</div><div class="ap-acc-kpi-val">${fmt(fs.equity)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Doanh thu − Chi phí</div><div class="ap-acc-kpi-val ${fs.netProfit >= 0 ? 'pos' : 'neg'}">${fmt(fs.netProfit)}</div></div>
           </div>
-          <div class="ap-acc-note ${fs.balancedBS ? 'ok' : 'warn'}">${fs.balancedBS ? 'Bảng cân đối kế toán cân bằng (Tài sản = Nợ + VCSH + LN kỳ).' : 'Cảnh báo: Tổng Tài sản chưa bằng Nợ + VCSH + LN kỳ — kiểm tra bút toán kết chuyển/đầu kỳ.'}</div>
+          <div class="ap-acc-note ${fs.balancedBS ? 'ok' : 'warn'}">${fs.balancedBS ? 'Bảng cân đối kế toán cân bằng (Tài sản = Nợ + VCSH + LN chưa kết chuyển).' : 'Cảnh báo: Tổng Tài sản chưa bằng Nợ + VCSH + LN chưa kết chuyển — kiểm tra bút toán kết chuyển/đầu kỳ.'}</div>
           <div class="ap-acc-table-wrap">
             <table class="ap-acc-table">
               <thead><tr><th>TK</th><th>Tên tài khoản</th><th class="num">PS Nợ</th><th class="num">PS Có</th><th class="num">CK Nợ</th><th class="num">CK Có</th></tr></thead>
@@ -1735,6 +1747,7 @@
             <select id="accRegimeSelect" aria-label="Chế độ kế toán">${regimeOpts}</select>
             <input id="accSearchInput" type="search" value="${esc(searchQuery)}" placeholder="Tìm nghiệp vụ, tài khoản, chứng từ..." />
           </div>
+          <button type="button" class="ap-acc-ai-hero" data-acc-nav="ai">🤖 AI Kế toán <span>Chẩn đoán số liệu • Hỏi đáp • Cầu nối AuditPro</span></button>
         </div>
         <div class="ap-acc-nav-strip">
           ${MODULES.map((m) => `<button type="button" class="ap-acc-pill ${activeModule === m.id ? 'active' : ''}" data-acc-nav="${m.id}">${m.ico} ${esc(m.title)}</button>`).join('')}

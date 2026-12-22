@@ -15,13 +15,13 @@
   <title>AuditPro — Quản lý Kiểm toán Nội bộ</title>
   <meta name="description" content="AuditPro — Hệ thống quản lý kiểm toán nội bộ, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI thông minh." />
   <meta property="og:type" content="website" />
-  <link rel="canonical" href="https://carotheooo.github.io/Kiemtoan/?v=917" />
-  <meta property="og:url" content="https://carotheooo.github.io/Kiemtoan/?v=917" />
+  <link rel="canonical" href="https://carotheooo.github.io/Kiemtoan/?v=919" />
+  <meta property="og:url" content="https://carotheooo.github.io/Kiemtoan/?v=919" />
   <meta property="og:site_name" content="AuditPro" />
   <meta property="og:title" content="AuditPro — Tú Xinh Đẹp Audit" />
   <meta property="og:description" content="Audit thông minh, hiệu quả vượt trội: Quản lý kiểm toán, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI." />
-  <meta property="og:image" content="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg" />
-  <meta property="og:image:secure_url" content="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg" />
+  <meta property="og:image" content="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg?v=919" />
+  <meta property="og:image:secure_url" content="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg?v=919" />
   <meta property="og:image:type" content="image/jpeg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
@@ -29,8 +29,8 @@
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="AuditPro — Tú Xinh Đẹp Audit" />
   <meta name="twitter:description" content="Audit thông minh, hiệu quả vượt trội: Quản lý kiểm toán, phân tích dữ liệu, báo cáo chuyên nghiệp và trợ lý AI." />
-  <meta name="twitter:image" content="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg" />
-  <link rel="image_src" href="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg" />
+  <meta name="twitter:image" content="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg?v=919" />
+  <link rel="image_src" href="https://carotheooo.github.io/Kiemtoan/og-share-1200x630.jpg?v=919" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
@@ -1770,10 +1770,12 @@
       #view-dashboard .section-desc{display:none}
       #view-dashboard:not(.show-more)>*:nth-child(n+8){display:none!important}
     }
-  </style>
+  #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
+#bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
+</style>
   <link rel="stylesheet" href="./accounting-pro.css" />
   <link rel="stylesheet" href="./smart-scan-accounting.css" />
-<style>/* v9.17: Phát hiện gọn trên điện thoại */
+<style>/* v9.19: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 </style>
 </head>
@@ -1810,7 +1812,7 @@
       <div class="section-head">
         <div>
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.17 • Cá nhân, lưu cục bộ trên thiết bị</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.19 • Cá nhân, lưu cục bộ trên thiết bị</p>
         </div>
         <button class="btn-secondary btn-sm" onclick="refreshDashboard()">Làm mới</button>
       </div>
@@ -3204,9 +3206,9 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         Smart Scan
       </button>
-      <button type="button" class="tab-btn" data-acc-bottom="vouchers" onclick="if(window.AccountingPro)AccountingPro.openModule('vouchers')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
-        Chứng từ
+      <button type="button" class="tab-btn tab-btn-ai" data-acc-bottom="ai" onclick="if(window.AccountingPro)AccountingPro.openModule('ai')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4"/><circle cx="12" cy="3" r="1"/><circle cx="9" cy="14" r="1" fill="currentColor"/><circle cx="15" cy="14" r="1" fill="currentColor"/><path d="M9 17h6"/></svg>
+        AI Kế toán
       </button>
       <button type="button" class="tab-btn" data-acc-bottom="journal" onclick="if(window.AccountingPro)AccountingPro.openModule('journal')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="10" y2="11"/><line x1="14" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="10" y2="15"/><line x1="14" y1="15" x2="16" y2="15"/><line x1="8" y1="19" x2="16" y2="19"/></svg>
@@ -4616,7 +4618,7 @@
     }
 
     /* -------------------- Navigation -------------------- */
-    const AUDITPRO_HOMEPAGE = 'https://carotheooo.github.io/Kiemtoan/?v=917';
+    const AUDITPRO_HOMEPAGE = 'https://carotheooo.github.io/Kiemtoan/?v=919';
     function goHome(e) {
       if (e && e.preventDefault) e.preventDefault();
       if (APP.liveStream && typeof stopLiveCamera === 'function') stopLiveCamera();

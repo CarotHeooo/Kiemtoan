@@ -1,9 +1,9 @@
-# AuditPro PWA (bản hiện tại: v9.17 — Hội đồng chuyên gia Kế toán/Kiểm toán/AI/QA)
+# AuditPro PWA (bản hiện tại: v9.19 — Hội đồng chuyên gia Kế toán/Kiểm toán/AI/QA)
 
-## Nội dung mới trong v9.17 (audit toàn diện v9.16, 2026-12-22)
+## Nội dung mới trong v9.19 (audit toàn diện v9.16, 2026-12-22)
 - Lương: áp trần BHXH/BHYT 50,6 triệu từ 01/7/2026 và trần BHTN mặc định vùng I 106,2 triệu, có cảnh báo khi vượt trần.
 - Thuế GTGT: hóa đơn ngày không tồn tại/không phải ngày bị loại khỏi tổng và đếm invalid; nhãn nhập tiền ghi rõ tổng đã gồm VAT.
-- Giao diện: favicon hết 404, màn Phát hiện gọn hơn trên điện thoại, hiển thị rõ v9.17 ở Tổng quan.
+- Giao diện: favicon hết 404, màn Phát hiện gọn hơn trên điện thoại, hiển thị rõ v9.19 ở Tổng quan.
 - Kiểm thử: `node verify.mjs` 94/94 PASS; trình duyệt iPhone 390x844 không lỗi JS.
 
 ## Nội dung mới trong v9.16 (audit v9.13 vòng 4, 2026-12-22)
@@ -29,11 +29,11 @@
 - Kiểm thử: `node verify.mjs` 69/69 PASS. Chi tiết: `BAO-CAO-AUDIT-v9.13-BAN-VA-v9.16.md`.
 
 ## Tên file cố định để up đè trực tiếp lên GitHub (up cả bộ, một lượt)
-- `index.html` — ứng dụng Kiểm toán + shell PWA (`?v=917`)
+- `index.html` — ứng dụng Kiểm toán + shell PWA (`?v=919`)
 - `accounting-pro.js` / `accounting-pro.css` — Accounting Pro (TT99/2025 & TT133/2016)
 - `smart-scan-accounting.js` / `smart-scan-accounting.css` — Smart Scan OCR chứng từ
-- `sw.js` — Service Worker (`auditpro-cache-v9.17`, precache từng asset)
-- `manifest.json` — cấu hình PWA (`start_url: ./?v=917`)
+- `sw.js` — Service Worker (`auditpro-cache-v9.19`, precache từng asset)
+- `manifest.json` — cấu hình PWA (`start_url: ./?v=919`)
 - `verify.mjs` — bộ kiểm thử Node: `node verify.mjs` → 61/61 PASS
 - `BAO-CAO-AUDIT-v9.13-BAN-VA-v9.16.md` — báo cáo đánh giá/sửa lỗi đợt này
 
@@ -82,3 +82,10 @@
 - Biểu đồ, quá hạn và truy cập nhanh đóng mặc định, bấm mới mở.
 - Hướng dẫn dạng đóng/mở từng mục; tìm kiếm tự mở mục khớp.
 - Kế toán: KPI 4 ô/hàng, checklist 2 cột, bỏ lưới phân hệ trùng trên điện thoại (vẫn chọn bằng thanh trượt trên cùng).
+
+## v9.19 — Hội đồng chuyên gia
+- BCTC cân đúng sau kết chuyển doanh thu/chi phí qua 911 chưa sang 421 (unclosedProfit gồm nhóm 5/7/9 trừ 6/8).
+- Smart Scan: còn kiểm tra FAIL hoặc thiếu số/ngày chứng từ thì chặn ghi sổ, không tự bịa số/ngày.
+- Hóa đơn ngoại tệ (USD/EUR/JPY...) bị FAIL, yêu cầu quy đổi VNĐ theo tỷ giá xác nhận.
+- Thuế suất/công nợ đã trả không phải số bị loại invalid; kho giá trị âm bị cảnh báo; sao kê 0đ là dòng không hợp lệ.
+- og-share cập nhật v9.19. Verify 99/99 PASS.

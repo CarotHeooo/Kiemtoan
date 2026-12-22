@@ -1133,6 +1133,16 @@
       msg: contradictions.length ? contradictions.join(' ') : 'Không phát hiện mâu thuẫn.'
     });
 
+    // 13. Foreign currency: app ghi sổ VNĐ, không tự quy đổi khi chưa có tỷ giá xác nhận
+    const rawUp = String(rec.rawText || '').toUpperCase();
+    const fx = rawUp.match(/\b(USD|EUR|JPY|CNY|GBP|AUD|SGD|KRW|HKD|THB)\b/) || String(rec.rawText || '').match(/[$€¥£]\s*[\d.,]/);
+    checks.push({
+      id: 13,
+      name: 'Tiền tệ ghi sổ',
+      status: fx ? 'fail' : 'pass',
+      msg: fx ? `Chứng từ có dấu hiệu ngoại tệ (${fx[1] || fx[0].trim()}) — app chưa tự quy đổi; nhập lại tổng VNĐ theo tỷ giá xác nhận rồi mới ghi sổ.` : 'Không phát hiện ngoại tệ, ghi sổ VNĐ.'
+    });
+
     const fails = checks.filter((c) => c.status === 'fail').length;
     const warns = checks.filter((c) => c.status === 'warn').length;
     const score = Math.max(0, 100 - fails * 15 - warns * 6);
@@ -1449,12 +1459,21 @@
     if (!accApi || !accApi.addVoucher || !accApi.postJournalEntry) {
       return { ok: false, error: 'Accounting Pro chưa sẵn sàng.' };
     }
+    // Cổng chất lượng: còn kiểm tra FAIL thì không ghi sổ (không tự bịa số/ngày chứng từ)
+    rec.quality = validateOcrQuality(rec);
+    const failChecks = (rec.quality.checks || []).filter((c) => c.status === 'fail');
+    if (failChecks.length) {
+      return { ok: false, error: 'Chưa ghi sổ — còn kiểm tra FAIL: ' + failChecks.map((c) => c.name + ': ' + c.msg).join(' '), errors: failChecks.map((c) => c.msg) };
+    }
+    if (!getFieldVal(rec, 'docNo') || !getFieldVal(rec, 'docDate')) {
+      return { ok: false, error: 'Chưa ghi sổ — thiếu số chứng từ hoặc ngày chứng từ, app không tự điền thay.' };
+    }
     // Luôn tính lại gợi ý theo trường người dùng đã sửa (không dùng gợi ý cũ)
     rec.suggestion = suggestAccountingEntry(rec);
     const total = parseNumberVN(getFieldVal(rec, 'total')) || rec.suggestion.totalAmount || 0;
     const vatRate = parseNumberVN(getFieldVal(rec, 'vatRate')) || 0;
-    const docDate = getFieldVal(rec, 'docDate') || todayISO();
-    const docNo = getFieldVal(rec, 'docNo') || rec.id.toUpperCase();
+    const docDate = getFieldVal(rec, 'docDate');
+    const docNo = getFieldVal(rec, 'docNo');
     const dt = DOC_TYPES.find((d) => d.id === rec.docTypeId) || DOC_TYPES[DOC_TYPES.length - 1];
     const jeLines = rec.suggestion.lines.map((ln) => ({
       account: ln.account,
