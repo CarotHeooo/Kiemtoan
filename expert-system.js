@@ -1,4 +1,4 @@
-/* AuditPro Expert System v9.71 — 8 AI chuyen gia, phan tich cuc bo + AI phan bien */
+/* AuditPro Expert System v9.73 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
 (function(global){
 'use strict';
 var HISTORY_KEY='auditpro_expert_history_v1';
@@ -71,14 +71,48 @@ function getProviders(){
  try{var p=global.APP&&global.APP.prefs;if(p&&p.apiKey)out.unshift({provider:String(p.provider||'openai').toLowerCase(),model:p.model||'',apiKey:p.apiKey});}catch(e){}
  return out.filter(function(x){return ['gemini','openai','groq','openrouter','anthropic','claude'].indexOf(x.provider)>=0;});
 }
+var CLOUD_ROTATION=['gemini','groq','kilo'];
+function cloudReady(){
+ try{
+  var sess=typeof global.getCloudSession==='function'?global.getCloudSession():null;
+  var cfg=typeof global.getCloudSyncConfig==='function'?global.getCloudSyncConfig():null;
+  return Boolean(sess&&sess.token&&cfg&&cfg.url&&typeof global.cloudApiFetch==='function');
+ }catch(e){return false;}
+}
+async function askCloud(provider,system,user){
+ var res=await global.cloudApiFetch('/api/ai/chat',{method:'POST',timeoutMs:45000,body:JSON.stringify({provider:provider,system:system,userText:user,maxTokens:1800,temperature:0.2})});
+ var data=await res.json().catch(function(){return {};});
+ if(!res.ok||data.ok===false)throw new Error((data&&(data.error||data.message))||('Cloud AI loi '+res.status));
+ var text=String(data.text||'').trim();
+ if(!text)throw new Error('Cloud AI tra ve rong');
+ return {text:text,source:'Cloud '+(data.provider||provider)+(data.model?'/'+data.model:'')};
+}
 async function askAI(expert,question,analysis,prior,index){
  var providers=getProviders();
- if(!providers.length||typeof global.callSingleProvider!=='function')return null;
- var c=providers[index%providers.length];
+ var hasLocal=providers.length>0&&typeof global.callSingleProvider==='function';
+ var hasCloud=cloudReady();
+ if(!hasLocal&&!hasCloud)return null;
  var system='Bạn là '+expert.name+' trong AuditPro. Nhiệm vụ: '+expert.focus+'. Quy tắc bắt buộc: phân biệt chuẩn mực kế toán, chuẩn mực kiểm toán và pháp luật; không bịa điều khoản/thông tư; nếu không chắc căn cứ thì ghi "cần đối chiếu văn bản hiện hành"; giải thích công thức; phân biệt dữ liệu đã xác minh và giả định; không kết luận gian lận khi chưa đủ bằng chứng; trả lời tiếng Việt theo cấu trúc: Kết luận, Bằng chứng/số liệu, Căn cứ, Bút toán/thủ tục đề xuất, Rủi ro, Việc cần bổ sung.';
  var user='Tình huống: '+(question||'Phân tích toàn bộ dữ liệu hiện có')+'\n\nDữ liệu cục bộ đã tính:\n'+localReport(expert,question,analysis)+(prior?'\n\nKết quả các chuyên gia trước để phản biện:\n'+prior.slice(0,12000):'');
- try{return await global.callSingleProvider({provider:c.provider,model:c.model,apiKey:c.apiKey,system:system,userText:user});}
- catch(e){return '[AI không phản hồi: '+(e&&e.message?e.message:e)+']\n'+localReport(expert,question,analysis);}
+ var idx=Number.isInteger(index)?index:0;
+ var channels=[];
+ var first=CLOUD_ROTATION[idx%CLOUD_ROTATION.length];
+ var orderedCloud=[first].concat(CLOUD_ROTATION.filter(function(x){return x!==first;}));
+ if(idx%4===3&&hasLocal)channels.push({kind:'local'});
+ if(hasCloud)orderedCloud.forEach(function(pv){channels.push({kind:'cloud',provider:pv});});
+ if(hasLocal&&idx%4!==3)channels.push({kind:'local'});
+ var lastErr=null;
+ for(var i=0;i<channels.length;i++){
+  var ch=channels[i];
+  try{
+   if(ch.kind==='cloud')return await askCloud(ch.provider,system,user);
+   var c=providers[idx%providers.length];
+   var txt=await global.callSingleProvider({provider:c.provider,model:c.model,apiKey:c.apiKey,system:system,userText:user});
+   if(txt&&String(txt).trim())return {text:String(txt).trim(),source:'Key cục bộ '+c.provider+(c.model?'/'+c.model:'')};
+   throw new Error('AI cục bộ trả về rỗng');
+  }catch(e){lastErr=e;}
+ }
+ return {text:'[AI không phản hồi: '+(lastErr&&lastErr.message?lastErr.message:lastErr)+']\n'+localReport(expert,question,analysis),source:'Rule cục bộ (AI lỗi)',aiError:true};
 }
 var lastReport='';
 async function runCouncil(question,onProgress){
@@ -87,9 +121,9 @@ async function runCouncil(question,onProgress){
   var ex=EXPERTS[i];if(onProgress)onProgress(i,ex);
   var prior=i===EXPERTS.length-1?outputs.map(function(o){return o.name+':\n'+o.text;}).join('\n\n'):'';
   var ai=await askAI(ex,question,analysis,prior,i);
-  outputs.push({id:ex.id,name:ex.name,text:ai||localReport(ex,question,analysis),ai:!!ai});
+  outputs.push({id:ex.id,name:ex.name,text:ai?ai.text:localReport(ex,question,analysis),ai:!!(ai&&!ai.aiError),source:ai?ai.source:'Rule cục bộ'});
  }
- lastReport='BÁO CÁO HỘI ĐỒNG 8 AI CHUYÊN GIA AUDITPRO\nNgày: '+new Date().toLocaleString('vi-VN')+'\nRủi ro cục bộ: '+analysis.riskScore+'/100 ('+analysis.riskLevel+')\n\n'+outputs.map(function(o){return '===== '+o.name+(o.ai?' (AI)':' (phân tích cục bộ)')+' =====\n'+o.text;}).join('\n\n');
+ lastReport='BÁO CÁO HỘI ĐỒNG 8 VAI TRÒ CHUYÊN GIA AUDITPRO (rule cục bộ + AI cloud/key máy thay phiên, không phải 8 mô hình riêng)\nNgày: '+new Date().toLocaleString('vi-VN')+'\nRủi ro cục bộ: '+analysis.riskScore+'/100 ('+analysis.riskLevel+')\n\n'+outputs.map(function(o){return '===== '+o.name+' (Nguồn: '+(o.source||'Rule cục bộ')+') =====\n'+o.text;}).join('\n\n');
  saveHistory(question,lastReport,analysis.riskScore);
  return {analysis:analysis,outputs:outputs,report:lastReport};
 }
@@ -135,10 +169,10 @@ function buildUI(){
  }
  setInterval(placeExpertFab,600);
  var sheet=document.createElement('div');sheet.id='expertSheet';
- sheet.innerHTML='<div class="expert-head"><div><b>🧠 Hội Đồng 8 AI Chuyên Gia</b><div class="expert-sub">Kế toán • Thuế • Kiểm toán • Gian lận • Tài chính • Kiểm soát • Giá thành • Phản biện độc lập</div></div><button class="expert-close" aria-label="Đóng">✕</button></div>'
- +'<div class="expert-body"><div class="expert-grid">'+EXPERTS.map(function(e){return '<div class="expert-card"><div class="expert-icon">'+e.icon+'</div><b>'+esc(e.name)+'</b><span>'+esc(e.scope)+'</span></div>';}).join('')+'</div>'
- +'<label class="expert-label">Tình huống / câu hỏi nghiệp vụ</label><textarea id="expertQuestion" rows="4" placeholder="Ví dụ: Hóa đơn đầu vào 55 triệu trả tiền mặt, xử lý thuế và định khoản thế nào? Hoặc để trống để phân tích toàn bộ dữ liệu hiện có."></textarea>'
- +'<div class="expert-actions"><button id="expertRun" class="expert-primary">▶ Chạy Hội Đồng 8 AI</button><button id="expertLocal">Phân tích nhanh không AI</button></div>'
+ sheet.innerHTML='<div class="expert-head"><div><b>🧠 Hội Đồng 8 AI Chuyên Gia</b><div class="expert-sub">8 vai trò: Kế toán • Thuế • Kiểm toán • Gian lận • Tài chính • Kiểm soát • Giá thành • Phản biện — rule cục bộ + AI cloud Gemini/Groq/Kilo & key máy thay phiên theo vai trò (không phải 8 mô hình riêng)</div></div><button class="expert-close" aria-label="Đóng">✕</button></div>'
+ +'<div class="expert-body">'
+ +'<label class="expert-label" for="expertQuestion">Tình huống / câu hỏi nghiệp vụ</label><textarea id="expertQuestion" rows="7" placeholder="Ví dụ: Hóa đơn đầu vào 55 triệu trả tiền mặt, xử lý thuế và định khoản thế nào? Hoặc để trống để phân tích toàn bộ dữ liệu hiện có."></textarea>'
+ +'<div class="expert-actions expert-run-actions"><button id="expertRun" class="expert-primary">▶ Chạy Hội Đồng 8 AI</button><button id="expertLocal">Phân tích nhanh không AI</button></div>'
  +'<div id="expertProgress" class="expert-progress"></div><div id="expertResult" class="expert-result"></div>'
  +'<div class="expert-actions"><button data-exp="doc">Xuất Word</button><button data-exp="xls">Xuất Excel</button><button data-exp="pdf">In / PDF</button><button id="expertCopy">Sao chép</button></div>'
  +'<h3>📚 Thư viện tình huống thực hành</h3><div class="expert-cases">'+CASES.map(function(c,i){return '<button class="expert-case" data-case="'+i+'"><b>'+esc(c[0])+'</b> — '+esc(c[1])+'</button>';}).join('')+'</div>'
@@ -157,12 +191,12 @@ function buildUI(){
   var btn=this;btn.disabled=true;var q=document.getElementById('expertQuestion').value.trim();
   var prog=document.getElementById('expertProgress');var res=document.getElementById('expertResult');res.innerHTML='';
   try{var out=await runCouncil(q,function(i,ex){prog.textContent='Đang chạy '+(i+1)+'/8: '+ex.icon+' '+ex.name+'…';});
-   prog.textContent='Hoàn tất • Rủi ro cục bộ '+out.analysis.riskScore+'/100 ('+out.analysis.riskLevel+')'+(getProviders().length?' • Có AI phản biện':' • Chưa có API key nên dùng phân tích cục bộ');
-   res.innerHTML=out.outputs.map(function(o){return '<section class="expert-out"><h4>'+esc(o.name)+(o.ai?' <small>AI</small>':' <small>cục bộ</small>')+'</h4><pre>'+esc(o.text)+'</pre></section>';}).join('');
+   prog.textContent='Hoàn tất • Rủi ro cục bộ '+out.analysis.riskScore+'/100 ('+out.analysis.riskLevel+') • Nguồn: '+out.outputs.map(function(o){return o.source;}).filter(function(v,i,a){return a.indexOf(v)===i;}).join(', ');
+   res.innerHTML=out.outputs.map(function(o){return '<section class="expert-out"><h4>'+esc(o.name)+' <small>'+esc(o.source||'Rule cục bộ')+'</small></h4><pre>'+esc(o.text)+'</pre></section>';}).join('');
   }catch(e){prog.textContent='Lỗi: '+(e&&e.message?e.message:e);}
   btn.disabled=false;renderHistory();};
 }
 if(typeof document!=='undefined'){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',buildUI);else buildUI();}
-global.AuditProExperts={EXPERTS:EXPERTS,CASES:CASES,analyzeLocal:analyzeLocal,runCouncil:runCouncil,exportReport:exportReport};
+global.AuditProExperts={EXPERTS:EXPERTS,CASES:CASES,analyzeLocal:analyzeLocal,runCouncil:runCouncil,exportReport:exportReport,askAI:askAI,cloudReady:cloudReady,CLOUD_ROTATION:CLOUD_ROTATION};
 if(typeof module!=='undefined'&&module.exports)module.exports=global.AuditProExperts;
 })(typeof window!=='undefined'?window:globalThis);

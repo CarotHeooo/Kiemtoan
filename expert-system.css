@@ -1,4 +1,4 @@
-/* v9.71: nut 8 AI nam trong o trong o dau trang, khong noi che noi dung */
+/* v9.72: nut 8 AI nam trong o trong o dau trang, khong noi che noi dung */
 .expert-slot{display:flex;align-items:stretch;min-width:0}
 .expert-slot-audit{flex:0 0 154px}
 .expert-slot-acc{flex:1 1 auto;justify-content:center;padding:0 2px}
@@ -50,7 +50,21 @@
 .expert-case{text-align:left;border:1px solid #263650;background:#13203a;color:#e5e7eb;border-radius:11px;padding:11px;font-size:13px}
 @media(min-width:760px){.expert-grid{grid-template-columns:repeat(4,1fr)}#expertSheet{left:auto;width:min(760px,100vw);box-shadow:-20px 0 60px rgba(0,0,0,.5)}}
 
-/* v9.71: hai dong can doi dong deu, Chuyen Gia to hon 8 AI */
+/* v9.72: hai dong can doi dong deu, Chuyen Gia to hon 8 AI */
 .dash-head-tools #expertFab .ef-main,.ap-acc-hero-top #expertFab .ef-main{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding-left:.2em;box-sizing:border-box}
 .dash-head-tools #expertFab .ef-main::before,.dash-head-tools #expertFab .ef-main::after,.ap-acc-hero-top #expertFab .ef-main::before,.ap-acc-hero-top #expertFab .ef-main::after{content:"";flex:1 1 auto;height:1px;border-radius:1px;background:rgba(255,255,255,.45)}
 .dash-head-tools #expertFab,.ap-acc-hero-top #expertFab{gap:1px}
+
+/* v9.72: bo luoi the chuyen gia, o tinh huong len sat tren va mo rong de nhin */
+.expert-body{padding-top:10px}
+.expert-label{display:block;font-size:15.5px;margin:2px 0 0}
+#expertQuestion{min-height:196px;margin:9px 0 12px;border-radius:15px;padding:15px;font-size:16.5px;line-height:1.55}
+#expertQuestion::placeholder{color:#94a3b8}
+.expert-run-actions{display:grid;grid-template-columns:1.15fr 1fr;gap:10px;margin:0 0 12px}
+.expert-run-actions button{min-height:58px;border-radius:14px;padding:10px 8px;font-size:15px;line-height:1.25;text-align:center}
+.expert-run-actions .expert-primary{font-size:15.5px}
+@media (max-width:389px){
+ #expertQuestion{min-height:178px;font-size:16px;padding:13px}
+ .expert-run-actions button{min-height:56px;font-size:14px}
+ .expert-run-actions .expert-primary{font-size:14.5px}
+}
