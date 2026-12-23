@@ -13,7 +13,7 @@
   const DOC_TYPES = [
     { id: 'vat_in', name: 'Hóa đơn GTGT đầu vào', voucherType: 'Hóa đơn đầu vào', kw: ['hóa đơn giá trị gia tăng', 'gtgt', 'mã số thuế', 'người bán', 'người mua', 'tiền thuế gtgt', 'ký hiệu', 'mẫu số'] },
     { id: 'vat_out', name: 'Hóa đơn GTGT đầu ra', voucherType: 'Hóa đơn đầu ra', kw: ['hóa đơn giá trị gia tăng', 'gtgt', 'bán hàng', 'xuất bán', 'bên mua'] },
-    { id: 'sales_invoice', name: 'Hóa đơn bán hàng', voucherType: 'Hóa đơn đầu vào', kw: ['hóa đơn bán hàng', 'tổng tiền thanh toán', 'người bán hàng'] },
+    { id: 'sales_invoice', name: 'Hóa đơn bán hàng', voucherType: 'Hóa đơn đầu ra', kw: ['hóa đơn bán hàng', 'tổng tiền thanh toán', 'người bán hàng'] },
     { id: 'receipt', name: 'Phiếu thu', voucherType: 'Phiếu thu', kw: ['phiếu thu', 'người nộp tiền', 'lý do nộp', 'đã nhận đủ số tiền'] },
     { id: 'payment', name: 'Phiếu chi', voucherType: 'Phiếu chi', kw: ['phiếu chi', 'người nhận tiền', 'lý do chi', 'đã nhận đủ số tiền'] },
     { id: 'stock_in', name: 'Phiếu nhập kho', voucherType: 'Phiếu nhập kho', kw: ['phiếu nhập kho', 'nhập tại kho', 'số lượng theo chứng từ', 'thực nhập', 'người giao hàng'] },
@@ -89,7 +89,8 @@
   function parseNumberVN(raw) {
     if (raw === null || raw === undefined || raw === '') return 0;
     if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
-    let s = String(raw).replace(/[^\d.,-]/g, '').trim();
+    let _neg=false; const _rawStr=String(raw).trim(); if(/^\(.*\)$/.test(_rawStr)) _neg=true;
+    let s = _rawStr.replace(/[^\d.,-]/g, '').trim();
     if (!s) return 0;
     const lastDot = s.lastIndexOf('.');
     const lastComma = s.lastIndexOf(',');
@@ -104,8 +105,9 @@
       const parts = s.split('.');
       if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) s = s.replace(/\./g, '');
     }
+    if ((s.match(/-/g)||[]).length>1) return 0;
     const n = Number(s);
-    return Number.isFinite(n) ? n : 0;
+    return Number.isFinite(n) ? (_neg ? -Math.abs(n) : n) : 0;
   }
 
   // ==================== STORAGE & AUDIT TRAIL ====================
@@ -869,7 +871,8 @@
     const top = scored[0];
     const second = scored[1];
     const multiDetected = scored.filter((x) => x.confidence >= 55);
-    const ambiguous = top.confidence < 60 || (second && top.confidence - second.confidence < 15);
+    const hasTie = t.includes('hoa don') && second && ((top.id === 'vat_in' && second.id === 'vat_out') || (top.id === 'vat_out' && second.id === 'vat_in')) && Math.abs(top.confidence - second.confidence) < 5;
+    const ambiguous = hasTie || top.confidence < 60 || (second && top.confidence - second.confidence < 15);
 
     return {
       primary: DOC_TYPES.find((d) => d.id === top.id),
@@ -1010,7 +1013,22 @@
 
   function extractStructuredData(rawText, docTypeId, wordBoxes) {
     const text = String(rawText || '');
-    const msts = text.match(/\b\d{10}(?:-\d{3})?\b/g) || [];
+    const labeledMsts = [];
+    const labRe = /(?:m[aã]\s*s[oố]\s*thu[eế]|mst|tax\s*code)\s*[:\-\s]*(\d{10}(?:-\d{3})?)/gi;
+    let lm;
+    while ((lm = labRe.exec(text)) !== null) {
+      if (!labeledMsts.includes(lm[1])) labeledMsts.push(lm[1]);
+    }
+    const rawMsts = [];
+    const anyRe = /\b(\d{10}(?:-\d{3})?)\b/g;
+    let am;
+    while ((am = anyRe.exec(text)) !== null) {
+      const prefix = text.slice(Math.max(0, am.index - 24), am.index).toLowerCase();
+      const isPhone = /(?:đt|dt|sđt|sdt|điện thoại|dien thoai|tel|phone|fax|hotline|mobile|di động|di dong|zalo)[\s:.\-]*$/.test(prefix);
+      if (isPhone) continue;
+      if (!rawMsts.includes(am[1])) rawMsts.push(am[1]);
+    }
+    const msts = labeledMsts.length ? labeledMsts.concat(rawMsts.filter((x) => !labeledMsts.includes(x))) : rawMsts;
     const dateMatch = text.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})/) || text.match(/ngày\s*(\d{1,2})\s*tháng\s*(\d{1,2})\s*năm\s*(20\d{2})/i);
     let isoDate = '';
     if (dateMatch) {
@@ -1046,18 +1064,34 @@
     const wordsM = matchLine(text, [/(?:số tiền viết bằng chữ|viết bằng chữ|bằng chữ)\s*[:\-]\s*(.+)/i], 74);
     const payMethodM = matchLine(text, [/(?:hình thức thanh toán|httt)\s*[:\-]\s*(.+)/i], 78);
 
-    addF('docNo', docNo.value, docNo.confidence);
-    addF('series', series.value, series.confidence);
+    const xmlTag = (tag) => {
+      const m = text.match(new RegExp('<' + tag + '>([^<]+)</' + tag + '>', 'i'));
+      return m ? m[1].trim() : '';
+    };
+    const isXmlText = /HÓA ĐƠN ĐIỆN TỬ XML/i.test(text) || /<HDon>/i.test(text);
+    const xDocNo = isXmlText ? (xmlTag('SHDon') || (text.match(/Số\s*HĐ\s*:\s*([^|\n]+)/i) || [])[1] || '').trim() : '';
+    const xSeries = isXmlText ? (xmlTag('KHHDon') || '').trim() : '';
+    const xDateRaw = isXmlText ? (xmlTag('NLap') || (text.match(/Ngày\s*:\s*(\d{4}-\d{2}-\d{2})/i) || [])[1] || '').trim() : '';
+    const xDate = /^\d{4}-\d{2}-\d{2}$/.test(xDateRaw) ? xDateRaw : '';
+    const xSub = isXmlText ? (parseNumberVN(xmlTag('TgTCThue') || (text.match(/Tiền\s*hàng\s*:\s*([\d.,]+)/i) || [])[1] || '') || '') : '';
+    const xVat = isXmlText ? (parseNumberVN(xmlTag('TgTThue') || (text.match(/GTGT\s*\([^)]*\)\s*:\s*([\d.,]+)/i) || [])[1] || '') || '') : '';
+    const xTotal = isXmlText ? (parseNumberVN(xmlTag('TgTTTBSo') || (text.match(/Tổng\s*cộng\s*:\s*([\d.,]+)/i) || [])[1] || '') || '') : '';
+    const xVatRate = isXmlText ? ((text.match(/GTGT\s*\((\d+(?:[.,]\d+)?)%\)/i) || [])[1] || '') : '';
+    const xSeller = isXmlText ? ((text.match(/Người\s*bán\s*:\s*([^|\n]+)/i) || [])[1] || '').trim() : '';
+    const xBuyer = isXmlText ? ((text.match(/Người\s*mua\s*:\s*([^|\n]+)/i) || [])[1] || '').trim() : '';
+
+    addF('docNo', (xDocNo && xDocNo !== '—') ? xDocNo : docNo.value, xDocNo ? 98 : docNo.confidence);
+    addF('series', xSeries || series.value, xSeries ? 98 : series.confidence);
     addF('lookupCode', lookupCode.value, lookupCode.confidence);
-    addF('docDate', isoDate, isoDate ? 82 : 0);
-    addF('sellerName', sellerName.value, sellerName.confidence);
-    addF('sellerMst', msts[0] || '', msts[0] ? 86 : 0);
-    addF('buyerName', buyerName.value, buyerName.confidence);
-    addF('buyerMst', msts[1] || '', msts[1] ? 82 : 0);
-    addF('subtotal', subtotalM.value ? parseNumberVN(subtotalM.value) : '', subtotalM.confidence);
-    addF('vatRate', vatRateM.value, vatRateM.confidence);
-    addF('vatAmount', vatAmtM.value ? parseNumberVN(vatAmtM.value) : '', vatAmtM.confidence);
-    addF('total', totalM.value ? parseNumberVN(totalM.value) : '', totalM.confidence);
+    addF('docDate', xDate || isoDate, xDate ? 98 : (isoDate ? 82 : 0));
+    addF('sellerName', (xSeller && xSeller !== '—') ? xSeller : sellerName.value, xSeller ? 96 : sellerName.confidence);
+    addF('sellerMst', msts[0] || '', msts[0] ? (labeledMsts.includes(msts[0]) ? 95 : 80) : 0);
+    addF('buyerName', (xBuyer && xBuyer !== '—') ? xBuyer : buyerName.value, xBuyer ? 96 : buyerName.confidence);
+    addF('buyerMst', msts[1] || '', msts[1] ? (labeledMsts.includes(msts[1]) ? 92 : 76) : 0);
+    addF('subtotal', xSub !== '' ? xSub : (subtotalM.value ? parseNumberVN(subtotalM.value) : ''), xSub !== '' ? 98 : subtotalM.confidence);
+    addF('vatRate', xVatRate || vatRateM.value, xVatRate ? 98 : vatRateM.confidence);
+    addF('vatAmount', xVat !== '' ? xVat : (vatAmtM.value ? parseNumberVN(vatAmtM.value) : ''), xVat !== '' ? 98 : vatAmtM.confidence);
+    addF('total', xTotal !== '' ? xTotal : (totalM.value ? parseNumberVN(totalM.value) : ''), xTotal !== '' ? 98 : totalM.confidence);
     addF('amountInWords', wordsM.value, wordsM.confidence);
     addF('paymentMethod', payMethodM.value, payMethodM.confidence);
 
@@ -1300,7 +1334,8 @@
       const reasons = [];
       if (candidate.fileHash && r.fileHash && candidate.fileHash === r.fileHash) reasons.push('Trùng SHA-256 tệp (file giống hệt)');
       if (candidate.dHash && r.dHash && hammingDistanceHex(candidate.dHash, r.dHash) <= 10) reasons.push(`Trùng perceptual dHash (khoảng cách ${hammingDistanceHex(candidate.dHash, r.dHash)})`);
-      if (docNo && docNo === getFieldVal(r, 'docNo') && (!sellerMst || sellerMst === getFieldVal(r, 'sellerMst'))) reasons.push(`Trùng số chứng từ/HĐ "${docNo}"`);
+      const _series=getFieldVal(candidate,'series')||getFieldVal(candidate,'docSerial'); const _rSeries=getFieldVal(r,'series')||getFieldVal(r,'docSerial');
+      if (docNo && docNo === getFieldVal(r, 'docNo') && sellerMst && sellerMst === getFieldVal(r, 'sellerMst') && (!_series || !_rSeries || _series===_rSeries)) reasons.push(`Trùng số chứng từ/HĐ "${docNo}"`);
       if (lookupCode && lookupCode === getFieldVal(r, 'lookupCode')) reasons.push(`Trùng mã tra cứu "${lookupCode}"`);
       if (total > 0 && total === parseNumberVN(getFieldVal(r, 'total')) && docDate && docDate === getFieldVal(r, 'docDate')) reasons.push(`Cùng số tiền (${fmt(total)}) và ngày (${docDate})`);
       const sim = jaccardSimilarity(candidate.rawText, r.rawText);
@@ -1600,12 +1635,24 @@
     if (failChecks.length) {
       return { ok: false, error: 'Chưa ghi sổ — còn kiểm tra FAIL: ' + failChecks.map((c) => c.name + ': ' + c.msg).join(' '), errors: failChecks.map((c) => c.msg) };
     }
+    if (rec.needsUserConfirmation || (rec.classification && rec.classification.needsUserConfirmation)) {
+      return { ok: false, error: 'Chưa ghi sổ — chứng từ còn cần người dùng xác nhận hướng mua/bán hoặc loại chứng từ.' };
+    }
+    if (Array.isArray(rec.duplicates) && rec.duplicates.length > 0 && !(typeof opts === 'object' && opts && opts.allowDuplicate)) {
+      return { ok: false, error: 'Chưa ghi sổ — phát hiện nghi trùng chứng từ. Vui lòng kiểm tra trước khi xác nhận.' };
+    }
     if (!getFieldVal(rec, 'docNo') || !getFieldVal(rec, 'docDate')) {
       return { ok: false, error: 'Chưa ghi sổ — thiếu số chứng từ hoặc ngày chứng từ, app không tự điền thay.' };
     }
     // Luôn tính lại gợi ý theo trường người dùng đã sửa (không dùng gợi ý cũ)
     rec.suggestion = suggestAccountingEntry(rec);
     const total = parseNumberVN(getFieldVal(rec, 'total')) || rec.suggestion.totalAmount || 0;
+    if (!Number.isFinite(total) || total <= 0) {
+      return { ok: false, error: 'Chưa ghi sổ — tổng tiền phải lớn hơn 0.' };
+    }
+    if (rec.docTypeId === 'bank_statement' && (!Array.isArray(rec.transactions) || rec.transactions.length === 0)) {
+      return { ok: false, error: 'Chưa ghi sổ — sao kê ngân hàng chưa có dòng giao dịch hợp lệ.' };
+    }
     const vatRate = parseNumberVN(getFieldVal(rec, 'vatRate')) || 0;
     const docDate = getFieldVal(rec, 'docDate');
     const docNo = getFieldVal(rec, 'docNo');
@@ -1639,6 +1686,7 @@
       debitAcc: rec.suggestion.debitAccount,
       creditAcc: rec.suggestion.creditAccount,
       desc: rec.suggestion.description,
+      sellerMst: getFieldVal(rec,'sellerMst'), series: getFieldVal(rec,'series')||getFieldVal(rec,'docSerial'), paymentMethod: getFieldVal(rec,'paymentMethod'), amountExVat: parseNumberVN(getFieldVal(rec,'subtotal'))||null, vatIncluded: true,
       enteredBy: 'Smart Scan Accounting',
       sourceRef: 'smartscan:' + rec.id,
       attachment: (rec.pages || []).length ? `${rec.pages.length} trang scan (bản gốc bảo toàn)` : ''
@@ -1667,7 +1715,7 @@
       : accApi.postJournalEntry({
           date: docDate,
           voucherId: rec.linkedVoucherId,
-          idempotencyKey: 'smartscan:' + rec.id,
+          idempotencyKey: 'smartscan:' + ([getFieldVal(rec,'sellerMst'), getFieldVal(rec,'series'), docNo, docDate, total].map((x)=>String(x||'').trim().toLowerCase()).filter(Boolean).join('|') || rec.id),
           desc: rec.suggestion.description,
           lines: jeLines
         });
@@ -2325,6 +2373,7 @@
               if (ext === 'xml' || mime === 'application/xml') {
                 const xmlRes = parseVietnamEInvoiceXml(extracted);
                 if (xmlRes.ok) {
+                  rec.xmlData = xmlRes;
                   extracted = xmlRes.summaryText + '\n\n--- XML GỐC ---\n' + extracted.slice(0, 40000);
                   note = `Đã đọc trực tiếp HĐĐT XML: Số ${xmlRes.docNo || '—'}, tổng ${xmlRes.total.toLocaleString('vi-VN')} ${xmlRes.currency}${xmlRes.warnings.length ? ' (' + xmlRes.warnings.length + ' cảnh báo)' : ''}.`;
                 } else {

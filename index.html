@@ -33,7 +33,7 @@
   <link rel="image_src" href="https://carotheooo.github.io/Kiemtoan/og-share-tu-v921.jpg" />
   <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
   <style>
@@ -1873,10 +1873,10 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=975" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=975" />
-  <link rel="stylesheet" href="./expert-system.css?v=975" />
-  <link rel="stylesheet" href="./expert-library.css?v=975" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=977" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=977" />
+  <link rel="stylesheet" href="./expert-system.css?v=977" />
+  <link rel="stylesheet" href="./expert-library.css?v=977" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 
@@ -4559,7 +4559,7 @@
 
     function fmtMoney(n) {
       const num = Number(n) || 0;
-      return num.toLocaleString('vi-VN') + 'đ';
+      return num.toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}) + 'đ';
     }
 
     function fmtDate(dStr) {
@@ -4575,8 +4575,17 @@
       }[c]));
     }
 
+    function safeImgSrc(src) {
+      const s = String(src ?? '').trim();
+      if (!s) return '';
+      if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(s)) return s;
+      if (/^https:\/\/[^\s"'<>]+$/i.test(s)) return esc(s);
+      return '';
+    }
+
     function escJs(s) {
       return String(s ?? '')
+        .replace(/&/g, '&amp;')
         .replace(/\\/g, '\\\\')
         .replace(/'/g, "\\'")
         .replace(/\r/g, '\\r')
@@ -6261,7 +6270,7 @@
       const vat = Number(f.vat) || 0;
       const tot = Number(f.total) || 0;
       if (sub > 0 && tot > 0 && Math.abs((sub + vat) - tot) > 1000) {
-        addFlag(`Sai lệch số học kiểm toán: Tạm tính (${sub.toLocaleString('vi-VN')}) + VAT (${vat.toLocaleString('vi-VN')}) ≠ Tổng tiền (${tot.toLocaleString('vi-VN')}).`);
+        addFlag(`Sai lệch số học kiểm toán: Tạm tính (${sub.toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}) + VAT (${vat.toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}) ≠ Tổng tiền (${tot.toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}).`);
       }
       if (!String(f.tax_code || '').trim() && (parsed.doc_type === 'Hóa đơn' || parsed.doc_type === 'Hợp đồng')) {
         addFlag('Thiếu mã số thuế (MST) nhà cung cấp/đối tác trên chứng từ.');
@@ -6463,7 +6472,7 @@
             : (opts && opts.showHeader ? `=== TỆP: ${name} ===\n${text}` : text);
           if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
-        toast(`Đã nạp nội dung Word "${name}" (${text.length.toLocaleString('vi-VN')} ký tự) vào mục Tóm tắt văn bản.`, 'success');
+        toast(`Đã nạp nội dung Word "${name}" (${text.length.toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} ký tự) vào mục Tóm tắt văn bản.`, 'success');
       } catch (err) {
         toast('Lỗi đọc file Word: ' + (err && err.message ? err.message : err), 'error');
       }
@@ -7294,7 +7303,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
         });
       };
       document.getElementById('docDetailBody').innerHTML = `
-        ${d.image_data ? `<img src="${d.image_data}" style="width:100%; border-radius:10px; margin-bottom:12px; border:1px solid var(--border);" alt="Bằng chứng" />` : '<div class="alert alert-info">Chứng từ dữ liệu mẫu (không đính kèm ảnh chụp).</div>'}
+        ${safeImgSrc(d.image_data) ? `<img src="${safeImgSrc(d.image_data)}" style="width:100%; border-radius:10px; margin-bottom:12px; border:1px solid var(--border);" alt="Bằng chứng" />` : '<div class="alert alert-info">Chứng từ không có ảnh hợp lệ để hiển thị.</div>'}
         <table class="mini-table">
           <tr><th>Loại</th><td>${esc(d.doc_type)}</td></tr>
           <tr><th>Số chứng từ</th><td class="mono">${esc(d.doc_number)}</td></tr>
@@ -8598,7 +8607,7 @@ async function sendAssistantMsg() {
         <div class="log-item">
           <div style="display:flex; justify-content:space-between; gap:8px;">
             <strong>${esc(l.action)}</strong>
-            <span class="text-xs text-muted">${new Date(l.time).toLocaleString('vi-VN')}</span>
+            <span class="text-xs text-muted">${new Date(l.time).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}</span>
           </div>
           <div class="text-muted">${esc(l.detail)}</div>
           ${l.userChange ? `<div class="text-xs" style="color:var(--accent);">Người dùng chỉnh sửa: ${esc(l.userChange)}</div>` : ''}
@@ -8964,7 +8973,7 @@ async function sendAssistantMsg() {
           </div>
           ${revHistory.slice().reverse().map((h) => `
             <div class="log-item">
-              <div style="display:flex; justify-content:space-between;"><strong>${esc(h.action)} (${esc(h.role)})</strong><span class="text-xs text-muted">${new Date(h.time).toLocaleString('vi-VN')}</span></div>
+              <div style="display:flex; justify-content:space-between;"><strong>${esc(h.action)} (${esc(h.role)})</strong><span class="text-xs text-muted">${new Date(h.time).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}</span></div>
               <div class="text-muted">${esc(h.comment)}</div>
             </div>`).join('') || '<div class="text-xs text-muted">Chưa có nhận xét soát xét nào.</div>'}
         </div>
@@ -10218,7 +10227,7 @@ CHỈ trả về JSON đúng schema:
       if (hist.length) {
         histWrap.classList.remove('hidden');
         histList.innerHTML = hist.slice().reverse().map((h) =>
-          `<div class="text-xs text-muted" style="padding:4px 0; border-bottom:1px solid var(--border);">[${esc(new Date(h.time).toLocaleString('vi-VN'))}] <strong>${esc(h.role)}</strong>: ${esc(h.note)}</div>`
+          `<div class="text-xs text-muted" style="padding:4px 0; border-bottom:1px solid var(--border);">[${esc(new Date(h.time).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}))}] <strong>${esc(h.role)}</strong>: ${esc(h.note)}</div>`
         ).join('');
       } else {
         histWrap.classList.add('hidden');
@@ -11536,7 +11545,7 @@ CHỈ trả về JSON đúng schema:
 
       const sumRows = [
         { Chi_Tieu: 'Phiên bản AuditPro', Gia_Tri: 'v9.75' },
-        { Chi_Tieu: 'Ngày xuất báo cáo', Gia_Tri: new Date().toLocaleString('vi-VN') },
+        { Chi_Tieu: 'Ngày xuất báo cáo', Gia_Tri: new Date().toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}) },
         { Chi_Tieu: 'Tổng số cuộc kiểm toán', Gia_Tri: (APP.audits || []).length },
         { Chi_Tieu: 'Tổng số phát hiện 5C', Gia_Tri: (APP.findings || []).length },
         { Chi_Tieu: 'Phát hiện Nghiêm trọng/Cao', Gia_Tri: (APP.findings || []).filter((f) => (f.risk === 'Cao' || f.risk === 'Nghiêm trọng' || f.severity === 'Cao' || f.severity === 'Nghiêm trọng')).length },
@@ -12159,8 +12168,8 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
 <h2>Phát hiện &amp; Kiến nghị 5C (${findings.length})</h2>
 ${findings.length ? `<table><tr><th>#</th><th>Tiêu đề</th><th>Mức độ</th><th>Trạng thái</th><th>Hạn khắc phục</th><th>Kiến nghị</th></tr>${findings.map((f, i) => `<tr><td>${i+1}</td><td>${esc(f.title||'')}</td><td>${esc(f.risk||f.severity||'')}</td><td>${esc(f.status||'')}</td><td>${esc(f.due_date||'')}</td><td>${esc(f.recommendation||'')}</td></tr>`).join('')}</table>` : '<p class="muted">Chưa ghi nhận phát hiện.</p>'}
 <h2>Chứng từ bằng chứng (${docs.length})</h2>
-${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày</th><th>NCC</th><th>Tổng tiền</th><th>SHA-256</th></tr>${docs.map((d) => `<tr><td>${esc(d.ev_ref||d.id||'')}</td><td>${esc(d.doc_type||'')}</td><td>${esc((d.fields&&d.fields.doc_number)||'')}</td><td>${esc((d.fields&&d.fields.doc_date)||'')}</td><td>${esc((d.fields&&d.fields.vendor)||'')}</td><td>${Number((d.fields&&d.fields.total)||0).toLocaleString('vi-VN')}</td><td style="font-size:10px;word-break:break-all">${esc((d.sha256||'').slice(0,24))}...</td></tr>`).join('')}</table>` : '<p class="muted">Chưa có chứng từ gắn kèm.</p>'}
-<p class="muted">Xuất tự động từ AuditPro v6.0 lúc ${new Date().toLocaleString('vi-VN')} • Checksum data JSON: ${jsonChecksum}</p>
+${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày</th><th>NCC</th><th>Tổng tiền</th><th>SHA-256</th></tr>${docs.map((d) => `<tr><td>${esc(d.ev_ref||d.id||'')}</td><td>${esc(d.doc_type||'')}</td><td>${esc((d.fields&&d.fields.doc_number)||'')}</td><td>${esc((d.fields&&d.fields.doc_date)||'')}</td><td>${esc((d.fields&&d.fields.vendor)||'')}</td><td>${Number((d.fields&&d.fields.total)||0).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}</td><td style="font-size:10px;word-break:break-all">${esc((d.sha256||'').slice(0,24))}...</td></tr>`).join('')}</table>` : '<p class="muted">Chưa có chứng từ gắn kèm.</p>'}
+<p class="muted">Xuất tự động từ AuditPro v6.0 lúc ${new Date().toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} • Checksum data JSON: ${jsonChecksum}</p>
 </body></html>`;
       const htmlName = `BaoCao_TongQuan_${safeCode}.html`;
       zip.file(htmlName, reportHtml);
@@ -12344,7 +12353,7 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
 
       const findings = (APP.findings || []).filter((f) => f.audit_id === aid || f.audit_code === audit.code);
       const safeCode = String(audit.code || 'KT').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const todayStr = new Date().toLocaleDateString('vi-VN');
+      const todayStr = new Date().toLocaleDateString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});
 
       const minutesHtml = `<!DOCTYPE html>
 <html lang="vi">
@@ -14632,8 +14641,15 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         return { applied: appliedCount, skippedOlder };
       }
       if (it.id === 'smart_scan_queue_v1' && it.data.queue !== undefined) {
+        const incomingTs = String(it.updated_at || (it.data && it.data.updatedAt) || '');
+        const localTs = String(localStorage.getItem('auditpro_smart_scan_updated_at') || '');
+        if (incomingTs && localTs && incomingTs < localTs) {
+          return { applied: 0, skippedOlder: 1 };
+        }
         const val = typeof it.data.queue === 'string' ? it.data.queue : JSON.stringify(it.data.queue);
-        localStorage.setItem('auditpro_smart_scan_v1', val); if(window.__reloadSmartScan)window.__reloadSmartScan();
+        localStorage.setItem('auditpro_smart_scan_v1', val);
+        if (incomingTs) localStorage.setItem('auditpro_smart_scan_updated_at', incomingTs);
+        if (window.__reloadSmartScan) window.__reloadSmartScan();
         return { applied: 1, skippedOlder: 0 };
       }
       return { applied: 0, skippedOlder: 0 };
@@ -15103,7 +15119,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         }
       }
       const res = projectMisstatement(errVal, smpVal, popVal, method, pmVal || null);
-      const money = (typeof fmtMoney === 'function') ? fmtMoney : (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
+      const money = (typeof fmtMoney === 'function') ? fmtMoney : (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}đ`;
       box.className = 'alert text-xs mt-2 ' + (res.exceeds_pm === true ? 'alert-danger' : (res.projected_error !== null ? 'alert-success' : 'alert-info'));
       const projText = res.projected_error !== null ? money(res.projected_error) : 'Chưa đủ dữ liệu';
       const pmText = pmVal > 0 ? money(pmVal) : 'Chưa đặt PM';
@@ -15180,7 +15196,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       if (!el) return;
       const list = listAuditAutoBackups();
       el.textContent = list.length
-        ? list.map((x, i) => `Bản ${i + 1}: ${new Date(x.at).toLocaleString('vi-VN')} • ${x.reason}`).join(' | ')
+        ? list.map((x, i) => `Bản ${i + 1}: ${new Date(x.at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} • ${x.reason}`).join(' | ')
         : 'Chưa có bản sao lưu tự động nào. Bấm Sao lưu ngay để tạo bản đầu tiên.';
     }
     async function restoreAuditAutoBackup(index) {
@@ -15190,7 +15206,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const payloadJson = JSON.stringify(snap.payload);
       const checksum = await sha256Hex(payloadJson);
       if (checksum !== snap.checksum) return toast('Bản sao lưu đã hỏng (checksum không khớp), không khôi phục.', 'error');
-      openConfirm('Khôi phục sao lưu tự động', `Khôi phục bản ${new Date(snap.at).toLocaleString('vi-VN')} (${snap.reason})? Dữ liệu hiện tại sẽ được sao lưu tự động trước.`, async () => {
+      openConfirm('Khôi phục sao lưu tự động', `Khôi phục bản ${new Date(snap.at).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})} (${snap.reason})? Dữ liệu hiện tại sẽ được sao lưu tự động trước.`, async () => {
         const before = await createAuditAutoBackup('Trước khi khôi phục sao lưu tự động', false);
         if (!before.ok) return toast('Không sao lưu được dữ liệu hiện tại nên chưa khôi phục.', 'error');
         const data = snap.payload;
@@ -15224,7 +15240,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const box = document.getElementById('selfReviewBox');
       if (!box) return;
       const r = computeSelfReviewSummary();
-      const backupText = r.lastBackupAt ? `Sao lưu gần nhất ${new Date(r.lastBackupAt).toLocaleString('vi-VN')}` : 'Chưa sao lưu tự động';
+      const backupText = r.lastBackupAt ? `Sao lưu gần nhất ${new Date(r.lastBackupAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'})}` : 'Chưa sao lưu tự động';
       box.innerHTML = `
         <div>${esc(backupText)}${r.backupAgeDays >= 7 ? ' • <strong>Đã quá 7 ngày, nên sao lưu ngay.</strong>' : ''}</div>
         <div class="self-review-grid">
@@ -15389,7 +15405,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     /* ==================== v9.32: BÁO CÁO TELEGRAM / ZALO ==================== */
     function formatVndShort(n) {
       const v = Number(n) || 0;
-      return Math.round(v).toLocaleString('vi-VN') + 'đ';
+      return Math.round(v).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}) + 'đ';
     }
 
     function buildTelegramSummaryReport() {
@@ -15669,6 +15685,8 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       }
       if (typeof switchTab === 'function') switchTab('settings');
       switchSettingsTab('cloud');
+      renderCloudAccountUI();
+      if (typeof cloudRefreshAccount === 'function') cloudRefreshAccount();
       setTimeout(() => {
         const card = document.getElementById('cloudSyncCard');
         if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -16148,9 +16166,9 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     })();
   </script>
   <input type="file" id="universalFileInput" multiple accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.docx,.txt,.json,.xml" class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=975" defer></script>
-<script src="./accounting-pro.js?v=975" defer></script>
-  <script src="./expert-system.js?v=975" defer></script>
-  <script src="./expert-library.js?v=975" defer></script>
+    <script src="./smart-scan-accounting.js?v=977" defer></script>
+<script src="./accounting-pro.js?v=977" defer></script>
+  <script src="./expert-system.js?v=977" defer></script>
+  <script src="./expert-library.js?v=977" defer></script>
 </body>
 </html>
