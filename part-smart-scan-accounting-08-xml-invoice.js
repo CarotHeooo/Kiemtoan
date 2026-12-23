@@ -40,9 +40,24 @@
     const buyerTax = _xmlTag(nmua, 'MST');
 
     const numOf = (s) => {
-      const c = String(s || '').replace(/[^\d.-]/g, '');
-      const n = Number(c);
-      return Number.isFinite(n) ? Math.round(n) : 0;
+      const rawStr = String(s || '').trim().replace(/\s+/g, '');
+      if (!rawStr) return 0;
+      const neg = rawStr.startsWith('-');
+      let body = rawStr.replace(/[^\d.,]/g, '');
+      if (!body) return 0;
+      // Phân biệt dấu nghìn VN (1.234.567 hoặc 1.234.567,50) vs số thập phân quốc tế (1,234.56)
+      if (body.includes('.') && body.includes(',')) {
+        if (body.lastIndexOf(',') > body.lastIndexOf('.')) body = body.replace(/\./g, '').replace(',', '.');
+        else body = body.replace(/,/g, '');
+      } else if (/^\d{1,3}(\.\d{3})+$/.test(body)) {
+        body = body.replace(/\./g, '');
+      } else if (/^\d{1,3}(,\d{3})+$/.test(body)) {
+        body = body.replace(/,/g, '');
+      } else {
+        body = body.replace(',', '.');
+      }
+      const n = Number(body);
+      return Number.isFinite(n) ? Math.round(neg ? -n : n) : 0;
     };
     const subTotal = numOf(_xmlTag(ttoan, 'TgTCThue'));
     const vatAmount = numOf(_xmlTag(ttoan, 'TgTThue'));
@@ -78,11 +93,21 @@
       sellerName, sellerTax, sellerAddr,
       buyerName, buyerTax,
       subTotal, vatAmount, total, vatRate, itemCount,
+      invoiceDirection: (() => {
+        try {
+          const ownMst = String((window.AccountingPro && window.AccountingPro.getState && (window.AccountingPro.getState().companyTaxCode || window.AccountingPro.getState().taxCode)) || '').replace(/[^\d]/g, '');
+          const sMst = String(sellerTax || '').replace(/[^\d]/g, '');
+          const bMst = String(buyerTax || '').replace(/[^\d]/g, '');
+          if (ownMst && sMst && sMst === ownMst) return 'sale';
+          if (ownMst && bMst && bMst === ownMst) return 'purchase';
+        } catch (e) {}
+        return 'unknown';
+      })(),
       suggestedEntry: {
         debit: '6421',
         vatDebit: vatAmount > 0 ? '1331' : '',
         credit: '331',
-        note: 'Đề xuất mua dịch vụ/chi phí quản lý — chỉnh lại TK 156/152/211 nếu mua hàng hóa/TSCĐ.'
+        note: 'Mặc định tạm đề xuất mua dịch vụ (6421/1331/331) — kiểm tra chiều hóa đơn (mua vào/bán ra) và đổi sang 131/511/3331 nếu là hóa đơn bán ra.'
       },
       warnings,
       summaryText

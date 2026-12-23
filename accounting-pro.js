@@ -4186,8 +4186,10 @@
               <h2>Kế Toán Tổng Hợp</h2>
               <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
             </div>
-            <p class="ap-acc-hero-sub">Trung tâm nghiệp vụ kế toán • Dữ liệu tách riêng, an toàn với AuditPro</p>
-            <div class="expert-slot expert-slot-acc" aria-label="Vị trí nút 8 AI Chuyên Gia"></div>
+            <div class="ap-acc-hero-actions">
+              <div class="expert-slot expert-slot-acc" aria-label="Vị trí nút 8 AI Chuyên Gia"></div>
+              <button type="button" class="ap-acc-hero-ledger-btn ${activeModule === 'ledgers' ? 'active' : ''}" data-acc-nav="ledgers">📚 Sổ kế toán</button>
+            </div>
           </div>
           <div class="ap-acc-toolbar" style="margin-bottom:6px;">
             <select id="accWorkspaceSelect" aria-label="Chọn hồ sơ công ty">
@@ -4202,7 +4204,7 @@
           <button type="button" class="ap-acc-ai-hero" data-acc-nav="ai">🤖 AI Kế toán <span>Chẩn đoán số liệu • Hỏi đáp • Cầu nối AuditPro</span></button>
         </div>
         <div class="ap-acc-nav-strip">
-          ${MODULES.filter((m) => m.id !== 'ai').map((m) => `<button type="button" class="ap-acc-pill ${activeModule === m.id ? 'active' : ''}" data-acc-nav="${m.id}">${m.ico} ${esc(m.title)}</button>`).join('')}
+          ${MODULES.filter((m) => m.id !== 'ai' && m.id !== 'ledgers').map((m) => `<button type="button" class="ap-acc-pill ${activeModule === m.id ? 'active' : ''}" data-acc-nav="${m.id}">${m.ico} ${esc(m.title)}</button>`).join('')}
         </div>
         ${renderModuleContent()}
       </div>`;

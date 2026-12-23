@@ -305,11 +305,14 @@
       }
     }
 
-    async function cloudRestoreBackup(id) {
+    async function cloudRestoreBackup(id, opts) {
       if (!id) return false;
+      const replaceMode = Boolean(opts && opts.replace);
       if (typeof confirm === 'function') {
-        const ok = confirm(`Khôi phục bản sao lưu ${id} từ Cloud? Dữ liệu có cùng ID trên máy sẽ được ghi đè theo bản sao lưu này.`);
-        if (!ok) return false;
+        const msg = replaceMode
+          ? `Khôi phục QUAY LUI bản sao lưu ${id}? Các bản ghi tạo sau thời điểm backup trong các kho tương ứng sẽ bị xóa.`
+          : `Khôi phục bản sao lưu ${id} từ Cloud? Dữ liệu có cùng ID trên máy sẽ được ghi đè theo bản sao lưu này.`;
+        if (!confirm(msg)) return false;
       }
       setCloudSyncStatus(`Đang tải và kiểm tra SHA-256 bản ${id}...`, 'info');
       try {
@@ -334,17 +337,38 @@
           }
         }
         const staged = [];
+        const storesInBackup = new Set();
         for (const store of ALL_AUDITPRO_STORES) {
           const arr = res.data[store];
           if (!Array.isArray(arr)) continue;
+          storesInBackup.add(store);
           for (const item of arr) {
             if (item && typeof item === 'object' && item.id) staged.push([store, item]);
           }
+        }
+        if (replaceMode && APP.db && !APP.memMode && storesInBackup.size > 0) {
+          await new Promise((resolve, reject) => {
+            try {
+              const tx = APP.db.transaction(Array.from(storesInBackup), 'readwrite');
+              storesInBackup.forEach((s) => { try { tx.objectStore(s).clear(); } catch (e) {} });
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => reject(tx.error || new Error('Không xóa được kho cũ trước khi khôi phục quay lui.'));
+            } catch (e) { resolve(); }
+          });
         }
         let restored = 0;
         for (const [store, item] of staged) {
           await dbPut(store, item, true);
           restored++;
+        }
+        // Khôi phục luôn app_state (dữ liệu kế toán/Smart Scan trong backup Telegram)
+        if (Array.isArray(res.data.app_state) && typeof applyAppStateItemFromCloud === 'function') {
+          for (const stItem of res.data.app_state) {
+            try {
+              const rSt = applyAppStateItemFromCloud({ store: 'app_state', id: stItem.id, data: stItem.data || stItem, updated_at: stItem.updated_at || '' }, true);
+              if (rSt && rSt.applied) restored += rSt.applied;
+            } catch (e) {}
+          }
         }
         await refreshAppFromIndexedDB();
         const cfg = getCloudSyncConfig();

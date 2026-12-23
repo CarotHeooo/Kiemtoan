@@ -444,12 +444,13 @@
   .ap-ai-msg{max-width:96%;font-size:13px}
 }
 
-/* v9.92: header Kế Toán Tổng Hợp cân đối, không rớt dòng chữ trên iPhone */
-.ap-acc-hero-top{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin-bottom:10px}
+/* v9.94: header Kế Toán Tổng Hợp cân đối 2 cột 50/50 (8 AI Chuyên Gia | Sổ kế toán) */
+.ap-acc-hero-top{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin-bottom:10px}
 .ap-acc-hero-title-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%}
 .ap-acc-hero h2{margin:0;white-space:nowrap;font-size:clamp(17px,4.9vw,20px);font-weight:800;letter-spacing:-0.02em;line-height:1.2}
-.ap-acc-hero-sub{margin:0;font-size:12px;line-height:1.35;opacity:.88}
 .ap-acc-badge{flex:0 0 auto;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.1}
-.ap-acc-hero-top .expert-slot-acc{width:100%;padding:0;margin-top:2px;justify-content:stretch}
-.ap-acc-hero-top .expert-slot-acc #expertFab{height:38px;min-height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
-.ap-acc-hero-top .expert-slot-acc #expertFab .ef-main{display:inline;font-size:12.5px;letter-spacing:0.01em;opacity:1}
+.ap-acc-hero-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;align-items:stretch}
+.ap-acc-hero-actions .expert-slot-acc{width:100%;padding:0;margin:0;justify-content:stretch}
+.ap-acc-hero-ledger-btn{width:100%;height:40px;min-height:40px;border-radius:12px;border:1px solid rgba(148,163,184,.35);background:rgba(15,23,42,.55);color:#f1f5f9;font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;cursor:pointer;padding:0 10px}
+.ap-acc-hero-ledger-btn.active{background:linear-gradient(135deg,#0ea5e9,#2563eb);border-color:rgba(96,165,250,.7);color:#fff;box-shadow:0 6px 16px rgba(37,99,235,.3)}
+.ap-acc-hero-ledger-btn:active{transform:scale(.985)}

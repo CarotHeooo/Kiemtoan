@@ -38,6 +38,18 @@
         });
         if (hasAnyState) {
           const itemTs = newestTs || fallbackTs;
+          // Đẩy từng workspace tách biệt theo accounting_state_ws_<id> để 2 máy sửa 2 công ty không đè mất nhau
+          Object.keys(states).forEach((wsId) => {
+            const wsTs = stateUpdatedAt[wsId] || itemTs;
+            out.push({
+              store: 'app_state',
+              id: 'accounting_state_ws_' + wsId,
+              data: { id: 'accounting_state_ws_' + wsId, workspaceId: wsId, state: states[wsId], updated_at: wsTs },
+              updated_at: wsTs,
+              deleted: false
+            });
+          });
+          // Vẫn giữ bản snapshot tổng hợp tương thích ngược cho Telegram / bản cũ
           out.push({
             store: 'app_state',
             id: 'accounting_state_v1',
@@ -71,6 +83,21 @@
 
     function applyAppStateItemFromCloud(it, forceOverwrite) {
       if (!it || it.store !== 'app_state' || !it.data || typeof it.data !== 'object') return { applied: 0, skippedOlder: 0 };
+      if (String(it.id || '').startsWith('accounting_state_ws_') && it.data && it.data.state && typeof it.data.state === 'object') {
+        const wsIdRaw = String(it.data.workspaceId || String(it.id).slice('accounting_state_ws_'.length));
+        const safeId = /^[a-zA-Z0-9_-]{1,48}$/.test(wsIdRaw) ? wsIdRaw : 'default';
+        if (['__proto__','constructor','prototype'].includes(safeId)) return { applied: 0, skippedOlder: 0 };
+        const key = safeId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${safeId}`;
+        const localRaw = localStorage.getItem(key);
+        let localTs = '';
+        if (localRaw) {
+          try { const p = JSON.parse(localRaw); localTs = String((p && (p.updatedAt || p.lastAutoBackupAt)) || ''); } catch (e) {}
+        }
+        const remoteTs = String(it.data.updated_at || it.updated_at || '');
+        if (!forceOverwrite && localTs && remoteTs && remoteTs < localTs) return { applied: 0, skippedOlder: 1 };
+        try { localStorage.setItem(key, JSON.stringify(it.data.state)); } catch (e) {}
+        return { applied: 1, skippedOlder: 0 };
+      }
       if (it.id === 'accounting_state_v1') {
         const d = it.data;
         let appliedCount = 0;
@@ -163,6 +190,11 @@
             k.startsWith('auditpro_acc_r2_lastkey_ws_') ||
             k === 'auditpro_cloud_tombstones_v1' ||
             k === 'auditpro_cloud_base_ts_v1' ||
+            k === 'auditpro_cloud_base_hashes_v1' ||
+            k === 'auditpro_cloud_conflicts_v1' ||
+            k === 'auditpro_ai_pool' ||
+            k === 'auditpro_ai_keys' ||
+            k.startsWith('auditpro_ai_consent_') ||
             k.includes('_pre_restore_backup') ||
             k.includes('_corrupt_') ||
             k === 'auditpro_r2_files_v1' ||
@@ -175,6 +207,19 @@
         }
         toRemove.forEach((k) => localStorage.removeItem(k));
         localStorage.setItem('auditpro_skip_sample_seed_v1', '1');
+        // Xóa API key AI cục bộ bên trong prefs để tài khoản mới không dùng sót key tài khoản cũ
+        if (APP && APP.prefs) {
+          APP.prefs.apiKey = '';
+          APP.prefs.geminiKey = '';
+          APP.prefs.groqKey = '';
+          APP.prefs.kiloKey = '';
+          APP.prefs.openrouterKey = '';
+          if (typeof savePrefsLocal === 'function') savePrefsLocal();
+        }
+        // Xóa blob ảnh Smart Scan trong IndexedDB
+        if (typeof indexedDB !== 'undefined' && indexedDB.deleteDatabase) {
+          try { indexedDB.deleteDatabase('auditpro_smart_scan_blobs_v1'); } catch (e) {}
+        }
       } catch (e) {}
       try {
         const cfg = getCloudSyncConfig();
@@ -398,6 +443,12 @@
           }
           if (!forceOverwrite && existing && localTs && remoteTs && remoteTs < localTs) {
             skippedOlder++;
+            try {
+              const cKey = 'auditpro_cloud_conflicts_v1';
+              const cMap = JSON.parse(localStorage.getItem(cKey) || '{}') || {};
+              cMap[kRec] = { store: it.store, id: String(it.id), localTs, remoteTs, remoteData: it.data, detectedAt: new Date().toISOString() };
+              localStorage.setItem(cKey, JSON.stringify(cMap));
+            } catch (e) {}
             continue;
           }
           const rec = (it.data && typeof it.data === 'object') ? Object.assign({}, it.data, { id: String(it.id) }) : null;
