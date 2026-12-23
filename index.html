@@ -1879,6 +1879,7 @@
     .dash-head-tools {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 6px;
       flex-wrap: wrap;
       justify-content: flex-end;
@@ -1934,7 +1935,7 @@
       .auth-gate-overlay { display: none !important; }
     }
 
-    /* ==================== v9.62: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
+    /* ==================== v9.63: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
     html, body {
       overflow-x: clip;
       max-width: 100vw;
@@ -1992,7 +1993,7 @@
       <p class="text-xs text-muted" style="margin:12px 0 0; line-height:1.45;">Không có đăng ký công khai. Liên hệ <strong>Admin</strong> để được cấp tài khoản riêng.</p>
     </div>
   </div>
-  <!-- v9.62: Màn hình bắt buộc đổi mật khẩu tạm -->
+  <!-- v9.63: Màn hình bắt buộc đổi mật khẩu tạm -->
   <div id="cloudForcePassOverlay" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="forcePassTitle" style="display:none; z-index:10050;">
     <div class="auth-gate-card">
       <div id="forcePassTitle" style="font-size:18px; font-weight:800; margin-bottom:6px;">🔐 Đổi mật khẩu bắt buộc</div>
@@ -2068,14 +2069,14 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.62 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.63 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </button>
           <span id="aiStatusPill" class="pill-status"><span class="dot warn"></span>Chưa có key</span>
-          <button type="button" class="btn-secondary btn-sm" onclick="refreshDashboard()">Làm mới</button>
+          <button type="button" id="btnRefreshDash" class="btn-secondary btn-sm" onclick="onRefreshDashboardClick(this)">Làm mới</button>
         </div>
       </div>
 
@@ -4578,7 +4579,7 @@
         const countBadge = (String(effProvider).startsWith('cloud:') && cs && Array.isArray(cs.ready) && cs.ready.length > 1)
           ? ` (${cs.ready.length})`
           : '';
-        pill.innerHTML = `<span class="dot"></span>AI ${esc(pName)}${countBadge}`;
+        pill.innerHTML = `<span class="dot"></span>${String(effProvider).startsWith('cloud:') ? '' : 'AI: '}${esc(pName)}${countBadge}`;
         if (cs && Array.isArray(cs.ready) && cs.ready.length) {
           pill.title = 'AI trên Cloudflare sẵn sàng: ' + cs.ready.join(', ');
         }
@@ -5104,6 +5105,55 @@
     }
 
     /* -------------------- Dashboard & Charts -------------------- */
+    async function onRefreshDashboardClick(btn) {
+      const el = btn || document.getElementById('btnRefreshDash');
+      if (el && el.dataset.busy === '1') return;
+      if (el) {
+        el.dataset.busy = '1';
+        el.disabled = true;
+        el.textContent = 'Đang tải…';
+      }
+      try {
+        refreshDashboard();
+        let syncedCloud = false;
+        let aiReadyCount = 0;
+        if (typeof _hasCloudSessionReady === 'function' && _hasCloudSessionReady()) {
+          if (typeof APP !== 'undefined' && APP && APP._cloudAiStatus) {
+            APP._cloudAiStatus.checkedAt = 0;
+          }
+          const jobs = [];
+          if (typeof checkCloudAiStatus === 'function') {
+            jobs.push(checkCloudAiStatus().then((st) => {
+              if (st && st.ok && Array.isArray(st.ready)) aiReadyCount = st.ready.length;
+            }).catch(() => {}));
+          }
+          if (typeof cloudSyncPull === 'function') {
+            jobs.push(Promise.resolve(cloudSyncPull(false, { silent: true })).then(() => {
+              syncedCloud = true;
+            }).catch(() => {}));
+          }
+          if (jobs.length) await Promise.all(jobs);
+          refreshDashboard();
+          updateHeaderStatus();
+        }
+        if (typeof toast === 'function') {
+          if (syncedCloud || aiReadyCount > 0) {
+            toast(`Đã làm mới${aiReadyCount ? ` • AI Cloud (${aiReadyCount})` : ''}`, 'success');
+          } else {
+            toast('Đã làm mới tổng quan', 'success');
+          }
+        }
+      } catch (err) {
+        if (typeof toast === 'function') toast('Không thể làm mới: ' + (err && err.message ? err.message : err), 'error');
+      } finally {
+        if (el) {
+          el.disabled = false;
+          el.dataset.busy = '0';
+          el.textContent = 'Làm mới';
+        }
+      }
+    }
+
     function refreshDashboard() {
       const totalAudits = APP.audits.length;
       const inProgress = APP.audits.filter((a) => ['Thực địa', 'Soát xét', 'Báo cáo'].includes(a.status)).length;
@@ -11140,7 +11190,7 @@ CHỈ trả về JSON đúng schema:
       }
 
       let lastErr = null;
-      // v9.62: Ưu tiên dùng API Key AI gắn sẵn trên Cloudflare Worker khi người dùng đã đăng nhập
+      // v9.63: Ưu tiên dùng API Key AI gắn sẵn trên Cloudflare Worker khi người dùng đã đăng nhập
       if (canUseCloudAi) {
         try {
           const cloudRes = await cloudApiFetch('/api/ai/chat', {
@@ -11690,7 +11740,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.62' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.63' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -15011,7 +15061,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
             const ae = document.activeElement;
             const isEditing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
             if (isEditing) {
-              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.62 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
+              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.63 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
               return;
             }
             _swReloaded = true;
@@ -15113,7 +15163,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.62`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.63`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
