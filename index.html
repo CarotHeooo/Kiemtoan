@@ -123,7 +123,6 @@
       font-size: 15px;
       line-height: 1.45;
       -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
     }
 
     /* Prevent iOS Safari zoom on input focus */
@@ -369,6 +368,9 @@
       gap: 10px;
     }
     .settings-tab-bar {
+      position: relative;
+      z-index: 5;
+      touch-action: manipulation;
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 4px;
@@ -379,7 +381,11 @@
       border: 1px solid var(--border);
     }
     .settings-tab-btn {
-      min-height: 36px;
+      min-height: 38px;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      position: relative;
+      z-index: 2;
       padding: 0 6px;
       border: none;
       border-radius: 9px;
@@ -1162,8 +1168,8 @@
       right: 0;
       z-index: 45;
       background: rgba(255, 255, 255, 0.92);
-      -webkit-backdrop-filter: blur(18px);
-      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
       border-top: 1px solid var(--border);
       padding-bottom: var(--safe-bottom);
       padding-left: var(--safe-left);
@@ -2031,22 +2037,50 @@
       .auth-gate-overlay { display: none !important; }
     }
 
-    /* ==================== v9.73: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
-    html, body {
+    /* ==================== v9.75: GIẢM RUNG LẮC KHI VUỐT NHANH TRÊN IPHONE SAFARI ==================== */
+    html {
       overflow-x: clip;
-      max-width: 100vw;
       overscroll-behavior-x: none;
-      overscroll-behavior-y: none;
+      -webkit-text-size-adjust: 100%;
     }
-    .app-main, .view, .section-head, .card {
+    body {
+      overflow-x: clip;
+      overscroll-behavior-x: none;
+      width: 100%;
+    }
+    .app-main, .view {
       max-width: 100%;
       min-width: 0;
       overflow-x: clip;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
+    }
+    .section-head, .card {
+      max-width: 100%;
+      min-width: 0;
     }
     .app-header {
-      max-width: 100vw;
-      transform: translateZ(0);
-      -webkit-transform: translateZ(0);
+      width: 100%;
+      transform: translate3d(0, 0, 0);
+      -webkit-transform: translate3d(0, 0, 0);
+      will-change: transform;
+    }
+    @media (hover: none) and (pointer: coarse) {
+      /* Giảm tải GPU trên Safari iPhone khi vuốt nhanh */
+      .tab-bar {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        background: var(--surface, #0f172a) !important;
+        opacity: 0.985;
+      }
+      .hdr-mode-tabs, .header-user-pill, .settings-tab-bar, .settings-tab-btn {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+      }
+      .card, .item-card {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+      }
     }
     .header-inner { min-width: 0; }
     @media (max-width: 420px) {
@@ -15622,6 +15656,15 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       });
       try { sessionStorage.setItem('auditpro_settings_tab', key); } catch (e) {}
     }
+    if (typeof window !== 'undefined') window.switchSettingsTab = switchSettingsTab;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('click', (ev) => {
+        const btn = ev.target && ev.target.closest ? ev.target.closest('.settings-tab-btn') : null;
+        if (!btn) return;
+        const tabKey = btn.getAttribute('data-settings-tab');
+        if (tabKey) switchSettingsTab(tabKey);
+      });
+    }
 
     function openCloudAccountPanel() {
       const ses = getCloudSession();
@@ -16085,6 +16128,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     window.adminToggleUser = adminToggleUser;
     if (typeof window !== 'undefined') {
       window.openCloudAccountPanel = openCloudAccountPanel;
+      window.switchSettingsTab = switchSettingsTab;
       window.showCloudAuthGate = showCloudAuthGate;
       window.hideCloudAuthGate = hideCloudAuthGate;
       window.toggleGatePassVisibility = toggleGatePassVisibility;
