@@ -1934,7 +1934,7 @@
       .auth-gate-overlay { display: none !important; }
     }
 
-    /* ==================== v9.59: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
+    /* ==================== v9.60: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
     html, body {
       overflow-x: clip;
       max-width: 100vw;
@@ -1992,7 +1992,7 @@
       <p class="text-xs text-muted" style="margin:12px 0 0; line-height:1.45;">Không có đăng ký công khai. Liên hệ <strong>Admin</strong> để được cấp tài khoản riêng.</p>
     </div>
   </div>
-  <!-- v9.59: Màn hình bắt buộc đổi mật khẩu tạm -->
+  <!-- v9.60: Màn hình bắt buộc đổi mật khẩu tạm -->
   <div id="cloudForcePassOverlay" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="forcePassTitle" style="display:none; z-index:10050;">
     <div class="auth-gate-card">
       <div id="forcePassTitle" style="font-size:18px; font-weight:800; margin-bottom:6px;">🔐 Đổi mật khẩu bắt buộc</div>
@@ -2068,7 +2068,7 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.59 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.60 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -11065,28 +11065,59 @@ CHỈ trả về JSON đúng schema:
       const enforcedSystem = String(system || '').includes('100% bằng tiếng Việt')
         ? String(system || '')
         : `${viRule}\n${String(system || '')}`;
+      const cloudSession = (typeof getCloudSession === 'function') ? getCloudSession() : null;
+      const cloudCfg = (typeof getCloudSyncConfig === 'function') ? getCloudSyncConfig() : { url: '' };
+      const canUseCloudAi = Boolean(cloudSession && cloudSession.token && cloudCfg && cloudCfg.url && typeof cloudApiFetch === 'function');
+
       const candidates = [];
       const primaryKey = getApiKey();
       const primaryModel = getEffectiveModel();
       if (primaryKey && primaryModel) {
         candidates.push({ provider: APP.prefs.provider, model: primaryModel, apiKey: primaryKey, label: `${APP.prefs.provider}/${primaryModel}` });
       }
-      // Always include gemini-3.6-flash fallback for primary Gemini if using 3.8
       if (APP.prefs.provider === 'gemini' && primaryKey && primaryModel !== 'gemini-3.6-flash') {
         candidates.push({ provider: 'gemini', model: 'gemini-3.6-flash', apiKey: primaryKey, label: 'gemini/gemini-3.6-flash' });
       }
       getAiPool().forEach((it, i) => {
         if (it.key && it.model) candidates.push({ provider: it.provider, model: it.model, apiKey: it.key, label: `dự phòng #${i+1} (${it.provider})` });
       });
-      if (!candidates.length) throw new Error('Chưa nhập API Key. Vào Cài đặt để thêm key chính hoặc key dự phòng.');
+
+      if (!canUseCloudAi && !candidates.length) {
+        throw new Error('Chưa đăng nhập Cloudflare (dùng AI dùng chung) và chưa nhập API Key cục bộ.');
+      }
 
       // BUG-SEC-04: Xác nhận trước khi gửi dữ liệu nhạy cảm / ảnh ra ngoài API AI (1 lần / phiên)
       if (typeof confirmAiDataSend === 'function') {
-        const okToSend = await confirmAiDataSend(userText, candidates[0].provider, imagesBase64.length);
+        const targetLabel = canUseCloudAi ? 'Cloudflare AI' : candidates[0].provider;
+        const okToSend = await confirmAiDataSend(userText, targetLabel, imagesBase64.length);
         if (!okToSend) throw new Error('Đã hủy gửi dữ liệu tới AI theo lựa chọn của người dùng.');
       }
 
       let lastErr = null;
+      // v9.60: Ưu tiên dùng API Key AI gắn sẵn trên Cloudflare Worker khi người dùng đã đăng nhập
+      if (canUseCloudAi) {
+        try {
+          const cloudRes = await cloudApiFetch('/api/ai/chat', {
+            method: 'POST',
+            timeoutMs: 45000,
+            body: JSON.stringify({
+              provider: APP.prefs.provider || 'gemini',
+              model: primaryModel || '',
+              system: enforcedSystem,
+              userText,
+              imagesBase64: Array.isArray(imagesBase64) ? imagesBase64.slice(0, 4) : []
+            })
+          });
+          if (cloudRes && cloudRes.ok && typeof cloudRes.text === 'string') {
+            APP._activeAiProvider = `cloud:${cloudRes.provider || 'ai'}`;
+            if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+            return cloudRes.text;
+          }
+        } catch (err) {
+          lastErr = err;
+          if (!candidates.length) throw err;
+        }
+      }
       for (let i = 0; i < candidates.length; i++) {
         const c = candidates[i];
         try {
@@ -11101,6 +11132,19 @@ CHỈ trả về JSON đúng schema:
       }
       throw lastErr || new Error('Tất cả API đều không phản hồi.');
     };
+
+    async function checkCloudAiStatus() {
+      try {
+        const res = await cloudApiFetch('/api/ai/status', { method: 'GET', timeoutMs: 12000 });
+        if (res && res.ok) {
+          const ready = (res.providers || []).filter((p) => p.configured).map((p) => p.provider);
+          return { ok: true, any: Boolean(res.any_configured), ready };
+        }
+      } catch (err) {
+        return { ok: false, any: false, ready: [], error: err && err.message ? err.message : String(err) };
+      }
+      return { ok: false, any: false, ready: [] };
+    }
 
     async function testPrimaryAi() {
       toast('Đang kiểm tra kết nối AI...', 'info');
@@ -11591,7 +11635,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.59' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.60' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -14912,7 +14956,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
             const ae = document.activeElement;
             const isEditing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
             if (isEditing) {
-              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.59 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
+              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.60 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
               return;
             }
             _swReloaded = true;
@@ -15014,7 +15058,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.59`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.60`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
