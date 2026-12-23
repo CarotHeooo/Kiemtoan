@@ -1773,10 +1773,10 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=974" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=974" />
-  <link rel="stylesheet" href="./expert-system.css?v=974" />
-  <link rel="stylesheet" href="./expert-library.css?v=974" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=975" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=975" />
+  <link rel="stylesheet" href="./expert-system.css?v=975" />
+  <link rel="stylesheet" href="./expert-library.css?v=975" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 
@@ -2071,7 +2071,7 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.74 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.75 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -11380,7 +11380,7 @@ CHỈ trả về JSON đúng schema:
       const wb = XLSX.utils.book_new();
 
       const sumRows = [
-        { Chi_Tieu: 'Phiên bản AuditPro', Gia_Tri: 'v9.74' },
+        { Chi_Tieu: 'Phiên bản AuditPro', Gia_Tri: 'v9.75' },
         { Chi_Tieu: 'Ngày xuất báo cáo', Gia_Tri: new Date().toLocaleString('vi-VN') },
         { Chi_Tieu: 'Tổng số cuộc kiểm toán', Gia_Tri: (APP.audits || []).length },
         { Chi_Tieu: 'Tổng số phát hiện 5C', Gia_Tri: (APP.findings || []).length },
@@ -15147,7 +15147,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
             const ae = document.activeElement;
             const isEditing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
             if (isEditing) {
-              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.74 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
+              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.75 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
               return;
             }
             _swReloaded = true;
@@ -15249,7 +15249,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.74`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.75`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
@@ -15968,9 +15968,9 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     })();
   </script>
   <input type="file" id="universalFileInput" multiple accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.docx,.txt,.json,.xml" class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=974" defer></script>
-<script src="./accounting-pro.js?v=974" defer></script>
-  <script src="./expert-system.js?v=974" defer></script>
-  <script src="./expert-library.js?v=974" defer></script>
+    <script src="./smart-scan-accounting.js?v=975" defer></script>
+<script src="./accounting-pro.js?v=975" defer></script>
+  <script src="./expert-system.js?v=975" defer></script>
+  <script src="./expert-library.js?v=975" defer></script>
 </body>
 </html>
