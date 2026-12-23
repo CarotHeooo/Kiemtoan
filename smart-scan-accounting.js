@@ -887,8 +887,8 @@
     const t = normText(text).replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!t) return null;
     const digits = { khong: 0, mot: 1, mốt: 1, hai: 2, ba: 3, bon: 4, tu: 4, nam: 5, lam: 5, sau: 6, bay: 7, tam: 8, chin: 9 };
-    const scales = { ty: 1e9, ti: 1e9, trieu: 1e6, nghin: 1e3, ngan: 1e3 };
-    const tokens = t.split(' ');
+    const scales = { nghinty: 1e12, tramty: 1e11, ty: 1e9, ti: 1e9, trieu: 1e6, nghin: 1e3, ngan: 1e3 };
+    const tokens = t.replace(/nghin ty/g, 'nghinty').replace(/tram ty/g, 'tramty').split(' ');
     let total = 0;
     let group = 0;
     let current = 0;
@@ -1015,6 +1015,8 @@
     let isoDate = '';
     if (dateMatch) {
       isoDate = `${dateMatch[3]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[1]).padStart(2, '0')}`;
+      const _chk = new Date(isoDate + 'T00:00:00');
+      if (isNaN(_chk) || _chk.toISOString().slice(0, 10) !== isoDate) isoDate = '';
     }
 
     const findBox = (val) => {
@@ -1116,6 +1118,7 @@
     const words = getFieldVal(rec, 'amountInWords');
     const payMethod = normText(getFieldVal(rec, 'paymentMethod'));
 
+    const _mstOk = (m) => { const s = String(m || '').replace(/\D/g, ''); if (!/^\d{10}(\d{3})?$/.test(s)) return false; const w = [31,29,23,19,17,13,7,5,3]; let sum = 0; for (let i = 0; i < 9; i++) sum += Number(s[i]) * w[i]; return (10 - (sum % 11)) % 10 === Number(s[9]); };
     // 1. Invoice / Doc number structure
     const isInv = ['vat_in', 'vat_out', 'sales_invoice'].includes(rec.docTypeId);
     if (!docNo) checks.push({ id: 1, name: 'Cấu trúc số chứng từ/HĐ', status: 'fail', msg: 'Thiếu số chứng từ / số hóa đơn.' });
@@ -1141,6 +1144,8 @@
     if (isInv && !sellerMst) checks.push({ id: 3, name: 'Định dạng MST', status: 'warn', msg: 'Thiếu MST người bán.' });
     else if ((sellerMst && !mstRx.test(sellerMst)) || (buyerMst && !mstRx.test(buyerMst))) {
       checks.push({ id: 3, name: 'Định dạng MST', status: 'fail', msg: 'MST phải gồm 10 chữ số hoặc 10-3 chữ số.' });
+    } else if ((sellerMst && !_mstOk(sellerMst)) || (buyerMst && !_mstOk(buyerMst))) {
+      checks.push({ id: 3, name: 'Định dạng MST', status: 'warn', msg: 'MST đúng định dạng nhưng sai checksum — kiểm tra lại số đọc OCR.' });
     } else {
       checks.push({ id: 3, name: 'Định dạng MST', status: 'pass', msg: sellerMst ? `Hợp lệ (${sellerMst}).` : 'Không yêu cầu MST.' });
     }
@@ -1304,6 +1309,14 @@
         alerts.push({ matchId: r.id, matchDocNo: getFieldVal(r, 'docNo') || r.title, reasons });
       }
     }
+    try {
+      const docs = (global.APP && global.APP.documents) || [];
+      docs.forEach((d) => {
+        if (docNo && String(d.doc_number || '').trim() === String(docNo).trim() && (!sellerMst || String(d.tax_code || '') === String(sellerMst))) {
+          alerts.push({ matchId: d.id, matchDocNo: d.doc_number, reasons: ['Đã có trong kho chứng từ kiểm toán (APP.documents)'] });
+        }
+      });
+    } catch (e) {}
     return alerts;
   }
 
@@ -1666,6 +1679,11 @@
     } else {
       rec.step = 9;
       rec.status = 'confirmed';
+      if (!periodOnlyBlock && vRes.voucher && !vRes.duplicate) {
+        vRes.voucher.voided = true;
+        vRes.voucher.voidReason = 'Ghi sổ lỗi — tự hủy để tránh chứng từ mồ côi: ' + ((jRes && (jRes.error || (jRes.errors || []).join('; '))) || '');
+        if (accApi.saveState) accApi.saveState();
+      }
     }
     rec.updatedAt = new Date().toISOString();
     if (!Array.isArray(rec.versions)) rec.versions = [];
@@ -2262,7 +2280,9 @@
         if (!files.length) return;
         statusMessage = `Đang xử lý ${files.length} trang...`;
         render();
-        const rec = ensureActiveRecord();
+        let rec = ensureActiveRecord();
+        const _wasEmpty = !(rec.pages || []).length && !rec.rawText;
+        let _imgSeen = 0;
         if (!Array.isArray(rec.attachments)) rec.attachments = [];
         const BLOCKED_EXT = new Set(['svg', 'html', 'htm', 'xhtml', 'js', 'mjs', 'cjs', 'php', 'exe', 'bat', 'cmd', 'sh', 'scr', 'msi', 'vbs']);
         const IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif']);
@@ -2280,6 +2300,12 @@
           const isImg = mime.startsWith('image/') || IMAGE_EXT.has(ext);
           if (isImg) {
             try {
+              _imgSeen++;
+              if (_wasEmpty && _imgSeen > 1) {
+                rec = newScanRecord('Chứng từ #' + (store.records.length + 1));
+                store.records.unshift(rec); activeRecordId = rec.id;
+                if (!Array.isArray(rec.attachments)) rec.attachments = [];
+              }
               const page = await processImageFileToPage(f);
               rec.pages.push(page);
               if (!rec.fileHash) rec.fileHash = page.fileHash;

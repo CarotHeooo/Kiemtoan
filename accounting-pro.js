@@ -1033,6 +1033,9 @@
     if (t.startsWith('-')) { neg = true; t = t.slice(1); }
     if (t.startsWith('+')) t = t.slice(1);
     if (!/^[\d.,]+$/.test(t)) return NaN;
+    if (/^[.,]|[.,]$|[.,]{2}/.test(t)) return NaN;
+    if ((t.match(/\./g) || []).length > 1 && !/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return NaN;
+    if ((t.match(/,/g) || []).length > 1 && !/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return NaN;
     if (t.includes(',') && t.includes('.')) {
       if (t.lastIndexOf('.') > t.lastIndexOf(',')) {
         t = t.replace(/,/g, ''); // Định dạng quốc tế: 1,234,567.89
@@ -1262,7 +1265,8 @@
       }
     });
     const rev = Math.max(0, Math.round(Number(fs.revenue) || 0));
-    const profitBeforeTax = Math.round((Number(fs.revenue) || 0) - (Number(fs.expenses) || 0));
+    const _cit821 = (state.journalEntries || []).filter((e) => isPostedJE(e) && !(e.isClosing) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd))).reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
+    const profitBeforeTax = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
     const defaultRate = rev <= 3000000000 ? 15 : (rev <= 50000000000 ? 17 : 20);
     const policyRate = (state.taxPolicy && Number(state.taxPolicy.citRatePct) > 0 && Number(state.taxPolicy.citRatePct) <= 50)
       ? Number(state.taxPolicy.citRatePct) : 20;
@@ -1305,7 +1309,7 @@
     const header = ['Loại CT', 'Số CT', 'Ngày CT', 'Diễn giải', 'Đối tượng', 'Hình thức TT', 'Tiền gồm VAT', 'Thuế suất (%)', 'Tiền chưa VAT', 'Thuế GTGT', 'Cảnh báo NĐ 181/2025'];
     const rows = [header];
     (state.vouchers || []).filter((v) => v && !v.voided && v.type === targetType).forEach((v) => {
-      if (state.periodStart && state.periodEnd && isValidIsoDate(v.docDate) && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) return;
+      const _pd = isValidIsoDate(v.postDate) ? v.postDate : v.docDate; if (state.periodStart && state.periodEnd && isValidIsoDate(_pd) && (_pd < state.periodStart || _pd > state.periodEnd)) return;
       const amt = Math.round(Number(v.amount) || 0);
       const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
       if (!Number.isFinite(r) || r < 0 || r > 100 || !(amt > 0) || !isValidIsoDate(v.docDate)) return;
@@ -1313,7 +1317,7 @@
       const netAmt = amt - vatAmt;
       const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
       const riskNote = riskIds.has(v.id) ? 'HĐ >= 5tr trả tiền mặt/chưa rõ CK' : '';
-      rows.push([v.type, v.code || v.id, v.docDate, v.desc || '', v.partner || '', pay, amt, r, netAmt, vatAmt, riskNote]);
+      rows.push([v.type, v.docNo || v.code || v.id, v.docDate, v.desc || '', v.party || v.partner || '', pay, amt, r, netAmt, vatAmt, riskNote]);
     });
     return rows;
   }
@@ -1343,6 +1347,7 @@
     const inputs = [mat, labor, overhead, wipOpen, wipClose, qty].map((x) => Number(x) || 0);
     const warnings = [];
     if (inputs.some((x) => x < 0)) warnings.push('Có chi phí/sản lượng âm — kiểm tra lại số nhập.');
+    if (method && !/giản đơn|gian don|simple/i.test(String(method))) warnings.push('Phương pháp "' + method + '" chưa được tính riêng — kết quả dưới đây là giản đơn, không dùng để kết luận giá thành theo phương pháp đó.');
     const totalCost = inputs[0] + inputs[1] + inputs[2];
     const z = Math.round(inputs[3] + totalCost - inputs[4]);
     const q = Math.max(0, inputs[5]);
@@ -2141,12 +2146,15 @@
     if (!state) loadState();
     const t = txn || {};
     const code = String(t.itemCode || t.code || '').trim();
-    const kind = String(t.kind || t.type || '').toUpperCase() === 'OUT' ? 'OUT' : 'IN';
+    const _kindRaw = String(t.kind || t.type || '').trim().toUpperCase();
+    if (_kindRaw !== 'IN' && _kindRaw !== 'OUT') return { ok: false, error: 'Loại nhập/xuất kho phải là IN hoặc OUT.' };
+    const kind = _kindRaw;
     const qty = Number(t.qty) || 0;
     const unitCost = Number(t.unitCost) || 0;
+    if (t.date && !isValidIsoDate(t.date)) return { ok: false, error: 'Ngày nhập/xuất kho không hợp lệ.' };
     const dt = isValidIsoDate(t.date) ? t.date : todayISO();
     if (!code || qty <= 0) return { ok: false, error: 'Cần nhập mã vật tư và số lượng > 0.' };
-    if (kind === 'IN' && unitCost < 0) return { ok: false, error: 'Đơn giá nhập không được âm.' };
+    if (kind === 'IN' && !(unitCost > 0)) return { ok: false, error: 'Đơn giá nhập phải > 0 (không nhập kho giá 0).' };
     const item = (state.inventoryItems || []).find((x) => String(x.code).toLowerCase() === code.toLowerCase());
     if (!item) return { ok: false, error: 'Không tìm thấy mã vật tư: ' + code };
     if (isPeriodLocked(dt)) return { ok: false, error: `Kỳ ${dt.slice(0, 7)} ĐÃ KHÓA.` };
@@ -2160,8 +2168,20 @@
     }
     let effUnit = Math.round(unitCost);
     if (kind === 'OUT' && !(effUnit > 0)) {
-      const cur = computeInventorySummary().find((r) => r.id === item.id);
-      effUnit = cur ? Math.round(cur.unitAvg || 0) : 0;
+      if (state.invMethod === 'FIFO') {
+        let _q = Number(item.openQty) || 0; const _layers = _q > 0 ? [{ qty: _q, unit: (Number(item.openVal) || 0) / _q }] : [];
+        (state.inventoryTxns || []).filter((x) => x.itemId === item.id).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).forEach((x) => {
+          const xq = Number(x.qty) || 0, xu = Number(x.unitCost) || 0;
+          if (x.dir === 'IN') _layers.push({ qty: xq, unit: xu });
+          else { let need = xq; for (const L of _layers) { if (need <= 0) break; const take = Math.min(L.qty, need); L.qty -= take; need -= take; } }
+        });
+        let need = qty, cost = 0;
+        for (const L of _layers) { if (need <= 0) break; const take = Math.min(L.qty, need); cost += take * L.unit; need -= take; }
+        effUnit = qty > 0 ? Math.round(cost / qty) : 0;
+      } else {
+        const cur = computeInventorySummary().find((r) => r.id === item.id);
+        effUnit = cur ? Math.round(cur.unitAvg || 0) : 0;
+      }
     }
     const row = { id: uid('itx'), date: dt, itemId: item.id, itemCode: item.code, dir: kind, kind, qty, unitCost: effUnit, note: String(t.note || '').trim(), lot: String(t.lot || '').trim() };
     if (!Array.isArray(state.inventoryTxns)) state.inventoryTxns = [];
@@ -2196,6 +2216,7 @@
       if (!a) return s;
       const st = String(a.status || '').toLowerCase();
       if (['disposed', 'liquidated', 'sold', 'inactive', 'thanh lý', 'đã thanh lý'].includes(st)) return s;
+      if (a.startDate && isValidIsoDate(a.startDate) && a.startDate > dt) return s;
       const cost = Number(a.cost) || 0;
       const accum = Number(a.accumulated || a.accumDep) || 0;
       if (cost > 0 && accum >= cost) return s;
@@ -2204,7 +2225,7 @@
       return s + Math.min(monthly, remain);
     }, 0);
     if (total <= 0) return { ok: false, error: 'Không có số khấu hao phát sinh trong kỳ.' };
-    const expAcc = expenseAccCode || pickLeafAccount(['6424', '6421', '642']);
+    const expAcc = expenseAccCode || pickLeafAccount(state.regime === 'TT133_2016' ? ['6422','6421','642'] : ['6424','6421','642']);
     const acc214 = pickLeafAccount(['2141', '214']);
     return postJournalEntry({
       date: dt,
@@ -2216,7 +2237,7 @@
     });
   }
 
-  function postPayrollEntry(dateStr, gross, dependents, bonus, deduction) {
+  function postPayrollEntry(dateStr, gross, dependents, bonus, deduction, agg) {
     if (!state) loadState();
     const dt = isValidIsoDate(dateStr) ? dateStr : (state.periodEnd || lastDayOfMonth(state.periodLabel));
     const ym = dt.slice(0, 7);
@@ -2226,7 +2247,7 @@
       return { ok: false, error: `Kỳ ${ym} đã ghi bút toán lương & bảo hiểm trước đó.` };
     }
     const safeDed = Math.max(0, Number(deduction) || 0);
-    const p = computePayroll(gross, dependents, bonus, safeDed);
+    const p = agg && agg.totalIncome > 0 ? agg : computePayroll(gross, dependents, bonus, safeDed);
     if (!p || p.totalIncome <= 0) return { ok: false, error: 'Tổng thu nhập lương phải > 0.' };
     const expAcc = pickLeafAccount(['6421', '642']);
     const acc334 = pickLeafAccount(['3341', '334']);
@@ -2244,7 +2265,7 @@
     return postJournalEntry({ date: dt, desc: tag, lines });
   }
 
-  function updateArApPayment(id, paidAmount) {
+  function updateArApPayment(id, paidAmount, payAccCode) {
     if (!state) loadState();
     const item = (state.arApItems || []).find((x) => x && x.id === id);
     if (!item) return { ok: false, error: 'Không tìm thấy khoản công nợ.' };
@@ -2260,7 +2281,7 @@
     const delta = item.paid - prev;
     if (delta !== 0) {
       const isAR = String(item.kind || '').toUpperCase() !== 'AP';
-      const cashAcc = pickLeafAccount(['1111', '111']);
+      const cashAcc = pickLeafAccount(String(payAccCode || '').startsWith('112') ? ['1121','112'] : ['1111','111']);
       const debtAcc = pickLeafAccount([isAR ? '131' : '331']);
       const amt = Math.abs(delta);
       const thu = (isAR && delta > 0) || (!isAR && delta < 0);
@@ -2279,6 +2300,8 @@
     if (!state) loadState();
     const idx = (state.arApItems || []).findIndex((x) => x && x.id === id);
     if (idx < 0) return { ok: false, error: 'Không tìm thấy khoản công nợ.' };
+    const _it = state.arApItems[idx];
+    if ((Number(_it.paid) || 0) > 0) return { ok: false, error: 'Khoản công nợ đã có thanh toán/bút toán — không xóa, hãy đảo bút toán trước.' };
     const removed = state.arApItems.splice(idx, 1)[0];
     addAccLog('Xóa công nợ', `${removed.party}: ${fmt(removed.amount)}`);
     if (!saveState()) { state.arApItems.splice(idx, 0, removed); return { ok: false, error: 'Không lưu được sau khi xóa công nợ.' }; }
@@ -2364,7 +2387,7 @@
       const code = String(a.code);
       if (code === acc911) {
         existing911Credit += Math.round((Number(a.closeC) || 0) - (Number(a.closeD) || 0));
-      } else if (/^(511|515|711)/.test(code)) {
+      } else if (/^(511|512|515|531|532|711)/.test(code)) {
         if (a.closeC > 0) {
           revLines.push({ account: code, debit: Math.round(a.closeC), credit: 0 });
           totalRev += Math.round(a.closeC);
@@ -3828,7 +3851,9 @@
       const gross = Number(val('accPrGross')) || 0;
       const dep = Number(val('accPrDep')) || 0;
       const bonus = Number(val('accPrBonus')) || 0;
-      const r = postPayrollEntry(state.periodEnd || lastDayOfMonth(state.periodLabel), gross, dep, bonus, 0);
+      const rows = state.payrollRows || [];
+      const agg = rows.length ? rows.reduce((a, x) => ({ totalIncome: a.totalIncome + (Number(x.totalIncome) || 0), orgIns: a.orgIns + (Number(x.orgIns) || 0), empIns: a.empIns + (Number(x.empIns) || 0), pit: a.pit + (Number(x.pit) || 0) }), { totalIncome: 0, orgIns: 0, empIns: 0, pit: 0 }) : null;
+      const r = postPayrollEntry(state.periodEnd || lastDayOfMonth(state.periodLabel), gross, dep, bonus, 0, agg);
       notify(r.ok ? `Đã ghi bút toán lương & BH (${r.entry.code})` : (r.error || (r.errors || []).join(' | ')), r.ok ? 'success' : 'error');
       if (r.ok) render();
       return;
@@ -3837,9 +3862,12 @@
       const id = btn.getAttribute('data-id');
       const it = (state.arApItems || []).find((x) => x && x.id === id);
       if (!it) return;
-      const paidStr = typeof global.prompt === 'function' ? global.prompt(`Tổng số tiền đã thanh toán cho ${it.party} (tối đa ${fmt(it.amount)}):`, String(it.amount)) : '';
+      const remain = Math.max(0, (Number(it.amount) || 0) - (Number(it.paid) || 0));
+      const paidStr = typeof global.prompt === 'function' ? global.prompt(`Tổng số tiền ĐÃ thanh toán cho ${it.party} (tối đa ${fmt(it.amount)}, còn lại ${fmt(remain)}):`, String(it.paid || 0)) : '';
       if (paidStr === null || paidStr === '') return;
-      const r = updateArApPayment(id, parseMoneyVN(paidStr));
+      const accStr = typeof global.prompt === 'function' ? global.prompt('Thu/chi qua TK nào? Nhập 111 (tiền mặt) hoặc 112 (ngân hàng):', '112') : '112';
+      if (accStr === null) return;
+      const r = updateArApPayment(id, parseMoneyVN(paidStr), String(accStr).trim());
       notify(r.ok ? 'Đã cập nhật thanh toán công nợ' : r.error, r.ok ? 'success' : 'error');
       if (r.ok) render();
       return;
