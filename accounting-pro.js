@@ -205,7 +205,9 @@
       { code: '3335', name: 'Thuế thu nhập cá nhân', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
       { code: '334', name: 'Phải trả người lao động', group: '3', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
       { code: '338', name: 'Phải trả, phải nộp khác', group: '3', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '3382', name: 'Kinh phí công đoàn', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
       { code: '3383', name: 'Bảo hiểm xã hội', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
+      { code: '3388', name: 'Phải trả, phải nộp khác', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
       { code: '3384', name: 'Bảo hiểm y tế', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
       { code: '3386', name: 'Bảo hiểm thất nghiệp', group: '3', level: 2, nature: 'C', active: true, openD: 0, openC: 0 },
       { code: '341', name: 'Vay và nợ thuê tài chính', group: '3', level: 1, nature: 'C', active: true, openD: 0, openC: 0 },
@@ -985,6 +987,12 @@
       creditAcc: String(v.creditAcc || '').trim(),
       desc: String(v.desc || '').trim(),
       attachment: String(v.attachment || '').trim(),
+      sellerMst: String(v.sellerMst || v.taxCode || '').trim(),
+      buyerMst: String(v.buyerMst || '').trim(),
+      series: String(v.series || v.docSerial || '').trim(),
+      paymentMethod: String(v.paymentMethod || '').trim(),
+      amountExVat: (v.amountExVat === undefined || v.amountExVat === null || v.amountExVat === '') ? undefined : Number(v.amountExVat),
+      vatAmount: (v.vatAmount === undefined || v.vatAmount === null || v.vatAmount === '') ? undefined : Number(v.vatAmount),
       enteredBy: String(v.enteredBy || 'Kế toán viên'),
       status: v.status || 'Chờ kiểm tra',
       voided: false,
@@ -1245,7 +1253,7 @@
     pit = Math.round(pit);
     const net = Math.round(totalIncome - empIns - pit - d);
     if (net < 0) warnings.push('Thực lĩnh âm (' + fmt(net) + ') — khoản trừ vượt thu nhập, kiểm tra lại trước khi chi lương.');
-    return { totalIncome, empIns, orgIns, taxable, pit, net, warnings };
+    return { totalIncome, empIns, orgIns, taxable, pit, net, deduction: d, warnings };
   }
 
   function computeTaxSummary() {
@@ -1481,7 +1489,8 @@
     const totalCloseD = leafTb.reduce((s, r) => s + r.closeD, 0);
     const totalCloseC = leafTb.reduce((s, r) => s + r.closeC, 0);
 
-    const assets = leafTb.filter((r) => r.group === '1' || r.group === '2').reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const wipCost = leafTb.filter((r) => ['621','622','627'].some((p) => String(r.code || '').startsWith(p))).reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const assets = leafTb.filter((r) => r.group === '1' || r.group === '2').reduce((s, r) => s + (r.closeD - r.closeC), 0) + wipCost;
     const liabilities = leafTb.filter((r) => r.group === '3').reduce((s, r) => s + (r.closeC - r.closeD), 0);
     const equity = leafTb.filter((r) => r.group === '4').reduce((s, r) => s + (r.closeC - r.closeD), 0);
     // ACC-01 & BCTC-01: Loại trừ bút toán kết chuyển 911 và không đưa 621/622/627 (chi phí SX dở dang) vào CP KQKD
@@ -1522,6 +1531,7 @@
       unbalancedEntries,
       balancedTB: Math.round(totalPerD) === Math.round(totalPerC) && Math.round(totalCloseD) === Math.round(totalCloseC) && unbalancedEntries.length === 0,
       assets: Math.round(assets),
+      wipCost: Math.round(wipCost),
       liabilities: Math.round(liabilities),
       equity: Math.round(equity),
       balancedBS: Math.round(assets) === Math.round(liabilities + equity + unclosedProfit),
@@ -2424,7 +2434,15 @@
     ];
     if (total338 > 0) lines.push({ account: acc338, debit: 0, credit: total338, note: 'BHXH/BHYT/BHTN phải nộp' });
     if (p.pit > 0) lines.push({ account: acc3335, debit: 0, credit: p.pit, note: 'Thuế TNCN khấu trừ' });
-    if (dedForEntry > 0) lines.push({ account: pickLeafAccount(['3388','338']), debit: 0, credit: dedForEntry, note: 'Khoản trừ lương chờ phân loại (tạm ứng/đoàn phí/khác)' });
+    const dedList = (agg && Array.isArray(agg.deductions) && agg.deductions.length) ? agg.deductions : (dedForEntry > 0 ? [{ account: '3388', amount: dedForEntry }] : []);
+    for (const dd of dedList) {
+      const dAmt = Math.round(Number(dd && dd.amount) || 0); if (!(dAmt > 0)) continue;
+      const dAcc = String((dd && dd.account) || '3388').trim();
+      if (!['141','3382','3388'].includes(dAcc)) return { ok: false, error: 'TK khoản trừ lương "' + dAcc + '" không hợp lệ — chỉ dùng 141 (thu hồi tạm ứng), 3382 (đoàn phí), 3388 (phải trả khác).' };
+      const leaf = pickLeafAccount([dAcc]);
+      if (leaf !== dAcc || !findAccount(dAcc)) return { ok: false, error: 'TK khoản trừ lương ' + dAcc + ' không tồn tại hoặc là TK tổng hợp — bổ sung TK chi tiết trước khi ghi lương.' };
+      lines.push({ account: dAcc, debit: 0, credit: dAmt, note: dAcc === '141' ? 'Thu hồi tạm ứng lương' : (dAcc === '3382' ? 'Đoàn phí khấu trừ' : 'Khoản trừ lương phải trả khác') });
+    }
     if (safeDed > dedForEntry) return { ok: false, error: 'Khoản trừ lương vượt số phải trả NLĐ sau bảo hiểm và thuế TNCN — không ghi sổ.' };
     return postJournalEntry({ date: dt, desc: tag, lines });
   }
@@ -3517,19 +3535,22 @@
             <div class="ap-acc-field"><label>Lương Gross (VNĐ)</label><input id="accPrGross" type="number" placeholder="20000000" /></div>
             <div class="ap-acc-field"><label>Số người phụ thuộc</label><input id="accPrDep" type="number" value="0" min="0" /></div>
             <div class="ap-acc-field"><label>Thưởng/Phụ cấp (VNĐ)</label><input id="accPrBonus" type="number" value="0" /></div>
+            <div class="ap-acc-field"><label>Khoản trừ lương (VNĐ)</label><input id="accPrDeduction" type="number" value="0" min="0" /></div>
+            <div class="ap-acc-field"><label>Bản chất khoản trừ</label><select id="accPrDeductionAcc"><option value="141">Thu hồi tạm ứng (141)</option><option value="3382">Đoàn phí (3382)</option><option value="3388">Phải trả khác (3388)</option></select></div>
           </div>
           <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-pr">Tính & Thêm vào bảng lương</button><button type="button" class="btn-secondary btn-sm" data-acc-act="post-payroll">📝 Ghi bút toán lương</button></div>
           <div class="ap-acc-table-wrap">
             <table class="ap-acc-table">
-              <thead><tr><th>Nhân viên</th><th class="num">Tổng TN</th><th class="num">BH (NLĐ)</th><th class="num">Thuế TNCN</th><th class="num">Thực lĩnh</th></tr></thead>
+              <thead><tr><th>Nhân viên</th><th class="num">Tổng TN</th><th class="num">BH (NLĐ)</th><th class="num">Thuế TNCN</th><th class="num">Khoản trừ</th><th class="num">Thực lĩnh</th></tr></thead>
               <tbody>
                 ${state.payrollRows.length ? state.payrollRows.map((r) => `<tr>
                   <td><strong>${esc(r.name)}</strong></td>
                   <td class="num">${fmt(r.totalIncome)}</td>
                   <td class="num">${fmt(r.empIns)}</td>
                   <td class="num">${fmt(r.pit)}</td>
+                  <td class="num">${fmt(r.deduction || 0)}</td>
                   <td class="num"><strong>${fmt(r.net)}</strong></td>
-                </tr>`).join('') : '<tr><td colspan="5">Chưa có dòng lương nào.</td></tr>'}
+                </tr>`).join('') : '<tr><td colspan="6">Chưa có dòng lương nào.</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -4092,8 +4113,10 @@
       const dep = Number(val('accPrDep')) || 0;
       const bonus = Number(val('accPrBonus')) || 0;
       const rows = state.payrollRows || [];
-      const agg = rows.length ? rows.reduce((a, x) => ({ totalIncome: a.totalIncome + (Number(x.totalIncome) || 0), orgIns: a.orgIns + (Number(x.orgIns) || 0), empIns: a.empIns + (Number(x.empIns) || 0), pit: a.pit + (Number(x.pit) || 0) }), { totalIncome: 0, orgIns: 0, empIns: 0, pit: 0 }) : null;
-      const r = postPayrollEntry(state.periodEnd || lastDayOfMonth(state.periodLabel), gross, dep, bonus, 0, agg);
+      const uiDed = Math.max(0, Number(val('accPrDeduction')) || 0);
+      const agg = rows.length ? rows.reduce((a, x) => ({ totalIncome: a.totalIncome + (Number(x.totalIncome) || 0), orgIns: a.orgIns + (Number(x.orgIns) || 0), empIns: a.empIns + (Number(x.empIns) || 0), pit: a.pit + (Number(x.pit) || 0), deductions: a.deductions.concat((Number(x.deduction) || 0) > 0 ? [{ account: String(x.deductionAcc || '3388'), amount: Number(x.deduction) }] : []) }), { totalIncome: 0, deductions: [], orgIns: 0, empIns: 0, pit: 0 }) : null;
+      const totalDed = agg && agg.deductions ? agg.deductions.reduce((s, x) => s + (Number(x.amount) || 0), 0) : uiDed;
+      const r = postPayrollEntry(state.periodEnd || lastDayOfMonth(state.periodLabel), gross, dep, bonus, totalDed, agg && agg.totalIncome > 0 ? agg : { deductions: uiDed > 0 ? [{ account: val('accPrDeductionAcc') || '3388', amount: uiDed }] : [] });
       notify(r.ok ? `Đã ghi bút toán lương & BH (${r.entry.code})` : (r.error || (r.errors || []).join(' | ')), r.ok ? 'success' : 'error');
       if (r.ok) render();
       return;
@@ -4218,8 +4241,11 @@
     } else if (act === 'add-pr') {
       const name = val('accPrName').trim(), gross = Number(val('accPrGross')) || 0;
       if (!name || gross <= 0) return notify('Nhập họ tên và lương Gross > 0.', 'warn');
-      const calc = computePayroll(gross, val('accPrDep'), val('accPrBonus'), 0);
-      state.payrollRows.push(Object.assign({ id: uid('pr'), name, gross }, calc));
+      const ded = Number(val('accPrDeduction')) || 0;
+      if (ded < 0) return notify('Khoản trừ lương không được âm.', 'warn');
+      const calc = computePayroll(gross, val('accPrDep'), val('accPrBonus'), ded);
+      if (calc.net < 0) return notify('Thực lĩnh âm — khoản trừ vượt thu nhập sau bảo hiểm và thuế.', 'warn');
+      state.payrollRows.push(Object.assign({ id: uid('pr'), name, gross, deductionAcc: val('accPrDeductionAcc') || '3388' }, calc));
       addAccLog('Tính lương', `${name}: thực lĩnh ${fmt(calc.net)}`);
       saveState(); render();
     } else if (act === 'calc-cost') {
