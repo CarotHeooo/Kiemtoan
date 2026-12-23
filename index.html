@@ -1935,7 +1935,7 @@
       .auth-gate-overlay { display: none !important; }
     }
 
-    /* ==================== v9.63: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
+    /* ==================== v9.64: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
     html, body {
       overflow-x: clip;
       max-width: 100vw;
@@ -1993,7 +1993,7 @@
       <p class="text-xs text-muted" style="margin:12px 0 0; line-height:1.45;">Không có đăng ký công khai. Liên hệ <strong>Admin</strong> để được cấp tài khoản riêng.</p>
     </div>
   </div>
-  <!-- v9.63: Màn hình bắt buộc đổi mật khẩu tạm -->
+  <!-- v9.64: Màn hình bắt buộc đổi mật khẩu tạm -->
   <div id="cloudForcePassOverlay" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="forcePassTitle" style="display:none; z-index:10050;">
     <div class="auth-gate-card">
       <div id="forcePassTitle" style="font-size:18px; font-weight:800; margin-bottom:6px;">🔐 Đổi mật khẩu bắt buộc</div>
@@ -2069,7 +2069,7 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.63 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.64 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -2606,67 +2606,78 @@
       </div>
 
       <div class="card">
-        <div class="card-title">Cấu hình AI (gọi thẳng từ trình duyệt)</div>
-        <div class="form-grid form-grid-2">
-          <div class="field">
-            <label>Nhà cung cấp AI</label>
-            <select id="setProvider" onchange="onProviderChange()">
-              <option value="anthropic">Anthropic Claude (Mặc định)</option>
-              <option value="openai">OpenAI (GPT-4o)</option>
-              <option value="gemini">Google Gemini</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>Mô hình</label>
-            <select id="setModelSelect" onchange="onModelSelectChange()"></select>
-          </div>
-          <div class="field hidden" id="customModelWrap" style="grid-column: 1 / -1;">
-            <label>Mã mô hình tùy chỉnh</label>
-            <input type="text" id="setCustomModel" placeholder="VD: claude-sonnet-4-20250514" />
-          </div>
-          <div class="field" style="grid-column: 1 / -1;">
-            <label>API Key (lưu riêng trong localStorage trên máy này)</label>
-            <div class="key-row">
-              <input type="password" id="setApiKey" placeholder="Dán API key của bạn..." autocomplete="off" spellcheck="false" />
-              <button type="button" class="btn-secondary btn-sm" style="min-height:44px;" onclick="toggleKeyVisibility()" id="btnToggleKey">Hiện</button>
-              <button type="button" class="btn-danger-soft btn-sm" style="min-height:44px;" onclick="deleteApiKey()">Xóa</button>
-            </div>
-            <p class="text-xs text-muted mt-2 mb-0" id="anthropicNote">Anthropic yêu cầu header <span class="mono">anthropic-dangerous-direct-browser-access: true</span> và <span class="mono">anthropic-version</span> (app đã tự gắn sẵn).</p>
-          </div>
+        <div class="card-title">AI Cloud (gắn sẵn trên Cloudflare)</div>
+        <div id="cloudAiSettingsBox" class="alert alert-info text-xs" style="margin-bottom:10px;">
+          Đang dùng API key bảo mật trên Cloudflare — đăng nhập là sử dụng ngay, không cần nhập key trên máy.
         </div>
-        <div class="mt-3 flex-gap">
-          <button class="btn-primary" onclick="saveSettings()">Lưu cấu hình AI</button>
-          <button class="btn-secondary" onclick="testPrimaryAi()">Kiểm tra kết nối</button>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" class="btn-primary btn-sm" onclick="testPrimaryAi()">Kiểm tra kết nối AI</button>
+          <button type="button" class="btn-secondary btn-sm" onclick="checkCloudAiStatus()">↻ Cập nhật trạng thái</button>
         </div>
 
-        <div class="mt-3" style="padding-top:12px; border-top:1px solid var(--border);">
-          <div style="font-weight:700; font-size:14px; margin-bottom:4px;">Danh sách API dự phòng (tự chuyển khi nghẽn)</div>
-          <p class="text-xs text-muted" style="margin:0 0 8px;">Khi API chính báo quá tải (<code>503 / 429 / high demand / timeout</code>), AuditPro sẽ tự động thử lần lượt các khóa dự phòng bên dưới. Tất cả khóa chỉ lưu cục bộ trong <code>localStorage</code>.</p>
-          <div class="form-grid form-grid-2">
-            <div class="field">
-              <label>Nhà cung cấp dự phòng</label>
-              <select id="poolProvider" onchange="onPoolProviderChange()">
-                <option value="gemini">Google Gemini</option>
-                <option value="groq">Groq (nhanh, ít nghẽn)</option>
-                <option value="openrouter">OpenRouter (nhiều model free)</option>
-                <option value="anthropic">Anthropic Claude</option>
-                <option value="openai">OpenAI (GPT-4o)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>Mã mô hình</label>
-              <input type="text" id="poolModel" value="gemini-3.6-flash" placeholder="VD: openai/gpt-oss-120b" />
-            </div>
-            <div class="field" style="grid-column:1/-1;">
-              <label>API Key dự phòng</label>
-              <div class="key-row">
-                <input type="password" id="poolApiKey" placeholder="Dán API key dự phòng..." autocomplete="off" />
-                <button type="button" class="btn-primary btn-sm" style="min-height:44px;" onclick="addPoolKey()">+ Thêm</button>
+        <details style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+          <summary class="text-xs text-muted" style="cursor:pointer; font-weight:600;">Tùy chọn nâng cao: dùng API key riêng trên máy (chỉ khi không dùng Cloud)</summary>
+          <div class="mt-3">
+            <div class="form-grid form-grid-2">
+              <div class="field">
+                <label>Nhà cung cấp AI</label>
+                <select id="setProvider" onchange="onProviderChange()">
+                  <option value="anthropic">Anthropic Claude</option>
+                  <option value="openai">OpenAI (GPT-4o)</option>
+                  <option value="gemini">Google Gemini</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Mô hình</label>
+                <select id="setModelSelect" onchange="onModelSelectChange()"></select>
+              </div>
+              <div class="field hidden" id="customModelWrap" style="grid-column: 1 / -1;">
+                <label>Mã mô hình tùy chỉnh</label>
+                <input type="text" id="setCustomModel" placeholder="VD: claude-sonnet-4-20250514" />
+              </div>
+              <div class="field" style="grid-column: 1 / -1;">
+                <label>API Key cục bộ (chỉ lưu localStorage trên máy này)</label>
+                <div class="key-row">
+                  <input type="password" id="setApiKey" placeholder="Để trống nếu dùng AI Cloud..." autocomplete="off" spellcheck="false" />
+                  <button type="button" class="btn-secondary btn-sm" style="min-height:44px;" onclick="toggleKeyVisibility()" id="btnToggleKey">Hiện</button>
+                  <button type="button" class="btn-danger-soft btn-sm" style="min-height:44px;" onclick="deleteApiKey()">Xóa</button>
+                </div>
+                <p class="text-xs text-muted mt-2 mb-0" id="anthropicNote">Anthropic yêu cầu header <span class="mono">anthropic-dangerous-direct-browser-access: true</span> và <span class="mono">anthropic-version</span> (app đã tự gắn sẵn).</p>
               </div>
             </div>
+            <div class="mt-3 flex-gap">
+              <button type="button" class="btn-secondary btn-sm" onclick="saveSettings()">Lưu key cục bộ</button>
+            </div>
+
+            <div class="mt-3" style="padding-top:12px; border-top:1px solid var(--border);">
+              <div style="font-weight:700; font-size:13px; margin-bottom:4px;">Danh sách API dự phòng cục bộ</div>
+              <div class="form-grid form-grid-2">
+                <div class="field">
+                  <label>Nhà cung cấp</label>
+                  <select id="poolProvider" onchange="onPoolProviderChange()">
+                    <option value="gemini">Google Gemini</option>
+                    <option value="groq">Groq</option>
+                    <option value="openrouter">OpenRouter</option>
+                    <option value="anthropic">Anthropic Claude</option>
+                    <option value="openai">OpenAI (GPT-4o)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>Mã mô hình</label>
+                  <input type="text" id="poolModel" value="gemini-3.6-flash" placeholder="VD: openai/gpt-oss-120b" />
+                </div>
+                <div class="field" style="grid-column:1/-1;">
+                  <label>API Key dự phòng</label>
+                  <div class="key-row">
+                    <input type="password" id="poolApiKey" placeholder="Dán API key dự phòng..." autocomplete="off" />
+                    <button type="button" class="btn-primary btn-sm" style="min-height:44px;" onclick="addPoolKey()">+ Thêm</button>
+                  </div>
+                </div>
+              </div>
+              <div id="aiPoolList" class="list-stack mt-2"></div>
+            </div>
           </div>
-          <div id="aiPoolList" class="list-stack mt-2"></div>
-        </div>
+        </details>
       </div>
 
       <div class="card">
@@ -2712,46 +2723,52 @@
       </div>
 
       <div class="card">
-        <div class="card-title">Sao lưu & Dữ liệu (IndexedDB)</div>
+        <div class="card-title">Sao lưu & Dữ liệu (trên máy)</div>
         <div id="storageQuotaBox" class="alert alert-info text-xs">Đang kiểm tra dung lượng lưu trữ trình duyệt...</div>
-        <p class="text-sm text-muted" style="margin-top:0;">File xuất JSON chứa cuộc kiểm toán, phát hiện, chứng từ, ảnh và nhật ký — <strong>tuyệt đối không chứa API key</strong>.</p>
-        <div class="flex-gap">
-          <div style="width:100%; display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
-            <input type="password" id="backupEncPass" placeholder="Mật khẩu mã hóa AES-256 (tùy chọn — để trống nếu xuất thường)" style="flex:1; min-width:220px;" />
-          </div>
-          <button class="btn-primary" onclick="exportBackupJson()">↓ Xuất JSON sao lưu</button>
-          <button class="btn-accent" onclick="exportAllInOneBackup()">📦 Sao lưu tất cả (All-in-One)</button>
-          <button class="btn-accent" onclick="exportAuditExcelWorkbook()">📊 Xuất Excel (.xlsx) đa sheet</button>
-          <label class="btn-secondary" style="cursor:pointer;">
+        <div class="field" style="margin:8px 0;">
+          <input type="password" id="backupEncPass" placeholder="Mật khẩu mã hóa AES-256 (tùy chọn)" />
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button type="button" class="btn-primary btn-sm" onclick="exportBackupJson()">↓ Xuất JSON</button>
+          <label class="btn-secondary btn-sm" style="cursor:pointer; display:flex; align-items:center; justify-content:center; margin:0;">
             <input type="file" class="ios-file-input" onchange="importBackupJson(this.files[0]); this.value='';" />
             ↑ Nhập JSON
           </label>
-          <label class="btn-secondary" style="cursor:pointer;">
-            <input type="file" class="ios-file-input" onchange="verifyBackupFileChecksum(this.files[0]); this.value='';" />
-            ✓ Kiểm tra Checksum
-          </label>
-          <button class="btn-secondary" onclick="confirmSeedReset()">↺ Khôi phục dữ liệu mẫu</button>
-          <button class="btn-danger-soft" onclick="confirmClearAll()">Xóa toàn bộ</button>
+          <button type="button" class="btn-accent btn-sm" onclick="exportAllInOneBackup()">📦 All-in-One</button>
+          <button type="button" class="btn-accent btn-sm" onclick="exportAuditExcelWorkbook()">📊 Xuất Excel</button>
         </div>
-        <div id="checksumResultBox" class="alert alert-info text-xs mt-2 hidden"></div>
-        <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
-          <div class="text-xs" style="font-weight:700;margin-bottom:6px;">Sao lưu tự động trong máy (giữ 3 bản gần nhất)</div>
+        <div style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+          <div class="text-xs" style="font-weight:700; margin-bottom:4px;">Sao lưu tự động trong máy (giữ 3 bản)</div>
           <div id="auditAutoBackupStatus" class="text-xs text-muted" style="margin-bottom:8px;">Chưa kiểm tra.</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
             <button type="button" class="btn-secondary btn-sm" onclick="createAuditAutoBackup('Sao lưu thủ công từ Cài đặt', true)">💾 Sao lưu ngay</button>
-            <button type="button" class="btn-secondary btn-sm" onclick="restoreAuditAutoBackup(0)">↩ Khôi phục bản gần nhất</button>
-            <button type="button" class="btn-ghost btn-sm" onclick="renderAuditAutoBackupStatus()">Làm mới trạng thái</button>
+            <button type="button" class="btn-secondary btn-sm" onclick="restoreAuditAutoBackup(0)">↩ Khôi phục</button>
           </div>
         </div>
-        <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
-          <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Sao lưu riêng từng cuộc kiểm toán (có mã kiểm tra SHA-256)</div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <select id="singleAuditSelect" style="flex:1; min-width:200px;"></select>
-            <button type="button" class="btn-secondary btn-sm" onclick="exportSingleAuditBackup()">↓ Xuất JSON</button>
-            <button type="button" class="btn-accent btn-sm" onclick="exportAuditDossierZip()">📦 Xuất gói ZIP hồ sơ</button>
-            <button type="button" class="btn-secondary btn-sm" onclick="exportExitMeetingMinutes()">📝 Biên bản họp kết thúc</button>
+        <details style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+          <summary class="text-xs text-muted" style="cursor:pointer; font-weight:600;">Công cụ nâng cao (từng cuộc KT, checksum, xóa dữ liệu)</summary>
+          <div style="margin-top:10px; display:flex; flex-direction:column; gap:10px;">
+            <div>
+              <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Sao lưu riêng từng cuộc kiểm toán (SHA-256)</div>
+              <select id="singleAuditSelect" style="width:100%; margin-bottom:8px;"></select>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+                <button type="button" class="btn-secondary btn-sm" onclick="exportSingleAuditBackup()">↓ JSON cuộc KT</button>
+                <button type="button" class="btn-accent btn-sm" onclick="exportAuditDossierZip()">📦 ZIP hồ sơ</button>
+                <button type="button" class="btn-secondary btn-sm" style="grid-column:1/-1;" onclick="exportExitMeetingMinutes()">📝 Biên bản họp kết thúc</button>
+              </div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <label class="btn-secondary btn-sm" style="cursor:pointer; display:flex; align-items:center; justify-content:center; margin:0;">
+                <input type="file" class="ios-file-input" onchange="verifyBackupFileChecksum(this.files[0]); this.value='';" />
+                ✓ Checksum
+              </label>
+              <button type="button" class="btn-ghost btn-sm" onclick="renderAuditAutoBackupStatus()">↻ Làm mới TT</button>
+              <button type="button" class="btn-secondary btn-sm" onclick="confirmSeedReset()">↺ Dữ liệu mẫu</button>
+              <button type="button" class="btn-danger-soft btn-sm" onclick="confirmClearAll()">Xóa toàn bộ</button>
+            </div>
+            <div id="checksumResultBox" class="alert alert-info text-xs hidden"></div>
           </div>
-        </div>
+        </details>
       </div>
 
       <div class="card" id="cloudSyncCard">
@@ -2862,11 +2879,15 @@
         <div id="cloudSyncStatus" class="alert alert-info text-xs mt-2">Chưa kết nối Cloud Sync. Nhập Worker URL và AUTH_TOKEN rồi bấm Lưu cấu hình.</div>
         <div id="cloudBackupList" class="mt-2"></div>
         <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
-          <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Lưu trữ file chứng từ gốc (Cloudflare R2 — tối đa 10 MB/file gốc)</div>
-          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            <input type="file" id="r2EvidenceFileInput" multiple accept="image/*,.pdf,.xlsx,.xls,.csv,.doc,.docx,.txt" style="flex:1; min-width:190px; font-size:12px;" />
-            <button type="button" class="btn-accent btn-sm" onclick="uploadSelectedEvidenceToR2()">↑ Đẩy file lên Cloud</button>
+          <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Lưu file chứng từ gốc (Cloudflare R2 • tối đa 10 MB/file)</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:center;">
+            <label class="btn-secondary btn-sm" style="cursor:pointer; display:flex; align-items:center; justify-content:center; margin:0; text-align:center;">
+              <input type="file" id="r2EvidenceFileInput" class="ios-file-input" multiple accept="image/*,.pdf,.xlsx,.xls,.csv,.doc,.docx,.txt" onchange="const l=document.getElementById('r2FilePickLabel'); if(l) l.textContent = (this.files && this.files.length) ? (this.files.length + ' tệp đã chọn: ' + Array.from(this.files).map(f=>f.name).join(', ')) : 'Chưa chọn tệp nào';" />
+              📎 Chọn tệp
+            </label>
+            <button type="button" class="btn-accent btn-sm" onclick="uploadSelectedEvidenceToR2()">↑ Đẩy lên Cloud</button>
           </div>
+          <div id="r2FilePickLabel" class="text-xs text-muted mt-2" style="word-break:break-word;">Chưa chọn tệp nào</div>
           <div id="r2UploadStatus" class="text-xs text-muted mt-2"></div>
           <div id="r2FilesList" class="mt-2"></div>
         </div>
@@ -4592,6 +4613,22 @@
         }
       } else {
         pill.innerHTML = '<span class="dot warn"></span>Chưa có key';
+      }
+      const settingsBox = document.getElementById('cloudAiSettingsBox');
+      if (settingsBox) {
+        if (!_hasCloudSessionReady()) {
+          settingsBox.className = 'alert alert-warn text-xs';
+          settingsBox.textContent = 'Chưa đăng nhập Cloudflare. Đăng nhập ở mục Đồng bộ đám mây bên dưới để dùng AI gắn sẵn.';
+        } else if (cs && cs.any && Array.isArray(cs.ready) && cs.ready.length) {
+          settingsBox.className = 'alert alert-info text-xs';
+          settingsBox.textContent = '✅ Sẵn sàng trên Cloudflare (' + cs.ready.length + ' AI): ' + cs.ready.join(', ') + '. Không cần nhập key trên máy.';
+        } else if (cs && cs.ok && !cs.any) {
+          settingsBox.className = 'alert alert-warn text-xs';
+          settingsBox.textContent = 'Cloudflare chưa có API key nào được bật.';
+        } else {
+          settingsBox.className = 'alert alert-info text-xs';
+          settingsBox.textContent = 'Đang dùng API key bảo mật trên Cloudflare — bấm "Cập nhật trạng thái" để kiểm tra.';
+        }
       }
     }
 
@@ -7997,14 +8034,26 @@ CHỈ trả về JSON đúng schema:
     }
 
     /* -------------------- AI Assistant Chat -------------------- */
+    function _fmtAiMsgHtml(text) {
+      return esc(String(text || '')).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    }
+
     function renderAssistantChat() {
       const box = document.getElementById('assistantChat');
+      if (!box) return;
       if (!APP.chatHistory.length) {
         box.innerHTML = '<div class="msg msg-ai">Xin chào! Tôi là Trợ lý AI AuditPro. Chọn một cuộc kiểm toán ở trên và hỏi tôi về rủi ro, phát hiện hoặc chứng từ liên quan.</div>';
         return;
       }
-      box.innerHTML = APP.chatHistory.map((m) => `<div class="msg ${m.role === 'user' ? 'msg-user' : 'msg-ai'}">${esc(m.text)}</div>`).join('');
-      box.scrollTop = box.scrollHeight;
+      box.innerHTML = APP.chatHistory.map((m) => `<div class="msg ${m.role === 'user' ? 'msg-user' : 'msg-ai'}">${m.role === 'user' ? esc(m.text) : _fmtAiMsgHtml(m.text)}</div>`).join('');
+      const last = APP.chatHistory[APP.chatHistory.length - 1];
+      const nodes = box.querySelectorAll ? box.querySelectorAll('.msg') : [];
+      const lastEl = nodes.length ? nodes[nodes.length - 1] : null;
+      if (last && last.role !== 'user' && lastEl && typeof lastEl.offsetTop === 'number') {
+        box.scrollTop = Math.max(0, lastEl.offsetTop - (box.offsetTop || 0) - 8);
+      } else {
+        box.scrollTop = box.scrollHeight;
+      }
     }
 
     function askQuickPrompt(q) {
@@ -11190,7 +11239,7 @@ CHỈ trả về JSON đúng schema:
       }
 
       let lastErr = null;
-      // v9.63: Ưu tiên dùng API Key AI gắn sẵn trên Cloudflare Worker khi người dùng đã đăng nhập
+      // v9.64: Ưu tiên dùng API Key AI gắn sẵn trên Cloudflare Worker khi người dùng đã đăng nhập
       if (canUseCloudAi) {
         try {
           const cloudRes = await cloudApiFetch('/api/ai/chat', {
@@ -11740,7 +11789,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.63' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.64' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -15061,7 +15110,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
             const ae = document.activeElement;
             const isEditing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
             if (isEditing) {
-              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.63 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
+              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.64 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
               return;
             }
             _swReloaded = true;
@@ -15163,7 +15212,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.63`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.64`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
