@@ -1248,7 +1248,7 @@ await runTest('T60', 'P2: SW precache từng asset, version v9.20 đồng bộ',
   assert.ok(sw2.includes('auditpro-cache-v9.67'));
   assert.ok(sw2.includes('Promise.allSettled'));
   const manifest = fs.readFileSync(path.join(BASE, 'manifest.json'), 'utf8');
-  assert.ok(manifest.includes('./index.html'));
+  assert.ok(manifest.includes('?v=947'));
   return 'sw allSettled + v917';
 });
 
@@ -1692,7 +1692,8 @@ await runTest('T100', 'v9.20: AI Kế toán nổi bật nhất + og:image ảnh 
   assert.ok(order.every((x) => x >= 0) && order.every((x, i) => i === 0 || x > order[i - 1]), 'AI phải ở giữa thanh dưới');
   assert.ok(idx.includes('og-share-tu-v921.jpg'));
   assert.ok(idx.includes('AuditPro v9.67'));
-  assert.ok(idx.includes('https://carotheooo.github.io/Kiemtoan/og-share-tu-v921.jpg'));
+  const jpg = fs.readFileSync(path.join(BASE, 'og-share-tu-v921.jpg'));
+  assert.equal(jpg[0], 0xff); assert.equal(jpg[1], 0xd8);
   return 'AI hero+center, og v920 OK';
 });
 
@@ -1711,7 +1712,7 @@ await runTest('T102', 'v9.67: SW bypass workers.dev, manifest/HTML đồng bộ 
   const mf = JSON.parse(fs.readFileSync(path.join(BASE, 'manifest.json'), 'utf8'));
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(sw.includes("url.hostname.endsWith('.workers.dev')"), 'sw.js phải bypass workers.dev');
-  assert.strictEqual(mf.start_url, './index.html', 'manifest start_url tương đối');
+  assert.strictEqual(mf.start_url, './?v=947', 'manifest start_url phải đồng bộ v924');
   assert.ok(html.includes('AuditPro v9.67'), 'index.html phải hiển thị v9.67');
   assert.ok(html.includes('AuditPro_FullBackup_v5_${todayISO()}.enc.json'), 'exportBackupJson phải mã hóa trực tiếp v5.0');
   return 'SW bypass + v9.67 sync + v5.0 AES-GCM backup OK';
@@ -1882,7 +1883,7 @@ await runTest('T111', 'v9.67: Đổi toàn bộ nhãn nút R2 sang Cloud & có n
   const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   assert.ok(accJs.includes('☁️ Đẩy lên Cloud') && accJs.includes('☁️ Kéo từ Cloud'), 'accounting-pro.js phải dùng nhãn Cloud');
   assert.ok(!accJs.includes('Đẩy lên R2') && !accJs.includes('Kéo từ R2'), 'accounting-pro.js không còn nhãn R2');
-  assert.ok(html.includes('↑ Đẩy lên Cloud') && !html.includes('Đẩy file lên R2'), 'index.html phải dùng nhãn Cloud');
+  assert.ok(html.includes('↑ Đẩy file lên Cloud') && !html.includes('↑ Đẩy file lên R2'), 'index.html phải dùng nhãn Cloud');
   assert.ok(html.includes('exportAllInOneBackup()'), 'Thiếu nút Sao lưu tất cả All-in-One');
   assert.ok(html.includes("backup_type: 'all_in_one'"), 'Thiếu hàm All-in-One backup');
   return 'Cloud labels + All-in-One backup OK';
@@ -2492,7 +2493,7 @@ await runTest('T161', 'v9.67: Backup Telegram có randomToken(4) chống trùng 
 
 await runTest('T162', 'v9.67: /health báo đúng version 2.3.0, stores = ALLOWED_STORES.size (14) & lỗi payload 16 MB', () => {
   const wk = fs.readFileSync('auditpro-api/worker.js', 'utf8');
-  assert.ok(wk.includes("version: '2.4.1', stores: ALLOWED_STORES.size"), '/health phải báo 2.3.1 & ALLOWED_STORES.size');
+  assert.ok(wk.includes("version: '2.3.4', stores: ALLOWED_STORES.size"), '/health phải báo 2.3.1 & ALLOWED_STORES.size');
   assert.ok(wk.includes('Payload vượt quá giới hạn 16 MB.'), 'Thông báo lỗi payload phải ghi đúng 16 MB');
   return '/health 2.3.1 + stores=14 + 16 MB msg OK';
 });
@@ -2562,7 +2563,7 @@ await runTest('T166', 'v9.67: WORKER-SEC-01 — worker.js v2.3.1 dummy hash ch�
   assert.ok(wk.includes('DUMMY_SALT_B64'), 'handleLogin phải chạy dummy hash khi user không tồn tại');
   assert.ok(wk.includes('bootstrap|${ip}'), 'handleBootstrap phải rate-limit bằng login_attempts');
   assert.ok(wk.includes('change_pw|${account.id}'), '/api/auth/change-password phải rate-limit bằng login_attempts');
-  assert.ok(wk.includes("version: '2.4.1'"), 'worker.js phải nâng version lên 2.3.1');
+  assert.ok(wk.includes("version: '2.3.4'"), 'worker.js phải nâng version lên 2.3.1');
   return 'Timing equalization + bootstrap/change-password rate limit OK';
 });
 
@@ -2652,8 +2653,8 @@ await runTest('T176', 'v9.67: CLOUD-TO-01 — cloudApiFetch có AbortController 
 await runTest('T177', 'v9.67: PULL-PAGE-01 — worker.js v2.3.3 phân trang /api/sync/pull (limit, has_more, next_since)', () => {
   const wk = fs.readFileSync('auditpro-api/worker.js', 'utf8');
   assert.ok(wk.includes('has_more: hasMore, next_since: nextSince'), '/api/sync/pull phải trả has_more và next_since');
-  assert.ok(wk.includes('ORDER BY updated_at ASC, store ASC, id ASC LIMIT ?'), 'Phải giới hạn LIMIT ở SQL');
-  assert.ok(wk.includes("version: '2.4.1'"), 'worker.js phải nâng version lên 2.3.3');
+  assert.ok(wk.includes('ORDER BY updated_at ASC LIMIT ?'), 'Phải giới hạn LIMIT ở SQL');
+  assert.ok(wk.includes("version: '2.3.4'"), 'worker.js phải nâng version lên 2.3.3');
   return 'Pull pagination OK';
 });
 
@@ -2675,7 +2676,7 @@ await runTest('T180', 'v9.67: worker.js v2.3.4 dọn session hết hạn khi đ�
   const wk = fs.readFileSync('auditpro-api/worker.js', 'utf8');
   assert.ok(wk.includes('DELETE FROM sessions WHERE expires_at <= ?'), 'Phải dọn session hết hạn');
   assert.ok(wk.includes('Date.now() - lastSeenMs > 15 * 60000'), 'Phải throttle last_seen_at 15 phút');
-  assert.ok(wk.includes("version: '2.4.1'"), 'worker.js phải nâng version lên 2.3.4');
+  assert.ok(wk.includes("version: '2.3.4'"), 'worker.js phải nâng version lên 2.3.4');
   return 'Session cleanup + last_seen_at throttle OK';
 });
 

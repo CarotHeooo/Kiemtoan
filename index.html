@@ -14842,13 +14842,13 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       return entry;
     }
 
-    globalThis.AuditProCloudUploadBase64 = async function (name, contentType, base64) {
+    window.AuditProCloudUploadBase64 = async function (name, contentType, base64) {
       const bin = atob(String(base64 || ''));
       const buf = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
       return uploadEvidenceBlobToR2(name, contentType, buf.buffer);
     };
-    globalThis.AuditProCloudSyncPush = function () { return cloudSyncPush(); };
+    window.AuditProCloudSyncPush = function () { return cloudSyncPush(); };
 
     async function uploadSelectedEvidenceToR2() {
       const inp = document.getElementById('r2EvidenceFileInput');
