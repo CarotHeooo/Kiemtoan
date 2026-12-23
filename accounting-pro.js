@@ -2596,7 +2596,12 @@
       });
     };
     const prefs = (global.APP && global.APP.prefs) ? global.APP.prefs : null;
-    if (prefs && prefs.apiKey) push(prefs.provider || 'openai', prefs.model, prefs.apiKey, `${prefs.provider || 'openai'}/${prefs.model || 'default'}`);
+    /* Key chinh nam o localStorage qua getApiKey(), APP.prefs KHONG chua apiKey */
+    let mainKey = '';
+    try { mainKey = typeof global.getApiKey === 'function' ? String(global.getApiKey() || '') : ''; } catch (e) {}
+    let mainModel = '';
+    try { mainModel = typeof global.getEffectiveModel === 'function' ? String(global.getEffectiveModel() || '') : ''; } catch (e) {}
+    if (prefs && mainKey) push(prefs.provider || 'openai', mainModel || prefs.model, mainKey, `${prefs.provider || 'openai'}/${mainModel || prefs.model || 'default'}`);
     try {
       const pool = typeof global.getAiPool === 'function'
         ? global.getAiPool()
@@ -2929,7 +2934,7 @@
                 method: 'POST',
                 timeoutMs: 45000,
                 body: JSON.stringify({
-                  provider: 'gemini',
+                  provider: '',
                   system: systemPrompt,
                   userText: userPrompt,
                   imagesBase64: []

@@ -1773,10 +1773,10 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=973" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=973" />
-  <link rel="stylesheet" href="./expert-system.css?v=973" />
-  <link rel="stylesheet" href="./expert-library.css?v=973" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=974" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=974" />
+  <link rel="stylesheet" href="./expert-system.css?v=974" />
+  <link rel="stylesheet" href="./expert-library.css?v=974" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 
@@ -2071,7 +2071,7 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.73 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.74 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -8491,6 +8491,8 @@ async function sendAssistantMsg() {
     function renderAll() {
       populateAuditSelects();
       refreshDashboard();
+      if (typeof renderSmartAlerts === 'function') renderSmartAlerts();
+      if (typeof renderSlaTracker === 'function') renderSlaTracker();
       renderAudits();
       renderFindings();
       renderDocs();
@@ -8578,7 +8580,7 @@ async function sendAssistantMsg() {
       });
 
       window.scrollTo({ top: 0, behavior: 'instant' });
-      if (tabName === 'dashboard') { refreshDashboard(); renderOverdueTrendChart(); }
+      if (tabName === 'dashboard') { refreshDashboard(); if (typeof renderSmartAlerts === 'function') renderSmartAlerts(); if (typeof renderSlaTracker === 'function') renderSlaTracker(); renderOverdueTrendChart(); }
       if (tabName === 'audits') renderAudits();
       if (tabName === 'scan') { populateAuditSelects(); renderDocs(); renderCrossCheckPicker(); }
       if (tabName === 'findings') renderFindings();
@@ -11265,18 +11267,19 @@ CHỈ trả về JSON đúng schema:
             method: 'POST',
             timeoutMs: 45000,
             body: JSON.stringify({
-              provider: APP.prefs.provider || 'gemini',
-              model: primaryModel || '',
+              provider: APP.prefs.provider || '',
+              model: '',
               system: enforcedSystem,
               userText,
               imagesBase64: Array.isArray(imagesBase64) ? imagesBase64.slice(0, 4) : []
             })
           });
-          if (cloudRes && cloudRes.ok && typeof cloudRes.text === 'string') {
+          if (cloudRes && cloudRes.ok && typeof cloudRes.text === 'string' && cloudRes.text.trim()) {
             APP._activeAiProvider = `cloud:${cloudRes.provider || 'ai'}`;
             if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
             return cloudRes.text;
           }
+          throw new Error('Cloud AI trả về nội dung rỗng.');
         } catch (err) {
           lastErr = err;
           if (!candidates.length) throw err;
@@ -11287,6 +11290,7 @@ CHỈ trả về JSON đúng schema:
         try {
           if (i > 0) toast(`Đang chuyển sang ${c.label}...`, 'warn');
           const out = await callSingleProvider({ ...c, system: enforcedSystem, userText, imagesBase64 });
+          if (!out || !String(out).trim()) throw new Error(`${c.label} trả về nội dung rỗng.`);
           APP._activeAiProvider = c.provider;
           if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
           return out;
@@ -11376,7 +11380,7 @@ CHỈ trả về JSON đúng schema:
       const wb = XLSX.utils.book_new();
 
       const sumRows = [
-        { Chi_Tieu: 'Phiên bản AuditPro', Gia_Tri: 'v9.73' },
+        { Chi_Tieu: 'Phiên bản AuditPro', Gia_Tri: 'v9.74' },
         { Chi_Tieu: 'Ngày xuất báo cáo', Gia_Tri: new Date().toLocaleString('vi-VN') },
         { Chi_Tieu: 'Tổng số cuộc kiểm toán', Gia_Tri: (APP.audits || []).length },
         { Chi_Tieu: 'Tổng số phát hiện 5C', Gia_Tri: (APP.findings || []).length },
@@ -12389,17 +12393,27 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
     async function seedLegalLibrary(forceToast) {
       if (!Array.isArray(APP.library)) APP.library = [];
       let added = 0;
+      let updated = 0;
       for (const item of DEFAULT_LEGAL_LIBRARY) {
-        const exists = APP.library.some((x) => x.id === item.id || (x.code && x.code === item.code));
-        if (!exists) {
+        const idx = APP.library.findIndex((x) => x.id === item.id || (x.code && x.code === item.code));
+        if (idx < 0) {
           APP.library.push(Object.assign({}, item));
           await dbPut('library', item);
           added++;
+        } else {
+          const cur = APP.library[idx];
+          const changed = ['code', 'title', 'issuer', 'effective', 'status', 'url', 'notes'].some((k) => String(cur[k] || '') !== String(item[k] || ''));
+          if (changed) {
+            APP.library[idx] = Object.assign({}, cur, item);
+            await dbPut('library', APP.library[idx]);
+            updated++;
+          }
         }
       }
       if (typeof renderLibraryView === 'function') renderLibraryView();
       if (forceToast) {
-        toast(added ? `Đã nạp thêm ${added} văn bản & chuẩn mực chuẩn` : 'Thư viện đã có đầy đủ 11 văn bản chuẩn', added ? 'success' : 'info');
+        const changedCount = added + updated;
+        toast(changedCount ? `Đã nạp/cập nhật ${changedCount} văn bản & chuẩn mực chuẩn` : `Thư viện đã có đầy đủ ${DEFAULT_LEGAL_LIBRARY.length} văn bản chuẩn`, changedCount ? 'success' : 'info');
       }
     }
 
@@ -15114,8 +15128,8 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
         const _age = _bk.length ? Date.now() - new Date(_bk[0].at).getTime() : Infinity;
         if (_age > 86400000) createAuditAutoBackup('Tự động khi mở app (bản cũ hơn 1 ngày)', false);
       } catch (e) {}
-      if (!isSampleSeedSkipped() && (!APP.library || APP.library.length === 0)) { await seedLegalLibrary(false); }
-      if (!isSampleSeedSkipped() && Array.isArray(APP.library) && !APP.library.some((x) => x.id === 'lib_90_2026_ttbtc')) { await seedLegalLibrary(false); }
+      const _lib90 = Array.isArray(APP.library) ? APP.library.find((x) => x.id === 'lib_90_2026_ttbtc') : null;
+      if (!isSampleSeedSkipped() && (!APP.library || APP.library.length === 0 || !_lib90 || !String(_lib90.notes || '').includes('52 biểu mẫu'))) { await seedLegalLibrary(false); }
       populateSingleAuditSelect();
       loadCloudSyncUI();
       renderSlaTracker();
@@ -15133,7 +15147,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
             const ae = document.activeElement;
             const isEditing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
             if (isEditing) {
-              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.73 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
+              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.74 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
               return;
             }
             _swReloaded = true;
@@ -15235,7 +15249,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.73`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.74`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
@@ -15954,9 +15968,9 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     })();
   </script>
   <input type="file" id="universalFileInput" multiple accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.docx,.txt,.json,.xml" class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=973" defer></script>
-<script src="./accounting-pro.js?v=973" defer></script>
-  <script src="./expert-system.js?v=973" defer></script>
-  <script src="./expert-library.js?v=973" defer></script>
+    <script src="./smart-scan-accounting.js?v=974" defer></script>
+<script src="./accounting-pro.js?v=974" defer></script>
+  <script src="./expert-system.js?v=974" defer></script>
+  <script src="./expert-library.js?v=974" defer></script>
 </body>
 </html>

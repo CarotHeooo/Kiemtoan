@@ -1,4 +1,4 @@
-/* AuditPro Expert Library v9.69 — kho tinh huong, van ban phap luat, thu tuc kiem toan, may tinh nghiep vu */
+/* AuditPro Expert Library v9.74 — kho tinh huong, van ban phap luat, thu tuc kiem toan, may tinh nghiep vu */
 (function (global) {
 'use strict';
 var LAW_UPDATED = '23/12/2026';
@@ -14,9 +14,12 @@ var LAW_RAW = [
 ['Kiểm toán','214/2012/TT-BTC','Hệ thống chuẩn mực kiểm toán Việt Nam','01/01/2014','Chuẩn mực kiểm toán VN (VSA), gồm đánh giá rủi ro, bằng chứng, ý kiến kiểm toán'],
 ['Kiểm toán','05/2019/NĐ-CP','Kiểm toán nội bộ','01/04/2019','Tổ chức và hoạt động kiểm toán nội bộ'],
 ['Kiểm toán','08/2021/TT-BTC','Chuẩn mực kiểm toán nội bộ Việt Nam','01/04/2021','Nguyên tắc, đạo đức và chuẩn mực thực hành kiểm toán nội bộ'],
-['Quản lý thuế','38/2019/QH14','Luật Quản lý thuế','01/07/2020','Đăng ký, khai, nộp, hoàn, kiểm tra, thanh tra thuế, tiền chậm nộp 0,03%/ngày'],
+['Quản lý thuế','38/2019/QH14','Luật Quản lý thuế (giai đoạn trước/chuyển tiếp)','01/07/2020','Đăng ký, khai, nộp, hoàn, kiểm tra, thanh tra thuế, tiền chậm nộp 0,03%/ngày. Phải đối chiếu Luật Quản lý thuế 108/2025/QH15 và điều khoản chuyển tiếp'],
 ['Quản lý thuế','126/2020/NĐ-CP','Quy định chi tiết Luật Quản lý thuế','05/12/2020','Hướng dẫn quản lý thuế'],
 ['Quản lý thuế','80/2021/TT-BTC','Hướng dẫn thi hành Luật Quản lý thuế','01/01/2022','Hồ sơ, thủ tục thuế'],
+['Quản lý thuế','108/2025/QH15','Luật Quản lý thuế (mới)','Theo điều khoản chuyển tiếp','Căn cứ để ban hành NĐ 252/2026/NĐ-CP và TT 90/2026/TT-BTC về đăng ký thuế. Bắt buộc đối chiếu bản chính thức và điều khoản chuyển tiếp trước khi áp dụng'],
+['Quản lý thuế','252/2026/NĐ-CP','Nghị định hướng dẫn Luật Quản lý thuế 108/2025/QH15','Theo điều khoản chuyển tiếp','Được TT 90/2026/TT-BTC hướng dẫn chi tiết về đăng ký thuế. Đối chiếu bản chính thức trước khi áp dụng'],
+['Đăng ký thuế','90/2026/TT-BTC','Thông tư quy định về đăng ký thuế (thay thế TT 86/2024/TT-BTC)','01/07/2026','Ban hành 30/06/2026, thay thế hoàn toàn TT 86/2024/TT-BTC, bãi bỏ Điều 10 TT 40/2025/TT-BTC. MST 10 số đơn vị độc lập, MST 13 số đơn vị phụ thuộc, số định danh cá nhân làm MST cho cá nhân/hộ kinh doanh, trả kết quả điện tử 2-3 ngày làm việc, rủi ro trạng thái 09 chờ xác minh địa chỉ, trọn bộ 52 biểu mẫu mới gồm 01-ĐKT, 03-ĐKT, 08-MST, 20-ĐKT-TH'],
 ['Thuế GTGT','48/2024/QH15','Luật Thuế giá trị gia tăng','01/07/2025','Thay Luật GTGT 2008, đã có sửa đổi bổ sung, phải dùng bản hợp nhất mới nhất'],
 ['Thuế GTGT','181/2025/NĐ-CP','Hướng dẫn Luật Thuế GTGT','01/07/2025','Điều 26: mua vào từ 5 triệu đồng gồm GTGT phải có chứng từ thanh toán không dùng tiền mặt mới được khấu trừ, đã sửa đổi bởi NĐ 144/2026/NĐ-CP theo tra cứu 12/2026'],
 ['Thuế TNDN','67/2025/QH15','Luật Thuế thu nhập doanh nghiệp','01/10/2025','Áp dụng từ kỳ tính thuế 2025. Điều 10: thuế suất 15% nếu doanh thu năm trước liền kề không quá 3 tỷ, 17% nếu trên 3 đến 50 tỷ, 20% còn lại trừ ưu đãi'],

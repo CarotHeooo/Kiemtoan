@@ -1,4 +1,4 @@
-/* AuditPro Expert System v9.73 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
+/* AuditPro Expert System v9.74 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
 (function(global){
 'use strict';
 var HISTORY_KEY='auditpro_expert_history_v1';
@@ -53,7 +53,7 @@ function analyzeLocal(question){
   var dt=e.date?new Date(e.date+'T00:00:00'):null;if(dt&&(dt.getDay()===0||dt.getDay()===6))add('thap','Bút toán cuối tuần',(e.date||'')+' '+(e.desc||''));});
  try{var inv=global.AccountingPro.computeInventorySummary()||[];inv.forEach(function(i){if(i.negative||Number(i.qty)<0)add('cao','Tồn kho âm',(i.name||i.id)+' SL '+(i.qty));});}catch(e){}
  try{var fs=global.AccountingPro.computeFinancialStatements();if(fs)add('thongtin','Tổng quan tài chính','Doanh thu '+fmt(fs.revenue)+' • Chi phí '+fmt(fs.expenses)+' • Lãi/lỗ '+fmt((fs.revenue||0)-(fs.expenses||0)));}catch(e){}
- try{var dg=global.AccountingPro.runDiagnostics();var arr=Array.isArray(dg)?dg:(dg&&dg.issues)||[];arr.slice(0,12).forEach(function(x){add('trung','Chẩn đoán hệ thống',String(x.message||x.title||x));});}catch(e){}
+ try{var dg=global.AccountingPro.runDiagnostics();var arr=Array.isArray(dg)?dg:(dg&&dg.issues)||[];arr.slice(0,12).forEach(function(x){var sev=String((x&&x.sev)||'').toLowerCase();if(sev==='ok')return;var level=sev==='err'||sev==='error'||sev==='cao'?'cao':(sev==='warn'||sev==='warning'||sev==='trung'?'trung':'thongtin');add(level,'Chẩn đoán hệ thống',String((x&&(x.msg||x.message||x.title||x.detail))||JSON.stringify(x)));});}catch(e){}
  var docs=(global.APP&&global.APP.documents)||[];var fds=(global.APP&&global.APP.findings)||[];
  add('thongtin','Phạm vi dữ liệu đã kiểm','Chứng từ kế toán: '+vouchers.length+' • Bút toán: '+jes.length+' • Chứng từ kiểm toán: '+docs.length+' • Phát hiện: '+fds.length);
  if(question)add('thongtin','Câu hỏi/tình huống',question);
@@ -67,8 +67,8 @@ function localReport(expert,question,analysis){
  return lines.join('\n');
 }
 function getProviders(){
- var out=[];try{var pool=JSON.parse(global.localStorage.getItem('auditpro_ai_pool_v1')||'[]');if(Array.isArray(pool))pool.forEach(function(it){if(it&&it.key)out.push({provider:String(it.provider||'').toLowerCase(),model:it.model||'',apiKey:it.key});});}catch(e){}
- try{var p=global.APP&&global.APP.prefs;if(p&&p.apiKey)out.unshift({provider:String(p.provider||'openai').toLowerCase(),model:p.model||'',apiKey:p.apiKey});}catch(e){}
+ var out=[];try{var pool=typeof global.getAiPool==='function'?global.getAiPool():JSON.parse(global.localStorage.getItem('auditpro_ai_pool_v1')||'[]');if(Array.isArray(pool))pool.forEach(function(it){if(it&&it.key)out.push({provider:String(it.provider||'').toLowerCase(),model:it.model||'',apiKey:it.key});});}catch(e){}
+ try{var p=global.APP&&global.APP.prefs;var mainKey=typeof global.getApiKey==='function'?String(global.getApiKey()||''):'';var mainModel=typeof global.getEffectiveModel==='function'?String(global.getEffectiveModel()||''):'';if(p&&mainKey)out.unshift({provider:String(p.provider||'openai').toLowerCase(),model:mainModel||p.model||'',apiKey:mainKey});}catch(e){}
  return out.filter(function(x){return ['gemini','openai','groq','openrouter','anthropic','claude'].indexOf(x.provider)>=0;});
 }
 var CLOUD_ROTATION=['gemini','groq','kilo'];
@@ -80,9 +80,9 @@ function cloudReady(){
  }catch(e){return false;}
 }
 async function askCloud(provider,system,user){
- var res=await global.cloudApiFetch('/api/ai/chat',{method:'POST',timeoutMs:45000,body:JSON.stringify({provider:provider,system:system,userText:user,maxTokens:1800,temperature:0.2})});
- var data=await res.json().catch(function(){return {};});
- if(!res.ok||data.ok===false)throw new Error((data&&(data.error||data.message))||('Cloud AI loi '+res.status));
+ /* cloudApiFetch da parse JSON + nem loi HTTP: ket qua la object {ok,provider,model,text}, khong phai Response */
+ var data=await global.cloudApiFetch('/api/ai/chat',{method:'POST',timeoutMs:45000,body:JSON.stringify({provider:provider,system:system,userText:user,maxTokens:1800,temperature:0.2})});
+ if(!data||data.ok===false)throw new Error((data&&(data.error||data.message))||'Cloud AI khong tra noi dung');
  var text=String(data.text||'').trim();
  if(!text)throw new Error('Cloud AI tra ve rong');
  return {text:text,source:'Cloud '+(data.provider||provider)+(data.model?'/'+data.model:'')};
@@ -106,10 +106,16 @@ async function askAI(expert,question,analysis,prior,index){
   var ch=channels[i];
   try{
    if(ch.kind==='cloud')return await askCloud(ch.provider,system,user);
-   var c=providers[idx%providers.length];
-   var txt=await global.callSingleProvider({provider:c.provider,model:c.model,apiKey:c.apiKey,system:system,userText:user});
-   if(txt&&String(txt).trim())return {text:String(txt).trim(),source:'Key cục bộ '+c.provider+(c.model?'/'+c.model:'')};
-   throw new Error('AI cục bộ trả về rỗng');
+   var localErr=null;
+   for(var li=0;li<providers.length;li++){
+    var c=providers[(idx+li)%providers.length];
+    try{
+     var txt=await global.callSingleProvider({provider:c.provider,model:c.model,apiKey:c.apiKey,system:system,userText:user});
+     if(txt&&String(txt).trim())return {text:String(txt).trim(),source:'Key cục bộ '+c.provider+(c.model?'/'+c.model:'')};
+     localErr=new Error('AI cục bộ trả về rỗng');
+    }catch(le){localErr=le;}
+   }
+   throw localErr||new Error('AI cục bộ trả về rỗng');
   }catch(e){lastErr=e;}
  }
  return {text:'[AI không phản hồi: '+(lastErr&&lastErr.message?lastErr.message:lastErr)+']\n'+localReport(expert,question,analysis),source:'Rule cục bộ (AI lỗi)',aiError:true};

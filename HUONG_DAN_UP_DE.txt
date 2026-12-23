@@ -1,0 +1,8 @@
+AuditPro v9.74 + Worker 2.4.3
+UP DE GITHUB (repo Kiemtoan) - 1 dot duy nhat:
+index.html, accounting-pro.js, accounting-pro.css, smart-scan-accounting.js, smart-scan-accounting.css, expert-system.js, expert-system.css, expert-library.js, expert-library.css, sw.js, manifest.json
+UP DE GITHUB (repo auditpro-api):
+worker.js (nam trong thu muc auditpro-api cua ZIP, up de vao goc repo auditpro-api)
+Sau khi up: mo https://carotheooo.github.io/Kiemtoan/?v=974
+Kiem tra Worker: mo https://auditpro-api.maxtnoob.workers.dev/health phai thay version 2.4.3
+Telegram: go /ai kem cau hoi, vi du /ai Hoa don 6 trieu tien mat co khau tru GTGT khong?
