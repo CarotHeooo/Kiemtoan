@@ -89,8 +89,7 @@
   function parseNumberVN(raw) {
     if (raw === null || raw === undefined || raw === '') return 0;
     if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
-    let _neg=false; const _rawStr=String(raw).trim(); if(/^\(.*\)$/.test(_rawStr)) _neg=true;
-    let s = _rawStr.replace(/[^\d.,-]/g, '').trim();
+    let s = String(raw).replace(/[^\d.,-]/g, '').trim();
     if (!s) return 0;
     const lastDot = s.lastIndexOf('.');
     const lastComma = s.lastIndexOf(',');
@@ -105,9 +104,8 @@
       const parts = s.split('.');
       if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) s = s.replace(/\./g, '');
     }
-    if ((s.match(/-/g)||[]).length>1) return 0;
     const n = Number(s);
-    return Number.isFinite(n) ? (_neg ? -Math.abs(n) : n) : 0;
+    return Number.isFinite(n) ? n : 0;
   }
 
   // ==================== STORAGE & AUDIT TRAIL ====================
@@ -1334,8 +1332,7 @@
       const reasons = [];
       if (candidate.fileHash && r.fileHash && candidate.fileHash === r.fileHash) reasons.push('Trùng SHA-256 tệp (file giống hệt)');
       if (candidate.dHash && r.dHash && hammingDistanceHex(candidate.dHash, r.dHash) <= 10) reasons.push(`Trùng perceptual dHash (khoảng cách ${hammingDistanceHex(candidate.dHash, r.dHash)})`);
-      const _series=getFieldVal(candidate,'series')||getFieldVal(candidate,'docSerial'); const _rSeries=getFieldVal(r,'series')||getFieldVal(r,'docSerial');
-      if (docNo && docNo === getFieldVal(r, 'docNo') && sellerMst && sellerMst === getFieldVal(r, 'sellerMst') && (!_series || !_rSeries || _series===_rSeries)) reasons.push(`Trùng số chứng từ/HĐ "${docNo}"`);
+      if (docNo && docNo === getFieldVal(r, 'docNo') && (!sellerMst || sellerMst === getFieldVal(r, 'sellerMst'))) reasons.push(`Trùng số chứng từ/HĐ "${docNo}"`);
       if (lookupCode && lookupCode === getFieldVal(r, 'lookupCode')) reasons.push(`Trùng mã tra cứu "${lookupCode}"`);
       if (total > 0 && total === parseNumberVN(getFieldVal(r, 'total')) && docDate && docDate === getFieldVal(r, 'docDate')) reasons.push(`Cùng số tiền (${fmt(total)}) và ngày (${docDate})`);
       const sim = jaccardSimilarity(candidate.rawText, r.rawText);
@@ -1635,7 +1632,7 @@
     if (failChecks.length) {
       return { ok: false, error: 'Chưa ghi sổ — còn kiểm tra FAIL: ' + failChecks.map((c) => c.name + ': ' + c.msg).join(' '), errors: failChecks.map((c) => c.msg) };
     }
-    if (rec.needsUserConfirmation || (rec.classification && rec.classification.needsUserConfirmation)) {
+    if (rec.needsUserConfirmation) {
       return { ok: false, error: 'Chưa ghi sổ — chứng từ còn cần người dùng xác nhận hướng mua/bán hoặc loại chứng từ.' };
     }
     if (Array.isArray(rec.duplicates) && rec.duplicates.length > 0 && !(typeof opts === 'object' && opts && opts.allowDuplicate)) {
@@ -1686,7 +1683,10 @@
       debitAcc: rec.suggestion.debitAccount,
       creditAcc: rec.suggestion.creditAccount,
       desc: rec.suggestion.description,
-      sellerMst: getFieldVal(rec,'sellerMst'), series: getFieldVal(rec,'series')||getFieldVal(rec,'docSerial'), paymentMethod: getFieldVal(rec,'paymentMethod'), amountExVat: parseNumberVN(getFieldVal(rec,'subtotal'))||null, vatIncluded: true,
+      sellerMst: getFieldVal(rec, 'sellerMst') || '', buyerMst: getFieldVal(rec, 'buyerMst') || '',
+      series: getFieldVal(rec, 'series') || '', paymentMethod: getFieldVal(rec, 'paymentMethod') || '',
+      amountExVat: parseNumberVN(getFieldVal(rec, 'subtotal')) || undefined,
+      vatAmount: parseNumberVN(getFieldVal(rec, 'vatAmount')) || undefined,
       enteredBy: 'Smart Scan Accounting',
       sourceRef: 'smartscan:' + rec.id,
       attachment: (rec.pages || []).length ? `${rec.pages.length} trang scan (bản gốc bảo toàn)` : ''

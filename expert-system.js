@@ -148,17 +148,21 @@ function stripNegatedRiskPhrases(s){
  return String(s||'').toLowerCase()
   .replace(new RegExp('(?:không|chưa)\\s+(?:có|thấy|phát hiện|xuất hiện|ghi nhận)(?:\\s+(?:dấu hiệu|bằng chứng|cơ sở|rủi ro))?\\s*'+kw+'(?:\\s*(?:,|hoặc|hay|và)\\s*'+kw+')*','g'),' ')
   .replace(/không\s+kết\s+luận\s+gian\s+lận/g,' ')
-  .replace(/chưa\s+đủ\s+bằng\s+chứng\s+(?:kết\s+luận\s+)?gian\s+lận/g,' ');
+  .replace(/chưa\s+đủ\s+bằng\s+chứng\s+(?:kết\s+luận\s+)?gian\s+lận/g,' ')
+   .replace(new RegExp('(?:không|chưa)\\s+(?:tồn tại|phát hiện|thấy|có)\\s+(?:dấu hiệu\\s+)?'+kw,'g'),' ')
+   .replace(new RegExp(kw+'\\s*[:：]\\s*(?:không|chưa|0)\\b','g'),' ');
 }
 function classifyRiskLevel(text,score){
  var s=stripNegatedRiskPhrases(text);
- var num=(score===null||score===undefined)?0:(Number(score)||0);
+ var insufficient=(score===null||score===undefined);
+ var num=insufficient?0:(Number(score)||0);
  if(num>=70||/gian lận|truy thu|bị loại toàn bộ|vi phạm nghiêm trọng|sai sót trọng yếu|tồn kho âm|không cân/.test(s)){
   return {code:'red',label:'ĐỎ',desc:'Rủi ro cao',bg:'rgba(239,68,68,0.22)',border:'#ef4444',color:'#fecaca',icon:'🔴',rank:4};
  }
  if(num>=45||/vi phạm|trùng chứng từ|tiền mặt|bất thường|cảnh báo cao|rủi ro cao|quá hạn/.test(s)){
   return {code:'orange',label:'CAM',desc:'Trung bình - cao',bg:'rgba(249,115,22,0.22)',border:'#f97316',color:'#fed7aa',icon:'🟠',rank:3};
  }
+ if(insufficient)return {code:'yellow',label:'VÀNG',desc:'Chưa đủ dữ liệu để kết luận',bg:'rgba(234,179,8,0.20)',border:'#eab308',color:'#fef08a',icon:'🟡',rank:2};
  if(num>=15||/lưu ý|bổ sung|chưa đủ dữ liệu|chưa có hóa đơn|chưa có hoá đơn|đối chiếu|kiểm tra thêm|tạm ghi|giả định/.test(s)){
   return {code:'yellow',label:'VÀNG',desc:'Cần lưu ý',bg:'rgba(234,179,8,0.20)',border:'#eab308',color:'#fef08a',icon:'🟡',rank:2};
  }
@@ -216,7 +220,7 @@ function buildExecutiveSummary(outputs,analysis){
  });
  if(!actions.length)actions.push('Kiểm tra và bổ sung đầy đủ chứng từ gốc liên quan trước khi hạch toán/quyết toán.');
  return {
-  headline:'Hoàn tất '+outputs.length+'/8 vai trò AI • Mức rủi ro tổng hợp: '+worst.icon+' '+worst.label+' ('+worst.desc+')',
+   headline:'Hoàn tất '+outputs.filter(function(o){return o.ai;}).length+'/8 vai trò AI thật ('+outputs.filter(function(o){return !o.ai;}).length+' vai trò rule cục bộ) • Mức rủi ro tổng hợp: '+worst.icon+' '+worst.label+' ('+worst.desc+')',
   risk:worst,
   points:points,
   actions:actions
