@@ -1,0 +1,406 @@
+
+    const LS_ACTIVE_CLOUD_USER = 'auditpro_active_cloud_user_v1';
+
+    function collectAppStateItemsForCloud(fallbackTs) {
+      const out = [];
+      try {
+        let workspaces = [{ id: 'default', name: 'Hồ sơ mặc định' }];
+        let activeWorkspaceId = 'default';
+        try {
+          const wsRaw = localStorage.getItem('auditpro_acc_workspaces_v1');
+          if (wsRaw) {
+            const parsed = JSON.parse(wsRaw);
+            if (Array.isArray(parsed) && parsed.length) workspaces = parsed;
+          }
+          const actRaw = localStorage.getItem('auditpro_acc_active_ws_v1');
+          if (actRaw && /^[a-zA-Z0-9_-]{1,48}$/.test(actRaw)) activeWorkspaceId = actRaw;
+        } catch (e) {}
+        const states = {};
+        const stateUpdatedAt = {};
+        let newestTs = '';
+        let hasAnyState = false;
+        const ids = new Set(['default', activeWorkspaceId, ...workspaces.map((w) => w && w.id).filter(Boolean)]);
+        ids.forEach((id) => {
+          const safeId = /^[a-zA-Z0-9_-]{1,48}$/.test(String(id)) ? String(id) : 'default';
+          if (['__proto__','constructor','prototype'].includes(safeId)) return;
+          const key = safeId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${safeId}`;
+          const raw = localStorage.getItem(key);
+          if (raw) {
+            try {
+              const parsed = JSON.parse(raw);
+              states[safeId] = parsed;
+              const ts = String((parsed && (parsed.updatedAt || parsed.lastAutoBackupAt)) || fallbackTs);
+              stateUpdatedAt[safeId] = ts;
+              if (!newestTs || ts > newestTs) newestTs = ts;
+              hasAnyState = true;
+            } catch (e) {}
+          }
+        });
+        if (hasAnyState) {
+          const itemTs = newestTs || fallbackTs;
+          out.push({
+            store: 'app_state',
+            id: 'accounting_state_v1',
+            data: { id: 'accounting_state_v1', activeWorkspaceId, workspaces, states, stateUpdatedAt, updated_at: itemTs },
+            updated_at: itemTs,
+            deleted: false
+          });
+        }
+      } catch (e) {}
+      try {
+        const ssaRaw = localStorage.getItem('auditpro_smart_scan_v1');
+        if (ssaRaw) {
+          const parsedSsa = JSON.parse(ssaRaw);
+          out.push({
+            store: 'app_state',
+            id: 'smart_scan_queue_v1',
+            data: { id: 'smart_scan_queue_v1', queue: parsedSsa, updated_at: fallbackTs },
+            updated_at: fallbackTs,
+            deleted: false
+          });
+        }
+      } catch (e) {}
+      return out;
+    }
+
+    function applyAppStateItemFromCloud(it, forceOverwrite) {
+      if (!it || it.store !== 'app_state' || !it.data || typeof it.data !== 'object') return { applied: 0, skippedOlder: 0 };
+      if (it.id === 'accounting_state_v1') {
+        const d = it.data;
+        let appliedCount = 0;
+        let skippedOlder = 0;
+        if (d.states && typeof d.states === 'object') {
+          Object.keys(d.states).forEach((wsId) => {
+            if (!/^[a-zA-Z0-9_-]{1,48}$/.test(wsId) || ['__proto__','constructor','prototype'].includes(wsId)) return;
+            const key = wsId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${wsId}`;
+            const remoteState = d.states[wsId];
+            if (!remoteState || typeof remoteState !== 'object') return;
+            const remoteTs = String((d.stateUpdatedAt && d.stateUpdatedAt[wsId]) || remoteState.updatedAt || it.updated_at || '');
+            let localTs = '';
+            const existingRaw = localStorage.getItem(key);
+            if (existingRaw) {
+              try {
+                const existing = JSON.parse(existingRaw);
+                localTs = String((existing && (existing.updatedAt || existing.lastAutoBackupAt)) || '');
+              } catch (e) {}
+            }
+            if (!forceOverwrite && existingRaw && localTs && remoteTs && remoteTs < localTs) {
+              skippedOlder++;
+              return;
+            }
+            localStorage.setItem(key, JSON.stringify(remoteState));
+            appliedCount++;
+          });
+        }
+        if (Array.isArray(d.workspaces) && d.workspaces.length) {
+          let curWs = [];
+          try { curWs = JSON.parse(localStorage.getItem('auditpro_acc_workspaces_v1') || '[]') || []; } catch (e) {}
+          const mergedMap = new Map();
+          curWs.concat(d.workspaces).forEach((w) => { if (w && w.id) mergedMap.set(w.id, w); });
+          localStorage.setItem('auditpro_acc_workspaces_v1', JSON.stringify(Array.from(mergedMap.values())));
+        }
+        const curActive = localStorage.getItem('auditpro_acc_active_ws_v1');
+        if (!curActive) {
+          const actId = (typeof d.activeWorkspaceId === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(d.activeWorkspaceId)) ? d.activeWorkspaceId : 'default';
+          localStorage.setItem('auditpro_acc_active_ws_v1', actId);
+        }
+        if (appliedCount > 0 && window.AccountingPro) {
+          if (typeof window.AccountingPro.loadState === 'function') window.AccountingPro.loadState();
+          if (typeof window.AccountingPro.render === 'function') window.AccountingPro.render();
+        }
+        return { applied: appliedCount, skippedOlder };
+      }
+      if (it.id === 'smart_scan_queue_v1' && it.data.queue !== undefined) {
+        const incomingTs = String(it.updated_at || (it.data && it.data.updatedAt) || '');
+        const localTs = String(localStorage.getItem('auditpro_smart_scan_updated_at') || '');
+        if (incomingTs && localTs && incomingTs < localTs) {
+          return { applied: 0, skippedOlder: 1 };
+        }
+        const val = typeof it.data.queue === 'string' ? it.data.queue : JSON.stringify(it.data.queue);
+        localStorage.setItem('auditpro_smart_scan_v1', val);
+        if (incomingTs) localStorage.setItem('auditpro_smart_scan_updated_at', incomingTs);
+        if (window.__reloadSmartScan) window.__reloadSmartScan();
+        return { applied: 1, skippedOlder: 0 };
+      }
+      return { applied: 0, skippedOlder: 0 };
+    }
+
+    async function clearLocalDataForAccountSwitch() {
+      try {
+        if (APP.db && !APP.memMode) {
+          await new Promise((resolve, reject) => {
+            try {
+              const tx = APP.db.transaction(ALL_AUDITPRO_STORES, 'readwrite');
+              ALL_AUDITPRO_STORES.forEach((s) => {
+                try { tx.objectStore(s).clear(); } catch (e) {}
+              });
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => reject(tx.error || new Error('Không xóa được IndexedDB'));
+              tx.onabort = () => reject(tx.error || new Error('Xóa IndexedDB bị hủy'));
+            } catch (e) { resolve(); }
+          });
+        }
+      } catch (e) {}
+      ALL_AUDITPRO_STORES.forEach((s) => { APP[s] = []; });
+      try {
+        const toRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (!k) continue;
+          if (
+            k === 'auditpro_accounting_v1' ||
+            k === 'auditpro_acc_workspaces_v1' ||
+            k === 'auditpro_acc_active_ws_v1' ||
+            k.startsWith('auditpro_accounting_v1_ws_') ||
+            k === 'auditpro_smart_scan_v1' ||
+            k.startsWith('auditpro_accounting_auto_backups_v1') ||
+            k.startsWith('auditpro_acc_r2_lastkey_ws_') ||
+            k === 'auditpro_cloud_tombstones_v1' ||
+            k === 'auditpro_cloud_base_ts_v1' ||
+            k.includes('_pre_restore_backup') ||
+            k.includes('_corrupt_') ||
+            k === 'auditpro_r2_files_v1' ||
+            k === 'auditpro_auto_backups_v1' ||
+            k === 'auditpro_last_backup_v1' ||
+            k.startsWith('auditpro_smart_scan')
+          ) {
+            toRemove.push(k);
+          }
+        }
+        toRemove.forEach((k) => localStorage.removeItem(k));
+        localStorage.setItem('auditpro_skip_sample_seed_v1', '1');
+      } catch (e) {}
+      try {
+        const cfg = getCloudSyncConfig();
+        cfg.lastPullAt = '';
+        cfg.lastSyncAt = '';
+        persistCloudSyncConfig(cfg);
+      } catch (e) {}
+      if (window.AccountingPro) {
+        try {
+          if (typeof window.AccountingPro.loadState === 'function') window.AccountingPro.loadState();
+          if (typeof window.AccountingPro.render === 'function') window.AccountingPro.render();
+        } catch (e) {}
+      }
+      if (typeof renderAll === 'function') {
+        try { renderAll(); } catch (e) {}
+      }
+    }
+
+    const LS_CLOUD_TOMBSTONES = 'auditpro_cloud_tombstones_v1';
+    const LS_CLOUD_BASE_TS = 'auditpro_cloud_base_ts_v1';
+
+    function getCloudTombstones() {
+      try {
+        const raw = localStorage.getItem(LS_CLOUD_TOMBSTONES);
+        const obj = raw ? JSON.parse(raw) : {};
+        return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+      } catch (e) { return {}; }
+    }
+    function saveCloudTombstones(map) {
+      try { localStorage.setItem(LS_CLOUD_TOMBSTONES, JSON.stringify(map || {})); } catch (e) {}
+    }
+    function recordCloudTombstone(store, id) {
+      if (!store || !id) return;
+      const map = getCloudTombstones();
+      map[store + ':' + String(id)] = { store, id: String(id), updated_at: new Date().toISOString() };
+      saveCloudTombstones(map);
+    }
+    function getCloudBaseTsMap() {
+      try {
+        const raw = localStorage.getItem(LS_CLOUD_BASE_TS);
+        const obj = raw ? JSON.parse(raw) : {};
+        return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
+      } catch (e) { return {}; }
+    }
+    function saveCloudBaseTsMap(map) {
+      try { localStorage.setItem(LS_CLOUD_BASE_TS, JSON.stringify(map || {})); } catch (e) {}
+    }
+
+    async function cloudSyncPush(fullPush) {
+      setCloudSyncStatus('Đang chuẩn bị dữ liệu đẩy lên D1...', 'info');
+      try {
+        const items = [];
+        const fallbackTs = new Date().toISOString();
+        const baseTsMap = getCloudBaseTsMap();
+        const tombstones = getCloudTombstones();
+        const pushedKeys = new Set();
+        const cfg0 = getCloudSyncConfig();
+        const lastSyncAt = String(cfg0.lastSyncAt || '');
+        for (const store of ALL_AUDITPRO_STORES) {
+          const arr = await dbGetAll(store);
+          for (const rec of arr) {
+            if (!rec || !rec.id) continue;
+            const k = store + ':' + String(rec.id);
+            const recTs = String(rec.updated_at || rec.created_at || fallbackTs);
+            const baseTs = baseTsMap[k] ? String(baseTsMap[k]) : '';
+            if (!fullPush && baseTs && lastSyncAt && recTs <= baseTs && !rec._deleted) continue;
+            items.push({
+              store,
+              id: String(rec.id),
+              data: rec,
+              updated_at: recTs,
+              base_updated_at: baseTs || undefined,
+              deleted: Boolean(rec._deleted)
+            });
+            pushedKeys.add(k);
+          }
+        }
+        // Push pending local delete tombstones
+        const sentTombKeys = [];
+        Object.keys(tombstones).forEach((k) => {
+          const tb = tombstones[k];
+          if (!tb || !tb.store || !tb.id || pushedKeys.has(k)) return;
+          const baseTs = baseTsMap[k] ? String(baseTsMap[k]) : '';
+          items.push({
+            store: tb.store,
+            id: String(tb.id),
+            data: { id: String(tb.id), _deleted: true },
+            updated_at: String(tb.updated_at || fallbackTs),
+            base_updated_at: baseTs || undefined,
+            deleted: true
+          });
+          sentTombKeys.push(k);
+        });
+        const appStateItems = collectAppStateItemsForCloud(fallbackTs);
+        appStateItems.forEach((x) => {
+          const k = 'app_state:' + String(x.id);
+          const baseTs = baseTsMap[k] ? String(baseTsMap[k]) : '';
+          if (baseTs) x.base_updated_at = baseTs;
+          items.push(x);
+        });
+        if (!items.length) {
+          setCloudSyncStatus('Không có thay đổi mới nào cần đẩy lên Cloud.', 'ok');
+          return { ok: true, upserted: 0, conflicts: [] };
+        }
+        let total = 0;
+        let lastServerTime = fallbackTs;
+        const allConflicts = [];
+        const conflictKeySet = new Set();
+        for (let i = 0; i < items.length; i += CLOUD_SYNC_BATCH_SIZE) {
+          const batch = items.slice(i, i + CLOUD_SYNC_BATCH_SIZE);
+          const res = await cloudApiFetch('/api/sync/push', {
+            method: 'POST',
+            body: JSON.stringify({ items: batch })
+          });
+          const batchConflicts = Array.isArray(res && res.conflicts) ? res.conflicts : [];
+          batchConflicts.forEach((c) => {
+            allConflicts.push(c);
+            conflictKeySet.add(c.store + ':' + String(c.id));
+          });
+          const srvTime = (res && res.server_time) ? res.server_time : fallbackTs;
+          lastServerTime = srvTime;
+          batch.forEach((it) => {
+            const k = it.store + ':' + String(it.id);
+            if (conflictKeySet.has(k)) return;
+            baseTsMap[k] = srvTime;
+          });
+          total += Number(res && res.upserted) || Math.max(0, batch.length - batchConflicts.length);
+        }
+        sentTombKeys.forEach((k) => { if (!conflictKeySet.has(k)) delete tombstones[k]; });
+        saveCloudTombstones(tombstones);
+        saveCloudBaseTsMap(baseTsMap);
+        const cfg = getCloudSyncConfig();
+        cfg.lastSyncAt = lastServerTime;
+        persistCloudSyncConfig(cfg);
+        const cMsg = allConflicts.length ? ` • ⚠️ ${allConflicts.length} bản ghi xung đột (giữ bản trên máy — hãy tải Cloud kiểm tra)` : '';
+        setCloudSyncStatus(`Đã lưu trên Cloud: ${total} bản ghi (Cloudflare D1)${cMsg}.`, allConflicts.length ? 'err' : 'ok');
+        if (typeof toast === 'function') toast(allConflicts.length ? `Đã đẩy ${total} bản ghi, có ${allConflicts.length} xung đột!` : `Đã đẩy ${total} bản ghi lên Cloud`, allConflicts.length ? 'warn' : 'success');
+        return { ok: true, upserted: total, conflicts: allConflicts, server_time: lastServerTime };
+      } catch (err) {
+        setCloudSyncStatus('Đẩy dữ liệu thất bại: ' + (err && err.message ? err.message : String(err)), 'err');
+        if (typeof toast === 'function') toast('Lưu trên Cloud thất bại', 'error');
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    }
+
+    async function cloudSyncPull(forceFull, opts) {
+      const forceOverwrite = Boolean(opts && opts.forceOverwrite);
+      setCloudSyncStatus('Đang kéo thay đổi mới từ Cloud...', 'info');
+      try {
+        const cfg = getCloudSyncConfig();
+        let since = (!forceFull && cfg.lastPullAt) ? cfg.lastPullAt : '1970-01-01T00:00:00.000Z';
+        const items = [];
+        let res = null;
+        for (let page = 0; page < 200; page++) {
+          res = await cloudApiFetch('/api/sync/pull?since=' + encodeURIComponent(since) + '&limit=500', { method: 'GET' });
+          const batch = Array.isArray(res && res.items) ? res.items : [];
+          items.push(...batch);
+          if (!res || !res.has_more || !res.next_since || res.next_since === since || batch.length === 0) break;
+          since = String(res.next_since);
+        }
+        let applied = 0;
+        let deletedApplied = 0;
+        let skippedOlder = 0;
+        const localCache = {};
+        const baseTsMap = getCloudBaseTsMap();
+        const tombstones = getCloudTombstones();
+        let appStateApplied = 0;
+        for (const it of items) {
+          if (it && it.store === 'app_state' && !it.deleted) {
+            const resState = applyAppStateItemFromCloud(it, forceOverwrite);
+            const kApp = 'app_state:' + String(it.id);
+            if (it.updated_at) baseTsMap[kApp] = String(it.updated_at);
+            if (resState && typeof resState === 'object') {
+              if (resState.applied > 0) appStateApplied += resState.applied;
+              if (resState.skippedOlder > 0) skippedOlder += resState.skippedOlder;
+            } else if (resState) {
+              appStateApplied++;
+            }
+            continue;
+          }
+          if (!it || !ALL_AUDITPRO_STORES.includes(it.store) || !it.id) continue;
+          const kRec = it.store + ':' + String(it.id);
+          if (!localCache[it.store]) {
+            const arr = await dbGetAll(it.store);
+            localCache[it.store] = new Map(arr.map((r) => [String(r.id), r]));
+          }
+          const existing = localCache[it.store].get(String(it.id));
+          const remoteTs = String(it.updated_at || '');
+          const localTs = existing ? String(existing.updated_at || existing.created_at || '') : '';
+          if (it.deleted) {
+            if (!forceOverwrite && existing && localTs && remoteTs && remoteTs < localTs) {
+              skippedOlder++;
+              continue;
+            }
+            if (existing) {
+              await dbDelete(it.store, String(it.id), true);
+              localCache[it.store].delete(String(it.id));
+              deletedApplied++;
+            }
+            delete tombstones[kRec];
+            if (remoteTs) baseTsMap[kRec] = remoteTs;
+            continue;
+          }
+          if (!forceOverwrite && existing && localTs && remoteTs && remoteTs < localTs) {
+            skippedOlder++;
+            continue;
+          }
+          const rec = (it.data && typeof it.data === 'object') ? Object.assign({}, it.data, { id: String(it.id) }) : null;
+          if (rec) {
+            await dbPut(it.store, rec, true);
+            localCache[it.store].set(String(it.id), rec);
+            delete tombstones[kRec];
+            if (remoteTs) baseTsMap[kRec] = remoteTs;
+            applied++;
+          }
+        }
+        saveCloudBaseTsMap(baseTsMap);
+        saveCloudTombstones(tombstones);
+        if (applied > 0 || deletedApplied > 0) await refreshAppFromIndexedDB();
+        applied += appStateApplied;
+        const newCfg = getCloudSyncConfig();
+        {
+          newCfg.lastPullAt = (res && (res.next_since || res.server_time)) ? (res.next_since || res.server_time) : new Date().toISOString();
+          newCfg.lastSyncAt = newCfg.lastPullAt;
+        }
+        persistCloudSyncConfig(newCfg);
+        setCloudSyncStatus(`Đã tải trên Cloud: áp dụng ${applied} bản ghi mới${skippedOlder ? `, bỏ qua ${skippedOlder} bản cũ hơn` : ''}.`, 'ok');
+        if (typeof toast === 'function') toast(`Đã kéo ${applied} bản ghi từ Cloud`, 'success');
+        return { ok: true, applied, skippedOlder, count: items.length };
+      } catch (err) {
+        setCloudSyncStatus('Kéo dữ liệu thất bại: ' + (err && err.message ? err.message : String(err)), 'err');
+        if (typeof toast === 'function') toast('Tải trên Cloud thất bại', 'error');
+        return { ok: false, error: err && err.message ? err.message : String(err) };
+      }
+    }

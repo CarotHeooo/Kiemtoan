@@ -1,0 +1,123 @@
+  /* ==================== v9.30: PARSER HÓA ĐƠN ĐIỆN TỬ XML CHUẨN TCT ==================== */
+  function _xmlTag(src, tag) {
+    const re = new RegExp('<(?:[\\w-]+:)?' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[\\w-]+:)?' + tag + '>', 'i');
+    const m = String(src || '').match(re);
+    if (!m) return '';
+    return m[1]
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function _xmlBlock(src, tag) {
+    const re = new RegExp('<(?:[\\w-]+:)?' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)<\\/(?:[\\w-]+:)?' + tag + '>', 'i');
+    const m = String(src || '').match(re);
+    return m ? m[1] : '';
+  }
+
+  function parseVietnamEInvoiceXml(xmlText) {
+    const raw = String(xmlText || '');
+    if (!/<(?:[\w-]+:)?(?:HDon|NDHDon|TTChung|DLHDon)\b/i.test(raw)) {
+      return { ok: false, error: 'Không phải cấu trúc hóa đơn điện tử XML chuẩn Tổng cục Thuế (thiếu thẻ HDon/TTChung/NDHDon).' };
+    }
+    const ttChung = _xmlBlock(raw, 'TTChung') || raw;
+    const nban = _xmlBlock(raw, 'NBan');
+    const nmua = _xmlBlock(raw, 'NMua');
+    const ttoan = _xmlBlock(raw, 'TToan') || raw;
+
+    const formNo = _xmlTag(ttChung, 'KHMSHDon');
+    const symbol = _xmlTag(ttChung, 'KHHDon');
+    const docNo = _xmlTag(ttChung, 'SHDon');
+    const docDate = _xmlTag(ttChung, 'NLap').slice(0, 10);
+    const currency = (_xmlTag(ttChung, 'DVTTe') || 'VND').toUpperCase();
+    const sellerName = _xmlTag(nban, 'Ten');
+    const sellerTax = _xmlTag(nban, 'MST');
+    const sellerAddr = _xmlTag(nban, 'DChi');
+    const buyerName = _xmlTag(nmua, 'Ten');
+    const buyerTax = _xmlTag(nmua, 'MST');
+
+    const numOf = (s) => {
+      const c = String(s || '').replace(/[^\d.-]/g, '');
+      const n = Number(c);
+      return Number.isFinite(n) ? Math.round(n) : 0;
+    };
+    const subTotal = numOf(_xmlTag(ttoan, 'TgTCThue'));
+    const vatAmount = numOf(_xmlTag(ttoan, 'TgTThue'));
+    const total = numOf(_xmlTag(ttoan, 'TgTTTBSo')) || (subTotal + vatAmount);
+    const vatRateRaw = _xmlTag(raw, 'TSuat');
+    const vatRateNum = Number(String(vatRateRaw || '').replace(/[^\d.]/g, ''));
+    const vatRate = Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : (subTotal > 0 && vatAmount > 0 ? Math.round((vatAmount / subTotal) * 100) : 0);
+    const itemCount = (raw.match(/<(?:[\w-]+:)?HHDVu\b/gi) || []).length;
+
+    const warnings = [];
+    if (currency !== 'VND' && currency !== 'VNĐ') {
+      warnings.push(`Ngoại tệ ${currency} — cần quy đổi sang VNĐ theo tỷ giá xác nhận trước khi ghi sổ.`);
+    }
+    if (!docNo) warnings.push('Thiếu số hóa đơn (SHDon).');
+    if (!sellerTax) warnings.push('Thiếu MST người bán (NBan/MST).');
+    if (subTotal > 0 && vatAmount > 0 && Math.abs((subTotal + vatAmount) - total) > 1000) {
+      warnings.push(`Lệch cộng tổng: Tiền hàng (${subTotal}) + Thuế (${vatAmount}) ≠ Tổng thanh toán (${total}).`);
+    }
+
+    const summaryText = [
+      `HÓA ĐƠN ĐIỆN TỬ XML (${formNo}${symbol})`,
+      `Số HĐ: ${docNo || '—'} | Ngày: ${docDate || '—'} | Tiền tệ: ${currency}`,
+      `Người bán: ${sellerName || '—'} | MST: ${sellerTax || '—'}`,
+      `Người mua: ${buyerName || '—'} | MST: ${buyerTax || '—'}`,
+      `Tiền hàng: ${subTotal.toLocaleString('vi-VN')} | GTGT (${vatRate}%): ${vatAmount.toLocaleString('vi-VN')} | Tổng cộng: ${total.toLocaleString('vi-VN')}`,
+      `Số dòng hàng hóa: ${itemCount}`,
+      warnings.length ? `Cảnh báo: ${warnings.join(' | ')}` : 'Trạng thái: Hợp lệ cấu trúc XML — sẵn sàng xác nhận ghi sổ.'
+    ].join('\n');
+
+    return {
+      ok: true,
+      formNo, symbol, docNo, docDate, currency,
+      sellerName, sellerTax, sellerAddr,
+      buyerName, buyerTax,
+      subTotal, vatAmount, total, vatRate, itemCount,
+      suggestedEntry: {
+        debit: '6421',
+        vatDebit: vatAmount > 0 ? '1331' : '',
+        credit: '331',
+        note: 'Đề xuất mua dịch vụ/chi phí quản lý — chỉnh lại TK 156/152/211 nếu mua hàng hóa/TSCĐ.'
+      },
+      warnings,
+      summaryText
+    };
+  }
+  /* ==================== END PARSER XML TCT ==================== */
+
+  global.SmartScanAccounting = {
+    STORAGE_KEY,
+    SCHEMA_VERSION,
+    DOC_TYPES,
+    WORKFLOW_STEPS,
+    loadStore,
+    saveStore,
+    getStore: function () { return store || loadStore(); },
+    detectDocumentCorners,
+    computeHomography,
+    applyFilterToImageData,
+    computeDHashFromImageData,
+    hammingDistanceHex,
+    buildMultiPagePdf,
+    parseVietnamEInvoiceXml,
+    classifyDocument,
+    parseVietnameseAmountWords,
+    extractStructuredData,
+    validateOcrQuality,
+    detectDuplicates,
+    suggestAccountingEntry,
+    runAnalysisPipeline,
+    confirmAndPostToAccounting,
+    newScanRecord,
+    BLOB_DB_NAME,
+    stripHeavyBlobsForLocalStorage,
+    hydrateRecordImages,
+    renderPanel,
+    render
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

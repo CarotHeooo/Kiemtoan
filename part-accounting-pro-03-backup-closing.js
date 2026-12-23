@@ -1,0 +1,139 @@
+  // ==================== AUTO BACKUP + CLOSING CHECKLIST (1 người dùng) ====================
+  function listAutoBackups(wsId) {
+    try {
+      const ls = getStorage();
+      const raw = ls && ls.getItem(autoBackupKeyForWorkspace(wsId));
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter((x) => x && x.data && x.checksum) : [];
+    } catch (e) { return []; }
+  }
+
+  function createAutoBackup(reason) {
+    if (!state) loadState();
+    try {
+      const wsId = getActiveWorkspaceId();
+      const dataJson = JSON.stringify(state);
+      if (dataJson.length > 3500000) return { ok: false, error: 'Dữ liệu quá lớn cho sao lưu tự động trong máy, hãy xuất Backup JSON hoặc đẩy R2.' };
+      const snap = {
+        at: new Date().toISOString(),
+        workspaceId: wsId,
+        reason: String(reason || 'Tự động'),
+        checksum: checksumString(dataJson),
+        data: JSON.parse(dataJson)
+      };
+      const list = [snap].concat(listAutoBackups(wsId)).slice(0, 3);
+      const ls = getStorage();
+      if (!ls) return { ok: false, error: 'Trình duyệt không hỗ trợ lưu trữ cục bộ.' };
+      ls.setItem(autoBackupKeyForWorkspace(wsId), JSON.stringify(list));
+      state.lastAutoBackupAt = snap.at;
+      saveState();
+      return { ok: true, at: snap.at, count: list.length, workspaceId: wsId };
+    } catch (e) {
+      return { ok: false, error: 'Không tạo được sao lưu tự động: ' + (e && e.message ? e.message : String(e)) };
+    }
+  }
+
+  function restoreAutoBackup(index) {
+    const wsId = getActiveWorkspaceId();
+    const list = listAutoBackups(wsId);
+    const snap = list[Number(index) || 0];
+    if (!snap) return { ok: false, error: 'Chưa có bản sao lưu tự động nào cho hồ sơ này.' };
+    if (snap.workspaceId && snap.workspaceId !== wsId) {
+      return { ok: false, error: `Bản sao lưu thuộc hồ sơ "${snap.workspaceId}", không khớp hồ sơ đang mở "${wsId}".` };
+    }
+    const dataJson = JSON.stringify(snap.data);
+    if (checksumString(dataJson) !== snap.checksum) return { ok: false, error: 'Bản sao lưu tự động đã hỏng (checksum không khớp), không khôi phục.' };
+    const before = createAutoBackup('Trước khi khôi phục sao lưu tự động');
+    if (!before.ok) return before;
+    const prevState = state;
+    state = migrateState(Object.assign(defaultState(), JSON.parse(dataJson)));
+    addAccLog('Khôi phục sao lưu tự động', `Bản ${snap.at} • ${snap.reason || ''}`);
+    if (!saveState()) {
+      state = prevState;
+      return { ok: false, error: 'Không lưu được dữ liệu sau khôi phục (bộ nhớ đầy) — đã hoàn tác về trạng thái trước.' };
+    }
+    return { ok: true, at: snap.at, workspaceId: wsId };
+  }
+
+  function computeClosingChecklist(period) {
+    if (!state) loadState();
+    const ym = String(period || state.periodLabel || '').slice(0, 7);
+    const fs = computeFinancialStatements();
+    const diags = runDiagnostics();
+    const errCount = diags.filter((d) => d.sev === 'err').length;
+    const warnCount = diags.filter((d) => d.sev === 'warn').length;
+    const draftJe = (state.journalEntries || []).filter((j) => j && !j.voided && !isPostedJE(j)).length;
+    const vouchers = (state.vouchers || []).filter((v) => v && !v.voided);
+    const jeRefs = new Set();
+    (state.journalEntries || []).filter((j) => isPostedJE(j)).forEach((j) => {
+      [j.sourceRef, j.voucherId, j.docNo, j.desc].forEach((x) => { if (x) jeRefs.add(String(x)); });
+    });
+    const unlinkedVc = vouchers.filter((v) => {
+      const keys = [v.id, v.docNo, v.sourceRef].filter(Boolean).map(String);
+      return keys.length && !keys.some((k) => jeRefs.has(k) || Array.from(jeRefs).some((r) => r.includes(k)));
+    }).length;
+    const missingDesc = vouchers.filter((v) => !String(v.desc || '').trim()).length;
+    const inv = computeInventorySummary();
+    const negInv = inv.filter((i) => i.negative).length;
+    const badInv = inv.filter((i) => i.invalidOpening || i.invalidTxns > 0).length;
+    const ar = computeAging('AR'); const ap = computeAging('AP');
+    const tax = computeTaxSummary();
+    const badFa = (state.fixedAssets || []).filter((a) => {
+      const cost = Number(a && a.cost) || 0;
+      const accum = Number(a && a.accumDep) || 0;
+      const life = Number(a && a.lifeMonths);
+      return cost < 0 || accum < 0 || accum > cost || !Number.isFinite(life) || life <= 0;
+    }).length;
+    const bankLines = Array.isArray(state.bankStatements) ? state.bankStatements : [];
+    const unreconciledBank = bankLines.filter((x) => x && x.matched !== true && x.reconciled !== true).length;
+    const review = (state.selfReview && state.selfReview[ym]) || null;
+    const item = (id, label, status, detail, module) => ({ id, label, status, detail, module });
+    const items = [
+      item('tb', 'Bảng cân đối phát sinh cân', fs.balancedTB ? 'pass' : 'fail', fs.balancedTB ? 'Tổng Nợ bằng tổng Có.' : ('Đầu kỳ/phát sinh/cuối kỳ đang lệch' + ((fs.unbalancedEntries || []).length ? `; ${fs.unbalancedEntries.length} bút toán lệch Nợ/Có: ${fs.unbalancedEntries.map((x) => x.code).join(', ')}` : '') + '.'), 'reports'),
+      (() => { const rc = revenueCostCheck(); return item('revcost', 'Doanh thu 511 có giá vốn 632 đi kèm', (rc.revenue511 > 0 && rc.cogs632 <= 0) ? 'fail' : 'pass', (rc.revenue511 > 0 && rc.cogs632 <= 0) ? `TK 511 = ${fmt(rc.revenue511)} nhưng TK 632 = 0 — ghi giá vốn hoặc giải trình trước khi khóa.` : `TK 511 = ${fmt(rc.revenue511)}, TK 632 = ${fmt(rc.cogs632)}.`, 'journal'); })(),
+      item('diag', 'Chẩn đoán ngoại lệ', errCount ? 'fail' : (warnCount ? 'warn' : 'pass'), errCount ? `${errCount} lỗi nặng, ${warnCount} cảnh báo.` : (warnCount ? `${warnCount} cảnh báo cần xem lại.` : 'Không có ngoại lệ.'), 'ai'),
+      item('je', 'Bút toán đã ghi sổ', draftJe ? 'warn' : 'pass', draftJe ? `${draftJe} bút toán chưa ở trạng thái posted, chưa vào sổ.` : 'Không còn bút toán treo.', 'journal'),
+      item('voucher', 'Chứng từ đủ diễn giải và liên kết', missingDesc ? 'fail' : (unlinkedVc ? 'warn' : 'pass'), missingDesc ? `${missingDesc} chứng từ thiếu diễn giải.` : (unlinkedVc ? `${unlinkedVc} chứng từ chưa thấy liên kết bút toán.` : 'Chứng từ đã đủ thông tin cơ bản.'), 'vouchers'),
+      item('bank', 'Đối chiếu ngân hàng', unreconciledBank ? 'warn' : 'pass', unreconciledBank ? `${unreconciledBank} dòng sao kê chưa đánh dấu khớp.` : 'Không còn dòng sao kê treo.', 'cashbank'),
+      item('arap', 'Công nợ phải thu/phải trả', (ar.buckets.invalid > 0 || ap.buckets.invalid > 0) ? 'fail' : ((ar.buckets.over > 0 || ap.buckets.over > 0) ? 'warn' : 'pass'), `Quá hạn phải thu ${fmt(ar.buckets.over)}, phải trả ${fmt(ap.buckets.over)}; dòng không hợp lệ ${fmt(ar.buckets.invalid + ap.buckets.invalid)}.`, 'arap'),
+      item('inv', 'Tồn kho không âm, không sai dữ liệu', (negInv || badInv) ? 'fail' : 'pass', negInv || badInv ? `${negInv} mã tồn âm, ${badInv} mã dữ liệu không hợp lệ.` : 'Tồn kho ổn.', 'inventory'),
+      (() => {
+        const bm = computeAccountBalances();
+        const bmList = Array.isArray(bm) ? bm : Object.keys(bm || {}).map((k) => ({ code: k, ...(bm[k] || {}) }));
+        let cashBal = 0;
+        bmList.forEach((r) => { if (String(r && r.code || '').startsWith('111')) cashBal += (Number(r.closeD || 0) - Number(r.closeC || 0)); });
+        return item('cash', 'Quỹ tiền mặt (TK 111) không âm', cashBal < -0.5 ? 'fail' : 'pass', cashBal < -0.5 ? `Quỹ tiền mặt đang ÂM ${fmt(cashBal)} — kiểm tra phiếu thu/chi hoặc số dư đầu kỳ TK 111.` : `Quỹ tiền mặt hiện tại ${fmt(cashBal)}.`, 'cashbank');
+      })(),
+      item('fa', 'Tài sản cố định và khấu hao', badFa ? 'fail' : 'pass', badFa ? `${badFa} tài sản có nguyên giá/khấu hao/thời gian sử dụng bất thường.` : 'Không thấy khấu hao vượt nguyên giá.', 'assets'),
+      item('tax', 'Thuế GTGT/TNDN/TNCN', tax.invalidCount ? 'fail' : (tax.duplicateCount ? 'warn' : 'pass'), tax.invalidCount ? `${tax.invalidCount} chứng từ thuế không hợp lệ đã bị loại khỏi tổng.` : (tax.duplicateCount ? `${tax.duplicateCount} HĐ nghi trùng đã tạm loại ${fmt(tax.duplicateVatIn + tax.duplicateVatOut)} VAT — xác minh trước khi kê khai. GTGT phải nộp ${fmt(tax.vatPayable)}.` : `GTGT tạm tính phải nộp ${fmt(tax.vatPayable)}.`), 'tax'),
+      item('backup', 'Sao lưu tự động gần nhất', state.lastAutoBackupAt ? 'pass' : 'warn', state.lastAutoBackupAt ? `Lần cuối: ${state.lastAutoBackupAt}.` : 'Chưa có sao lưu tự động, bấm Sao lưu ngay trước khi khóa kỳ.', 'overview'),
+      item('selfreview', 'Tự soát kỳ', review && review.status === 'Đã tự soát' ? 'pass' : 'warn', review && review.status === 'Đã tự soát' ? `Đã tự soát lúc ${review.at}.` : 'Chưa đánh dấu đã tự soát kỳ này.', 'overview')
+    ];
+    return {
+      period: ym,
+      items,
+      failCount: items.filter((x) => x.status === 'fail').length,
+      warnCount: items.filter((x) => x.status === 'warn').length,
+      passCount: items.filter((x) => x.status === 'pass').length,
+      readyToLock: !items.some((x) => x.status === 'fail'),
+      selfReview: review
+    };
+  }
+
+  function markSelfReviewed(note) {
+    if (!state) loadState();
+    const check = computeClosingChecklist(state.periodLabel);
+    if (check.failCount) return { ok: false, error: `Còn ${check.failCount} mục lỗi nặng trong checklist, chưa thể đánh dấu Đã tự soát.`, checklist: check };
+    if (!state.selfReview || typeof state.selfReview !== 'object') state.selfReview = {};
+    state.selfReview[state.periodLabel] = {
+      status: 'Đã tự soát',
+      at: new Date().toISOString(),
+      note: String(note || ''),
+      passCount: check.passCount,
+      warnCount: check.warnCount
+    };
+    addAccLog('Tự soát kỳ kế toán', `Kỳ ${state.periodLabel} • Đạt ${check.passCount} • Cảnh báo ${check.warnCount}`);
+    if (!saveState()) return { ok: false, error: 'Không lưu được trạng thái tự soát (bộ nhớ đầy).' };
+    return { ok: true, review: state.selfReview[state.periodLabel], checklist: check };
+  }
+

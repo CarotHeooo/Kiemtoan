@@ -1,0 +1,331 @@
+
+
+    /* ============================================================
+     * AuditPro v4.1 — Multi-API AI Pool & Automatic Failover
+     * Keys stored ONLY in localStorage (auditpro_ai_pool_v1), NEVER exported/logged
+     * ============================================================ */
+    const LS_AI_POOL = 'auditpro_ai_pool_v1';
+    const POOL_DEFAULT_MODELS = {
+      gemini: 'gemini-3.8-flash',
+      groq: 'openai/gpt-oss-120b',
+      openrouter: 'meta-llama/llama-3.3-70b-instruct:free',
+      anthropic: 'claude-3-5-haiku-20241022',
+      openai: 'gpt-4o-mini'
+    };
+
+    function getAiPool() {
+      try { return JSON.parse(localStorage.getItem(LS_AI_POOL) || '[]'); } catch (e) { return []; }
+    }
+    function saveAiPool(pool) {
+      try { localStorage.setItem(LS_AI_POOL, JSON.stringify(pool)); } catch (e) {}
+      renderAiPoolList();
+    }
+    function onPoolProviderChange() {
+      const pv = document.getElementById('poolProvider').value;
+      document.getElementById('poolModel').value = POOL_DEFAULT_MODELS[pv] || '';
+    }
+    function addPoolKey() {
+      const provider = document.getElementById('poolProvider').value;
+      const model = document.getElementById('poolModel').value.trim() || POOL_DEFAULT_MODELS[provider];
+      const key = document.getElementById('poolApiKey').value.trim();
+      if (!key) return toast('Vui lòng dán API key dự phòng', 'warn');
+      const pool = getAiPool();
+      pool.push({ id: uid('ak'), provider, model, key });
+      saveAiPool(pool);
+      document.getElementById('poolApiKey').value = '';
+      toast(`Đã thêm API dự phòng (${provider} / ${model})`, 'success');
+    }
+    function removePoolKey(id) {
+      saveAiPool(getAiPool().filter((x) => x.id !== id));
+      toast('Đã xóa API dự phòng', 'info');
+    }
+    function renderAiPoolList() {
+      const box = document.getElementById('aiPoolList');
+      if (!box) return;
+      const pool = getAiPool();
+      if (!pool.length) {
+        box.innerHTML = '<div class="text-xs text-muted">Chưa có API dự phòng. Có thể thêm key Groq, OpenRouter, Claude, OpenAI hoặc Gemini khác.</div>';
+        return;
+      }
+      box.innerHTML = pool.map((it, idx) => `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; background:var(--surface-2);">
+          <div style="min-width:0;">
+            <strong class="text-xs">#${idx+1} • ${esc(it.provider.toUpperCase())}</strong>
+            <div class="text-xs text-muted mono" style="overflow:hidden; text-overflow:ellipsis;">${esc(it.model)} • ••••${esc(it.key.slice(-4))}</div>
+          </div>
+          <button class="btn-danger-soft btn-sm" onclick="removePoolKey('${escJs(it.id)}')">Xóa</button>
+        </div>`).join('');
+    }
+
+    async function callSingleProvider({ provider, model, apiKey, system, userText, imagesBase64 = [] }) {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 40000);
+      try {
+        if (provider === 'anthropic') {
+          const content = [];
+          imagesBase64.forEach((d) => {
+            const m = d.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+            if (m) content.push({ type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } });
+          });
+          content.push({ type: 'text', text: userText });
+          const res = await fetch('https://api.anthropic.com/v1/messages', {
+            method: 'POST', signal: ctrl.signal,
+            headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+            body: JSON.stringify({ model, max_tokens: 8192, temperature: 0.2, system, messages: [{ role: 'user', content }] })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi Anthropic (${res.status})`); e.status = res.status; throw e; }
+          const _txt=(data.content || []).map((c) => c.text || '').join('\n'); if(!_txt.trim()) throw new Error('AI trả về rỗng'); return _txt;
+        }
+        if (provider === 'gemini') {
+          const parts = [{ text: system + '\n\n' + userText }];
+          imagesBase64.forEach((d) => {
+            const m = d.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+            if (m) parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
+          });
+          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+            method: 'POST', signal: ctrl.signal,
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192 } })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi Gemini (${res.status})`); e.status = res.status; throw e; }
+          return (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts || []).map((x) => x.text || '').join('\n');
+        }
+        if (!['openai','groq','openrouter'].includes(provider)) throw new Error('Nhà cung cấp AI không hợp lệ: ' + provider + ' — không gửi API key đi nơi khác.');
+        // OpenAI, Groq, OpenRouter (OpenAI-compatible endpoint)
+        const endpoint = provider === 'groq'
+          ? 'https://api.groq.com/openai/v1/chat/completions'
+          : provider === 'openrouter'
+          ? 'https://openrouter.ai/api/v1/chat/completions'
+          : 'https://api.openai.com/v1/chat/completions';
+        const userContent = imagesBase64.length && provider === 'openai'
+          ? [{ type: 'text', text: userText }, ...imagesBase64.map((url) => ({ type: 'image_url', image_url: { url } }))]
+          : userText;
+        const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` };
+        const res = await fetch(endpoint, {
+          method: 'POST', signal: ctrl.signal, headers,
+          body: JSON.stringify({ model, temperature: 0.2, messages: [{ role: 'system', content: system }, { role: 'user', content: userContent }], max_tokens: 8192 })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi ${provider} (${res.status})`); e.status = res.status; throw e; }
+        const _txt2=data.choices && data.choices[0] ? data.choices[0].message.content : ''; if(!String(_txt2||'').trim()) throw new Error('AI trả về rỗng'); return _txt2;
+      } catch (err) {
+        if (err.name === 'AbortError') { const e = new Error(`Quá thời gian chờ (${provider}, 25s).`); e.status = 504; throw e; }
+        throw err;
+      } finally { clearTimeout(tid); }
+    }
+
+    if (typeof window !== 'undefined') window.callSingleProvider = callSingleProvider;
+
+    function confirmAiDataSend(userText, providerName, imageCount) {
+      return new Promise((resolve) => {
+        try {
+          if (sessionStorage.getItem('auditpro_ai_consent_ok') === '1') return resolve(true);
+        } catch (e) {}
+        const txt = String(userText || '');
+        const hasSensitive = /\[(?:EMAIL|MST|CCCD|SDT|TK)_\d+\]|\b\d{10,12}\b|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(txt);
+        const hasKeyLeak = typeof detectPromptInjection === 'function' && detectPromptInjection(txt).hits.some((h) => h.includes('API key'));
+        if (hasKeyLeak) {
+          toast('Cảnh báo bảo mật: phát hiện chuỗi giống API key trong nội dung gửi AI.', 'error');
+        }
+        if (!hasSensitive && !imageCount && !hasKeyLeak) return resolve(true);
+        if (typeof document === 'undefined' || !document.body) return resolve(true);
+
+        const existing = document.getElementById('aiConsentModal');
+        if (existing) existing.remove();
+        const modal = document.createElement('div');
+        modal.id = 'aiConsentModal';
+        modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.68);display:flex;align-items:center;justify-content:center;padding:16px;';
+        const preview = txt.slice(0, 320) + (txt.length > 320 ? '…' : '');
+        const pLabel = typeof _aiProviderLabel === 'function' ? _aiProviderLabel(providerName) : (providerName || 'AI');
+        modal.innerHTML = `<div style="background:#fff;color:#0f172a;border-radius:14px;max-width:460px;width:100%;padding:18px;box-shadow:0 20px 45px rgba(0,0,0,.35);font-family:system-ui,sans-serif">
+          <h3 style="margin:0 0 8px;font-size:16px;color:#0f294a">Xác nhận gửi dữ liệu tới ${esc(pLabel)}</h3>
+          <p style="margin:0 0 10px;font-size:13px;color:#334155;line-height:1.45">
+            ${hasKeyLeak ? '<strong style="color:#b91c1c">Cảnh báo: phát hiện chuỗi giống API key trong văn bản!</strong><br>' : ''}
+            Nội dung sắp gửi có ${imageCount ? `<strong>${imageCount} ảnh đính kèm</strong>` : ''}${imageCount && hasSensitive ? ' và ' : ''}${hasSensitive ? 'dữ liệu đã che/nhạy cảm' : ''}. Hãy kiểm tra trước khi gửi ra ngoài thiết bị.
+          </p>
+          <pre style="margin:0 0 12px;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;font-size:11px;white-space:pre-wrap;word-break:break-word;max-height:140px;overflow:auto">${esc(preview || '(Chỉ gửi hình ảnh)')}</pre>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:#334155;margin-bottom:14px;cursor:pointer">
+            <input type="checkbox" id="aiConsentRemember" style="width:16px;height:16px"> Không hỏi lại trong phiên làm việc này
+          </label>
+          <div style="display:flex;gap:8px;justify-content:flex-end">
+            <button type="button" id="aiConsentCancel" style="padding:8px 14px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-weight:600;cursor:pointer">Hủy</button>
+            <button type="button" id="aiConsentOk" style="padding:8px 14px;border-radius:8px;border:0;background:#0f294a;color:#fff;font-weight:600;cursor:pointer">Xác nhận gửi</button>
+          </div>
+        </div>`;
+        document.body.appendChild(modal);
+        const cleanup = (val) => { modal.remove(); resolve(val); };
+        modal.querySelector('#aiConsentCancel').onclick = () => cleanup(false);
+        modal.querySelector('#aiConsentOk').onclick = () => {
+          const chk = modal.querySelector('#aiConsentRemember');
+          if (chk && chk.checked) {
+            try { sessionStorage.setItem('auditpro_ai_consent_ok', '1'); } catch (e) {}
+          }
+          cleanup(true);
+        };
+      });
+    }
+
+    // Upgrade callAI to walk primary + backup pool automatically on failure/overload
+    // Bộ chuyển đổi Markdown đơn giản & an toàn (XSS-escaped) cho phản hồi AI trên màn hình iPhone
+    function renderSimpleAiMarkdown(raw) {
+      const safe = esc(String(raw || ''));
+      const lines = safe.split(/\r?\n/);
+      const out = [];
+      let inList = false;
+      const inlineFmt = (s) => s
+        .replace(/\*\*([^\*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/(^|[\s(>])\*([^\*\n]+)\*(?=[\s).,;:<]|$)/g, '$1<em>$2</em>');
+      const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line) { closeList(); out.push('<div style="height:6px"></div>'); continue; }
+        if (/^---+$/.test(line)) { closeList(); continue; }
+        // Skip markdown table separator rows
+        if (/^\|?[\s:\-]+\|[\s\-:|]+$/.test(line)) continue;
+        // Table row -> compact mobile card line
+        if (line.startsWith('|') && line.endsWith('|')) {
+          closeList();
+          const cells = line.slice(1, -1).split('|').map((c) => inlineFmt(c.trim())).filter((c) => c !== '');
+          out.push(`<div style="padding:5px 8px;margin:3px 0;background:rgba(148,163,184,0.12);border-radius:6px;font-size:12px;line-height:1.45">${cells.join(' · ')}</div>`);
+          continue;
+        }
+        if (line.startsWith('### ')) { closeList(); out.push(`<div style="font-weight:700;font-size:13px;margin:10px 0 4px;color:inherit">${inlineFmt(line.slice(4))}</div>`); continue; }
+        if (line.startsWith('## ')) { closeList(); out.push(`<div style="font-weight:700;font-size:14px;margin:12px 0 5px;color:#93c5fd">${inlineFmt(line.slice(3))}</div>`); continue; }
+        if (line.startsWith('# ')) { closeList(); out.push(`<div style="font-weight:700;font-size:15px;margin:12px 0 6px;color:#93c5fd">${inlineFmt(line.slice(2))}</div>`); continue; }
+        if (line.startsWith('&gt; ')) {
+          closeList();
+          out.push(`<div style="border-left:3px solid #60a5fa;padding:6px 10px;margin:8px 0;background:rgba(59,130,246,0.12);border-radius:0 6px 6px 0;font-size:12.5px;line-height:1.45">${inlineFmt(line.slice(5))}</div>`);
+          continue;
+        }
+        if (/^[-*]\s+/.test(line) || /^\d+\.\s+/.test(line)) {
+          if (!inList) { out.push('<ul style="margin:4px 0 6px 18px;padding:0;line-height:1.5">'); inList = true; }
+          const item = line.replace(/^([-*]|\d+\.)\s+/, '');
+          out.push(`<li style="margin:3px 0">${inlineFmt(item)}</li>`);
+          continue;
+        }
+        closeList();
+        out.push(`<p style="margin:4px 0;line-height:1.5">${inlineFmt(line)}</p>`);
+      }
+      closeList();
+      return out.join('');
+    }
+
+    callAI = async function({ system, userText, imagesBase64 = [] }) {
+      const viRule = 'BẮT BUỘC NGÔN NGỮ: Trả lời 100% bằng tiếng Việt có dấu (không dùng tiếng Anh cho tiêu đề, nhãn, nhận định hay kết luận; chỉ giữ nguyên mã chứng từ, số hiệu và tên riêng gốc).';
+      const enforcedSystem = String(system || '').includes('100% bằng tiếng Việt')
+        ? String(system || '')
+        : `${viRule}\n${String(system || '')}`;
+      const cloudSession = (typeof getCloudSession === 'function') ? getCloudSession() : null;
+      const cloudCfg = (typeof getCloudSyncConfig === 'function') ? getCloudSyncConfig() : { url: '' };
+      const canUseCloudAi = Boolean(cloudSession && cloudSession.token && cloudCfg && cloudCfg.url && typeof cloudApiFetch === 'function');
+
+      const candidates = [];
+      const primaryKey = getApiKey();
+      const primaryModel = getEffectiveModel();
+      if (primaryKey && primaryModel) {
+        candidates.push({ provider: APP.prefs.provider, model: primaryModel, apiKey: primaryKey, label: `${APP.prefs.provider}/${primaryModel}` });
+      }
+      if (APP.prefs.provider === 'gemini' && primaryKey && primaryModel !== 'gemini-3.8-flash') {
+        candidates.push({ provider: 'gemini', model: 'gemini-3.8-flash', apiKey: primaryKey, label: 'gemini/gemini-3.8-flash' });
+      }
+      getAiPool().forEach((it, i) => {
+        if (it.key && it.model) candidates.push({ provider: it.provider, model: it.model, apiKey: it.key, label: `dự phòng #${i+1} (${it.provider})` });
+      });
+
+      if (!canUseCloudAi && !candidates.length) {
+        throw new Error('Chưa đăng nhập Cloudflare (dùng AI dùng chung) và chưa nhập API Key cục bộ.');
+      }
+
+      // BUG-SEC-04: Xác nhận trước khi gửi dữ liệu nhạy cảm / ảnh ra ngoài API AI (1 lần / phiên)
+      if (typeof confirmAiDataSend === 'function') {
+        const targetLabel = canUseCloudAi ? 'Cloudflare AI' : candidates[0].provider;
+        const okToSend = await confirmAiDataSend(userText, targetLabel, imagesBase64.length);
+        if (!okToSend) throw new Error('Đã hủy gửi dữ liệu tới AI theo lựa chọn của người dùng.');
+      }
+
+      let lastErr = null;
+      // v9.73: Ưu tiên dùng API Key AI gắn sẵn trên Cloudflare Worker khi người dùng đã đăng nhập
+      if (canUseCloudAi) {
+        try {
+          const cloudRes = await cloudApiFetch('/api/ai/chat', {
+            method: 'POST',
+            timeoutMs: 45000,
+            body: JSON.stringify({
+              provider: APP.prefs.provider || '',
+              model: '',
+              system: enforcedSystem,
+              userText,
+              imagesBase64: Array.isArray(imagesBase64) ? imagesBase64.slice(0, 4) : []
+            })
+          });
+          if (cloudRes && cloudRes.ok && typeof cloudRes.text === 'string' && cloudRes.text.trim()) {
+            APP._activeAiProvider = `cloud:${cloudRes.provider || 'ai'}`;
+            if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+            return cloudRes.text;
+          }
+          throw new Error('Cloud AI trả về nội dung rỗng.');
+        } catch (err) {
+          lastErr = err;
+          if (!candidates.length) throw err;
+        }
+      }
+      for (let i = 0; i < candidates.length; i++) {
+        const c = candidates[i];
+        try {
+          if (i > 0) toast(`Đang chuyển sang ${c.label}...`, 'warn');
+          const out = await callSingleProvider({ ...c, system: enforcedSystem, userText, imagesBase64 });
+          if (!out || !String(out).trim()) throw new Error(`${c.label} trả về nội dung rỗng.`);
+          APP._activeAiProvider = c.provider;
+          if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+          return out;
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr || new Error('Tất cả API đều không phản hồi.');
+    };
+
+    async function checkCloudAiStatus() {
+      try {
+        const res = await cloudApiFetch('/api/ai/status', { method: 'GET', timeoutMs: 12000 });
+        if (res && res.ok) {
+          const ready = (res.providers || []).filter((p) => p.configured).map((p) => p.provider);
+          const st = { ok: true, any: Boolean(res.any_configured), ready, checkedAt: Date.now() };
+          if (typeof APP !== 'undefined' && APP) APP._cloudAiStatus = st;
+          if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+          return st;
+        }
+      } catch (err) {
+        const st = { ok: false, any: false, ready: [], checkedAt: Date.now(), error: err && err.message ? err.message : String(err) };
+        if (typeof APP !== 'undefined' && APP) APP._cloudAiStatus = st;
+        if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+        return st;
+      }
+      const st = { ok: false, any: false, ready: [], checkedAt: Date.now() };
+      if (typeof APP !== 'undefined' && APP) APP._cloudAiStatus = st;
+      if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+      return st;
+    }
+
+    async function testPrimaryAi() {
+      toast('Đang kiểm tra kết nối AI...', 'info');
+      try {
+        const reply = await callAI({ system: 'Trả lời đúng 1 câu ngắn bằng tiếng Việt.', userText: 'Kết nối AuditPro thành công chưa?' });
+        toast('Kết nối OK: ' + reply.slice(0, 60), 'success');
+      } catch (err) {
+        toast('Lỗi kết nối: ' + err.message, 'error');
+      }
+    }
+
+    const _v4RenderSettings = renderSettings;
+    renderSettings = function() {
+      _v4RenderSettings();
+      renderAiPoolList();
+    };
+
+    /* -------------------- Init & Service Worker -------------------- */
+    window.addEventListener('online', updateHeaderStatus);
+    window.addEventListener('offline', updateHeaderStatus);

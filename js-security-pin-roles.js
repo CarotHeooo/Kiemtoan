@@ -1,0 +1,153 @@
+
+    /* -------------------- MODULE 7: PIN LOCK, LOG EXPORT, BACKUP V2 -------------------- */
+    async function sha256Hex(str) {
+      if (window.crypto && crypto.subtle && window.TextEncoder) {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      }
+      // Simple fallback hash if Web Crypto unavailable
+      let h = 5381;
+      for (let i = 0; i < str.length; i++) h = ((h << 5) + h) ^ str.charCodeAt(i);
+      return 'fb_' + (h >>> 0).toString(16);
+    }
+
+    function renderPhase2Settings() {
+      const rEl = document.getElementById('setUserRole');
+      if (rEl) rEl.value = APP.prefs.userRole || 'Người thực hiện';
+      const sEl = document.getElementById('setSplitThreshold');
+      if (sEl) sEl.value = APP.prefs.splitThreshold || 20000000;
+      let hasPin = false;
+      try { hasPin = !!localStorage.getItem(LS_PIN_HASH); } catch (e) {}
+      const ps = document.getElementById('pinStatusText');
+      if (ps) ps.textContent = hasPin ? 'Trạng thái: Đang bật khóa PIN.' : 'Trạng thái: Chưa bật khóa PIN.';
+    }
+
+    function onRoleChange() {
+      APP.prefs.userRole = document.getElementById('setUserRole').value;
+      savePrefsLocal();
+      updateHeaderRolePill();
+      toast('Đã chuyển vai trò: ' + APP.prefs.userRole, 'info');
+    }
+
+    const _origSavePrefsSilent = savePrefsSilent;
+    savePrefsSilent = function() {
+      _origSavePrefsSilent();
+      const sEl = document.getElementById('setSplitThreshold');
+      if (sEl) APP.prefs.splitThreshold = Math.max(1000000, Number(sEl.value) || 20000000);
+      savePrefsLocal();
+    };
+
+    const PIN_PBKDF2_ITERS = 100000;
+
+    function _bytesToB64(bytes) {
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin);
+    }
+
+    function _b64ToBytes(b64) {
+      const bin = atob(String(b64 || ''));
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    function _timingSafeEq(a, b) {
+      const sa = String(a || ''), sb = String(b || '');
+      let diff = sa.length ^ sb.length;
+      const n = Math.max(sa.length, sb.length);
+      for (let i = 0; i < n; i++) diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+      return diff === 0;
+    }
+
+    async function hashPinPbkdf2(pin, saltBytes, iters) {
+      const salt = saltBytes || crypto.getRandomValues(new Uint8Array(16));
+      const rounds = Number(iters) || PIN_PBKDF2_ITERS;
+      const baseKey = await crypto.subtle.importKey(
+        'raw', new TextEncoder().encode(String(pin)), 'PBKDF2', false, ['deriveBits']
+      );
+      const bits = await crypto.subtle.deriveBits(
+        { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, baseKey, 256
+      );
+      const hashB64 = _bytesToB64(new Uint8Array(bits));
+      return `pbkdf2$${rounds}$${_bytesToB64(salt)}$${hashB64}`;
+    }
+
+    async function verifyPinHash(pin, saved) {
+      const s = String(saved || '');
+      if (!s) return { ok: false, legacy: false };
+      if (s.startsWith('pbkdf2$')) {
+        const parts = s.split('$');
+        if (parts.length !== 4) return { ok: false, legacy: false };
+        const rounds = Number(parts[1]) || PIN_PBKDF2_ITERS;
+        const salt = _b64ToBytes(parts[2]);
+        const computed = await hashPinPbkdf2(pin, salt, rounds);
+        return { ok: _timingSafeEq(computed, s), legacy: false };
+      }
+      // Tương thích ngược với mã PIN SHA-256 cũ
+      const legacyHash = await sha256Hex('auditpro_salt_' + pin);
+      return { ok: _timingSafeEq(legacyHash, s), legacy: true };
+    }
+
+    async function savePinCode() {
+      const pin = document.getElementById('setNewPin').value.trim();
+      if (!/^\d{4,8}$/.test(pin)) return toast('Mã PIN phải gồm 4 đến 8 chữ số', 'warn');
+      const h = await hashPinPbkdf2(pin);
+      try { localStorage.setItem(LS_PIN_HASH, h); } catch (e) {}
+      document.getElementById('setNewPin').value = '';
+      renderPhase2Settings();
+      await addLog('Bảo mật PIN', 'Đã bật/cập nhật mã PIN (PBKDF2-SHA256, 100.000 vòng + salt ngẫu nhiên).');
+      toast('Đã bật khóa PIN (PBKDF2) cho ứng dụng', 'success');
+    }
+
+    function removePinCode() {
+      try { localStorage.removeItem(LS_PIN_HASH); } catch (e) {}
+      renderPhase2Settings();
+      toast('Đã tắt khóa PIN', 'info');
+    }
+
+    function checkPinOnStart() {
+      let hash = '';
+      try { hash = localStorage.getItem(LS_PIN_HASH) || ''; } catch (e) {}
+      if (hash) document.getElementById('pinOverlay').classList.remove('hidden');
+    }
+
+    async function unlockWithPin() {
+      const pin = document.getElementById('pinUnlockInput').value.trim();
+      let saved = '';
+      try { saved = localStorage.getItem(LS_PIN_HASH) || ''; } catch (e) {}
+      const res = await verifyPinHash(pin, saved);
+      if (res.ok) {
+        if (res.legacy) {
+          // Tự nâng cấp mã PIN SHA-256 cũ lên PBKDF2 ngay khi mở khóa đúng
+          try {
+            const upgraded = await hashPinPbkdf2(pin);
+            localStorage.setItem(LS_PIN_HASH, upgraded);
+          } catch (e) {}
+        }
+        document.getElementById('pinOverlay').classList.add('hidden');
+        document.getElementById('pinUnlockInput').value = '';
+        document.getElementById('pinUnlockErr').textContent = '';
+      } else {
+        document.getElementById('pinUnlockErr').textContent = 'Mã PIN không đúng. Vui lòng thử lại.';
+      }
+    }
+
+    function exportLogsFile() {
+      const lines = APP.logs.slice().sort((a, b) => a.time.localeCompare(b.time))
+        .map((l) => `[${l.time}] ${l.action} | ${l.detail}${l.userChange ? ' | Sửa: ' + l.userChange : ''}`).join('\n');
+      const blob = new Blob([lines || 'Chưa có nhật ký.'], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `AuditPro_NhatKy_${todayISO()}.txt`;
+      document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+      toast('Đã xuất file nhật ký thao tác', 'success');
+    }
+
+    /* Override export/import backup to include schema_version=2 + all Phase 2 stores (NEVER API key!) */
+    /* [v8.16] Đã dọn override cũ không còn dùng: exportBackupJson (v2.0) */
+
+    /* [v8.16] Đã dọn override cũ không còn dùng: importBackupJson (v2) */
+
+    /* Extend init to load new Phase 2 stores, run migration, seed defaults, check PIN */
+    const OLD_INIT_MARKER_USED = true;

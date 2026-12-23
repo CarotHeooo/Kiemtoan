@@ -1,0 +1,346 @@
+
+    /* ==================== CLOUD SYNC (Cloudflare Workers + D1 + R2) v8.29 ==================== */
+    const LS_CLOUD_CFG = 'auditpro_cloud_cfg_v1';
+    const DEFAULT_CLOUD_WORKER_URL = 'https://auditpro-api.maxtnoob.workers.dev';
+    const CLOUD_SYNC_BATCH_SIZE = 400; // Giới hạn backend là 500 bản ghi/lượt
+
+    function normalizeCloudUrl(url) {
+      return String(url || '').trim().replace(/\/+$/, '');
+    }
+
+    const LS_CLOUD_SESSION = 'auditpro_cloud_session_v2';
+    const LS_CLOUD_SAVED_USER = 'auditpro_cloud_saved_username_v1';
+    const LS_CLOUD_REMEMBER = 'auditpro_cloud_remember_v1';
+
+    function getCloudRememberPref() {
+      try {
+        const v = localStorage.getItem(LS_CLOUD_REMEMBER);
+        return v === null ? true : v === '1';
+      } catch (e) { return true; }
+    }
+
+    function setCloudRememberPref(remember) {
+      try { localStorage.setItem(LS_CLOUD_REMEMBER, remember ? '1' : '0'); } catch (e) {}
+    }
+
+    function getCloudSession() {
+      const checkStorage = (st) => {
+        if (!st) return null;
+        try {
+          const raw = st.getItem(LS_CLOUD_SESSION);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          if (!parsed || !parsed.token) { st.removeItem(LS_CLOUD_SESSION); return null; }
+          if (parsed.expires_at && String(parsed.expires_at) <= new Date().toISOString()) {
+            st.removeItem(LS_CLOUD_SESSION);
+            return null;
+          }
+          return parsed;
+        } catch (e) {
+          try { st.removeItem(LS_CLOUD_SESSION); } catch (_) {}
+          return null;
+        }
+      };
+      return checkStorage(typeof localStorage !== 'undefined' ? localStorage : null)
+        || checkStorage(typeof sessionStorage !== 'undefined' ? sessionStorage : null);
+    }
+
+    function setCloudSession(ses, rememberOpt) {
+      const remember = (rememberOpt === undefined) ? getCloudRememberPref() : Boolean(rememberOpt);
+      try {
+        if (!ses || !ses.token) {
+          if (typeof localStorage !== 'undefined') localStorage.removeItem(LS_CLOUD_SESSION);
+          if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(LS_CLOUD_SESSION);
+          return;
+        }
+        const payload = JSON.stringify({
+          token: String(ses.token),
+          expires_at: String(ses.expires_at || ''),
+          user: ses.user || null,
+          telegram_linked: Boolean(ses.telegram_linked),
+          remember: remember
+        });
+        if (remember) {
+          if (typeof localStorage !== 'undefined') localStorage.setItem(LS_CLOUD_SESSION, payload);
+          if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(LS_CLOUD_SESSION);
+        } else {
+          if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(LS_CLOUD_SESSION, payload);
+          if (typeof localStorage !== 'undefined') localStorage.removeItem(LS_CLOUD_SESSION);
+        }
+      } catch (e) {}
+    }
+
+    function toggleCloudPassVisibility() {
+      const passEl = document.getElementById('cloudLoginPass');
+      const btnEl = document.getElementById('cloudLoginPassToggle');
+      if (!passEl) return;
+      const show = passEl.type === 'password';
+      passEl.type = show ? 'text' : 'password';
+      if (btnEl) btnEl.textContent = show ? 'Ẩn' : 'Hiện';
+    }
+    if (typeof window !== 'undefined') window.toggleCloudPassVisibility = toggleCloudPassVisibility;
+
+    function getCloudSyncConfig() {
+      let cfg = { url: DEFAULT_CLOUD_WORKER_URL, token: '', lastPullAt: '', lastSyncAt: '' };
+      try {
+        const raw = localStorage.getItem(LS_CLOUD_CFG);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            cfg.url = normalizeCloudUrl(parsed.url || DEFAULT_CLOUD_WORKER_URL);
+            cfg.token = String(parsed.token || '').trim();
+            cfg.lastPullAt = String(parsed.lastPullAt || '');
+            cfg.lastSyncAt = String(parsed.lastSyncAt || '');
+          }
+        }
+      } catch (e) {}
+      if (!cfg.token && globalThis._ephemeralAuthToken) cfg.token = String(globalThis._ephemeralAuthToken).trim();
+      const ses = getCloudSession();
+      if (ses && ses.token) cfg.token = String(ses.token).trim();
+      return cfg;
+    }
+
+    function persistCloudSyncConfig(cfg) {
+      try {
+        localStorage.setItem(LS_CLOUD_CFG, JSON.stringify({
+          url: normalizeCloudUrl(cfg.url),
+          token: '',
+          lastPullAt: String(cfg.lastPullAt || ''),
+          lastSyncAt: String(cfg.lastSyncAt || '')
+        }));
+      } catch (e) {}
+    }
+
+    function setCloudSyncStatus(msg, level) {
+      const el = document.getElementById('cloudSyncStatus');
+      if (!el) return;
+      el.className = 'alert text-xs mt-2 ' + (level === 'ok' ? 'alert-success' : level === 'err' ? 'alert-danger' : level === 'warn' ? 'alert-warn' : 'alert-info');
+      el.textContent = String(msg || '');
+    }
+
+    function loadCloudSyncUI() {
+      const cfg = getCloudSyncConfig();
+      const urlEl = document.getElementById('cloudWorkerUrl');
+      const tokEl = document.getElementById('cloudAuthToken');
+      if (urlEl) urlEl.value = cfg.url || DEFAULT_CLOUD_WORKER_URL;
+      if (tokEl) tokEl.value = cfg.token || '';
+      if (typeof renderCloudAccountUI === 'function') renderCloudAccountUI();
+      const activeSes = getCloudSession();
+      if (activeSes && activeSes.user) {
+        const last = cfg.lastSyncAt ? ` • Đồng bộ gần nhất: ${cfg.lastSyncAt.slice(0, 19).replace('T', ' ')}` : '';
+        setCloudSyncStatus(`Đã đăng nhập @${activeSes.user.username} (${activeSes.user.role}) • ${cfg.url}${last}`, 'ok');
+      } else if (cfg.url && cfg.token) {
+        const last = cfg.lastSyncAt ? ` • Đồng bộ gần nhất: ${cfg.lastSyncAt.slice(0, 19).replace('T', ' ')}` : '';
+        setCloudSyncStatus(`Đã cấu hình URL: ${cfg.url}${last} — hãy đăng nhập tài khoản để dùng Backend v2.`, 'info');
+      } else {
+        setCloudSyncStatus('Hãy đăng nhập bằng tài khoản AuditPro (tên đăng nhập & mật khẩu) ở khung trên.', 'info');
+      }
+      if (typeof renderR2FilesList === 'function') renderR2FilesList();
+      const listEl = document.getElementById('cloudBackupList');
+      if (listEl && !listEl._boundCloudRestore) {
+        listEl._boundCloudRestore = true;
+        listEl.addEventListener('click', (ev) => {
+          const btn = ev.target && ev.target.closest ? ev.target.closest('[data-cloud-restore-id]') : null;
+          if (!btn) return;
+          const id = btn.getAttribute('data-cloud-restore-id');
+          if (id) cloudRestoreBackup(id);
+        });
+      }
+    }
+
+    function saveCloudSyncConfig() {
+      const urlEl = document.getElementById('cloudWorkerUrl');
+      const tokEl = document.getElementById('cloudAuthToken');
+      const url = normalizeCloudUrl(urlEl ? urlEl.value : '');
+      const token = String(tokEl ? tokEl.value : '').trim();
+      if (!/^https?:\/\/[^/\s]+/i.test(url)) {
+        setCloudSyncStatus('Worker URL không hợp lệ (cần bắt đầu bằng https://).', 'err');
+        if (typeof toast === 'function') toast('Worker URL không hợp lệ.', 'error');
+        return false;
+      }
+      const prev = getCloudSyncConfig();
+      globalThis._ephemeralAuthToken = token || '';
+      persistCloudSyncConfig({ url, token: '', lastPullAt: prev.lastPullAt, lastSyncAt: prev.lastSyncAt });
+      if (urlEl) urlEl.value = url;
+      setCloudSyncStatus(token ? `Đã lưu cấu hình Cloud Sync (${url}).` : 'Đã lưu Worker URL — vui lòng nhập thêm AUTH_TOKEN để dùng /api/*.', token ? 'ok' : 'warn');
+      if (typeof toast === 'function') toast('Đã lưu cấu hình Cloud Sync', 'success');
+      return true;
+    }
+
+    async function cloudApiFetch(path, options) {
+      const cfg = getCloudSyncConfig();
+      if (!cfg.url || !/^https?:\/\//i.test(cfg.url)) {
+        throw new Error('Chưa cấu hình Worker URL hợp lệ.');
+      }
+      const isPublic = path === '/health';
+      if (!isPublic && !cfg.token) {
+        throw new Error('Thiếu AUTH_TOKEN. Nhập AUTH_TOKEN rồi bấm Lưu cấu hình.');
+      }
+      const headers = Object.assign({}, (options && options.headers) || {});
+      if (!isPublic) headers['Authorization'] = `Bearer ${cfg.token}`;
+      if (options && options.body && !headers['Content-Type']) {
+        headers['Content-Type'] = 'application/json';
+      }
+      const opts = Object.assign({}, options || {}, { headers });
+      const timeoutMs = (options && Number(options.timeoutMs) > 0) ? Number(options.timeoutMs) : 25000;
+      const ac = (!opts.signal && typeof AbortController !== 'undefined') ? new AbortController() : null;
+      const timer = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
+      if (ac) opts.signal = ac.signal;
+      let resp;
+      try {
+        resp = await fetch(cfg.url + path, opts);
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw new Error(`Quá thời gian chờ phản hồi máy chủ (${Math.round(timeoutMs / 1000)} giây). Kiểm tra mạng và thử lại.`);
+        throw err;
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+      let data = null;
+      try { data = await resp.json(); } catch (_) {}
+      if (!resp.ok) {
+        const msg = (data && data.error) ? data.error : `HTTP ${resp.status}`;
+        if (resp.status === 401) throw new Error(`Chưa đăng nhập hoặc phiên đã hết hạn (401): ${msg}`);
+        throw new Error(msg);
+      }
+      return data;
+    }
+
+    async function collectAllCloudStoresData() {
+      const dataObj = {};
+      for (const store of ALL_AUDITPRO_STORES) {
+        dataObj[store] = await dbGetAll(store);
+      }
+      return dataObj;
+    }
+
+    async function refreshAppFromIndexedDB() {
+      for (const store of ALL_AUDITPRO_STORES) {
+        APP[store] = await dbGetAll(store);
+      }
+      if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
+      if (typeof renderAll === 'function') renderAll();
+      if (typeof populateSingleAuditSelect === 'function') populateSingleAuditSelect();
+    }
+
+    async function testCloudSyncConnection() {
+      saveCloudSyncConfig();
+      setCloudSyncStatus('Đang kiểm tra kết nối tới Worker...', 'info');
+      try {
+        const health = await cloudApiFetch('/health', { method: 'GET' });
+        const bk = await cloudApiFetch('/api/backups', { method: 'GET' });
+        const count = Array.isArray(bk && bk.backups) ? bk.backups.length : 0;
+        setCloudSyncStatus(`Kết nối OK • ${health.service || 'auditpro-backend'} v${health.version || '1.0'} (${health.stores || 13} kho) • Hiện có ${count} bản sao lưu trên Cloud.`, 'ok');
+        renderCloudBackupsList(bk && bk.backups ? bk.backups : []);
+        if (typeof toast === 'function') toast('Kết nối Cloud Sync thành công', 'success');
+        return true;
+      } catch (err) {
+        setCloudSyncStatus('Lỗi kết nối: ' + (err && err.message ? err.message : String(err)), 'err');
+        if (typeof toast === 'function') toast('Lỗi kết nối Cloud Sync', 'error');
+        return false;
+      }
+    }
+
+    function renderCloudBackupsList(backups) {
+      const box = document.getElementById('cloudBackupList');
+      if (!box) return;
+      if (!Array.isArray(backups) || !backups.length) {
+        box.innerHTML = '<div class="text-xs text-muted">Chưa có bản sao lưu nào trên Cloud.</div>';
+        return;
+      }
+      const rows = backups.slice(0, 15).map((b) => {
+        const id = esc(b.id || '');
+        const when = esc(String(b.created_at || '').slice(0, 19).replace('T', ' '));
+        const cnt = Number(b.record_count) || 0;
+        const sha = esc(String(b.checksum_sha256 || '').slice(0, 10));
+        const note = b.note ? ` • ${esc(b.note)}` : '';
+        return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;margin-top:6px;flex-wrap:wrap;">
+          <div class="text-xs"><strong>${id}</strong><br/><span class="text-muted">${when} • ${cnt} bản ghi • SHA ${sha}…${note}</span></div>
+          <button type="button" class="btn-secondary btn-sm" data-cloud-restore-id="${id}">↓ Khôi phục</button>
+        </div>`;
+      }).join('');
+      box.innerHTML = `<div class="text-xs" style="font-weight:700;margin-top:6px;">Bản sao lưu trên Cloud (${backups.length}):</div>${rows}`;
+    }
+
+    async function loadCloudBackupsList() {
+      setCloudSyncStatus('Đang tải danh sách sao lưu...', 'info');
+      try {
+        const res = await cloudApiFetch('/api/backups', { method: 'GET' });
+        const backups = Array.isArray(res && res.backups) ? res.backups : [];
+        renderCloudBackupsList(backups);
+        setCloudSyncStatus(`Đã tải ${backups.length} bản sao lưu từ Cloud.`, 'ok');
+        return backups;
+      } catch (err) {
+        setCloudSyncStatus('Không tải được danh sách: ' + (err && err.message ? err.message : String(err)), 'err');
+        return [];
+      }
+    }
+
+    async function cloudBackupNow(note) {
+      setCloudSyncStatus('Đang đóng gói 13 kho dữ liệu và tải lên Cloud...', 'info');
+      try {
+        const dataObj = await collectAllCloudStoresData();
+        const schemaVer = typeof DATA_SCHEMA_VERSION !== 'undefined' ? DATA_SCHEMA_VERSION : 4;
+        const res = await cloudApiFetch('/api/backup', {
+          method: 'POST',
+          body: JSON.stringify({
+            schema_version: schemaVer,
+            note: String(note || `Sao lưu thủ công từ AuditPro ${todayISO()}`).slice(0, 200),
+            data: dataObj
+          })
+        });
+        const cfg = getCloudSyncConfig();
+        cfg.lastSyncAt = res.created_at || new Date().toISOString();
+        persistCloudSyncConfig(cfg);
+        setCloudSyncStatus(`Sao lưu thành công • ${res.id} (${res.record_count} bản ghi • SHA ${String(res.checksum_sha256 || '').slice(0, 10)}…).`, 'ok');
+        if (typeof addLog === 'function') {
+          await addLog('Sao lưu Cloud', `${res.id} • ${res.record_count} bản ghi`, '');
+        }
+        if (typeof toast === 'function') toast('Đã sao lưu lên Cloudflare Cloud', 'success');
+        await loadCloudBackupsList();
+        return res;
+      } catch (err) {
+        setCloudSyncStatus('Sao lưu thất bại: ' + (err && err.message ? err.message : String(err)), 'err');
+        if (typeof toast === 'function') toast('Sao lưu Cloud thất bại', 'error');
+        return null;
+      }
+    }
+
+    async function cloudRestoreBackup(id) {
+      if (!id) return false;
+      if (typeof confirm === 'function') {
+        const ok = confirm(`Khôi phục bản sao lưu ${id} từ Cloud? Dữ liệu có cùng ID trên máy sẽ được ghi đè theo bản sao lưu này.`);
+        if (!ok) return false;
+      }
+      setCloudSyncStatus(`Đang tải và kiểm tra SHA-256 bản ${id}...`, 'info');
+      try {
+        const res = await cloudApiFetch('/api/backup/' + encodeURIComponent(id), { method: 'GET' });
+        if (!res || !res.data || typeof res.data !== 'object') {
+          throw new Error('Dữ liệu bản sao lưu không hợp lệ.');
+        }
+        let restored = 0;
+        for (const store of ALL_AUDITPRO_STORES) {
+          const arr = res.data[store];
+          if (!Array.isArray(arr)) continue;
+          for (const item of arr) {
+            if (item && typeof item === 'object' && item.id) {
+              await dbPut(store, item, true);
+              restored++;
+            }
+          }
+        }
+        await refreshAppFromIndexedDB();
+        const cfg = getCloudSyncConfig();
+        cfg.lastSyncAt = new Date().toISOString();
+        persistCloudSyncConfig(cfg);
+        setCloudSyncStatus(`Khôi phục xong ${restored} bản ghi từ ${id} (SHA-256 đã xác thực).`, 'ok');
+        if (typeof addLog === 'function') {
+          await addLog('Khôi phục Cloud', `${id} • ${restored} bản ghi`, '');
+        }
+        if (typeof toast === 'function') toast('Đã khôi phục dữ liệu từ Cloud', 'success');
+        return true;
+      } catch (err) {
+        setCloudSyncStatus('Khôi phục thất bại: ' + (err && err.message ? err.message : String(err)), 'err');
+        if (typeof toast === 'function') toast('Khôi phục Cloud thất bại', 'error');
+        return false;
+      }
+    }

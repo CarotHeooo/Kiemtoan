@@ -1,0 +1,84 @@
+// Test nghiệp vụ kế toán. SỐ LIỆU GIẢ LẬP, kết quả mong đợi tính tay. Không chạm dữ liệu thật.
+// Chạy: node --test accounting.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const source = readFileSync(new URL('./accounting-pro.js', import.meta.url), 'utf8');
+function fresh() {
+  const mem = new Map();
+  const window = { localStorage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k), key: (i) => [...mem.keys()][i] ?? null, get length() { return mem.size; } } };
+  const ctx = { window, localStorage: window.localStorage, console };
+  vm.createContext(ctx); vm.runInContext(source, ctx);
+  const A = window.AccountingPro; assert.equal(A.setActivePeriod('2026-12').ok, true);
+  return A;
+}
+const plain = (x) => JSON.parse(JSON.stringify(x));
+const byAccount = (lines) => Object.fromEntries(plain(lines).map((l) => [l.account, [l.debit, l.credit]]));
+const je = (A, desc, dr, cr, amount, date = '2026-12-10') => A.postJournalEntry({ date, desc, lines: [{ account: dr, debit: amount, credit: 0 }, { account: cr, debit: 0, credit: amount }] });
+const ok = (r) => assert.equal(r.ok, true, JSON.stringify(r.errors || r.error));
+function scenario() {
+  const A = fresh();
+  ok(je(A, 'Góp vốn', '1121', '411', 500000000, '2026-12-01'));
+  ok(A.postJournalEntry({ date: '2026-12-02', desc: 'Mua hàng', lines: A.buildPurchaseJournalLines({ amount: 54000000, vatRate: 8 }).lines }));
+  ok(A.postJournalEntry({ date: '2026-12-05', desc: 'Bán hàng', lines: A.buildSaleJournalLines({ amount: 110000000, vatRate: 10 }).lines }));
+  ok(je(A, 'Giá vốn', '632', '156', 30000000));
+  ok(je(A, 'Chi phí quản lý', '6421', '1121', 5000000));
+  return A;
+}
+
+test('định khoản bán hàng giá gồm VAT 10%', () => {
+  const r = fresh().buildSaleJournalLines({ amount: 110000000, vatRate: 10 });
+  assert.deepEqual(byAccount(r.lines), { 131: [110000000, 0], 511: [0, 100000000], 3331: [0, 10000000] });
+});
+test('định khoản mua hàng giá gồm VAT 8%', () => {
+  const r = fresh().buildPurchaseJournalLines({ amount: 54000000, vatRate: 8 });
+  assert.deepEqual(byAccount(r.lines), { 156: [50000000, 0], 1331: [4000000, 0], 331: [0, 54000000] });
+});
+test('chiết khấu làm giảm VAT đầu ra', () => {
+  const r = fresh().buildSaleJournalLines({ amount: 1000000, isGross: false, vatRate: 10, discount: 100000 });
+  assert.equal(r.vatAmt, 90000); assert.equal(r.totalReceivable, 990000);
+});
+test('từ chối bút toán lệch, số âm, ngoài kỳ, quỹ âm, đúng lý do', () => {
+  const A = fresh(); const L = (d, c) => [{ account: '1121', debit: d, credit: 0 }, { account: '411', debit: 0, credit: c }];
+  ok(je(A, 'đối chứng hợp lệ', '1121', '411', 100));
+  const no = (r, re) => { assert.equal(r.ok, false); assert.match(r.errors.join(' '), re); };
+  no(A.postJournalEntry({ date: '2026-12-10', desc: 'lệch', lines: L(100, 90) }), /KHÔNG BẰNG/);
+  no(A.postJournalEntry({ date: '2026-12-10', desc: 'âm', lines: L(-100, -100) }), /không được âm/);
+  no(je(A, 'ngoài kỳ', '1121', '411', 100, '2026-11-30'), /ngoài kỳ/);
+  no(je(A, 'chi quá quỹ', '6421', '1111', 100), /không đủ để chi/);
+});
+test('báo cáo tài chính cân đối', () => {
+  const f = scenario().computeFinancialStatements();
+  assert.deepEqual([f.revenue, f.expenses, f.netProfit], [100000000, 35000000, 65000000]);
+  assert.deepEqual([f.assets, f.liabilities, f.equity], [629000000, 64000000, 500000000]);
+  assert.equal(f.balancedTB, true); assert.equal(f.balancedBS, true);
+});
+test('kết chuyển cuối kỳ 911 → 421', () => {
+  const A = scenario(); const r = A.postClosingEntries('2026-12-31'); ok(r); assert.equal(r.netProfit, 65000000);
+  const f = A.computeFinancialStatements();
+  assert.deepEqual([f.equity, f.netProfit, f.unclosedProfit, f.balancedBS], [565000000, 65000000, 0, true]);
+  assert.equal(A.postClosingEntries('2026-12-31').ok, false, 'không được kết chuyển hai lần');
+});
+test('đảo bút toán bắt buộc lý do và trả số dư về 0', () => {
+  const A = fresh(); const r = je(A, 'Góp vốn', '1121', '411', 1000000); ok(r);
+  assert.equal(A.reverseJournalEntry(r.entry.id, '', 'u', '2026-12-11').ok, false);
+  ok(A.reverseJournalEntry(r.entry.id, 'ghi nhầm', 'u', '2026-12-11'));
+  assert.equal(A.computeFinancialStatements().assets, 0);
+});
+test('thuế GTGT: khấu trừ và loại hóa đơn trùng', () => {
+  const A = fresh(); const v = (type, docNo, amount, vatRate) => ok(A.addVoucher({ type, docNo, docDate: '2026-12-10', amount, vatRate, party: 'Đối tác thử' }));
+  v('Hóa đơn đầu ra', 'R1', 110000000, 10); v('Hóa đơn đầu vào', 'V1', 54000000, 8);
+  let t = A.computeTaxSummary(); assert.deepEqual([t.vatOut, t.vatIn, t.vatPayable], [10000000, 4000000, 6000000]);
+  A.addVoucher({ type: 'Hóa đơn đầu vào', docNo: 'V1', docDate: '2026-12-10', amount: 54000000, vatRate: 8, party: 'Đối tác thử' });
+  t = A.computeTaxSummary(); assert.equal(t.vatIn, 4000000);
+});
+test('lương 30 triệu, không người phụ thuộc (biểu 5 bậc 2026)', () => {
+  // BH 10,5% = 3.150.000; thu nhập tính thuế 11.350.000; thuế = 500.000 + 135.000
+  const p = fresh().computePayroll(30000000, 0, 0, 0, '2026-12-31');
+  const flat = JSON.stringify(p);
+  for (const n of [3150000, 635000, 26215000]) assert.ok(flat.includes(String(n)), n + ' không có trong ' + flat);
+});
+test('khấu hao đường thẳng', () => assert.equal(fresh().computeMonthlyDepreciation({ cost: 120000000, salvage: 12000000, lifeMonths: 36 }), 3000000));
+test('số tiền thập phân cộng chính xác', () => { const A = fresh(); assert.equal(A.toMinor(0.1) + A.toMinor(0.2), A.toMinor(0.3)); });

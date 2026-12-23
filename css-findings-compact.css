@@ -1,0 +1,211 @@
+/* v9.20: Phát hiện gọn trên điện thoại */
+@media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
+
+    /* ==================== v9.36: MANDATORY LOGIN GATE & HEADER USER PILL ==================== */
+    .header-user-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .header-user-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      max-width: 175px;
+      white-space: nowrap;
+      cursor: pointer;
+      border: 1px solid rgba(148,163,184,0.35);
+      background: rgba(255,255,255,0.07);
+      color: var(--text);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 3px 10px 3px 4px;
+      border-radius: 999px;
+      line-height: 1.2;
+    }
+    .header-user-pill .hdr-avatar {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      object-fit: cover;
+      flex-shrink: 0;
+      display: block;
+      border: 1.5px solid rgba(255,255,255,0.65);
+    }
+    .header-user-pill #headerUserName {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 112px;
+      display: inline-block;
+    }
+    .header-user-pill .hdr-caret {
+      font-size: 9px;
+      opacity: 0.75;
+      flex-shrink: 0;
+    }
+    .header-user-dropdown {
+      position: fixed;
+      top: calc(var(--safe-top, 0px) + var(--header-height, 58px) + 6px);
+      right: max(12px, var(--safe-right, 0px));
+      width: min(310px, calc(100vw - 24px));
+      max-height: calc(100vh - 96px);
+      overflow-y: auto;
+      background: #0f1c34;
+      border: 1px solid rgba(56,189,248,0.45);
+      border-radius: 14px;
+      padding: 12px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.72);
+      color: #f1f5f9;
+      z-index: 9990;
+      display: none;
+    }
+    .header-user-pill * { pointer-events: none; }
+    .header-user-dropdown.open { display: block; }
+    .hud-top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(148,163,184,0.2);
+      margin-bottom: 9px;
+    }
+    .hud-top img {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      object-fit: cover;
+      flex-shrink: 0;
+      border: 2px solid #38bdf8;
+    }
+    .hud-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      padding: 4px 0;
+      border-bottom: 1px dashed rgba(148,163,184,0.14);
+    }
+    .hud-row:last-of-type { border-bottom: none; }
+    .hud-label { color: #94a3b8; }
+    .hud-val { font-weight: 700; text-align: right; color: #f8fafc; }
+    .hud-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .hud-actions .hud-full { grid-column: 1 / -1; }
+    .header-user-pill:active { opacity: 0.8; }
+    .dash-head-tools {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    body.auth-locked {
+      overflow: hidden !important;
+      touch-action: none;
+    }
+    .auth-gate-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at top, #172a4f 0%, #0b1426 65%, #070d18 100%);
+      overflow-y: auto;
+    }
+    .auth-gate-overlay.open {
+      display: flex;
+    }
+    .auth-gate-card {
+      width: 100%;
+      max-width: 400px;
+      background: rgba(15, 28, 52, 0.96);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 18px;
+      padding: 22px 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      color: #f1f5f9;
+    }
+    .auth-gate-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .auth-gate-logo {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      font-size: 20px;
+      font-weight: 800;
+      color: #fff;
+      flex-shrink: 0;
+    }
+    @media print {
+      .auth-gate-overlay { display: none !important; }
+    }
+
+    /* ==================== v9.75: GIẢM RUNG LẮC KHI VUỐT NHANH TRÊN IPHONE SAFARI ==================== */
+    html {
+      overflow-x: clip;
+      overscroll-behavior-x: none;
+      -webkit-text-size-adjust: 100%;
+    }
+    body {
+      overflow-x: clip;
+      overscroll-behavior-x: none;
+      width: 100%;
+    }
+    .app-main, .view {
+      max-width: 100%;
+      min-width: 0;
+      overflow-x: clip;
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
+    }
+    .section-head, .card {
+      max-width: 100%;
+      min-width: 0;
+    }
+    .app-header {
+      width: 100%;
+      transform: translate3d(0, 0, 0);
+      -webkit-transform: translate3d(0, 0, 0);
+      will-change: transform;
+    }
+    @media (hover: none) and (pointer: coarse) {
+      /* Giảm tải GPU trên Safari iPhone khi vuốt nhanh */
+      .tab-bar {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+        background: var(--surface, #0f172a) !important;
+        opacity: 0.985;
+      }
+      .hdr-mode-tabs, .header-user-pill, .settings-tab-bar, .settings-tab-btn {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+      }
+      .card, .item-card {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+      }
+    }
+    .header-inner { min-width: 0; }
+    @media (max-width: 420px) {
+      .header-user-pill { max-width: 148px; padding: 3px 8px 3px 4px; gap: 5px; }
+      .header-user-pill #headerUserName { max-width: 86px; font-size: 11.5px; }
+      .app-header { padding-left: max(10px, var(--safe-left)); padding-right: max(10px, var(--safe-right)); }
+    }
