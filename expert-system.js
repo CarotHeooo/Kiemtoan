@@ -131,6 +131,17 @@ function isQuotaOrTokenError(err){
  var m=String((err&&err.message)||err||'').toLowerCase();
  return /429|quota|token|rate.?limit|limit|exhaust|credit|billing|insufficient|402|overloaded|503|502|500|timeout|aborted|empty|rỗng|tra ve rong|\brong\b|chưa cấu hình|not configured|chưa gắn|401|403|404|invalid.*key|model.*not found/.test(m);
 }
+function smartClip(str,maxLen){
+ var s=String(str||'').replace(/\s+/g,' ').trim();
+ if(!maxLen||s.length<=maxLen)return s;
+ var cut=s.slice(0,maxLen);
+ var minGood=Math.floor(maxLen*0.55);
+ var sentIdx=Math.max(cut.lastIndexOf('. '),cut.lastIndexOf('! '),cut.lastIndexOf('? '),cut.lastIndexOf('; '));
+ if(sentIdx>=minGood)return cut.slice(0,sentIdx+1).trim();
+ var sp=cut.lastIndexOf(' ');
+ var out=(sp>=Math.floor(maxLen*0.4)?cut.slice(0,sp):cut).replace(/[,:;\-–—•(\[\s]+$/,'').trim();
+ return out+'…';
+}
 function extractConclusion(text,expert,analysis){
  var clean=stripMd(text);
  if(!clean){
@@ -139,10 +150,10 @@ function extractConclusion(text,expert,analysis){
  var m=clean.match(/(?:^|\n)\s*(?:\d+\.?\s*)?KẾT\s*LUẬN[^\n]*\n+([\s\S]{10,700}?)(?=\n\s*(?:---+|\*\*|BẰNG CHỨNG|CĂN CỨ|BÚT TOÁN|THỦ TỤC|RỦI RO|VIỆC CẦN|VIEC CAN|$))/i);
  if(m&&m[1]){
   var lines=m[1].split('\n').map(function(x){return x.replace(/^[-•*]\s*/,'').trim();}).filter(Boolean).slice(0,3);
-  if(lines.length)return lines.join(' • ').slice(0,420);
+  if(lines.length)return smartClip(lines.join(' • '),600);
  }
  var fallback=clean.split('\n').map(function(x){return x.replace(/^[-•*|\s]+/,'').replace(/\|+$/,'').trim();}).filter(function(x){return x.length>15&&!/^===/.test(x)&&!/^\[AI không/.test(x);}).slice(0,2);
- return (fallback.join(' • ')||clean.slice(0,280)).slice(0,420);
+ return smartClip(fallback.join(' • ')||clean,600);
 }
 function stripNegatedRiskPhrases(s){
  var kw='(?:gian lận|vi phạm(?: nghiêm trọng)?|sai sót(?: trọng yếu)?|bất thường|truy thu|trùng chứng từ|tồn kho âm|không cân|quá hạn|rủi ro cao)';
@@ -184,13 +195,14 @@ function extractActionGuide(text,expert){
  }
  if(start>=0){
   var out=[];
-  for(var j=start;j<lines.length&&out.length<2;j++){
+  for(var j=start;j<lines.length&&out.length<3;j++){
    var t=lines[j].replace(/^[-•*]\s*/,'').trim();
    if(!t)continue;
    if(/^(?:---|RỦI RO|KẾT LUẬN|BẰNG CHỨNG|CĂN CỨ)/i.test(t))break;
    if(t.length>8&&!/^\|/.test(t))out.push(t);
   }
-  if(out.length)return out.join(' • ').slice(0,260);
+  out=out.filter(function(x,i){return !(/:$/.test(x)&&i===out.length-1&&out.length>1);}).map(function(x){return x.replace(/\s*•\s*/g,'; ').replace(/[:;]+$/,'').trim();});
+  if(out.length)return smartClip(out.join(' • '),520);
  }
  return 'Đối chiếu chứng từ gốc theo phạm vi '+((expert&&expert.scope)||'nghiệp vụ')+' và lưu hồ sơ giải trình trước khi khóa sổ.';
 }
@@ -199,7 +211,7 @@ function extractRiskNote(text,analysis){
  var m=clean.match(/(?:^|\n)\s*(?:\d+\.?\s*)?RỦI\s*RO[^\n]*\n+([\s\S]{8,300}?)(?=\n\s*(?:---+|VIỆC CẦN|HƯỚNG|BÚT TOÁN|CĂN CỨ|BẰNG CHỨNG|$))/i);
  if(m&&m[1]){
   var ln=m[1].split('\n').map(function(x){return x.replace(/^[-•*]\s*/,'').trim();}).filter(Boolean).slice(0,2);
-  if(ln.length)return ln.join(' • ').slice(0,220);
+  if(ln.length)return smartClip(ln.join(' • '),360);
  }
  return 'Theo dõi rủi ro cục bộ: '+fmtScore(analysis?analysis.riskScore:null)+'.';
 }
@@ -394,7 +406,7 @@ function exportReport(kind){
   download('AuditPro_BaoCaoChuyenGia.doc','<html><meta charset="utf-8"><body>'+docBody+'</body></html>','application/msword');
  }
  else if(kind==='xls')download('AuditPro_BaoCaoChuyenGia.xls','<html><meta charset="utf-8"><table><tr><td><pre>'+esc(lastReport)+'</pre></td></tr></table></html>','application/vnd.ms-excel');
- else if(kind==='pdf'){var w=global.open('','_blank');if(w){w.document.write('<html><meta charset="utf-8"><title>Báo cáo AuditPro</title><body><pre style="font-family:Arial;white-space:pre-wrap">'+esc(lastReport)+'</pre><script>window.print()<\/script></body></html>');w.document.close();}}
+ else if(kind==='pdf'){var pdfHtml='<!doctype html><html><head><meta charset="utf-8"><title>Báo cáo AuditPro</title><style>body{font-family:Arial,sans-serif;padding:16px;}pre{white-space:pre-wrap;font-family:inherit;line-height:1.45;}@media print{body{padding:0;}}</style></head><body><pre>'+esc(lastReport)+'</pre><script>window.addEventListener("load",function(){try{window.print();}catch(e){}});<\/script></body></html>';var pBlob=new Blob([pdfHtml],{type:'text/html;charset=utf-8'});var pUrl=URL.createObjectURL(pBlob);var w=global.open(pUrl,'_blank');if(!w){download('AuditPro_BaoCaoChuyenGia_InPDF.html',pdfHtml,'text/html;charset=utf-8');}setTimeout(function(){URL.revokeObjectURL(pUrl);},60000);}
  else download('AuditPro_BaoCaoChuyenGia.txt',lastReport);
 }
 

@@ -1734,17 +1734,29 @@
       const metaKeys = ['party', 'desc', 'sellerMst', 'buyerMst', 'series', 'paymentMethod', 'amountExVat', 'vatAmount'];
       const changedKeys = Object.keys(nextVoucher).filter((k) => String(v[k] === undefined ? '' : v[k]) !== String(nextVoucher[k] === undefined ? '' : nextVoucher[k]));
       if (existingJournal && !sameJournal) {
-        metaKeys.forEach((k) => { v[k] = nextVoucher[k]; });
-        if (!Array.isArray(v.history)) v.history = [];
-        v.history.push({ at: new Date().toISOString(), action: 'Cập nhật siêu dữ liệu từ Smart Scan', note: 'Đã cập nhật MST/ký hiệu/thanh toán; thay đổi số tiền/TK/ngày bị chặn vì đã có bút toán' });
-        if (accApi.saveState) accApi.saveState();
+        const metaPatch = {};
+        metaKeys.forEach((k) => { metaPatch[k] = nextVoucher[k]; });
+        if (typeof accApi.updateVoucher === 'function') {
+          const uRes = accApi.updateVoucher(v.id, metaPatch, { metaOnly: true, action: 'Cập nhật siêu dữ liệu từ Smart Scan', note: 'Đã cập nhật MST/ký hiệu/thanh toán; thay đổi số tiền/TK/ngày bị chặn vì đã có bút toán' });
+          if (!uRes.ok) return { ok: false, error: (uRes.errors || []).join(' ') || 'Dữ liệu siêu dữ liệu cập nhật không hợp lệ.' };
+        } else {
+          metaKeys.forEach((k) => { v[k] = nextVoucher[k]; });
+          if (!Array.isArray(v.history)) v.history = [];
+          v.history.push({ at: new Date().toISOString(), action: 'Cập nhật siêu dữ liệu từ Smart Scan', note: 'Đã cập nhật MST/ký hiệu/thanh toán; thay đổi số tiền/TK/ngày bị chặn vì đã có bút toán' });
+          if (accApi.saveState) accApi.saveState();
+        }
         return { ok: false, error: 'Chứng từ đã có bút toán liên kết và số tiền/TK/ngày đã thay đổi — đã cập nhật MST/ký hiệu/thanh toán nhưng KHÔNG ghi bút toán thứ hai. Hãy hủy/điều chỉnh bút toán cũ theo quy trình kế toán.' };
       }
       if (changedKeys.length) {
-        Object.assign(v, nextVoucher);
-        if (!Array.isArray(v.history)) v.history = [];
-        v.history.push({ at: new Date().toISOString(), action: 'Cập nhật từ Smart Scan', note: 'Người dùng sửa trường OCR: ' + changedKeys.join(', ') });
-        if (accApi.saveState) accApi.saveState();
+        if (typeof accApi.updateVoucher === 'function') {
+          const uRes = accApi.updateVoucher(v.id, nextVoucher, { action: 'Cập nhật từ Smart Scan', note: 'Người dùng sửa trường OCR: ' + changedKeys.join(', ') });
+          if (!uRes.ok) return { ok: false, error: (uRes.errors || []).join(' ') || 'Dữ liệu cập nhật từ Smart Scan không hợp lệ.' };
+        } else {
+          Object.assign(v, nextVoucher);
+          if (!Array.isArray(v.history)) v.history = [];
+          v.history.push({ at: new Date().toISOString(), action: 'Cập nhật từ Smart Scan', note: 'Người dùng sửa trường OCR: ' + changedKeys.join(', ') });
+          if (accApi.saveState) accApi.saveState();
+        }
       }
     }
     rec.linkedVoucherId = (vRes.voucher && vRes.voucher.id) || 'linked';
