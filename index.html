@@ -2913,13 +2913,12 @@
       <div class="settings-tab-panel" data-settings-panel="cloud">
       <div class="card" id="cloudSyncCard">
         <div class="card-title">Đồng bộ đám mây & Tài khoản (Cloudflare Cloud v2)</div>
-        <p class="text-sm text-muted" style="margin-top:0;">Đăng nhập bằng tài khoản AuditPro do admin tạo. Mỗi tài khoản có <strong>ngăn dữ liệu D1/R2 riêng biệt</strong> và liên kết <strong>Telegram riêng</strong>. Token phiên chỉ lưu cục bộ trên máy này và không bao giờ xuất vào file sao lưu.</p>
-        <div class="field" style="margin-bottom:8px;">
+        <div class="field" style="display:none; margin-bottom:8px;">
           <label for="cloudWorkerUrl">Worker URL</label>
           <input type="url" id="cloudWorkerUrl" placeholder="https://auditpro-api.maxtnoob.workers.dev" autocapitalize="off" autocomplete="off" spellcheck="false" />
         </div>
         <div id="cloudAccountBox" style="padding:10px; border:1px solid var(--border); border-radius:10px; margin-bottom:10px;">
-          <form id="cloudLoginForm" method="post" autocomplete="on" onsubmit="event.preventDefault(); cloudLoginAccount();">
+          <form id="cloudLoginForm" method="post" autocomplete="on" style="display:none;" onsubmit="event.preventDefault(); cloudLoginAccount();">
             <div class="form-grid form-grid-2">
               <div class="field">
                 <label for="cloudLoginUser">Tên đăng nhập</label>
@@ -2997,7 +2996,7 @@
             </details>
           </div>
         </div>
-        <details style="margin-bottom:8px;">
+        <details style="display:none; margin-bottom:8px;">
           <summary class="text-xs text-muted" style="cursor:pointer;">Cấu hình kỹ thuật cũ (AUTH_TOKEN — chỉ dùng khi cài webhook/tạo admin đầu)</summary>
           <div class="field mt-2">
             <label for="cloudAuthToken">AUTH_TOKEN (tùy chọn)</label>
@@ -3005,18 +3004,14 @@
           </div>
           <button type="button" class="btn-secondary btn-sm mt-2" onclick="saveCloudSyncConfig()">Lưu AUTH_TOKEN</button>
         </details>
-        <div class="flex-gap mt-2">
-          <button type="button" class="btn-secondary" onclick="testCloudSyncConnection()">🔌 Kiểm tra kết nối</button>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;" class="mt-2">
           <button type="button" class="btn-accent" onclick="cloudBackupNow()">☁ Sao lưu lên Cloud</button>
+          <button type="button" class="btn-secondary" onclick="loadCloudBackupsList()">↻ Danh sách sao lưu</button>
           <button type="button" class="btn-secondary" onclick="cloudSyncPush()">☁️ Lưu trên Cloud</button>
           <button type="button" class="btn-secondary" onclick="cloudSyncPull()">⬇️ Tải trên Cloud</button>
-          <button type="button" class="btn-secondary" onclick="loadCloudBackupsList()">↻ Danh sách sao lưu</button>
-          <button type="button" class="btn-primary" onclick="sendTelegramReport()">📨 Gửi báo cáo Telegram</button>
-          <button type="button" class="btn-secondary" onclick="copyTelegramReport()">📋 Copy tóm tắt (Zalo/Tele)</button>
-          <button type="button" class="btn-secondary" onclick="setupTelegramWebhookFromApp()">🔗 Cài lại Webhook Telegram</button>
-          <button type="button" class="btn-secondary" onclick="checkTelegramWebhookInfo()">ℹ️ Kiểm tra Webhook</button>
+          <button type="button" class="btn-primary" style="grid-column:1 / -1;" onclick="sendTelegramReport()">📨 Gửi báo cáo Telegram</button>
         </div>
-        <div id="cloudSyncStatus" class="alert alert-info text-xs mt-2">Chưa kết nối Cloud Sync. Nhập Worker URL và AUTH_TOKEN rồi bấm Lưu cấu hình.</div>
+        <div id="cloudSyncStatus" class="alert alert-info text-xs mt-2" style="display:none;"></div>
         <div id="cloudBackupList" class="mt-2"></div>
         <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border);">
           <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Lưu file chứng từ gốc (Cloudflare R2 • tối đa 10 MB/file)</div>
