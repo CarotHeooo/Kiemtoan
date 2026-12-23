@@ -38,6 +38,7 @@ var CASES=[
  ['Giá thành','Điểm hòa vốn sản phẩm','Tách biến phí/định phí, số dư đảm phí, sản lượng hòa vốn.'],
  ['Giá thành','Sản phẩm dở dang cuối kỳ','Đánh giá theo chi phí nguyên vật liệu trực tiếp hay tương đương hoàn thành.']
 ];
+function fmtScore(sc){return (sc===null||sc===undefined||!Number.isFinite(Number(sc)))?'Chưa đủ dữ liệu':(sc+'/100');}
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function fmt(n){n=Number(n)||0;return n.toLocaleString('vi-VN').replace(/,/g,'.')+'đ';}
 function getState(errs){try{if(!global.AccountingPro){if(errs)errs.push('AccountingPro chưa sẵn sàng');return null;}return global.AccountingPro.getState();}catch(e){if(errs)errs.push('Lỗi đọc sổ kế toán: '+(e&&e.message||e));return null;}}
@@ -58,7 +59,7 @@ function analyzeLocal(question){
   var party=normPartnerKey(v.sellerMst||v.taxCode||v.party||v.partner||'');
   var serial=String(v.series||v.docSerial||'').trim().toLowerCase();
   var code=String(v.code||v.docNo||'').trim().toLowerCase();
-  var k=[v.type||'',party,serial,code,v.docDate||''].join('|');
+  var k=[v.type||'',party,serial,code,String(v.docDate||'').slice(0,4)].join('|');
   if(code){if(seen[k])add('cao','Chứng từ có thể trùng',k);seen[k]=1;}
   if(!v.docDate)add('trung','Chứng từ thiếu ngày',String(v.code||v.id||''));
   var amt=Number(v.amount)||0;
@@ -122,18 +123,18 @@ function getProviders(){
  try{var p=global.APP&&global.APP.prefs;var mainKey=typeof global.getApiKey==='function'?String(global.getApiKey()||''):'';var mainModel=typeof global.getEffectiveModel==='function'?String(global.getEffectiveModel()||''):'';if(p&&mainKey)out.unshift({provider:String(p.provider||'openai').toLowerCase(),model:mainModel||p.model||'',apiKey:mainKey});}catch(e){}
  return out.filter(function(x){return ['gemini','openai','groq','openrouter','anthropic','claude'].indexOf(x.provider)>=0;});
 }
-var CLOUD_ROTATION=['gemini','groq','kilo','openrouter','openai','anthropic'];
+var CLOUD_ROTATION=['gemini','groq','kilo'];
 function stripMd(s){
  return String(s||'').replace(/\*\*/g,'').replace(/__/g,'').replace(/^#{1,4}\s*/gm,'').replace(/^\s*\|[-:\s|]+\|\s*$/gm,'').replace(/\n{3,}/g,'\n\n').trim();
 }
 function isQuotaOrTokenError(err){
  var m=String((err&&err.message)||err||'').toLowerCase();
- return /429|quota|token|rate.?limit|limit|exhaust|credit|billing|insufficient|402|overloaded|503|timeout|aborted|empty|rỗng|tra ve rong|\brong\b/.test(m);
+ return /429|quota|token|rate.?limit|limit|exhaust|credit|billing|insufficient|402|overloaded|503|502|500|timeout|aborted|empty|rỗng|tra ve rong|\brong\b|chưa cấu hình|not configured|chưa gắn|401|403|404|invalid.*key|model.*not found/.test(m);
 }
 function extractConclusion(text,expert,analysis){
  var clean=stripMd(text);
  if(!clean){
-  return 'Cần rà soát thêm dữ liệu gốc theo phạm vi '+((expert&&expert.scope)||'nghiệp vụ')+' (rủi ro cục bộ '+(analysis?analysis.riskScore:0)+'/100).';
+  return 'Cần rà soát thêm dữ liệu gốc theo phạm vi '+((expert&&expert.scope)||'nghiệp vụ')+' (rủi ro cục bộ: '+fmtScore(analysis?analysis.riskScore:null)+').';
  }
  var m=clean.match(/(?:^|\n)\s*(?:\d+\.?\s*)?KẾT\s*LUẬN[^\n]*\n+([\s\S]{10,700}?)(?=\n\s*(?:---+|\*\*|BẰNG CHỨNG|CĂN CỨ|BÚT TOÁN|THỦ TỤC|RỦI RO|VIỆC CẦN|VIEC CAN|$))/i);
  if(m&&m[1]){
@@ -200,17 +201,24 @@ function extractRiskNote(text,analysis){
   var ln=m[1].split('\n').map(function(x){return x.replace(/^[-•*]\s*/,'').trim();}).filter(Boolean).slice(0,2);
   if(ln.length)return ln.join(' • ').slice(0,220);
  }
- return 'Theo dõi rủi ro cục bộ '+(analysis?analysis.riskScore:0)+'/100.';
+ return 'Theo dõi rủi ro cục bộ: '+fmtScore(analysis?analysis.riskScore:null)+'.';
 }
 function buildExecutiveSummary(outputs,analysis){
- var worst=classifyRiskLevel('',analysis?analysis.riskScore:0);
+ var worst=classifyRiskLevel('',analysis?analysis.riskScore:null);
  outputs.forEach(function(o){
-  var rk=o.risk||classifyRiskLevel((o.conclusion||'')+' '+(o.riskNote||''),analysis?analysis.riskScore:0);
+  var rk=o.risk||classifyRiskLevel((o.conclusion||'')+' '+(o.riskNote||''),analysis?analysis.riskScore:null);
   if(rk.rank>worst.rank)worst=rk;
  });
+ var aiCount=outputs.filter(function(o){return o.ai;}).length;
+ var localCount=outputs.length-aiCount;
+ var reviewer=outputs.find(function(o){return o.id==='reviewer';});
  var points=[];
  var actions=[];
+ if(reviewer&&reviewer.conclusion){
+  points.push(reviewer.icon+' '+reviewer.name+' (tổng hợp & phản biện): '+reviewer.conclusion.split(' • ')[0]);
+ }
  outputs.forEach(function(o){
+  if(o.id==='reviewer')return;
   if(o.conclusion&&!/hết hạn mức|lỗi kết nối/i.test(o.conclusion)&&points.length<4){
    points.push(o.icon+' '+o.name+': '+o.conclusion.split(' • ')[0]);
   }
@@ -219,8 +227,13 @@ function buildExecutiveSummary(outputs,analysis){
   }
  });
  if(!actions.length)actions.push('Kiểm tra và bổ sung đầy đủ chứng từ gốc liên quan trước khi hạch toán/quyết toán.');
+ var headline=aiCount===0
+  ? ('Chưa có AI phản hồi ('+localCount+'/8 dùng rule cục bộ) • Mức rủi ro tổng hợp: '+worst.icon+' '+worst.label+' ('+worst.desc+')')
+  : ('Hoàn tất '+aiCount+'/8 vai trò từ AI thật'+(localCount?' ('+localCount+' dùng rule cục bộ)':'')+' • Mức rủi ro tổng hợp: '+worst.icon+' '+worst.label+' ('+worst.desc+')');
  return {
-   headline:'Hoàn tất '+outputs.filter(function(o){return o.ai;}).length+'/8 vai trò AI thật ('+outputs.filter(function(o){return !o.ai;}).length+' vai trò rule cục bộ) • Mức rủi ro tổng hợp: '+worst.icon+' '+worst.label+' ('+worst.desc+')',
+  aiCount:aiCount,
+  localCount:localCount,
+  headline:headline,
   risk:worst,
   points:points,
   actions:actions
@@ -231,7 +244,7 @@ function renderCouncilHtml(out){
  var rows=out.outputs.map(function(o){
   var rk=o.risk||classifyRiskLevel((o.conclusion||'')+' '+(o.riskNote||''),out.analysis?out.analysis.riskScore:0);
   return '<tr>'
-   +'<td style="padding:8px;border:1px solid rgba(148,163,184,0.28);vertical-align:top;white-space:nowrap;font-weight:700;">'+esc((o.icon||'')+' '+o.name)+'</td>'
+   +'<td style="padding:8px;border:1px solid rgba(148,163,184,0.28);vertical-align:top;white-space:nowrap;font-weight:700;">'+esc((o.icon||'')+' '+o.name)+'<div style="font-size:10.5px;font-weight:500;color:'+(o.ai?'#86efac':'#cbd5e1')+';margin-top:2px;">'+(o.ai?'AI thật':'Rule cục bộ')+'</div></td>'
    +'<td style="padding:8px;border:1px solid rgba(148,163,184,0.28);vertical-align:top;text-align:center;">'+riskBadgeHtml(rk)+'</td>'
    +'<td style="padding:8px;border:1px solid rgba(148,163,184,0.28);vertical-align:top;font-size:12.5px;line-height:1.45;">'+esc(o.conclusion||'')+'</td>'
    +'<td style="padding:8px;border:1px solid rgba(148,163,184,0.28);vertical-align:top;font-size:12px;line-height:1.45;">'+esc(o.action||o.riskNote||'')+'</td>'
@@ -291,7 +304,7 @@ async function askAI(expert,question,analysis,prior,index,exhaustedMap){
  var user='Tình huống: '+(question||'Phân tích toàn bộ dữ liệu hiện có')+'\n\nDữ liệu cục bộ đã tính:\n'+localReport(expert,question,analysis)+(prior?'\n\nTóm tắt các chuyên gia trước để phản biện:\n'+prior.slice(0,8000):'');
  var idx=Number.isInteger(index)?index:0;
  var channels=[];
- var first=CLOUD_ROTATION[idx%3];
+ var first=CLOUD_ROTATION[idx%CLOUD_ROTATION.length];
  var orderedCloud=[first].concat(CLOUD_ROTATION.filter(function(x){return x!==first;}));
  if(hasCloud)orderedCloud.forEach(function(pv){if(!exhausted.has('cloud:'+pv))channels.push({kind:'cloud',provider:pv});});
  if(hasLocal&&!exhausted.has('local:all'))channels.push({kind:'local'});
@@ -327,7 +340,7 @@ async function askAI(expert,question,analysis,prior,index,exhaustedMap){
    }
   }
  }
- return {text:'KẾT LUẬN:\n- Rà soát theo phạm vi '+expert.scope+' dựa trên dữ liệu hiện có trong hệ thống (mức rủi ro cục bộ '+analysis.riskScore+'/100).\n- Cần đối chiếu chứng từ gốc trước khi ghi sổ hoặc kết luận.\n\nHƯỚNG DẪN XỬ LÝ:\n- Kiểm tra đầy đủ hóa đơn, hợp đồng, biên bản giao nhận và chứng từ thanh toán.\n- Lưu hồ sơ đối chiếu trước khi khóa sổ kỳ.\n\n'+localReport(expert,question,analysis),source:'Phân tích cục bộ',aiError:true};
+ return {text:'KẾT LUẬN:\n- Rà soát theo phạm vi '+expert.scope+' dựa trên dữ liệu hiện có trong hệ thống (mức rủi ro cục bộ: '+fmtScore(analysis?analysis.riskScore:null)+').\n- Cần đối chiếu chứng từ gốc trước khi ghi sổ hoặc kết luận.\n\nHƯỚNG DẪN XỬ LÝ:\n- Kiểm tra đầy đủ hóa đơn, hợp đồng, biên bản giao nhận và chứng từ thanh toán.\n- Lưu hồ sơ đối chiếu trước khi khóa sổ kỳ.\n\n'+localReport(expert,question,analysis),source:'Phân tích cục bộ',aiError:true};
 }
 var lastReport='';
 var lastCouncilOut=null;
@@ -337,7 +350,7 @@ async function runCouncil(question,onProgress){
  var exhausted=new Set();
  for(var i=0;i<EXPERTS.length;i++){
   var ex=EXPERTS[i];if(onProgress)onProgress(i,ex);
-  var prior=i===EXPERTS.length-1?outputs.map(function(o){return o.name+': '+o.conclusion;}).join('\n'):'';
+  var prior=i===EXPERTS.length-1?outputs.map(function(o){return o.name+' ['+(o.ai?'AI':'Rule cục bộ')+', '+(o.risk?o.risk.label:'VÀNG')+']: '+o.conclusion;}).join('\n'):'';
   var ai=await askAI(ex,question,analysis,prior,i,exhausted);
   var txt=ai?ai.text:('KẾT LUẬN:\n- '+localReport(ex,question,analysis));
   outputs.push({
@@ -350,7 +363,7 @@ async function runCouncil(question,onProgress){
    conclusion:extractConclusion(txt,ex,analysis),
    riskNote:extractRiskNote(txt,analysis),
    action:extractActionGuide(txt,ex),
-   risk:classifyRiskLevel(txt,analysis?analysis.riskScore:0)
+   risk:(ai&&!ai.aiError)?classifyRiskLevel(extractConclusion(txt,ex,analysis),analysis?analysis.riskScore:null):classifyRiskLevel('',analysis?analysis.riskScore:null)
   });
  }
  var summary=buildExecutiveSummary(outputs,analysis);
@@ -431,7 +444,7 @@ function buildUI(){
  sheet.querySelectorAll('[data-exp]').forEach(function(b){b.onclick=function(){exportReport(b.dataset.exp);};});
  document.getElementById('expertCopy').onclick=function(){if(lastReport&&navigator.clipboard)navigator.clipboard.writeText(lastReport);};
  function renderHistory(){var box=document.getElementById('expertHistory');var h=[];try{h=JSON.parse(global.localStorage.getItem(HISTORY_KEY)||'[]');}catch(e){}
-  box.innerHTML=h.length?h.map(function(x,i){return '<button class="expert-case" data-hist="'+i+'">'+esc(new Date(x.at).toLocaleString('vi-VN'))+' • Rủi ro '+x.score+'/100 • '+esc((x.q||'Phân tích toàn bộ').slice(0,80))+'</button>';}).join(''):'<div class="expert-sub">Chưa có lịch sử.</div>';
+  box.innerHTML=h.length?h.map(function(x,i){return '<button class="expert-case" data-hist="'+i+'">'+esc(new Date(x.at).toLocaleString('vi-VN'))+' • Rủi ro '+fmtScore(x.score)+' • '+esc((x.q||'Phân tích toàn bộ').slice(0,80))+'</button>';}).join(''):'<div class="expert-sub">Chưa có lịch sử.</div>';
   box.querySelectorAll('[data-hist]').forEach(function(b){b.onclick=function(){lastReport=h[Number(b.dataset.hist)].report;document.getElementById('expertResult').innerHTML='<pre>'+esc(lastReport)+'</pre>';};});}
  renderHistory();
  document.getElementById('expertLocal').onclick=function(){var q=document.getElementById('expertQuestion').value.trim();var a=analyzeLocal(q);lastReport=localReport(EXPERTS[7],q,a);document.getElementById('expertResult').innerHTML='<pre>'+esc(lastReport)+'</pre>';saveHistory(q,lastReport,a.riskScore);renderHistory();};
@@ -439,7 +452,7 @@ function buildUI(){
   var btn=this;btn.disabled=true;var q=document.getElementById('expertQuestion').value.trim();
   var prog=document.getElementById('expertProgress');var res=document.getElementById('expertResult');res.innerHTML='';
   try{var out=await runCouncil(q,function(i,ex){prog.textContent='Đang chạy '+(i+1)+'/8: '+ex.icon+' '+ex.name+'…';});
-   prog.textContent='Hoàn tất 8/8 AI • Mức rủi ro: '+out.summary.risk.icon+' '+out.summary.risk.label+' ('+out.summary.risk.desc+')';
+   prog.textContent=out.summary.headline;
    res.innerHTML=renderCouncilHtml(out);
   }catch(e){prog.textContent='Lỗi: '+(e&&e.message?e.message:e);}
   btn.disabled=false;renderHistory();};

@@ -530,7 +530,7 @@
   function saveState() {
     try {
       const ls = getStorage();
-      if (!ls) { notify('Trình duyệt không hỗ trợ lưu trữ cục bộ — dữ liệu chỉ giữ trong phiên này.', 'warn'); return true; }
+      if (!ls) { notify('Trình duyệt không hỗ trợ lưu trữ cục bộ — không thể lưu bền vững.', 'error'); return false; }
       if (state && typeof state === 'object') state.updatedAt = new Date().toISOString();
       ls.setItem(storageKeyForWorkspace(getActiveWorkspaceId()), JSON.stringify(state));
       return true;
@@ -957,6 +957,25 @@
     const vatR = (v.vatRate === '' || v.vatRate === null || v.vatRate === undefined) ? 0 : Number(v.vatRate);
     if (!Number.isFinite(vatR) || vatR < 0 || vatR > 100) errors.push(`Thuế suất GTGT (${v.vatRate}) không hợp lệ — phải từ 0% đến 100%.`);
     if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
+    const _normMst = (x) => String(x || '').replace(/[\s.]/g, '').trim();
+    const _sellerMst = _normMst(v.sellerMst || v.taxCode || '');
+    const _buyerMst = _normMst(v.buyerMst || '');
+    const _mstChecksumOk = (m) => { const s = String(m || '').replace(/\D/g, '').slice(0, 10); if (!/^\d{10}$/.test(s)) return false; const w = [31,29,23,19,17,13,7,5,3]; let sum = 0; for (let i = 0; i < 9; i++) sum += Number(s[i]) * w[i]; return (10 - (sum % 11)) % 10 === Number(s[9]); };
+    if (_sellerMst && !/^\d{10}(-\d{3})?$/.test(_sellerMst)) errors.push(`MST người bán (${v.sellerMst || v.taxCode}) sai định dạng — phải gồm 10 số, hoặc 10 số-3 số chi nhánh.`);
+    else if (_sellerMst && !_mstChecksumOk(_sellerMst)) warnings.push(`MST người bán ${_sellerMst} không khớp số kiểm tra — đối chiếu lại hóa đơn gốc.`);
+    if (_buyerMst && !/^\d{10}(-\d{3})?$/.test(_buyerMst)) errors.push(`MST người mua (${v.buyerMst}) sai định dạng — phải gồm 10 số, hoặc 10 số-3 số chi nhánh.`);
+    else if (_buyerMst && !_mstChecksumOk(_buyerMst)) warnings.push(`MST người mua ${_buyerMst} không khớp số kiểm tra — đối chiếu lại hóa đơn gốc.`);
+    if (_sellerMst && _buyerMst && _sellerMst === _buyerMst) warnings.push('MST người bán trùng MST người mua — kiểm tra lại hướng hóa đơn.');
+    const _moneyField = (x, label) => {
+      if (x === undefined || x === null || x === '') return undefined;
+      const n = Number(x);
+      if (!Number.isFinite(n) || n < 0 || !Number.isInteger(n) || !isSafeMoneyAmount(n)) { errors.push(`${label} phải là số nguyên VNĐ >= 0.`); return undefined; }
+      return n;
+    };
+    const _amountExVat = _moneyField(v.amountExVat, 'Tiền chưa VAT');
+    const _vatAmount = _moneyField(v.vatAmount, 'Tiền thuế GTGT');
+    if (_amountExVat !== undefined && _vatAmount !== undefined && Math.abs((_amountExVat + _vatAmount) - amt) > 1000) warnings.push(`Tiền chưa VAT + tiền VAT lệch tổng chứng từ ${fmt(Math.abs((_amountExVat + _vatAmount) - amt))} — kiểm tra chiết khấu/phí/OCR.`);
+    if (_amountExVat !== undefined && _vatAmount !== undefined && vatR >= 0 && Math.abs(Math.round((_amountExVat * vatR) / 100) - _vatAmount) > 1000) warnings.push('Tiền VAT không khớp tiền chưa VAT × thuế suất — bảng kê dùng tiền VAT thực tế trên chứng từ.');
     const dAcc = String(v.debitAcc || '').trim();
     const cAcc = String(v.creditAcc || '').trim();
     if (dAcc && cAcc && dAcc === cAcc) errors.push(`TK Nợ và TK Có trùng nhau (${dAcc}) — định khoản không hợp lệ.`);
@@ -969,7 +988,8 @@
         errors.push(`TK ${side} "${code}" là TK tổng hợp — chọn TK chi tiết.`);
       }
     });
-    const dup = state.vouchers.find((x) => !x.voided && String(x.docNo).trim().toLowerCase() === String(v.docNo || '').trim().toLowerCase() && String(x.party || '').trim().toLowerCase() === String(v.party || '').trim().toLowerCase());
+    const _dupKey = (x) => [String(x.type || ''), String(x.sellerMst || x.taxCode || x.party || '').trim().toLowerCase().replace(/[\s.]/g, ''), String(x.series || x.docSerial || '').trim().toLowerCase(), String(x.docNo || '').trim().toLowerCase(), String(x.docDate || '').slice(0, 4)].join('|');
+    const dup = state.vouchers.find((x) => !x.voided && _dupKey(x) === _dupKey(Object.assign({}, v, { sellerMst: _sellerMst })));
     if (dup) warnings.push(`Cảnh báo trùng số chứng từ với ${dup.docNo} (${dup.docDate}).`);
     if (errors.length) return { ok: false, errors, warnings };
     const rec = {
@@ -987,12 +1007,12 @@
       creditAcc: String(v.creditAcc || '').trim(),
       desc: String(v.desc || '').trim(),
       attachment: String(v.attachment || '').trim(),
-      sellerMst: String(v.sellerMst || v.taxCode || '').trim(),
-      buyerMst: String(v.buyerMst || '').trim(),
+      sellerMst: _sellerMst,
+      buyerMst: _buyerMst,
       series: String(v.series || v.docSerial || '').trim(),
       paymentMethod: String(v.paymentMethod || '').trim(),
-      amountExVat: (v.amountExVat === undefined || v.amountExVat === null || v.amountExVat === '') ? undefined : Number(v.amountExVat),
-      vatAmount: (v.vatAmount === undefined || v.vatAmount === null || v.vatAmount === '') ? undefined : Number(v.vatAmount),
+      amountExVat: _amountExVat,
+      vatAmount: _vatAmount,
       enteredBy: String(v.enteredBy || 'Kế toán viên'),
       status: v.status || 'Chờ kiểm tra',
       voided: false,
@@ -1234,8 +1254,18 @@
     const baseTN = Math.min(g, capTN);
     if (g > capBB) warnings.push('Lương vượt trần BHXH/BHYT ' + fmt(capBB) + ' — phần vượt không tính BHXH/BHYT.');
     if (g > capTN) warnings.push('Lương vượt trần BHTN ' + fmt(capTN) + ' — phần vượt không tính BHTN.');
-    const empIns = Math.round(baseBB * ((pct(p.empBhxhPct, 'BHXH NLĐ') + pct(p.empBhytPct, 'BHYT NLĐ')) / 100) + baseTN * (pct(p.empBhtnPct, 'BHTN NLĐ') / 100));
-    const orgIns = Math.round(baseBB * ((pct(p.orgBhxhPct, 'BHXH DN') + pct(p.orgBhytPct, 'BHYT DN')) / 100) + baseTN * (pct(p.orgBhtnPct, 'BHTN DN') / 100));
+    const empInsBreakdown = {
+      bhxh: Math.round(baseBB * pct(p.empBhxhPct, 'BHXH NLĐ') / 100),
+      bhyt: Math.round(baseBB * pct(p.empBhytPct, 'BHYT NLĐ') / 100),
+      bhtn: Math.round(baseTN * pct(p.empBhtnPct, 'BHTN NLĐ') / 100)
+    };
+    const orgInsBreakdown = {
+      bhxh: Math.round(baseBB * pct(p.orgBhxhPct, 'BHXH DN') / 100),
+      bhyt: Math.round(baseBB * pct(p.orgBhytPct, 'BHYT DN') / 100),
+      bhtn: Math.round(baseTN * pct(p.orgBhtnPct, 'BHTN DN') / 100)
+    };
+    const empIns = empInsBreakdown.bhxh + empInsBreakdown.bhyt + empInsBreakdown.bhtn;
+    const orgIns = orgInsBreakdown.bhxh + orgInsBreakdown.bhyt + orgInsBreakdown.bhtn;
     const taxable = Math.max(0, totalIncome - empIns - dedAmt(p.personalDeduction, 'Giảm trừ bản thân') - dep * dedAmt(p.dependentDeduction, 'Giảm trừ người phụ thuộc'));
     // Biểu thuế TNCN lũy tiến 5 bậc từ kỳ tính thuế 2026 (Luật TNCN 109/2025/QH15):
     // <=10tr 5%, 10-30tr 10%, 30-60tr 20%, 60-100tr 30%, >100tr 35% (thu nhập tính thuế/tháng)
@@ -1253,7 +1283,7 @@
     pit = Math.round(pit);
     const net = Math.round(totalIncome - empIns - pit - d);
     if (net < 0) warnings.push('Thực lĩnh âm (' + fmt(net) + ') — khoản trừ vượt thu nhập, kiểm tra lại trước khi chi lương.');
-    return { totalIncome, empIns, orgIns, taxable, pit, net, deduction: d, warnings };
+    return { totalIncome, empIns, orgIns, empInsBreakdown, orgInsBreakdown, taxable, pit, net, deduction: d, warnings };
   }
 
   function computeTaxSummary() {
@@ -1270,21 +1300,24 @@
     state.vouchers.filter((v) => !v.voided).forEach((v) => {
       const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
       const amt = Number(v.amount);
-      if (!Number.isFinite(r) || r < 0 || r > 100 || !Number.isFinite(amt) || amt <= 0) { invalidCount += 1; return; }
+      if (!Number.isFinite(r) || r < 0 || r > 100 || !Number.isFinite(amt) || amt <= 0 || (v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && !(Number(v.amountExVat) >= 0)) || (v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && !(Number(v.vatAmount) >= 0))) { invalidCount += 1; return; }
       if (!isValidIsoDate(v.docDate)) { invalidCount += 1; return; }
       if (state.periodStart && state.periodEnd && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) { outOfPeriodCount += 1; return; }
       if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra') { if (r > 0) ignoredTypeCount += 1; return; }
       const key = (r === 0 || r === 5 || r === 8 || r === 10) ? `${r}%` : 'Khác';
       const hasExVat = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number.isFinite(Number(v.amountExVat));
-      const vatAmt = hasExVat
-        ? Math.round((Number(v.amountExVat) * r) / 100)
-        : (v.vatIncluded === false || v.amountIncludesVat === false)
-          ? Math.round((amt * r) / 100)
-          : Math.round((amt * r) / (100 + r));
+      const hasVatAmt = v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number.isFinite(Number(v.vatAmount)) && Number(v.vatAmount) >= 0;
+      const vatAmt = hasVatAmt
+        ? Math.round(Number(v.vatAmount))
+        : hasExVat
+          ? Math.round((Number(v.amountExVat) * r) / 100)
+          : (v.vatIncluded === false || v.amountIncludesVat === false)
+            ? Math.round((amt * r) / 100)
+            : Math.round((amt * r) / (100 + r));
       const _invCode = String(v.code || v.docNo || '').trim().toLowerCase();
       const _invSerial = String(v.series || v.docSerial || '').trim().toLowerCase();
       const _invParty = String(v.sellerMst || v.taxCode || v.party || v.partner || '').trim().toLowerCase().replace(/\s+/g, ' ');
-      const _invKey = _invCode ? (v.type + '|' + _invParty + '|' + _invSerial + '|' + _invCode + '|' + String(v.docDate || '')) : '';
+      const _invKey = _invCode ? (v.type + '|' + _invParty.replace(/[\s.]/g, '') + '|' + _invSerial + '|' + _invCode + '|' + String(v.docDate || '').slice(0, 4)) : '';
       if (_invKey && _seenInv.has(_invKey)) {
         duplicateVouchers.push({ id: v.id, code: v.code || v.docNo || '', type: v.type, docDate: v.docDate, amount: Math.round(amt), vatAmt });
         if (v.type === 'Hóa đơn đầu vào') duplicateVatIn += vatAmt; else duplicateVatOut += vatAmt;
@@ -1320,7 +1353,7 @@
       if (amt >= NON_CASH_THRESHOLD && r > 0) {
         const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
         if (!isBankMethod(pay) && isCashMethod(pay)) {
-          const vatAmt = Math.round((amt * r) / (100 + r));
+          const vatAmt = (v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number(v.vatAmount) >= 0) ? Math.round(Number(v.vatAmount)) : Math.round((amt * r) / (100 + r));
           vatAtRisk += vatAmt;
           cashRiskVouchers.push({
             id: v.id, code: v.code || v.id, docDate: v.docDate || '', amount: Math.round(amt),
@@ -1398,20 +1431,22 @@
     const targetType = kind === 'OUT' ? 'Hóa đơn đầu ra' : 'Hóa đơn đầu vào';
     const tc = computeTaxCompliance();
     const riskIds = new Set(tc.cashRiskVouchers.map((x) => x.id));
-    const header = ['Loại CT', 'Số CT', 'Ngày CT', 'Diễn giải', 'Đối tượng', 'Hình thức TT', 'Tiền gồm VAT', 'Thuế suất (%)', 'Tiền chưa VAT', 'Thuế GTGT', 'Cảnh báo NĐ 181/2025', 'Trạng thái kê khai'];
+    const header = ['Loại CT', 'Ký hiệu', 'Số CT', 'Ngày CT', 'MST người bán', 'MST người mua', 'Diễn giải', 'Đối tượng', 'Hình thức TT', 'Tiền gồm VAT', 'Thuế suất (%)', 'Tiền chưa VAT', 'Thuế GTGT', 'Cảnh báo NĐ 181/2025', 'Trạng thái kê khai'];
     const _dupIds = new Set(((computeTaxSummary().duplicateVouchers) || []).map((x) => x.id));
     const rows = [header];
     (state.vouchers || []).filter((v) => v && !v.voided && v.type === targetType).forEach((v) => {
-      const _pd = isValidIsoDate(v.postDate) ? v.postDate : v.docDate; if (state.periodStart && state.periodEnd && isValidIsoDate(_pd) && (_pd < state.periodStart || _pd > state.periodEnd)) return;
+      if (state.periodStart && state.periodEnd && isValidIsoDate(v.docDate) && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) return;
       const amt = Math.round(Number(v.amount) || 0);
       const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
       if (!Number.isFinite(r) || r < 0 || r > 100 || !(amt > 0) || !isValidIsoDate(v.docDate)) return;
-      const vatAmt = Math.round((amt * r) / (100 + r));
-      const netAmt = amt - vatAmt;
+      const hasVatAmt = v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number(v.vatAmount) >= 0;
+      const hasExVat = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number(v.amountExVat) >= 0;
+      const vatAmt = hasVatAmt ? Math.round(Number(v.vatAmount)) : (hasExVat ? Math.round((Number(v.amountExVat) * r) / 100) : Math.round((amt * r) / (100 + r)));
+      const netAmt = hasExVat ? Math.round(Number(v.amountExVat)) : amt - vatAmt;
       const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
       const riskNote = riskIds.has(v.id) ? 'HĐ >= 5tr trả tiền mặt/chưa rõ CK' : '';
       const isDup = _dupIds.has(v.id);
-      rows.push([v.type, v.docNo || v.code || v.id, v.docDate, v.desc || '', v.party || v.partner || '', pay, amt, r, netAmt, isDup ? 0 : vatAmt, riskNote,
+      rows.push([v.type, v.series || v.docSerial || '', v.docNo || v.code || v.id, v.docDate, v.sellerMst || v.taxCode || '', v.buyerMst || '', v.desc || '', v.party || v.partner || '', pay, amt, r, netAmt, isDup ? 0 : vatAmt, riskNote,
         isDup ? ('NGHI TRÙNG — ĐÃ TẠM LOẠI khỏi tổng VAT (VAT gốc ' + vatAmt + 'đ)') : 'Đã tính vào tổng VAT']);
     });
     return rows;
@@ -1490,8 +1525,12 @@
     const totalCloseC = leafTb.reduce((s, r) => s + r.closeC, 0);
 
     const wipCost = leafTb.filter((r) => ['621','622','627'].some((p) => String(r.code || '').startsWith(p))).reduce((s, r) => s + (r.closeD - r.closeC), 0);
-    const assets = leafTb.filter((r) => r.group === '1' || r.group === '2').reduce((s, r) => s + (r.closeD - r.closeC), 0) + wipCost;
-    const liabilities = leafTb.filter((r) => r.group === '3').reduce((s, r) => s + (r.closeC - r.closeD), 0);
+    const wipAsset = Math.max(0, wipCost);
+    const wipCreditBalance = Math.max(0, -wipCost);
+    const fsWarnings = [];
+    if (wipCreditBalance > 0) fsWarnings.push(`TK 621/622/627 đang có số dư Có ${fmt(wipCreditBalance)} — kết chuyển vượt chi phí phát sinh; số dư Có được trình bày bên nguồn vốn để không làm âm tài sản, cần rà soát bút toán kết chuyển.`);
+    const assets = leafTb.filter((r) => r.group === '1' || r.group === '2').reduce((s, r) => s + (r.closeD - r.closeC), 0) + wipAsset;
+    const liabilities = leafTb.filter((r) => r.group === '3').reduce((s, r) => s + (r.closeC - r.closeD), 0) + wipCreditBalance;
     const equity = leafTb.filter((r) => r.group === '4').reduce((s, r) => s + (r.closeC - r.closeD), 0);
     // ACC-01 & BCTC-01: Loại trừ bút toán kết chuyển 911 và không đưa 621/622/627 (chi phí SX dở dang) vào CP KQKD
     const isClosingEntry = (e) => !!(e && (e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))));
@@ -1532,6 +1571,9 @@
       balancedTB: Math.round(totalPerD) === Math.round(totalPerC) && Math.round(totalCloseD) === Math.round(totalCloseC) && unbalancedEntries.length === 0,
       assets: Math.round(assets),
       wipCost: Math.round(wipCost),
+      wipAsset: Math.round(wipAsset),
+      wipCreditBalance: Math.round(wipCreditBalance),
+      fsWarnings,
       liabilities: Math.round(liabilities),
       equity: Math.round(equity),
       balancedBS: Math.round(assets) === Math.round(liabilities + equity + unclosedProfit),
@@ -1674,6 +1716,10 @@
     });
     if (_cashBal < -0.5) {
       findings.push({ sev: 'err', msg: `Quỹ tiền mặt (TK 111) đang ÂM ${fmt(_cashBal)} — bất thường, cần kiểm tra phiếu thu/chi hoặc số dư đầu kỳ.` });
+    }
+    const _fsDiag = computeFinancialStatements();
+    if (_fsDiag && Array.isArray(_fsDiag.fsWarnings) && _fsDiag.fsWarnings.length) {
+      _fsDiag.fsWarnings.forEach((w) => findings.push({ sev: 'warn', msg: w }));
     }
     if (!findings.length) {
       findings.push({ sev: 'ok', msg: 'Chưa phát hiện bất thường kế toán nào trên dữ liệu hiện có.' });
@@ -2417,24 +2463,52 @@
     if ((state.journalEntries || []).some((j) => isPostedJE(j) && String(j.desc || '').includes(tag))) {
       return { ok: false, error: `Kỳ ${ym} đã ghi bút toán lương & bảo hiểm trước đó.` };
     }
-    const safeDed = Math.max(0, Number(deduction) || 0);
+    if (!Number.isFinite(Number(deduction)) || Number(deduction) < 0) return { ok: false, error: 'Khoản trừ lương phải là số >= 0.' };
+    const safeDed = Math.round(Number(deduction) || 0);
     const p = agg && agg.totalIncome > 0 ? agg : computePayroll(gross, dependents, bonus, safeDed, dt);
     if (!p || p.totalIncome <= 0) return { ok: false, error: 'Tổng thu nhập lương phải > 0.' };
-    const expAcc = pickLeafAccount(['6421', '642']);
+    if ([p.totalIncome, p.orgIns, p.empIns, p.pit].some((x) => !Number.isFinite(Number(x)) || Number(x) < 0)) return { ok: false, error: 'Số liệu lương/bảo hiểm/thuế không hợp lệ.' };
     const acc334 = pickLeafAccount(['3341', '334']);
-    const acc338 = pickLeafAccount(['3383', '338']);
     const acc3335 = pickLeafAccount(['3335', '333']);
-    const totalExp = p.totalIncome + p.orgIns;
-    const total338 = p.orgIns + p.empIns;
+    const totalExp = Math.round(p.totalIncome + p.orgIns);
+    const total338 = Math.round(p.orgIns + p.empIns);
     const dedForEntry = Math.min(safeDed, Math.max(0, p.totalIncome - p.empIns - p.pit));
     const credit334 = Math.max(0, p.totalIncome - p.empIns - p.pit - dedForEntry);
-    const lines = [
-      { account: expAcc, debit: totalExp, credit: 0, note: 'CP lương & BH phần DN' },
-      { account: acc334, debit: 0, credit: credit334, note: 'Phải trả NLĐ' },
-    ];
-    if (total338 > 0) lines.push({ account: acc338, debit: 0, credit: total338, note: 'BHXH/BHYT/BHTN phải nộp' });
+    const lines = [];
+    const allocations = agg && Array.isArray(agg.expenseAllocations) && agg.expenseAllocations.length
+      ? agg.expenseAllocations
+      : [{ account: (agg && agg.expenseAcc) || pickLeafAccount(state.regime === 'TT133_2016' ? ['6422', '642'] : ['6421', '642']), amount: totalExp }];
+    let allocSum = 0;
+    for (const al of allocations) {
+      const aAmt = Math.round(Number(al && al.amount) || 0);
+      const aAcc = String((al && al.account) || '').trim();
+      if (!(aAmt > 0)) continue;
+      if (!['622', '627', '641', '6421', '6422', '642'].includes(aAcc)) return { ok: false, error: 'TK chi phí lương "' + aAcc + '" không hợp lệ — chỉ dùng 622, 627, 641, 6421, 6422.' };
+      if (pickLeafAccount([aAcc]) !== aAcc || !findAccount(aAcc)) return { ok: false, error: 'TK chi phí lương ' + aAcc + ' không tồn tại hoặc là TK tổng hợp.' };
+      allocSum += aAmt;
+      lines.push({ account: aAcc, debit: aAmt, credit: 0, note: 'CP lương & BH phần DN' });
+    }
+    if (Math.abs(allocSum - totalExp) > 1) return { ok: false, error: `Phân bổ chi phí lương (${fmt(allocSum)}) không bằng tổng lương + BH DN (${fmt(totalExp)}).` };
+    lines.push({ account: acc334, debit: 0, credit: credit334, note: 'Phải trả NLĐ' });
+    const empBd = p.empInsBreakdown || (agg && agg.empInsBreakdown);
+    const orgBd = p.orgInsBreakdown || (agg && agg.orgInsBreakdown);
+    if (empBd || orgBd) {
+      const insLines = [
+        ['3383', Math.round(Number(empBd && empBd.bhxh) || 0) + Math.round(Number(orgBd && orgBd.bhxh) || 0), 'BHXH phải nộp'],
+        ['3384', Math.round(Number(empBd && empBd.bhyt) || 0) + Math.round(Number(orgBd && orgBd.bhyt) || 0), 'BHYT phải nộp'],
+        ['3386', Math.round(Number(empBd && empBd.bhtn) || 0) + Math.round(Number(orgBd && orgBd.bhtn) || 0), 'BHTN phải nộp']
+      ];
+      const insSum = insLines.reduce((s, x) => s + x[1], 0);
+      if (Math.abs(insSum - total338) > 2) return { ok: false, error: `Chi tiết BHXH/BHYT/BHTN (${fmt(insSum)}) không khớp tổng bảo hiểm (${fmt(total338)}).` };
+      insLines.forEach(([acc, amt, note]) => { if (amt > 0) lines.push({ account: acc, debit: 0, credit: amt, note }); });
+    } else if (total338 > 0) {
+      lines.push({ account: pickLeafAccount(['3383', '338']), debit: 0, credit: total338, note: 'BHXH/BHYT/BHTN phải nộp (dữ liệu cũ chưa tách)' });
+    }
     if (p.pit > 0) lines.push({ account: acc3335, debit: 0, credit: p.pit, note: 'Thuế TNCN khấu trừ' });
     const dedList = (agg && Array.isArray(agg.deductions) && agg.deductions.length) ? agg.deductions : (dedForEntry > 0 ? [{ account: '3388', amount: dedForEntry }] : []);
+    const dedListSum = dedList.reduce((s, dd) => s + Math.round(Number(dd && dd.amount) || 0), 0);
+    if (dedList.some((dd) => !Number.isFinite(Number(dd && dd.amount)) || Number(dd && dd.amount) < 0)) return { ok: false, error: 'Khoản trừ lương chi tiết không được âm/không hợp lệ.' };
+    if (Math.abs(dedListSum - dedForEntry) > 1) return { ok: false, error: `Tổng khoản trừ chi tiết (${fmt(dedListSum)}) không bằng khoản trừ dùng tính thực lĩnh (${fmt(dedForEntry)}) — không ghi sổ.` };
     for (const dd of dedList) {
       const dAmt = Math.round(Number(dd && dd.amount) || 0); if (!(dAmt > 0)) continue;
       const dAcc = String((dd && dd.account) || '3388').trim();
@@ -3537,20 +3611,22 @@
             <div class="ap-acc-field"><label>Thưởng/Phụ cấp (VNĐ)</label><input id="accPrBonus" type="number" value="0" /></div>
             <div class="ap-acc-field"><label>Khoản trừ lương (VNĐ)</label><input id="accPrDeduction" type="number" value="0" min="0" /></div>
             <div class="ap-acc-field"><label>Bản chất khoản trừ</label><select id="accPrDeductionAcc"><option value="141">Thu hồi tạm ứng (141)</option><option value="3382">Đoàn phí (3382)</option><option value="3388">Phải trả khác (3388)</option></select></div>
+            <div class="ap-acc-field"><label>TK chi phí lương</label><select id="accPrExpenseAcc"><option value="622">Nhân công trực tiếp (622)</option><option value="627">Sản xuất chung (627)</option><option value="641">Bán hàng (641)</option><option value="${state.regime === 'TT133_2016' ? '6422' : '6421'}" selected>Quản lý DN (${state.regime === 'TT133_2016' ? '6422' : '6421'})</option></select></div>
           </div>
           <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-pr">Tính & Thêm vào bảng lương</button><button type="button" class="btn-secondary btn-sm" data-acc-act="post-payroll">📝 Ghi bút toán lương</button></div>
           <div class="ap-acc-table-wrap">
             <table class="ap-acc-table">
-              <thead><tr><th>Nhân viên</th><th class="num">Tổng TN</th><th class="num">BH (NLĐ)</th><th class="num">Thuế TNCN</th><th class="num">Khoản trừ</th><th class="num">Thực lĩnh</th></tr></thead>
+              <thead><tr><th>Nhân viên</th><th>Kỳ / TK CP</th><th class="num">Tổng TN</th><th class="num">BH (NLĐ)</th><th class="num">Thuế TNCN</th><th class="num">Khoản trừ</th><th class="num">Thực lĩnh</th></tr></thead>
               <tbody>
                 ${state.payrollRows.length ? state.payrollRows.map((r) => `<tr>
                   <td><strong>${esc(r.name)}</strong></td>
+                  <td>${esc(r.periodLabel || 'cũ')} • ${esc(r.expenseAcc || '6421')}${r.postedAt ? ' • ĐÃ GHI' : ''}</td>
                   <td class="num">${fmt(r.totalIncome)}</td>
                   <td class="num">${fmt(r.empIns)}</td>
                   <td class="num">${fmt(r.pit)}</td>
                   <td class="num">${fmt(r.deduction || 0)}</td>
                   <td class="num"><strong>${fmt(r.net)}</strong></td>
-                </tr>`).join('') : '<tr><td colspan="6">Chưa có dòng lương nào.</td></tr>'}
+                </tr>`).join('') : '<tr><td colspan="7">Chưa có dòng lương nào.</td></tr>'}
               </tbody>
             </table>
           </div>
@@ -3658,6 +3734,7 @@
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Doanh thu − Chi phí</div><div class="ap-acc-kpi-val ${fs.netProfit >= 0 ? 'pos' : 'neg'}">${fmt(fs.netProfit)}</div></div>
           </div>
           <div class="ap-acc-note ${fs.balancedBS ? 'ok' : 'warn'}">${fs.balancedBS ? 'Bảng cân đối kế toán cân bằng (Tài sản = Nợ + VCSH + LN chưa kết chuyển).' : 'Cảnh báo: Tổng Tài sản chưa bằng Nợ + VCSH + LN chưa kết chuyển — kiểm tra bút toán kết chuyển/đầu kỳ.'}</div>
+          ${(fs.fsWarnings && fs.fsWarnings.length) ? `<div class="ap-acc-note warn">${fs.fsWarnings.map((w) => '⚠️ ' + esc(w)).join('<br/>')}</div>` : ''}
           <div class="ap-acc-actions" style="margin-top:6px;">
             <button type="button" class="btn-primary btn-sm" data-acc-act="closing-preview">⚡ Xem trước kết chuyển 911 → 421</button>
             ${closingPreviewEntries && closingPreviewEntries.entries.length ? `<button type="button" class="btn-accent btn-sm" data-acc-act="closing-post">✅ Xác nhận ghi sổ kết chuyển (${closingPreviewEntries.entries.length} BT)</button>` : ''}
@@ -4112,11 +4189,30 @@
       const gross = Number(val('accPrGross')) || 0;
       const dep = Number(val('accPrDep')) || 0;
       const bonus = Number(val('accPrBonus')) || 0;
-      const rows = state.payrollRows || [];
+      const allRows = state.payrollRows || [];
+      const rows = allRows.filter((x) => x && !x.postedAt && (!x.periodLabel || x.periodLabel === state.periodLabel));
       const uiDed = Math.max(0, Number(val('accPrDeduction')) || 0);
-      const agg = rows.length ? rows.reduce((a, x) => ({ totalIncome: a.totalIncome + (Number(x.totalIncome) || 0), orgIns: a.orgIns + (Number(x.orgIns) || 0), empIns: a.empIns + (Number(x.empIns) || 0), pit: a.pit + (Number(x.pit) || 0), deductions: a.deductions.concat((Number(x.deduction) || 0) > 0 ? [{ account: String(x.deductionAcc || '3388'), amount: Number(x.deduction) }] : []) }), { totalIncome: 0, deductions: [], orgIns: 0, empIns: 0, pit: 0 }) : null;
+      if (rows.length && uiDed > 0) return notify('Ô khoản trừ đang có số nhưng chưa được thêm vào bảng lương. Hãy bấm "Tính & Thêm vào bảng lương" trước, hoặc xóa ô khoản trừ về 0 để ghi các dòng đã có.', 'warn');
+      if (!rows.length && allRows.some((x) => x && !x.postedAt && x.periodLabel && x.periodLabel !== state.periodLabel)) return notify('Bảng lương có dòng thuộc kỳ khác chưa ghi. Hãy chuyển về đúng kỳ của dòng lương trước khi ghi sổ.', 'warn');
+      const agg = rows.length ? rows.reduce((a, x) => {
+        a.totalIncome += Number(x.totalIncome) || 0; a.orgIns += Number(x.orgIns) || 0; a.empIns += Number(x.empIns) || 0; a.pit += Number(x.pit) || 0;
+        ['bhxh', 'bhyt', 'bhtn'].forEach((k) => { a.empInsBreakdown[k] += Number(x.empInsBreakdown && x.empInsBreakdown[k]) || 0; a.orgInsBreakdown[k] += Number(x.orgInsBreakdown && x.orgInsBreakdown[k]) || 0; });
+        if ((Number(x.deduction) || 0) > 0) a.deductions.push({ account: String(x.deductionAcc || '3388'), amount: Number(x.deduction) });
+        const expAcc = String(x.expenseAcc || (state.regime === 'TT133_2016' ? '6422' : '6421'));
+        const expAmt = Math.round((Number(x.totalIncome) || 0) + (Number(x.orgIns) || 0));
+        const found = a.expenseAllocations.find((e) => e.account === expAcc);
+        if (found) found.amount += expAmt; else a.expenseAllocations.push({ account: expAcc, amount: expAmt });
+        return a;
+      }, { totalIncome: 0, deductions: [], orgIns: 0, empIns: 0, pit: 0, empInsBreakdown: { bhxh: 0, bhyt: 0, bhtn: 0 }, orgInsBreakdown: { bhxh: 0, bhyt: 0, bhtn: 0 }, expenseAllocations: [] }) : null;
+      const hasBreakdown = rows.length && rows.every((x) => x.empInsBreakdown && x.orgInsBreakdown);
+      if (agg && !hasBreakdown) { delete agg.empInsBreakdown; delete agg.orgInsBreakdown; }
       const totalDed = agg && agg.deductions ? agg.deductions.reduce((s, x) => s + (Number(x.amount) || 0), 0) : uiDed;
-      const r = postPayrollEntry(state.periodEnd || lastDayOfMonth(state.periodLabel), gross, dep, bonus, totalDed, agg && agg.totalIncome > 0 ? agg : { deductions: uiDed > 0 ? [{ account: val('accPrDeductionAcc') || '3388', amount: uiDed }] : [] });
+      const directAgg = { deductions: uiDed > 0 ? [{ account: val('accPrDeductionAcc') || '3388', amount: uiDed }] : [], expenseAcc: val('accPrExpenseAcc') || (state.regime === 'TT133_2016' ? '6422' : '6421') };
+      const r = postPayrollEntry(state.periodEnd || lastDayOfMonth(state.periodLabel), gross, dep, bonus, totalDed, agg && agg.totalIncome > 0 ? agg : directAgg);
+      if (r.ok && rows.length) {
+        rows.forEach((x) => { x.periodLabel = state.periodLabel; x.postedAt = new Date().toISOString(); x.postedJournalId = r.entry && r.entry.id; });
+        saveState();
+      }
       notify(r.ok ? `Đã ghi bút toán lương & BH (${r.entry.code})` : (r.error || (r.errors || []).join(' | ')), r.ok ? 'success' : 'error');
       if (r.ok) render();
       return;
@@ -4245,7 +4341,7 @@
       if (ded < 0) return notify('Khoản trừ lương không được âm.', 'warn');
       const calc = computePayroll(gross, val('accPrDep'), val('accPrBonus'), ded);
       if (calc.net < 0) return notify('Thực lĩnh âm — khoản trừ vượt thu nhập sau bảo hiểm và thuế.', 'warn');
-      state.payrollRows.push(Object.assign({ id: uid('pr'), name, gross, deductionAcc: val('accPrDeductionAcc') || '3388' }, calc));
+      state.payrollRows.push(Object.assign({ id: uid('pr'), name, gross, periodLabel: state.periodLabel, expenseAcc: val('accPrExpenseAcc') || (state.regime === 'TT133_2016' ? '6422' : '6421'), deductionAcc: val('accPrDeductionAcc') || '3388', postedAt: '' }, calc));
       addAccLog('Tính lương', `${name}: thực lĩnh ${fmt(calc.net)}`);
       saveState(); render();
     } else if (act === 'calc-cost') {

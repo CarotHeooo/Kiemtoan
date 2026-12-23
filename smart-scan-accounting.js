@@ -1011,28 +1011,43 @@
 
   function extractStructuredData(rawText, docTypeId, wordBoxes) {
     const text = String(rawText || '');
-    const labeledMsts = [];
-    const labRe = /(?:m[aã]\s*s[oố]\s*thu[eế]|mst|tax\s*code)\s*[:\-\s]*(\d{10}(?:-\d{3})?)/gi;
+    const normMst = (x) => String(x || '').replace(/[\s.]/g, '');
+    const mstRoleAt = (idx) => {
+      const ctx = text.slice(Math.max(0, idx - 220), idx).toLowerCase();
+      const lastOf = (words) => Math.max(...words.map((w) => ctx.lastIndexOf(w)));
+      const sellerPos = lastOf(['người bán', 'đơn vị bán', 'bên bán', 'seller', 'nban']);
+      const buyerPos = lastOf(['người mua', 'đơn vị mua', 'bên mua', 'khách hàng', 'buyer', 'nmua']);
+      if (sellerPos < 0 && buyerPos < 0) return '';
+      return buyerPos > sellerPos ? 'buyer' : 'seller';
+    };
+    const mstOcc = [];
+    const labRe = /(?:m[aã]\s*s[oố]\s*thu[eế]|mst|tax\s*code)\s*[:\-\s]*(\d[\d\s.]{8,}\d(?:-\d{3})?)/gi;
     let lm;
     while ((lm = labRe.exec(text)) !== null) {
-      if (!labeledMsts.includes(lm[1])) labeledMsts.push(lm[1]);
+      const code = normMst(lm[1]);
+      if (/^\d{10}(-\d{3})?$/.test(code)) mstOcc.push({ code, role: mstRoleAt(lm.index), labeled: true, index: lm.index });
     }
-    const rawMsts = [];
     const anyRe = /\b(\d{10}(?:-\d{3})?)\b/g;
     let am;
     while ((am = anyRe.exec(text)) !== null) {
       const prefix = text.slice(Math.max(0, am.index - 24), am.index).toLowerCase();
       const isPhone = /(?:đt|dt|sđt|sdt|điện thoại|dien thoai|tel|phone|fax|hotline|mobile|di động|di dong|zalo)[\s:.\-]*$/.test(prefix);
       if (isPhone) continue;
-      if (!rawMsts.includes(am[1])) rawMsts.push(am[1]);
+      if (!mstOcc.some((x) => x.code === am[1])) mstOcc.push({ code: am[1], role: mstRoleAt(am.index), labeled: false, index: am.index });
     }
-    const msts = labeledMsts.length ? labeledMsts.concat(rawMsts.filter((x) => !labeledMsts.includes(x))) : rawMsts;
+    mstOcc.sort((a, b) => a.index - b.index);
+    const labeledMsts = mstOcc.filter((x) => x.labeled).map((x) => x.code);
+    const sellerOcc = mstOcc.find((x) => x.role === 'seller') || mstOcc.find((x) => x.role !== 'buyer');
+    const buyerOcc = mstOcc.find((x) => x.role === 'buyer' && (!sellerOcc || x.code !== sellerOcc.code)) || mstOcc.find((x) => (!sellerOcc || x.code !== sellerOcc.code) && x.role !== 'seller');
+    const sellerMstVal = sellerOcc ? sellerOcc.code : '';
+    const buyerMstVal = buyerOcc ? buyerOcc.code : '';
     const dateMatch = text.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})/) || text.match(/ngày\s*(\d{1,2})\s*tháng\s*(\d{1,2})\s*năm\s*(20\d{2})/i);
     let isoDate = '';
     if (dateMatch) {
       isoDate = `${dateMatch[3]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[1]).padStart(2, '0')}`;
-      const _chk = new Date(isoDate + 'T00:00:00');
-      if (isNaN(_chk) || _chk.toISOString().slice(0, 10) !== isoDate) isoDate = '';
+      const _p = isoDate.split('-').map(Number);
+      const _chk = new Date(Date.UTC(_p[0], _p[1] - 1, _p[2]));
+      if (_chk.getUTCFullYear() !== _p[0] || _chk.getUTCMonth() !== _p[1] - 1 || _chk.getUTCDate() !== _p[2]) isoDate = '';
     }
 
     const findBox = (val) => {
@@ -1083,9 +1098,9 @@
     addF('lookupCode', lookupCode.value, lookupCode.confidence);
     addF('docDate', xDate || isoDate, xDate ? 98 : (isoDate ? 82 : 0));
     addF('sellerName', (xSeller && xSeller !== '—') ? xSeller : sellerName.value, xSeller ? 96 : sellerName.confidence);
-    addF('sellerMst', msts[0] || '', msts[0] ? (labeledMsts.includes(msts[0]) ? 95 : 80) : 0);
+    addF('sellerMst', sellerMstVal, sellerMstVal ? (sellerOcc && sellerOcc.role === 'seller' ? 95 : 72) : 0);
     addF('buyerName', (xBuyer && xBuyer !== '—') ? xBuyer : buyerName.value, xBuyer ? 96 : buyerName.confidence);
-    addF('buyerMst', msts[1] || '', msts[1] ? (labeledMsts.includes(msts[1]) ? 92 : 76) : 0);
+    addF('buyerMst', buyerMstVal, buyerMstVal ? (buyerOcc && buyerOcc.role === 'buyer' ? 92 : 68) : 0);
     addF('subtotal', xSub !== '' ? xSub : (subtotalM.value ? parseNumberVN(subtotalM.value) : ''), xSub !== '' ? 98 : subtotalM.confidence);
     addF('vatRate', xVatRate || vatRateM.value, xVatRate ? 98 : vatRateM.confidence);
     addF('vatAmount', xVat !== '' ? xVat : (vatAmtM.value ? parseNumberVN(vatAmtM.value) : ''), xVat !== '' ? 98 : vatAmtM.confidence);
@@ -1694,23 +1709,50 @@
     if (!vRes || !vRes.ok) {
       return { ok: false, error: (vRes && ((vRes.errors || []).join(' ') || vRes.error)) || 'Không lưu được vào kho chứng từ.' };
     }
-    // Ghi sổ lại sau khi người dùng sửa trường: cập nhật chứng từ cũ (có lưu vết), không tạo bản sao
+    // Ghi sổ lại sau khi người dùng sửa trường: cập nhật TOÀN BỘ trường chứng từ cũ
+    // (kể cả MST/ký hiệu/thanh toán/chưa VAT/VAT), không tạo bản sao và không ghi
+    // bút toán thứ hai nếu chứng từ đã có bút toán liên kết.
+    let existingJournal = null;
     if (vRes.duplicate && vRes.voucher) {
       const v = vRes.voucher;
-      const changed = v.amount !== total || v.docNo !== docNo || v.docDate !== docDate;
-      if (changed) {
-        v.amount = total; v.docNo = docNo; v.docDate = docDate; v.postDate = docDate;
-        v.vatRate = vatRate; v.debitAcc = rec.suggestion.debitAccount; v.creditAcc = rec.suggestion.creditAccount;
-        v.party = rec.suggestion.party || v.party; v.desc = rec.suggestion.description;
+      const nextVoucher = {
+        type: dt.voucherType, docNo, docDate, postDate: docDate,
+        party: rec.suggestion.party || v.party, amount: total, vatRate,
+        debitAcc: rec.suggestion.debitAccount, creditAcc: rec.suggestion.creditAccount,
+        desc: rec.suggestion.description,
+        sellerMst: getFieldVal(rec, 'sellerMst') || '', buyerMst: getFieldVal(rec, 'buyerMst') || '',
+        series: getFieldVal(rec, 'series') || '', paymentMethod: getFieldVal(rec, 'paymentMethod') || '',
+        amountExVat: parseNumberVN(getFieldVal(rec, 'subtotal')) || undefined,
+        vatAmount: parseNumberVN(getFieldVal(rec, 'vatAmount')) || undefined
+      };
+      const accState = accApi.getState ? accApi.getState() : null;
+      existingJournal = accState && Array.isArray(accState.journalEntries)
+        ? accState.journalEntries.find((j) => j && !j.voided && j.status !== 'void' && j.voucherId === v.id)
+        : null;
+      const normLines = (lines) => (lines || []).map((ln) => [String(ln.account || ''), Math.round(Number(ln.debit) || 0), Math.round(Number(ln.credit) || 0)].join(':')).sort().join('|');
+      const sameJournal = existingJournal && existingJournal.date === docDate && normLines(existingJournal.lines) === normLines(jeLines);
+      const metaKeys = ['party', 'desc', 'sellerMst', 'buyerMst', 'series', 'paymentMethod', 'amountExVat', 'vatAmount'];
+      const changedKeys = Object.keys(nextVoucher).filter((k) => String(v[k] === undefined ? '' : v[k]) !== String(nextVoucher[k] === undefined ? '' : nextVoucher[k]));
+      if (existingJournal && !sameJournal) {
+        metaKeys.forEach((k) => { v[k] = nextVoucher[k]; });
         if (!Array.isArray(v.history)) v.history = [];
-        v.history.push({ at: new Date().toISOString(), action: 'Cập nhật từ Smart Scan', note: 'Người dùng sửa trường OCR rồi ghi sổ lại' });
+        v.history.push({ at: new Date().toISOString(), action: 'Cập nhật siêu dữ liệu từ Smart Scan', note: 'Đã cập nhật MST/ký hiệu/thanh toán; thay đổi số tiền/TK/ngày bị chặn vì đã có bút toán' });
+        if (accApi.saveState) accApi.saveState();
+        return { ok: false, error: 'Chứng từ đã có bút toán liên kết và số tiền/TK/ngày đã thay đổi — đã cập nhật MST/ký hiệu/thanh toán nhưng KHÔNG ghi bút toán thứ hai. Hãy hủy/điều chỉnh bút toán cũ theo quy trình kế toán.' };
+      }
+      if (changedKeys.length) {
+        Object.assign(v, nextVoucher);
+        if (!Array.isArray(v.history)) v.history = [];
+        v.history.push({ at: new Date().toISOString(), action: 'Cập nhật từ Smart Scan', note: 'Người dùng sửa trường OCR: ' + changedKeys.join(', ') });
         if (accApi.saveState) accApi.saveState();
       }
     }
     rec.linkedVoucherId = (vRes.voucher && vRes.voucher.id) || 'linked';
     rec.step = 8;
 
-    const jRes = periodOnlyBlock
+    const jRes = existingJournal
+      ? { ok: true, entry: existingJournal, duplicate: true }
+      : periodOnlyBlock
       ? { ok: false, errors: ['Kỳ kế toán chưa mở/đã khóa cho ngày ' + docDate + ' — chứng từ đã lưu kho, chưa ghi sổ.'] }
       : accApi.postJournalEntry({
           date: docDate,
