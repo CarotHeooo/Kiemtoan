@@ -113,7 +113,7 @@
     return {
       schemaVersion: SCHEMA_VERSION,
       settings: {
-        allowExternalAI: false, companyMst: '', // MST doanh nghiep de phan biet hoa don mua/ban
+        allowExternalAI: false, companyMst: '', mstByProfile: {}, // MST doanh nghiep de phan biet hoa don mua/ban
         preferLocalOcr: true,
         autoEdgeDetect: true,
         defaultFilter: 'document',
@@ -151,6 +151,95 @@
     return store;
   }
 
+
+
+  function currentProfileId() {
+    try { if (global.AccountingPro && global.AccountingPro.getActiveWorkspaceId) return String(global.AccountingPro.getActiveWorkspaceId() || 'default'); } catch (e) {}
+    return 'default';
+  }
+  function currentCompanyMst() {
+    if (!store) loadStore();
+    const by = (store.settings && store.settings.mstByProfile) || {};
+    return String(by[currentProfileId()] || (store.settings && store.settings.companyMst) || '');
+  }
+  function saveCompanyMst(v) {
+    if (!store) loadStore();
+    const mst = String(v || '').replace(/[^0-9-]/g, '');
+    if (!store.settings.mstByProfile) store.settings.mstByProfile = {};
+    store.settings.mstByProfile[currentProfileId()] = mst;
+    store.settings.companyMst = mst;
+    saveStore();
+    return mst;
+  }
+  async function cloudUploadDataUrl(name, dataUrl) {
+    if (!dataUrl || typeof global.AuditProCloudUploadBase64 !== 'function') return null;
+    const m = String(dataUrl).match(/^data:([^;]+);base64,(.*)$/);
+    if (!m) return null;
+    return global.AuditProCloudUploadBase64(name, m[1], m[2]);
+  }
+  async function autoCloudRecord(rec) {
+    if (!rec) return;
+    rec.cloudPending = true;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) { saveStore(); return; }
+      for (let i = 0; i < (rec.pages || []).length; i++) {
+        const pg = rec.pages[i];
+        if (pg.cloudKey) continue;
+        if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) {} }
+        const up = await cloudUploadDataUrl(`smart-scan_${rec.id}_trang${i + 1}.jpg`, pg.processedDataUrl || pg.originalDataUrl);
+        if (up && up.key) pg.cloudKey = up.key;
+      }
+      for (const at of (rec.attachments || [])) {
+        if (at.keepOriginal && at.dataUrl && !at.cloudKey) {
+          const up = await cloudUploadDataUrl(at.name, at.dataUrl);
+          if (up && up.key) { at.cloudKey = up.key; delete at.dataUrl; }
+        }
+      }
+      rec.cloudPending = (rec.pages || []).some((p) => !p.cloudKey);
+      rec.cloudSyncedAt = rec.cloudPending ? (rec.cloudSyncedAt || '') : new Date().toISOString();
+      saveStore();
+      if (!rec.cloudPending && typeof global.AuditProCloudSyncPush === 'function') {
+        try { await global.AuditProCloudSyncPush(); } catch (e) {}
+      }
+    } catch (e) { rec.cloudPending = true; saveStore(); }
+  }
+  async function autoProcessRecord(rec) {
+    if (!rec) return;
+    saveStore(); // 2a tu luu ngay
+    try {
+      const texts = []; const boxes = [];
+      for (let pi = 0; pi < (rec.pages || []).length; pi++) {
+        const pg = rec.pages[pi];
+        if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) {} }
+        const r1 = await runLocalTesseract(pg.processedDataUrl || pg.originalDataUrl);
+        if (r1.ok && r1.text) { texts.push(`[Trang ${pi + 1}]\n` + r1.text); boxes.push(...(r1.wordBoxes || [])); }
+      }
+      const allText = [texts.join('\n\n'), rec.ocrText || ''].filter(Boolean).join('\n\n');
+      if (allText.trim()) runAnalysisPipeline(rec, allText, boxes, texts.length ? 'local-tesseract' : 'file-text'); // 4a+5a tu doc, tu dien
+    } catch (e) {}
+    saveStore();
+    autoCloudRecord(rec); // 1c+9a tu gui dam may, khong chan giao dien
+  }
+  let tempCleanupAsked = false;
+  function checkOldTempRecords() {
+    if (tempCleanupAsked || !store) return;
+    tempCleanupAsked = true;
+    const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+    const old = (store.records || []).filter((r) => (r.status === 'draft' || r.status === 'pending') && Date.parse(r.createdAt || '') < cutoff);
+    if (!old.length || typeof global.confirm !== 'function') return;
+    if (global.confirm(`Có ${old.length} bản quét tạm quá 7 ngày chưa xác nhận. Xóa các bản này?`)) {
+      const ids = new Set(old.map((r) => r.id));
+      store.records = store.records.filter((r) => !ids.has(r.id));
+      saveStore(); logAudit('clear_temp_7d', '', `removed=${old.length}`);
+      statusMessage = `Đã xóa ${old.length} bản tạm quá 7 ngày.`;
+    }
+  }
+  if (typeof global.addEventListener === 'function') {
+    global.addEventListener('online', () => {
+      if (!store) loadStore();
+      (store.records || []).filter((r) => r.cloudPending).forEach((r) => autoCloudRecord(r));
+    });
+  }
 
   // ==================== DEDICATED INDEXEDDB BLOB STORE (iPhone Safari 5MB-safe) ====================
   const BLOB_DB_NAME = 'auditpro_smart_scan_blobs_v1';
@@ -234,7 +323,7 @@
     const canOffload = !!global.indexedDB;
     if (!canOffload) return rawStore;
     const clone = Object.assign({}, rawStore, {
-      records: (rawStore.records || []).map((r) => Object.assign({}, r, {
+      records: (rawStore.records || []).map((r) => Object.assign({}, r, { attachments: (r.attachments || []).map((a) => { const c = Object.assign({}, a); delete c.dataUrl; return c; }),
         pages: (r.pages || []).map((pg) => {
           if (!pg) return pg;
           const copy = Object.assign({}, pg);
@@ -746,7 +835,7 @@
 
     // Phan biet mua/ban bang MST doanh nghiep nam o muc Nguoi ban hay Nguoi mua
     try {
-      const myMst = String((store && store.settings && store.settings.companyMst) || '').replace(/[^0-9-]/g, '');
+      const myMst = currentCompanyMst().replace(/[^0-9-]/g, '');
       if (myMst && t.includes('hoa don')) {
         const iBan = t.indexOf('nguoi ban'); const iMua = t.indexOf('nguoi mua');
         const iMine = t.replace(/[^0-9a-z-]/g, ' ').indexOf(myMst);
@@ -765,6 +854,18 @@
         }
       }
     } catch (e) {}
+    // 6c app tu doan mua/ban khi chua khop MST
+    if (t.includes('hoa don')) {
+      const sellScore = ['ban hang', 'xuat ban', 'khach hang', 'ben mua'].filter((k) => t.includes(k)).length;
+      const buyScore = ['mua vao', 'nhap mua', 'nha cung cap', 'ben ban'].filter((k) => t.includes(k)).length;
+      scored.forEach((x) => {
+        if (sellScore > buyScore && x.id === 'vat_out') x.confidence = Math.max(x.confidence, 88);
+        if (sellScore > buyScore && x.id === 'vat_in') x.confidence = Math.min(x.confidence, 70);
+        if (buyScore > sellScore && x.id === 'vat_in') x.confidence = Math.max(x.confidence, 88);
+        if (buyScore > sellScore && x.id === 'vat_out') x.confidence = Math.min(x.confidence, 70);
+      });
+      scored.sort((a, b) => b.confidence - a.confidence);
+    }
     const top = scored[0];
     const second = scored[1];
     const multiDetected = scored.filter((x) => x.confidence >= 55);
@@ -2057,6 +2158,7 @@
     if (container) hostEl = container;
     if (!hostEl) return;
     if (!store) loadStore();
+    checkOldTempRecords();
 
     hostEl.innerHTML = `
       <div class="ssa-wrap">
@@ -2070,8 +2172,9 @@
 
         <div class="ssa-security-bar">
           <label class="ssa-consent">
-            <span>MST doanh nghiệp (để phân biệt hóa đơn mua/bán):</span>
-            <input type="text" id="ssaCompanyMst" inputmode="numeric" placeholder="VD: 0312345678" value="${esc((store.settings && store.settings.companyMst) || '')}" style="max-width:150px" />
+            <span>MST doanh nghiệp của hồ sơ này:</span>
+            <input type="text" class="ssa-mst-input" id="ssaCompanyMst" autocomplete="off" inputmode="numeric" placeholder="VD: 0312345678" value="${esc(currentCompanyMst())}" />
+            <button type="button" class="ssa-btn primary" id="ssaSaveMst">Lưu</button>
           </label>
           <span class="ssa-badge ok">Ảnh chỉ xử lý trên thiết bị, không gửi AI bên ngoài</span>
         </div>
@@ -2106,14 +2209,25 @@
 
     const mstInput = document.getElementById('ssaCompanyMst');
     if (mstInput) {
+      mstInput.addEventListener('input', () => { saveCompanyMst(mstInput.value); });
       mstInput.addEventListener('change', () => {
         store.settings.companyMst = mstInput.value.replace(/[^0-9-]/g, '');
         saveStore();
-        statusMessage = store.settings.companyMst ? 'Đã lưu MST doanh nghiệp để phân biệt hóa đơn mua/bán.' : 'Đã xóa MST doanh nghiệp.';
+        statusMessage = currentCompanyMst() ? 'Đã lưu MST ' + currentCompanyMst() + ' để phân biệt hóa đơn mua/bán.' : 'Đã xóa MST doanh nghiệp.';
         render();
       });
     }
 
+    const saveMstBtn = document.getElementById('ssaSaveMst');
+    if (saveMstBtn) {
+      saveMstBtn.addEventListener('click', () => {
+        const inp = document.getElementById('ssaCompanyMst');
+        const savedMst = saveCompanyMst(inp ? inp.value : '');
+        if (inp) inp.value = savedMst;
+        statusMessage = currentCompanyMst() ? 'Đã lưu MST ' + currentCompanyMst() + ' để phân biệt hóa đơn mua/bán.' : 'Chưa nhập MST doanh nghiệp.';
+        render();
+      });
+    }
     const camInput = document.getElementById('ssaInputCamera');
     if (camInput) {
       camInput.addEventListener('change', async () => {
@@ -2134,6 +2248,9 @@
           ? `Đã tự nhận diện mép (${page.detectedMeta.confidence}%). Bạn có thể kéo 4 góc để tinh chỉnh.`
           : page.detectedMeta.reason;
         uiView = 'scan';
+        render();
+        await autoProcessRecord(rec);
+        statusMessage = `Đã tự lưu, tự đọc ${rec.pages.length} trang: ${rec.docTypeName}.` + (rec.cloudPending ? ' Đang chờ gửi đám mây.' : '');
         render();
       });
     }
@@ -2216,7 +2333,16 @@
           } catch (parseErr) {
             note = 'Đã đính kèm tệp gốc (chưa trích được chữ tự động khi ngoại tuyến).';
           }
-          rec.attachments.push({ name, ext, mime, size: f.size || 0, addedAt: new Date().toISOString(), note, previewText: extracted.slice(0, 500) });
+          let keepOriginal = false; let origDataUrl = '';
+          if (['pdf', 'xlsx', 'xls', 'doc', 'docx'].includes(ext) && typeof global.confirm === 'function') {
+            keepOriginal = global.confirm(`File ${name}: lưu cả file gốc lên đám mây?\nOK = lưu file gốc, Hủy = chỉ lấy số liệu.`);
+            if (keepOriginal) {
+              try {
+                origDataUrl = await new Promise((resolve, reject) => { const rd = new FileReader(); rd.onload = () => resolve(String(rd.result)); rd.onerror = reject; rd.readAsDataURL(f); });
+              } catch (e) { keepOriginal = false; }
+            }
+          }
+          rec.attachments.push({ name, ext, mime, size: f.size || 0, addedAt: new Date().toISOString(), note, previewText: extracted.slice(0, 500), keepOriginal, dataUrl: origDataUrl });
           if (extracted && extracted.trim()) {
             rec.ocrText = (rec.ocrText ? rec.ocrText + '\n\n' : '') + `[Tệp: ${name}]\n` + extracted;
           }
@@ -2232,6 +2358,11 @@
           + (importedNotes.length ? `Đã nhập ${importedNotes.length} tệp (${rec.pages.length} trang ảnh, ${rec.attachments.length} tệp đính kèm).` : 'Không có tệp hợp lệ được nhập.');
         if (importedNotes.length) uiView = 'scan';
         render();
+        if (importedNotes.length) {
+          await autoProcessRecord(rec);
+          statusMessage = `Đã tự lưu và tự phân tích: ${rec.docTypeName} (${rec.pages.length} trang).` + (rec.cloudPending ? ' Đang chờ gửi đám mây.' : '');
+          render();
+        }
       });
     }
 
