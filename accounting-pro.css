@@ -444,8 +444,12 @@
   .ap-ai-msg{max-width:96%;font-size:13px}
 }
 
-/* v9.70: hang tieu de ACCOUNTING PRO can doi voi nut 8 AI o giua */
-.ap-acc-hero-top{flex-wrap:nowrap;align-items:center}
-.ap-acc-hero-top>div:first-child{min-width:0;flex:0 1 auto}
-.ap-acc-hero h2{white-space:nowrap;font-size:clamp(14px,4.3vw,17px)}
-.ap-acc-badge{flex:0 0 auto;align-self:center;white-space:nowrap}
+/* v9.92: header Kế Toán Tổng Hợp cân đối, không rớt dòng chữ trên iPhone */
+.ap-acc-hero-top{display:flex;flex-direction:column;align-items:stretch;gap:6px;margin-bottom:10px}
+.ap-acc-hero-title-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%}
+.ap-acc-hero h2{margin:0;white-space:nowrap;font-size:clamp(17px,4.9vw,20px);font-weight:800;letter-spacing:-0.02em;line-height:1.2}
+.ap-acc-hero-sub{margin:0;font-size:12px;line-height:1.35;opacity:.88}
+.ap-acc-badge{flex:0 0 auto;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:700;line-height:1.1}
+.ap-acc-hero-top .expert-slot-acc{width:100%;padding:0;margin-top:2px;justify-content:stretch}
+.ap-acc-hero-top .expert-slot-acc #expertFab{height:38px;min-height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap}
+.ap-acc-hero-top .expert-slot-acc #expertFab .ef-main{display:inline;font-size:12.5px;letter-spacing:0.01em;opacity:1}

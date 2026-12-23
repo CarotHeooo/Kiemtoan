@@ -123,6 +123,7 @@
       base.push({ code: '6421', name: 'Chi phí nhân viên quản lý', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
       base.push({ code: '6422', name: 'Chi phí vật liệu quản lý', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
       base.push({ code: '6423', name: 'Chi phí đồ dùng văn phòng', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '6424', name: 'Chi phí khấu hao TSCĐ', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
       base.push({ code: '6427', name: 'Chi phí dịch vụ mua ngoài', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
       base.push({ code: '6428', name: 'Chi phí bằng tiền khác', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
     }

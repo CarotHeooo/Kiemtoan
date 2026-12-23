@@ -194,7 +194,8 @@
     const ym = dt.slice(0, 7);
     if (isPeriodLocked(dt)) return { ok: false, error: `Kỳ ${ym} ĐÃ KHÓA — không thể ghi khấu hao.` };
     const tag = `Khấu hao TSCĐ kỳ ${ym}`;
-    if ((state.journalEntries || []).some((j) => isPostedJE(j) && String(j.desc || '').includes(tag))) {
+    const depKey = `dep:${ym}`;
+    if ((state.journalEntries || []).some((j) => isPostedJE(j) && (j.idempotencyKey === depKey || String(j.desc || '').includes(tag)))) {
       return { ok: false, error: `Kỳ ${ym} đã ghi bút toán khấu hao TSCĐ trước đó.` };
     }
     const depPlan = [];
@@ -237,6 +238,7 @@
     const jRes = postJournalEntry({
       date: dt,
       desc: tag,
+      idempotencyKey: depKey,
       lines: [
         { account: expAcc, debit: Math.round(total), credit: 0, note: 'Chi phí khấu hao tháng' },
         { account: acc214, debit: 0, credit: Math.round(total), note: 'Hao mòn lũy kế TSCĐ' }

@@ -51,11 +51,17 @@
         const ssaRaw = localStorage.getItem('auditpro_smart_scan_v1');
         if (ssaRaw) {
           const parsedSsa = JSON.parse(ssaRaw);
+          const ssaDocs = parsedSsa && Array.isArray(parsedSsa.docs) ? parsedSsa.docs : (Array.isArray(parsedSsa) ? parsedSsa : []);
+          const ssaDocMaxTs = ssaDocs.reduce((mx, d) => {
+            const t = String((d && (d.updated_at || d.updatedAt || d.created_at || d.createdAt)) || '');
+            return t > mx ? t : mx;
+          }, '');
+          const ssaTs = String((parsedSsa && (parsedSsa.updated_at || parsedSsa.updatedAt || parsedSsa.savedAt)) || ssaDocMaxTs || '1970-01-01T00:00:00.000Z');
           out.push({
             store: 'app_state',
             id: 'smart_scan_queue_v1',
-            data: { id: 'smart_scan_queue_v1', queue: parsedSsa, updated_at: fallbackTs },
-            updated_at: fallbackTs,
+            data: { id: 'smart_scan_queue_v1', queue: parsedSsa, updated_at: ssaTs },
+            updated_at: ssaTs,
             deleted: false
           });
         }

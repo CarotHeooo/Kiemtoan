@@ -235,6 +235,7 @@
       base.push({ code: '6421', name: 'Chi phí nhân viên quản lý', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
       base.push({ code: '6422', name: 'Chi phí vật liệu quản lý', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
       base.push({ code: '6423', name: 'Chi phí đồ dùng văn phòng', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
+      base.push({ code: '6424', name: 'Chi phí khấu hao TSCĐ', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
       base.push({ code: '6427', name: 'Chi phí dịch vụ mua ngoài', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
       base.push({ code: '6428', name: 'Chi phí bằng tiền khác', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
     }
@@ -2639,7 +2640,8 @@
     const ym = dt.slice(0, 7);
     if (isPeriodLocked(dt)) return { ok: false, error: `Kỳ ${ym} ĐÃ KHÓA — không thể ghi khấu hao.` };
     const tag = `Khấu hao TSCĐ kỳ ${ym}`;
-    if ((state.journalEntries || []).some((j) => isPostedJE(j) && String(j.desc || '').includes(tag))) {
+    const depKey = `dep:${ym}`;
+    if ((state.journalEntries || []).some((j) => isPostedJE(j) && (j.idempotencyKey === depKey || String(j.desc || '').includes(tag)))) {
       return { ok: false, error: `Kỳ ${ym} đã ghi bút toán khấu hao TSCĐ trước đó.` };
     }
     const depPlan = [];
@@ -2682,6 +2684,7 @@
     const jRes = postJournalEntry({
       date: dt,
       desc: tag,
+      idempotencyKey: depKey,
       lines: [
         { account: expAcc, debit: Math.round(total), credit: 0, note: 'Chi phí khấu hao tháng' },
         { account: acc214, debit: 0, credit: Math.round(total), note: 'Hao mòn lũy kế TSCĐ' }
@@ -4179,12 +4182,12 @@
       <div class="ap-acc-root">
         <div class="ap-acc-hero">
           <div class="ap-acc-hero-top">
-            <div>
-              <h2>ACCOUNTING PRO</h2>
-              <p>Trung tâm nghiệp vụ kế toán • Dữ liệu tách riêng, an toàn với AuditPro</p>
+            <div class="ap-acc-hero-title-row">
+              <h2>Kế Toán Tổng Hợp</h2>
+              <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
             </div>
-            <span class="expert-slot expert-slot-acc" aria-label="Vị trí nút 8 AI Chuyên Gia"></span>
-            <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
+            <p class="ap-acc-hero-sub">Trung tâm nghiệp vụ kế toán • Dữ liệu tách riêng, an toàn với AuditPro</p>
+            <div class="expert-slot expert-slot-acc" aria-label="Vị trí nút 8 AI Chuyên Gia"></div>
           </div>
           <div class="ap-acc-toolbar" style="margin-bottom:6px;">
             <select id="accWorkspaceSelect" aria-label="Chọn hồ sơ công ty">
@@ -4944,9 +4947,13 @@
         return;
       }
       const acc = iAcc >= 0 ? String(r[iAcc] || '').trim() : '';
-      const debit = iDebit >= 0 ? parseMoneyVN(r[iDebit]) : 0;
-      const credit = iCredit >= 0 ? parseMoneyVN(r[iCredit]) : 0;
-      if (!code || !isValidIsoDate(date) || !acc || (!Number.isFinite(debit) && !Number.isFinite(credit))) { skipped++; return; }
+      const rawDebit = iDebit >= 0 ? String(r[iDebit] ?? '').trim() : '';
+      const rawCredit = iCredit >= 0 ? String(r[iCredit] ?? '').trim() : '';
+      const debit = rawDebit === '' ? 0 : parseMoneyVN(rawDebit);
+      const credit = rawCredit === '' ? 0 : parseMoneyVN(rawCredit);
+      if (rawDebit !== '' && !Number.isFinite(debit)) { skipped++; return; }
+      if (rawCredit !== '' && !Number.isFinite(credit)) { skipped++; return; }
+      if (!code || !isValidIsoDate(date) || !acc || (debit === 0 && credit === 0)) { skipped++; return; }
       const key = code + '|' + date;
       if (!groups.has(key)) groups.set(key, { code, date, desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', lines: [] });
       const g = groups.get(key);

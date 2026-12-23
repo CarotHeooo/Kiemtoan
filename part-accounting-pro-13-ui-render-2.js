@@ -22,12 +22,12 @@
       <div class="ap-acc-root">
         <div class="ap-acc-hero">
           <div class="ap-acc-hero-top">
-            <div>
-              <h2>ACCOUNTING PRO</h2>
-              <p>Trung tâm nghiệp vụ kế toán • Dữ liệu tách riêng, an toàn với AuditPro</p>
+            <div class="ap-acc-hero-title-row">
+              <h2>Kế Toán Tổng Hợp</h2>
+              <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
             </div>
-            <span class="expert-slot expert-slot-acc" aria-label="Vị trí nút 8 AI Chuyên Gia"></span>
-            <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
+            <p class="ap-acc-hero-sub">Trung tâm nghiệp vụ kế toán • Dữ liệu tách riêng, an toàn với AuditPro</p>
+            <div class="expert-slot expert-slot-acc" aria-label="Vị trí nút 8 AI Chuyên Gia"></div>
           </div>
           <div class="ap-acc-toolbar" style="margin-bottom:6px;">
             <select id="accWorkspaceSelect" aria-label="Chọn hồ sơ công ty">

@@ -88,12 +88,41 @@
             })()
           : null;
         let smartScanRaw = null;
+        let smartScanMissingBlobs = 0;
         try {
           const ssaKey = 'auditpro_smart_scan_v1';
           const raw = localStorage.getItem(ssaKey);
-          if (raw) smartScanRaw = JSON.parse(raw);
+          if (raw) {
+            smartScanRaw = JSON.parse(raw);
+            // Hydrate ảnh trang quét từ IndexedDB để Backup All-in-One không mất ảnh chưa lên Cloud
+            const getter = (window.SmartScanAccounting && typeof window.SmartScanAccounting.getPageBlob === 'function')
+              ? window.SmartScanAccounting.getPageBlob
+              : (typeof idbGetPageBlob === 'function' ? idbGetPageBlob : null);
+            const docs = smartScanRaw && Array.isArray(smartScanRaw.docs) ? smartScanRaw.docs : (Array.isArray(smartScanRaw) ? smartScanRaw : []);
+            for (const d of docs) {
+              const pages = d && Array.isArray(d.pages) ? d.pages : [];
+              for (const pg of pages) {
+                if (!pg || pg.dataUrl) continue;
+                if (getter && pg.blobKey) {
+                  try {
+                    const b = await getter(pg.blobKey);
+                    if (b) pg.dataUrl = b;
+                    else smartScanMissingBlobs++;
+                  } catch (e) { smartScanMissingBlobs++; }
+                } else if (pg.blobStored || pg.blobKey) {
+                  smartScanMissingBlobs++;
+                }
+              }
+            }
+          }
         } catch (e) {}
-        const bundle = { audit: auditData, accounting: accData, smart_scan: smartScanRaw };
+        const bundle = {
+          audit: auditData,
+          accounting: accData,
+          smart_scan: smartScanRaw,
+          smart_scan_blob_status: smartScanMissingBlobs > 0 ? 'partial_missing_blobs' : 'complete',
+          smart_scan_missing_blobs: smartScanMissingBlobs
+        };
         const checksum = await computeSha256Hex(JSON.stringify(bundle));
         const payload = {
           app: 'AuditPro',

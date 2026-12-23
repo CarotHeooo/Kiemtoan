@@ -63,9 +63,13 @@
         return;
       }
       const acc = iAcc >= 0 ? String(r[iAcc] || '').trim() : '';
-      const debit = iDebit >= 0 ? parseMoneyVN(r[iDebit]) : 0;
-      const credit = iCredit >= 0 ? parseMoneyVN(r[iCredit]) : 0;
-      if (!code || !isValidIsoDate(date) || !acc || (!Number.isFinite(debit) && !Number.isFinite(credit))) { skipped++; return; }
+      const rawDebit = iDebit >= 0 ? String(r[iDebit] ?? '').trim() : '';
+      const rawCredit = iCredit >= 0 ? String(r[iCredit] ?? '').trim() : '';
+      const debit = rawDebit === '' ? 0 : parseMoneyVN(rawDebit);
+      const credit = rawCredit === '' ? 0 : parseMoneyVN(rawCredit);
+      if (rawDebit !== '' && !Number.isFinite(debit)) { skipped++; return; }
+      if (rawCredit !== '' && !Number.isFinite(credit)) { skipped++; return; }
+      if (!code || !isValidIsoDate(date) || !acc || (debit === 0 && credit === 0)) { skipped++; return; }
       const key = code + '|' + date;
       if (!groups.has(key)) groups.set(key, { code, date, desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', lines: [] });
       const g = groups.get(key);
