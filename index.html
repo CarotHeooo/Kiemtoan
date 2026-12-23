@@ -320,7 +320,7 @@
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
     }
     .hdr-guide-pill {
-      display: none;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 4px;
@@ -341,6 +341,74 @@
     }
     @media (max-width: 390px) {
       .hdr-guide-pill { padding: 0 8px; font-size: 11px; }
+    }
+    /* ==================== SETTINGS COMPACT TABS (mobile-first) ==================== */
+        .view-close-x {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      min-width: 34px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--text);
+      font-size: 16px;
+      font-weight: 800;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+      margin-left: auto;
+    }
+    .view-close-x:hover { background: rgba(239, 68, 68, 0.22); border-color: rgba(248, 113, 113, 0.5); }
+    .section-head-with-close {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .settings-tab-bar {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 4px;
+      padding: 4px;
+      margin-bottom: 12px;
+      border-radius: 12px;
+      background: rgba(148, 163, 184, 0.12);
+      border: 1px solid var(--border);
+    }
+    .settings-tab-btn {
+      min-height: 36px;
+      padding: 0 6px;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .settings-tab-btn.active {
+      background: #2563eb;
+      color: #ffffff;
+      box-shadow: 0 1px 4px rgba(37, 99, 235, 0.35);
+    }
+    .settings-tab-btn:focus-visible {
+      outline: 2px solid #60a5fa;
+      outline-offset: 1px;
+    }
+    .settings-tab-panel { display: none; }
+    .settings-tab-panel.active { display: block; }
+    #view-settings .section-head { margin-bottom: 10px; }
+    #view-settings .card { margin-bottom: 10px; padding: 12px; }
+    #view-settings .card-title { margin-bottom: 8px; }
+    @media (max-width: 360px) {
+      .settings-tab-btn { font-size: 11.5px; padding: 0 3px; }
     }
     @media (max-width: 400px) {
       .hdr-mode-tab { padding: 0 10px; font-size: 12px; }
@@ -1203,9 +1271,11 @@
       -webkit-backdrop-filter: blur(4px);
       backdrop-filter: blur(4px);
       display: none;
-      align-items: flex-end;
+      align-items: flex-start;
       justify-content: center;
-      padding: 0;
+      padding: calc(var(--safe-top, 0px) + 14px) 10px calc(var(--safe-bottom, 0px) + 14px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
     }
     .modal-backdrop.open { display: flex; }
     @media (min-width: 680px) {
@@ -1215,12 +1285,13 @@
       background: var(--surface);
       width: 100%;
       max-width: 740px;
-      max-height: 92vh;
-      border-radius: 20px 20px 0 0;
+      max-height: calc(100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 28px);
+      border-radius: 18px;
       display: flex;
       flex-direction: column;
       overflow: hidden;
       box-shadow: var(--shadow-md);
+      margin-top: 0;
     }
     @media (min-width: 680px) {
       .modal { border-radius: 18px; max-height: 88vh; }
@@ -2051,7 +2122,7 @@
         <button type="button" class="hdr-mode-tab active" data-hdr-mode="audit" onclick="switchTab('dashboard')">Kiểm Toán</button>
         <button type="button" class="hdr-mode-tab" data-hdr-mode="accounting" onclick="switchTab('accounting')">Kế Toán</button>
       </div>
-      <button type="button" id="hdrAccGuideBtn" class="hdr-guide-pill" title="Cách dùng tab Kế Toán" onclick="if (window.AccountingPro && typeof window.AccountingPro.openGuide === 'function') { window.AccountingPro.openGuide(); } else { switchTab('guide'); }">Cách Dùng</button>
+      <button type="button" id="hdrAccGuideBtn" class="hdr-guide-pill" title="Cách dùng" onclick="const _accActive = document.querySelector('.hdr-mode-tab[data-hdr-mode=&quot;accounting&quot;]'); if (_accActive && _accActive.classList.contains('active') && window.AccountingPro && typeof window.AccountingPro.openGuide === 'function') { window.AccountingPro.openGuide(); } else { switchTab('guide'); }">Cách Dùng</button>
       <div class="header-status">
         <span id="headerRolePill" class="role-pill" style="display:none;">Thực hiện</span>
         <div class="header-user-wrap" id="headerUserWrap">
@@ -2107,24 +2178,18 @@
         </div>
       </div>
 
-      <div class="quick-actions">
-        <button class="btn-primary" onclick="switchTab('scan')">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-          Quét chứng từ
-        </button>
-        <button class="btn-secondary" onclick="openAuditModal()">+ Kiểm toán</button>
-        <button class="btn-secondary" onclick="openFindingModal()">+ Phát hiện</button>
-        <button class="btn-secondary" onclick="switchTab('intelligence')">🧠 Intelligence</button>
-        <button class="btn-secondary" onclick="switchTab('accounting')">🧾 Kế toán</button>
-        <button class="btn-secondary" onclick="switchTab('guide')">📖 Hướng dẫn</button>
+      <div class="quick-actions" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px;">
+        <button type="button" class="btn-primary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="openAuditModal()">+ Kiểm toán</button>
+        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="switchTab('intelligence')">🧠 Intelligence</button>
+        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="switchTab('riskplan')">🎯 Rủi ro &amp; KH</button>
+        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="switchTab('reports')">📑 Báo cáo</button>
+        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="switchTab('reviews')">✅ Soát xét</button>
+        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="switchTab('programs')">📋 Chương trình</button>
       </div>
       <div class="card no-print" id="selfReviewCard" style="margin-bottom:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <div class="card-title" style="margin:0;">✅ Tự soát hôm nay</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn-secondary btn-sm" onclick="createAuditAutoBackup('Sao lưu thủ công từ Tổng quan', true)">💾 Sao lưu ngay</button>
-            <button type="button" class="btn-secondary btn-sm" onclick="switchTab('guide')">📖 Cách dùng</button>
-          </div>
+          <button type="button" class="btn-secondary btn-sm" onclick="createAuditAutoBackup('Sao lưu thủ công từ Tổng quan', true)">💾 Sao lưu ngay</button>
         </div>
         <div id="selfReviewBox" class="text-xs text-muted">Đang tổng hợp việc cần soát…</div>
       </div>
@@ -2628,10 +2693,18 @@
       <div class="section-head">
         <div>
           <h1 class="section-title">Cài đặt & Bảo mật</h1>
-          <p class="section-desc">API key chỉ lưu cục bộ trên thiết bị, KHÔNG đưa vào sao lưu hay nhật ký</p>
+          <p class="section-desc">Quản lý AI Cloud, tài khoản, sao lưu và bảo mật.</p>
         </div>
       </div>
 
+      <div class="settings-tab-bar" role="tablist" aria-label="Nhóm cài đặt">
+        <button type="button" class="settings-tab-btn active" role="tab" aria-selected="true" data-settings-tab="ai" onclick="switchSettingsTab('ai')">AI &amp; App</button>
+        <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="cloud" onclick="switchSettingsTab('cloud')">Cloud</button>
+        <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="backup" onclick="switchSettingsTab('backup')">Sao lưu</button>
+        <button type="button" class="settings-tab-btn" role="tab" aria-selected="false" data-settings-tab="security" onclick="switchSettingsTab('security')">Bảo mật</button>
+      </div>
+
+      <div class="settings-tab-panel active" data-settings-panel="ai">
       <div class="card">
         <div class="card-title">AI Cloud (gắn sẵn trên Cloudflare)</div>
         <div id="cloudAiSettingsBox" class="alert alert-info text-xs" style="margin-bottom:10px;">
@@ -2749,6 +2822,9 @@
         </div>
       </div>
 
+      </div>
+
+      <div class="settings-tab-panel" data-settings-panel="backup">
       <div class="card">
         <div class="card-title">Sao lưu & Dữ liệu (trên máy)</div>
         <div id="storageQuotaBox" class="alert alert-info text-xs">Đang kiểm tra dung lượng lưu trữ trình duyệt...</div>
@@ -2798,6 +2874,9 @@
         </details>
       </div>
 
+      </div>
+
+      <div class="settings-tab-panel" data-settings-panel="cloud">
       <div class="card" id="cloudSyncCard">
         <div class="card-title">Đồng bộ đám mây & Tài khoản (Cloudflare Cloud v2)</div>
         <p class="text-sm text-muted" style="margin-top:0;">Đăng nhập bằng tài khoản AuditPro do admin tạo. Mỗi tài khoản có <strong>ngăn dữ liệu D1/R2 riêng biệt</strong> và liên kết <strong>Telegram riêng</strong>. Token phiên chỉ lưu cục bộ trên máy này và không bao giờ xuất vào file sao lưu.</p>
@@ -2920,6 +2999,9 @@
         </div>
       </div>
 
+      </div>
+
+      <div class="settings-tab-panel" data-settings-panel="security">
       <div class="card">
         <div class="card-title">Khóa ứng dụng bằng mã PIN</div>
         <p class="text-sm text-muted" style="margin-top:0;">Mã PIN được băm <strong>SHA-256</strong> và chỉ lưu cục bộ trong <span class="mono">localStorage</span>. Để trống khi chưa cần khóa.</p>
@@ -2952,9 +3034,10 @@
         <ol class="text-sm" style="padding-left:18px; margin:0; display:flex; flex-direction:column; gap:6px; color:var(--text-muted);">
           <li>Host tĩnh bộ file qua HTTPS bằng <strong>Netlify Drop</strong>, <strong>Cloudflare Pages</strong> hoặc <strong>GitHub Pages</strong>.</li>
           <li>Mở URL bằng <strong>Safari</strong> → bấm nút <strong>Chia sẻ</strong> → chọn <strong>Thêm vào Màn hình chính</strong>.</li>
-          <li>Mở AuditPro từ màn hình chính, vào <strong>Cài đặt</strong> nhập API key một lần để kích hoạt AI Vision.</li>
+          <li>Mở AuditPro từ màn hình chính, đăng nhập tài khoản Cloud để kích hoạt AI và đồng bộ (không cần nhập key trên máy).</li>
           <li>Nếu bị từ chối quyền Camera: vào <strong>Cài đặt iOS → Safari → Camera → Cho phép</strong>.</li>
         </ol>
+      </div>
       </div>
     </section>
 
@@ -3532,15 +3615,6 @@
             <li><strong>Xuất JSON</strong> trong Cài đặt: nên làm mỗi tuần và lưu ngoài điện thoại.</li>
             <li><strong>R2</strong>: đẩy lên khi có mạng; kéo về sẽ thay dữ liệu hiện tại nên app tự sao lưu trước.</li>
             <li>Khôi phục sai bản: vào Cài đặt khôi phục bản tự động gần nhất.</li>
-          </ul>
-        </article>
-        <article class="guide-card" data-guide="ai api key gemini claude openai lỗi không chạy">
-          <h3 onclick="this.parentElement.classList.toggle('open')">🤖 AI & API key</h3>
-          <ul>
-            <li>API key nhập trong <strong>Khác → Cài đặt & Bảo mật</strong>, chỉ lưu trên máy.</li>
-            <li>AI hết hạn mức/lỗi mạng: kiểm tra key, đổi model hoặc nhà cung cấp.</li>
-            <li>Kết quả AI là bản nháp; số tiền, thuế và định khoản phải đối chiếu chứng từ gốc.</li>
-            <li>Không bật gửi ảnh ra AI bên ngoài nếu chứng từ nhạy cảm.</li>
           </ul>
         </article>
         <article class="guide-card" data-guide="lỗi camera không chụp không lưu đầy bộ nhớ safari iphone">
@@ -5123,6 +5197,29 @@
       window.scrollTo({ top: 0, behavior: 'instant' });
       if (tabName === 'dashboard') { refreshDashboard(); if (typeof renderSmartAlerts === 'function') renderSmartAlerts(); }
       if (tabName === 'audits') renderAudits();
+      // Ensure every secondary view has an X close button back to dashboard
+      if (tabName !== 'dashboard' && tabName !== 'accounting') {
+        const _activeView = document.getElementById('view-' + tabName);
+        if (_activeView && !_activeView.querySelector('.view-close-x')) {
+          const _sh = _activeView.querySelector('.section-head');
+          const _btnX = document.createElement('button');
+          _btnX.type = 'button';
+          _btnX.className = 'view-close-x';
+          _btnX.setAttribute('aria-label', 'Đóng và về Tổng quan');
+          _btnX.title = 'Đóng';
+          _btnX.textContent = '✕';
+          _btnX.onclick = () => switchTab('dashboard');
+          if (_sh) {
+            _sh.classList.add('section-head-with-close');
+            _sh.appendChild(_btnX);
+          } else {
+            const _row = document.createElement('div');
+            _row.style.cssText = 'display:flex;justify-content:flex-end;margin-bottom:8px;';
+            _row.appendChild(_btnX);
+            _activeView.insertBefore(_row, _activeView.firstChild);
+          }
+        }
+      }
       if (tabName === 'accounting') {
         if (window.AccountingPro && typeof window.AccountingPro.render === 'function') {
           try {
@@ -8603,7 +8700,10 @@ async function sendAssistantMsg() {
         b.classList.toggle('active', (b.dataset.hdrMode === 'accounting') === isAccMode);
       });
       const _hdrAccGuide = document.getElementById('hdrAccGuideBtn');
-      if (_hdrAccGuide) _hdrAccGuide.style.display = isAccMode ? 'inline-flex' : 'none';
+      if (_hdrAccGuide) {
+        _hdrAccGuide.style.display = 'inline-flex';
+        _hdrAccGuide.title = isAccMode ? 'Cách dùng Kế Toán' : 'Cách dùng Kiểm Toán';
+      }
 
       window.scrollTo({ top: 0, behavior: 'instant' });
       if (tabName === 'dashboard') { refreshDashboard(); if (typeof renderSmartAlerts === 'function') renderSmartAlerts(); if (typeof renderSlaTracker === 'function') renderSlaTracker(); renderOverdueTrendChart(); }
@@ -15509,13 +15609,28 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       });
     }
 
+    function switchSettingsTab(tabKey) {
+      const allowed = ['ai', 'cloud', 'backup', 'security'];
+      const key = allowed.includes(tabKey) ? tabKey : 'ai';
+      document.querySelectorAll('.settings-tab-btn').forEach((b) => {
+        const active = b.dataset.settingsTab === key;
+        b.classList.toggle('active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      document.querySelectorAll('.settings-tab-panel').forEach((p) => {
+        p.classList.toggle('active', p.dataset.settingsPanel === key);
+      });
+      try { sessionStorage.setItem('auditpro_settings_tab', key); } catch (e) {}
+    }
+
     function openCloudAccountPanel() {
       const ses = getCloudSession();
       if (!ses || !ses.user) {
         showCloudAuthGate();
         return;
       }
-      if (typeof switchTab === 'function') switchTab('more');
+      if (typeof switchTab === 'function') switchTab('settings');
+      switchSettingsTab('cloud');
       setTimeout(() => {
         const card = document.getElementById('cloudSyncCard');
         if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ behavior: 'smooth', block: 'start' });
