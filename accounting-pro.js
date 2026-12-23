@@ -3589,6 +3589,7 @@
               <h2>ACCOUNTING PRO</h2>
               <p>Trung tâm nghiệp vụ kế toán • Dữ liệu tách riêng, an toàn với AuditPro</p>
             </div>
+            <span class="expert-slot expert-slot-acc" aria-label="Vị trí nút 8 AI Chuyên Gia"></span>
             <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
           </div>
           <div class="ap-acc-toolbar" style="margin-bottom:6px;">

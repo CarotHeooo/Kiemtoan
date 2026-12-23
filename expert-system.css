@@ -1,5 +1,33 @@
+/* v9.71: nut 8 AI nam trong o trong o dau trang, khong noi che noi dung */
+.expert-slot{display:flex;align-items:stretch;min-width:0}
+.expert-slot-audit{flex:0 0 154px}
+.expert-slot-acc{flex:1 1 auto;justify-content:center;padding:0 2px}
+#expertFab{display:none;width:100%;min-width:0;overflow:hidden;height:44px;min-height:44px;border:0;border-radius:13px;padding:4px 8px;background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff;font-weight:800;font-size:13.5px;line-height:1.08;letter-spacing:-.01em;box-shadow:0 8px 22px rgba(37,99,235,.38);align-items:center;justify-content:center;gap:5px;white-space:nowrap;cursor:pointer}
+#expertFab:active{transform:scale(.985)}
+#expertFab .ef-main{display:block;font-size:11.5px;font-weight:700;letter-spacing:.2em;opacity:.92;line-height:1.15}
+#expertFab .ef-sub{display:block;font-size:16px;font-weight:800;letter-spacing:.01em;line-height:1.12}
+.ap-acc-hero-top #expertFab{flex-direction:column;gap:0;height:42px;min-height:42px;max-width:132px;border-radius:12px;padding:3px 6px}
+.ap-acc-hero-top #expertFab .ef-main{font-size:10.5px}
+.ap-acc-hero-top #expertFab .ef-sub{font-size:clamp(12.5px,3.8vw,15px)}
+@media (max-width:860px){
+ .section-head .dash-head-tools{flex:1 1 100%;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start}
+ .section-head .dash-head-tools .icon-btn{flex:0 0 44px;width:44px;height:44px;min-height:44px;border-radius:13px}
+ .dash-head-tools #aiStatusPill{align-self:center;min-height:38px}
+ .dash-head-tools #btnRefreshDash{min-height:44px;flex:0 0 auto}
+ .expert-slot-audit{flex:1 1 auto}
+ .dash-head-tools #expertFab{flex-direction:column;gap:0;padding:3px 4px}
+ .dash-head-tools #expertFab .ef-main{font-size:11px}
+ .dash-head-tools #expertFab .ef-sub{font-size:clamp(13.5px,4.1vw,16px)}
+}
+@media (max-width:389px){
+ .section-head .dash-head-tools{gap:5px}
+ .dash-head-tools #aiStatusPill{font-size:10.5px;padding:4px 7px}
+ .dash-head-tools #btnRefreshDash{padding-left:9px;padding-right:9px}
+ .dash-head-tools #expertFab{flex-direction:column;gap:0;padding:3px 4px}
+ .dash-head-tools #expertFab .ef-main{font-size:10.5px}
+ .dash-head-tools #expertFab .ef-sub{font-size:clamp(13px,4vw,15px)}
+}
 
-#expertFab{position:fixed;right:12px;bottom:calc(150px + env(safe-area-inset-bottom));z-index:9980;border:0;border-radius:999px;padding:11px 15px;background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff;font-weight:800;font-size:14px;box-shadow:0 10px 28px rgba(37,99,235,.45)}
 #expertSheet{position:fixed;inset:0;z-index:9985;background:#0b1220;color:#e5e7eb;transform:translateY(105%);transition:transform .25s ease;display:flex;flex-direction:column}
 #expertSheet.open{transform:none}
 .expert-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:calc(14px + env(safe-area-inset-top)) 16px 12px;background:#111c33;border-bottom:1px solid rgba(148,163,184,.25)}
@@ -21,3 +49,8 @@
 .expert-cases{display:flex;flex-direction:column;gap:7px}
 .expert-case{text-align:left;border:1px solid #263650;background:#13203a;color:#e5e7eb;border-radius:11px;padding:11px;font-size:13px}
 @media(min-width:760px){.expert-grid{grid-template-columns:repeat(4,1fr)}#expertSheet{left:auto;width:min(760px,100vw);box-shadow:-20px 0 60px rgba(0,0,0,.5)}}
+
+/* v9.71: hai dong can doi dong deu, Chuyen Gia to hon 8 AI */
+.dash-head-tools #expertFab .ef-main,.ap-acc-hero-top #expertFab .ef-main{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding-left:.2em;box-sizing:border-box}
+.dash-head-tools #expertFab .ef-main::before,.dash-head-tools #expertFab .ef-main::after,.ap-acc-hero-top #expertFab .ef-main::before,.ap-acc-hero-top #expertFab .ef-main::after{content:"";flex:1 1 auto;height:1px;border-radius:1px;background:rgba(255,255,255,.45)}
+.dash-head-tools #expertFab,.ap-acc-hero-top #expertFab{gap:1px}

@@ -1,4 +1,4 @@
-/* AuditPro Expert System v9.68 — 8 AI chuyen gia, phan tich cuc bo + AI phan bien */
+/* AuditPro Expert System v9.71 — 8 AI chuyen gia, phan tich cuc bo + AI phan bien */
 (function(global){
 'use strict';
 var HISTORY_KEY='auditpro_expert_history_v1';
@@ -102,11 +102,38 @@ function exportReport(kind){
  else if(kind==='pdf'){var w=global.open('','_blank');if(w){w.document.write('<html><meta charset="utf-8"><title>Báo cáo AuditPro</title><body><pre style="font-family:Arial;white-space:pre-wrap">'+esc(lastReport)+'</pre><script>window.print()<\/script></body></html>');w.document.close();}}
  else download('AuditPro_BaoCaoChuyenGia.txt',lastReport);
 }
+
+function placeExpertFab(){
+ var fab=document.getElementById('expertFab');
+ if(!fab){
+   fab=document.createElement('button');fab.id='expertFab';fab.type='button';
+   fab.setAttribute('aria-label','Mở Hội Đồng 8 AI Chuyên Gia');
+   fab.innerHTML='<span class="ef-main">🧠 8 AI</span><span class="ef-sub">Chuyên Gia</span>';
+   fab.onclick=function(){var s=document.getElementById('expertSheet');if(s)s.classList.add('open');};
+   document.body.appendChild(fab);
+ }
+ var slots=document.querySelectorAll('.expert-slot');var target=null;
+ for(var i=0;i<slots.length;i++){
+   var r=slots[i].getBoundingClientRect();
+   if(r.width>0&&r.height>=0&&slots[i].offsetParent!==null){target=slots[i];break;}
+ }
+ if(!target){fab.style.display='none';return;}
+ if(fab.parentNode!==target)target.appendChild(fab);
+ fab.style.display='flex';
+}
 function buildUI(){
  if(document.getElementById('expertFab'))return;
- var fab=document.createElement('button');fab.id='expertFab';fab.type='button';fab.textContent='🧠 8 AI Chuyên Gia';
+ var fab=document.createElement('button');fab.id='expertFab';fab.type='button';
+ fab.setAttribute('aria-label','Mở Hội Đồng 8 AI Chuyên Gia');
+ fab.innerHTML='<span class="ef-main">🧠 8 AI</span><span class="ef-sub">Chuyên Gia</span>';
  fab.onclick=function(){document.getElementById('expertSheet').classList.add('open');};
  document.body.appendChild(fab);
+ placeExpertFab();
+ if(typeof MutationObserver!=='undefined'){
+   var mo=new MutationObserver(function(){placeExpertFab();});
+   mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']});
+ }
+ setInterval(placeExpertFab,600);
  var sheet=document.createElement('div');sheet.id='expertSheet';
  sheet.innerHTML='<div class="expert-head"><div><b>🧠 Hội Đồng 8 AI Chuyên Gia</b><div class="expert-sub">Kế toán • Thuế • Kiểm toán • Gian lận • Tài chính • Kiểm soát • Giá thành • Phản biện độc lập</div></div><button class="expert-close" aria-label="Đóng">✕</button></div>'
  +'<div class="expert-body"><div class="expert-grid">'+EXPERTS.map(function(e){return '<div class="expert-card"><div class="expert-icon">'+e.icon+'</div><b>'+esc(e.name)+'</b><span>'+esc(e.scope)+'</span></div>';}).join('')+'</div>'

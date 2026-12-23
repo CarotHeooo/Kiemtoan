@@ -75,9 +75,9 @@ const ctx = {
 vm.createContext(ctx);
 vm.runInContext(helpers, ctx);
 
-await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v9.69', () => {
+await runTest('T1', 'Cú pháp JS hợp lệ & sw.js = auditpro-cache-v9.71', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
-  assert.match(sw, /auditpro-cache-v9\.69/);
+  assert.match(sw, /auditpro-cache-v9\.71/);
   return `main script ${mainScript.length} chars, 0 lỗi cú pháp`;
 });
 
@@ -503,7 +503,7 @@ await runTest('T18', 'Accounting Pro tích hợp DOM, tab bar 5 cột kép theo 
   assert.match(html, /grid-template-columns:\s*repeat\(5,\s*1fr\)/);
   assert.match(html, /accounting-pro\.css/);
   assert.match(html, /accounting-pro\.js/);
-  assert.match(sw, /auditpro-cache-v9\.69/);
+  assert.match(sw, /auditpro-cache-v9\.71/);
   assert.match(sw, /'\.\/accounting-pro\.css(\?v=\d+)?'/);
   assert.match(sw, /'\.\/accounting-pro\.js(\?v=\d+)?'/);
   assert.ok(accCss.includes('.ap-acc-root'));
@@ -652,7 +652,7 @@ await runTest('T26', 'Smart Scan DOM links, sw.js v9.1 precache & AccountingPro 
   const acc = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   assert.ok(html.includes('./smart-scan-accounting.css'), 'Thiếu link smart-scan-accounting.css');
   assert.ok(html.includes('./smart-scan-accounting.js'), 'Thiếu script smart-scan-accounting.js');
-  assert.ok(sw.includes('auditpro-cache-v9.69'), 'sw.js chưa nâng lên v9.1');
+  assert.ok(sw.includes('auditpro-cache-v9.71'), 'sw.js chưa nâng lên v9.1');
   assert.ok(sw.includes('./smart-scan-accounting.css') && sw.includes('./smart-scan-accounting.js'), 'sw.js thiếu precache Smart Scan');
   assert.ok(acc.includes("id: 'smart_scan'") && acc.includes('SmartScanAccounting.renderPanel'), 'Accounting Pro chưa gắn hook Smart Scan');
   return 'DOM + sw v9.1 + module hook OK';
@@ -1245,7 +1245,7 @@ await runTest('T59', 'P1: Nút R2 có handler, đổi chế độ không xóa TK
 
 await runTest('T60', 'P2: SW precache từng asset, version v9.20 đồng bộ', () => {
   const sw2 = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
-  assert.ok(sw2.includes('auditpro-cache-v9.69'));
+  assert.ok(sw2.includes('auditpro-cache-v9.71'));
   assert.ok(sw2.includes('Promise.allSettled'));
   const manifest = fs.readFileSync(path.join(BASE, 'manifest.json'), 'utf8');
   assert.ok(manifest.includes('./index.html'));
@@ -1565,7 +1565,7 @@ await runTest('T90', 'v9.16: Smart Scan có hướng dẫn 3 bước, nút bấm
   const swx = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
   assert.ok(ssa.includes('Cách dùng:') && ssa.includes('open-guide'));
   assert.ok(idx.includes('min-height:44px'));
-  assert.ok(swx.includes('auditpro-cache-v9.69'));
+  assert.ok(swx.includes('auditpro-cache-v9.71'));
   return 'usability/version OK';
 });
 
@@ -1612,7 +1612,7 @@ await runTest('T94', 'v9.17: Favicon, nhãn tiền gồm VAT, Phát hiện gọn
   const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   const acc = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   assert.ok(idx.includes('rel="icon"') && idx.includes('./icon-192.png'));
-  assert.ok(idx.includes('AuditPro v9.69') && idx.includes('https://carotheooo.github.io/Kiemtoan/'));
+  assert.ok(idx.includes('AuditPro v9.71') && idx.includes('https://carotheooo.github.io/Kiemtoan/'));
   assert.ok(idx.includes('v9.20: Phát hiện gọn'));
   assert.ok(acc.includes('Tổng tiền đã gồm VAT (VNĐ)'));
   return 'favicon/label/compact/version OK';
@@ -1676,7 +1676,7 @@ await runTest('T99', 'v9.18: Sao kê 0đ là dòng không hợp lệ, version 9.
   assert.equal(r.invalidRows.length, 1);
   assert.equal(r.bankOnly.length, 0);
   const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
-  assert.ok(idx.includes('AuditPro v9.69') && idx.includes('https://carotheooo.github.io/Kiemtoan/'));
+  assert.ok(idx.includes('AuditPro v9.71') && idx.includes('https://carotheooo.github.io/Kiemtoan/'));
   return 'bank zero invalid, version OK';
 });
 
@@ -1691,7 +1691,7 @@ await runTest('T100', 'v9.20: AI Kế toán nổi bật nhất + og:image ảnh 
   const order = ['overview', 'smart_scan', 'vouchers', 'journal', 'reports'].map((x) => bottom.indexOf(`data-acc-bottom="${x}"`));
   assert.ok(order.every((x) => x >= 0) && order.every((x, i) => i === 0 || x > order[i - 1]), 'AI phải ở giữa thanh dưới');
   assert.ok(idx.includes('og-share-tu-v921.jpg'));
-  assert.ok(idx.includes('AuditPro v9.69'));
+  assert.ok(idx.includes('AuditPro v9.71'));
   assert.ok(idx.includes('https://carotheooo.github.io/Kiemtoan/og-share-tu-v921.jpg'));
   return 'AI hero+center, og v920 OK';
 });
@@ -1712,7 +1712,7 @@ await runTest('T102', 'v9.67: SW bypass workers.dev, manifest/HTML đồng bộ 
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(sw.includes("url.hostname.endsWith('.workers.dev')"), 'sw.js phải bypass workers.dev');
   assert.strictEqual(mf.start_url, './index.html', 'manifest start_url tương đối');
-  assert.ok(html.includes('AuditPro v9.69'), 'index.html phải hiển thị v9.67');
+  assert.ok(html.includes('AuditPro v9.71'), 'index.html phải hiển thị v9.67');
   assert.ok(html.includes('AuditPro_FullBackup_v5_${todayISO()}.enc.json'), 'exportBackupJson phải mã hóa trực tiếp v5.0');
   return 'SW bypass + v9.67 sync + v5.0 AES-GCM backup OK';
 });
@@ -1907,7 +1907,7 @@ await runTest('T113', 'v9.67: Nút gửi báo cáo Telegram qua Cloud Worker & c
   assert.ok(html.includes("cloudApiFetch('/api/telegram'"), 'Phải gọi POST /api/telegram qua cloudApiFetch có Bearer AUTH_TOKEN');
   assert.ok(!html.includes('api.telegram.org/bot'), 'Tuyệt đối không gọi trực tiếp api.telegram.org/bot từ frontend HTML');
   assert.ok(!html.includes('TELEGRAM_BOT_TOKEN'), 'Không được nhúng tên/giá trị TELEGRAM_BOT_TOKEN vào frontend');
-  assert.ok(html.includes('AuditPro v9.69'), 'Phiên bản HTML phải đồng bộ v9.67');
+  assert.ok(html.includes('AuditPro v9.71'), 'Phiên bản HTML phải đồng bộ v9.67');
   return 'Telegram Cloud endpoint + Zalo copy + zero frontend token leak OK';
 });
 
@@ -1920,7 +1920,7 @@ await runTest('T114', 'v9.67: Tích hợp đầy đủ Backend v2.0.1 (Đăng nh
   assert.ok(html.includes('/api/admin/users'), 'Thiếu API quản lý tài khoản Admin');
   assert.ok(html.includes('Chưa đăng nhập hoặc phiên đã hết hạn (401)'), 'Thông báo lỗi 401 phải chuẩn theo Backend v2');
   assert.ok(html.includes('auditpro_cloud_session_v2'), 'Thiếu lưu phiên session v2');
-  assert.ok(html.includes('AuditPro v9.69'), 'Phiên bản HTML phải đồng bộ v9.67');
+  assert.ok(html.includes('AuditPro v9.71'), 'Phiên bản HTML phải đồng bộ v9.67');
   return 'Backend v2.0.1 session + Telegram /link + Admin users OK';
 });
 
@@ -1932,7 +1932,7 @@ await runTest('T115', 'v9.67: Cô lập hoàn toàn từng tài khoản (tự d�
   assert.ok(html.includes("id: 'accounting_state_v1'"), 'Thiếu đồng bộ Kế toán qua app_state theo account_id');
   assert.ok(html.includes("id: 'smart_scan_queue_v1'"), 'Thiếu đồng bộ Smart Scan qua app_state theo account_id');
   assert.ok(html.includes('await cloudSyncPull(true);'), 'Đăng nhập phải tự nạp toàn bộ dữ liệu riêng từ Cloudflare');
-  assert.ok(html.includes('AuditPro v9.69'), 'Phiên bản HTML phải đồng bộ v9.67');
+  assert.ok(html.includes('AuditPro v9.71'), 'Phiên bản HTML phải đồng bộ v9.67');
   return 'Per-account isolation + auto Cloud pull (Audit + Accounting + Smart Scan) OK';
 });
 
@@ -1946,7 +1946,7 @@ await runTest('T116', 'v9.67: Đổi Push/Pull sang Lưu/Tải trên Cloud & for
   assert.ok(html.includes('name="password"') && html.includes('autocomplete="current-password"'), 'Thiếu thuộc tính password chuẩn Safari');
   assert.ok(html.includes('id="cloudRememberMe"') && html.includes('toggleCloudPassVisibility()'), 'Thiếu checkbox Ghi nhớ và nút Hiện/Ẩn mật khẩu');
   assert.ok(html.includes('sessionStorage.setItem(LS_CLOUD_SESSION'), 'Khi bỏ chọn Ghi nhớ phải lưu sessionStorage');
-  assert.ok(html.includes('AuditPro v9.69'), 'Phiên bản HTML phải đồng bộ v9.67');
+  assert.ok(html.includes('AuditPro v9.71'), 'Phiên bản HTML phải đồng bộ v9.67');
   return 'Cloud labels + Safari Keychain form + Remember Me + Show/Hide pass OK';
 });
 
@@ -1965,7 +1965,7 @@ await runTest('T117', 'v9.67: Khung đăng nhập bắt buộc khi mở site + d
   const dashEnd = html.indexOf('class="quick-actions"');
   const dashSlice = html.slice(dashStart, dashEnd);
   assert.ok(dashSlice.includes('id="aiStatusPill"') && dashSlice.includes('openGlobalSearch()'), 'Search + AI pill phải nằm cạnh Tổng quan kiểm toán');
-  assert.ok(html.includes('AuditPro v9.69'), 'Phiên bản HTML phải đồng bộ v9.67');
+  assert.ok(html.includes('AuditPro v9.71'), 'Phiên bản HTML phải đồng bộ v9.67');
   return 'Mandatory login gate + moved Search/AI + header user pill OK';
 });
 
@@ -1975,7 +1975,7 @@ await runTest('T118', 'v9.67: Avatar hoạt hình nữ (không đè chữ) + men
   assert.ok(html.includes('class="hdr-avatar" src="data:image/jpeg;base64,'), 'Thiếu avatar hoạt hình nữ nhúng inline offline');
   assert.ok(html.includes('id="headerUserDropdown"') && html.includes('toggleHeaderUserMenu(event)'), 'Thiếu menu xổ xuống khi bấm tên người dùng');
   assert.ok(html.includes('Dữ liệu Kiểm toán') && html.includes('Dữ liệu Kế toán') && html.includes('Loại dữ liệu'), 'Menu phải hiển thị rõ dữ liệu Kiểm toán hay Kế toán');
-  assert.ok(html.includes('AuditPro v9.69'), 'Phiên bản HTML phải đồng bộ v9.67');
+  assert.ok(html.includes('AuditPro v9.71'), 'Phiên bản HTML phải đồng bộ v9.67');
   return 'Cute woman cartoon avatar + user dropdown (Audit/Accounting info) OK';
 });
 
@@ -1985,7 +1985,7 @@ await runTest('T119', 'v9.67: Sửa dứt điểm click mở menu user trên iPh
   assert.ok(html.includes('.header-user-pill * { pointer-events: none; }'), 'Child elements trong nút user không được nuốt touch event trên iOS');
   assert.ok(html.includes('z-index: 9990;') && html.includes('position: fixed;'), 'Dropdown phải dùng position: fixed & z-index: 9990');
   assert.ok(html.includes("dd.style.display = 'block';"), 'Mở menu phải set cả inline display block');
-  assert.ok(html.includes('AuditPro v9.69'), 'Phiên bản HTML phải đồng bộ v9.67');
+  assert.ok(html.includes('AuditPro v9.71'), 'Phiên bản HTML phải đồng bộ v9.67');
   return 'iPhone Safari user dropdown click fix OK';
 });
 
@@ -1994,7 +1994,7 @@ await runTest('T120', 'v9.67: Chống rung lắc màn hình khi cuộn trên iPh
   const html = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   assert.ok(html.includes('overflow-x: clip;') && html.includes('overscroll-behavior-x: none;'), 'Thiếu khóa cuộn ngang chống rung');
   assert.ok(html.includes('transform: translateZ(0);'), 'Thiếu GPU layer cho fixed header chống giật khi cuộn');
-  assert.ok(html.includes('AuditPro v9.69'), 'Phiên bản HTML phải đồng bộ v9.67');
+  assert.ok(html.includes('AuditPro v9.71'), 'Phiên bản HTML phải đồng bộ v9.67');
   return 'iPhone Safari anti-wobble scroll CSS OK';
 });
 
@@ -2750,7 +2750,7 @@ await runTest('T185', 'v9.67: TAX-CSV-01 — buildVatScheduleRows xuất đúng 
 await runTest('T186', 'v9.68: 8 AI chuyen gia + phan bien + thu vien', () => {
   const ex = fs.readFileSync(path.join(BASE, 'expert-system.js'), 'utf8');
   const idx2 = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
-  assert.ok(idx2.includes('expert-system.js?v=969') && idx2.includes('expert-system.css?v=969'));
+  assert.ok(idx2.includes('expert-system.js?v=971') && idx2.includes('expert-system.css?v=971'));
   assert.ok(idx2.includes('window.callSingleProvider = callSingleProvider'));
   ['AI Kế Toán Trưởng','AI Kiểm Toán Viên Cao Cấp','AI Chuyên Gia Thuế','AI Điều Tra Gian Lận','AI Phân Tích Tài Chính','AI Kiểm Soát Nội Bộ','AI Định Giá & Giá Thành','AI Kiểm Định Độc Lập'].forEach((n)=>assert.ok(ex.includes(n), n));
   assert.ok(ex.includes('không bịa điều khoản') && ex.includes('runCouncil') && ex.includes('CASES'));
@@ -2776,11 +2776,11 @@ await runTest('T187', 'v9.68: analyzeLocal + council 8 outputs', async () => {
 });
 await runTest('T188', 'v9.68: SW precache expert-system', () => {
   const sw2 = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
-  assert.ok(sw2.includes('auditpro-cache-v9.69') && sw2.includes('./expert-system.js?v=969'));
+  assert.ok(sw2.includes('auditpro-cache-v9.71') && sw2.includes('./expert-system.js?v=971'));
   return 'SW OK';
 });
 
-await runTest('T189', 'v9.69: Thu vien tinh huong to hop 3072 tu 96 goc', async () => {
+await runTest('T189', 'v9.71: Thu vien tinh huong to hop 3072 tu 96 goc', async () => {
   const vm2 = await import('node:vm');
   const ctx = { console, module: { exports: {} } }; ctx.globalThis = ctx; vm2.createContext(ctx);
   vm2.runInContext(fs.readFileSync(path.join(BASE, 'expert-library.js'), 'utf8'), ctx);
@@ -2791,7 +2791,7 @@ await runTest('T189', 'v9.69: Thu vien tinh huong to hop 3072 tu 96 goc', async 
   assert.ok(r.total > 0 && r.rows.every((c) => c.topic === 'Thuế GTGT'));
   return '3072 cases OK';
 });
-await runTest('T190', 'v9.69: Kho van ban phap luat 2025-2026', async () => {
+await runTest('T190', 'v9.71: Kho van ban phap luat 2025-2026', async () => {
   const vm2 = await import('node:vm');
   const ctx = { console, module: { exports: {} } }; ctx.globalThis = ctx; vm2.createContext(ctx);
   vm2.runInContext(fs.readFileSync(path.join(BASE, 'expert-library.js'), 'utf8'), ctx);
@@ -2803,7 +2803,7 @@ await runTest('T190', 'v9.69: Kho van ban phap luat 2025-2026', async () => {
   assert.ok(lib.searchLaws('5 triệu','Thuế GTGT').length >= 1);
   return 'law library OK';
 });
-await runTest('T191', 'v9.69: May tinh GTGT/TNDN/TNCN2026/FIFO/hoa von', async () => {
+await runTest('T191', 'v9.71: May tinh GTGT/TNDN/TNCN2026/FIFO/hoa von', async () => {
   const vm2 = await import('node:vm');
   const ctx = { console, module: { exports: {} } }; ctx.globalThis = ctx; vm2.createContext(ctx);
   vm2.runInContext(fs.readFileSync(path.join(BASE, 'expert-library.js'), 'utf8'), ctx);
@@ -2822,14 +2822,44 @@ await runTest('T191', 'v9.69: May tinh GTGT/TNDN/TNCN2026/FIFO/hoa von', async (
   assert.strictEqual(lib.calcLatePayment(100000000, 10).amount, 300000);
   return 'calculators OK';
 });
-await runTest('T192', 'v9.69: Thu tuc kiem toan + gan expert-library', () => {
+await runTest('T192', 'v9.71: Thu tuc kiem toan + gan expert-library', () => {
   const idx2 = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   const sw2 = fs.readFileSync(path.join(BASE, 'sw.js'), 'utf8');
   const lib = fs.readFileSync(path.join(BASE, 'expert-library.js'), 'utf8');
-  assert.ok(idx2.includes('expert-library.js?v=969') && idx2.includes('expert-library.css?v=969'));
-  assert.ok(sw2.includes('auditpro-cache-v9.69') && sw2.includes('./expert-library.js?v=969'));
+  assert.ok(idx2.includes('expert-library.js?v=971') && idx2.includes('expert-library.css?v=971'));
+  assert.ok(sw2.includes('auditpro-cache-v9.71') && sw2.includes('./expert-library.js?v=971'));
   assert.ok(lib.includes('PROCEDURES') && lib.includes('Thư Viện Nghiệp Vụ Chuyên Sâu'));
   return 'integration OK';
+});
+
+await runTest('T193', 'v9.71: Nut 8 AI vao o trong dau trang 2 che do, khong noi che noi dung', () => {
+  const idx2 = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
+  const acc2 = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
+  const es2 = fs.readFileSync(path.join(BASE, 'expert-system.js'), 'utf8');
+  const css2 = fs.readFileSync(path.join(BASE, 'expert-system.css'), 'utf8');
+  const acss2 = fs.readFileSync(path.join(BASE, 'accounting-pro.css'), 'utf8');
+  assert.ok(idx2.includes('expert-slot expert-slot-audit'));
+  assert.ok(idx2.indexOf('btnRefreshDash') < idx2.indexOf('expert-slot-audit'));
+  assert.ok(acc2.includes('expert-slot expert-slot-acc'));
+  assert.ok(acc2.indexOf('ACCOUNTING PRO') < acc2.indexOf('expert-slot-acc'));
+  assert.ok(acc2.indexOf('expert-slot-acc') < acc2.indexOf('ap-acc-badge'));
+  assert.ok(es2.includes('placeExpertFab') && es2.includes('ef-main') && es2.includes('ef-sub'));
+  assert.ok(!/#expertFab\{[^}]*position:fixed/.test(css2), 'nut con noi fixed');
+  assert.ok(css2.includes('.expert-slot-audit{flex:1 1 auto}'));
+  assert.ok(css2.includes('.ap-acc-hero-top #expertFab{flex-direction:column'));
+  assert.ok(acss2.includes('.ap-acc-hero-top{flex-wrap:nowrap'));
+  return 'expert fab slots OK';
+});
+
+await runTest('T194', 'v9.71: Chu Chuyen Gia to hon 8 AI, hai dong can doi dong deu', () => {
+  const css2 = fs.readFileSync(path.join(BASE, 'expert-system.css'), 'utf8');
+  const main = css2.match(/#expertFab \.ef-main\{[^}]*font-size:([\d.]+)px/);
+  const sub = css2.match(/#expertFab \.ef-sub\{[^}]*font-size:([\d.]+)px/);
+  assert.ok(main && sub && Number(sub[1]) > Number(main[1]), 'Chuyen Gia phai to hon 8 AI');
+  assert.ok(css2.includes('.ef-main::before') && css2.includes('.ef-main::after'));
+  assert.ok(css2.includes('clamp(12.5px,3.8vw,15px)'));
+  assert.ok(css2.includes('clamp(13.5px,4.1vw,16px)'));
+  return 'typography OK';
 });
 
 const passed = results.filter((r) => r.ok).length;

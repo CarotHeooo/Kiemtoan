@@ -443,3 +443,9 @@
   .ap-ai-msgs{max-height:52vh}
   .ap-ai-msg{max-width:96%;font-size:13px}
 }
+
+/* v9.70: hang tieu de ACCOUNTING PRO can doi voi nut 8 AI o giua */
+.ap-acc-hero-top{flex-wrap:nowrap;align-items:center}
+.ap-acc-hero-top>div:first-child{min-width:0;flex:0 1 auto}
+.ap-acc-hero h2{white-space:nowrap;font-size:clamp(14px,4.3vw,17px)}
+.ap-acc-badge{flex:0 0 auto;align-self:center;white-space:nowrap}

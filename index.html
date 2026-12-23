@@ -1773,10 +1773,10 @@
   #bottomBarAccounting .tab-btn-ai{color:#93c5fd;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:linear-gradient(135deg,#2563eb,#7c3aed);border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
 </style>
-  <link rel="stylesheet" href="./accounting-pro.css?v=969" />
-  <link rel="stylesheet" href="./smart-scan-accounting.css?v=969" />
-  <link rel="stylesheet" href="./expert-system.css?v=969" />
-  <link rel="stylesheet" href="./expert-library.css?v=969" />
+  <link rel="stylesheet" href="./accounting-pro.css?v=971" />
+  <link rel="stylesheet" href="./smart-scan-accounting.css?v=971" />
+  <link rel="stylesheet" href="./expert-system.css?v=971" />
+  <link rel="stylesheet" href="./expert-library.css?v=971" />
 <style>/* v9.20: Phát hiện gọn trên điện thoại */
 @media (max-width:640px){#slaSummaryGrid{grid-template-columns:repeat(4,1fr)!important}#slaTrackerCard{padding:10px}#view-findings .toolbar-4{grid-template-columns:1fr 1fr}#findingList .item-card{padding:10px}#findingList .item-title{font-size:14px}}
 
@@ -1937,7 +1937,7 @@
       .auth-gate-overlay { display: none !important; }
     }
 
-    /* ==================== v9.69: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
+    /* ==================== v9.71: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
     html, body {
       overflow-x: clip;
       max-width: 100vw;
@@ -1995,7 +1995,7 @@
       <p class="text-xs text-muted" style="margin:12px 0 0; line-height:1.45;">Không có đăng ký công khai. Liên hệ <strong>Admin</strong> để được cấp tài khoản riêng.</p>
     </div>
   </div>
-  <!-- v9.69: Màn hình bắt buộc đổi mật khẩu tạm -->
+  <!-- v9.71: Màn hình bắt buộc đổi mật khẩu tạm -->
   <div id="cloudForcePassOverlay" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="forcePassTitle" style="display:none; z-index:10050;">
     <div class="auth-gate-card">
       <div id="forcePassTitle" style="font-size:18px; font-weight:800; margin-bottom:6px;">🔐 Đổi mật khẩu bắt buộc</div>
@@ -2071,7 +2071,7 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.69 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.71 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -2079,6 +2079,7 @@
           </button>
           <span id="aiStatusPill" class="pill-status"><span class="dot warn"></span>Chưa có key</span>
           <button type="button" id="btnRefreshDash" class="btn-secondary btn-sm" onclick="onRefreshDashboardClick(this)">Làm mới</button>
+          <span class="expert-slot expert-slot-audit" aria-label="Vị trí nút 8 AI Chuyên Gia"></span>
         </div>
       </div>
 
@@ -4421,7 +4422,7 @@
       editingConfirmCb: null
     };
     if (typeof window !== 'undefined') window.APP = APP;
-    if (typeof window !== 'undefined') window.__reloadSmartScan = function(){ try{ if(window.SmartScanAccounting&&window.SmartScanAccounting.loadStore){window.SmartScanAccounting.loadStore(); if(window.SmartScanAccounting.render)window.SmartScanAccounting.render();} }catch(e){} }; // v9.69: accounting/smart-scan doc global.APP
+    if (typeof window !== 'undefined') window.__reloadSmartScan = function(){ try{ if(window.SmartScanAccounting&&window.SmartScanAccounting.loadStore){window.SmartScanAccounting.loadStore(); if(window.SmartScanAccounting.render)window.SmartScanAccounting.render();} }catch(e){} }; // v9.71: accounting/smart-scan doc global.APP
 
 
     /* -------------------- Helpers -------------------- */
@@ -11257,7 +11258,7 @@ CHỈ trả về JSON đúng schema:
       }
 
       let lastErr = null;
-      // v9.69: Ưu tiên dùng API Key AI gắn sẵn trên Cloudflare Worker khi người dùng đã đăng nhập
+      // v9.71: Ưu tiên dùng API Key AI gắn sẵn trên Cloudflare Worker khi người dùng đã đăng nhập
       if (canUseCloudAi) {
         try {
           const cloudRes = await cloudApiFetch('/api/ai/chat', {
@@ -11375,7 +11376,7 @@ CHỈ trả về JSON đúng schema:
       const wb = XLSX.utils.book_new();
 
       const sumRows = [
-        { Chi_Tieu: 'Phiên bản AuditPro', Gia_Tri: 'v9.69' },
+        { Chi_Tieu: 'Phiên bản AuditPro', Gia_Tri: 'v9.71' },
         { Chi_Tieu: 'Ngày xuất báo cáo', Gia_Tri: new Date().toLocaleString('vi-VN') },
         { Chi_Tieu: 'Tổng số cuộc kiểm toán', Gia_Tri: (APP.audits || []).length },
         { Chi_Tieu: 'Tổng số phát hiện 5C', Gia_Tri: (APP.findings || []).length },
@@ -11808,7 +11809,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.69' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.71' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -15132,7 +15133,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
             const ae = document.activeElement;
             const isEditing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
             if (isEditing) {
-              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.69 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
+              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.71 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
               return;
             }
             _swReloaded = true;
@@ -15234,7 +15235,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.69`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.71`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
@@ -15953,9 +15954,9 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
     })();
   </script>
   <input type="file" id="universalFileInput" multiple accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.docx,.txt,.json,.xml" class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=969" defer></script>
-<script src="./accounting-pro.js?v=969" defer></script>
-  <script src="./expert-system.js?v=969" defer></script>
-  <script src="./expert-library.js?v=969" defer></script>
+    <script src="./smart-scan-accounting.js?v=971" defer></script>
+<script src="./accounting-pro.js?v=971" defer></script>
+  <script src="./expert-system.js?v=971" defer></script>
+  <script src="./expert-library.js?v=971" defer></script>
 </body>
 </html>
