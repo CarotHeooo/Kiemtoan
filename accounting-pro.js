@@ -1603,7 +1603,19 @@
     const dups = [];
     const seenDup = new Set();
     const flagCountById = new Map();
-    const addFlag = (id) => { if (id) flagCountById.set(String(id), (flagCountById.get(String(id)) || 0) + 1); };
+    const flagReasonsById = new Map();
+    const voucherById = new Map();
+    allVouchers.forEach((v) => { if (v && v.id != null) voucherById.set(String(v.id), v); });
+    const addFlag = (id, reason) => {
+      if (!id) return;
+      const k = String(id);
+      flagCountById.set(k, (flagCountById.get(k) || 0) + 1);
+      if (reason) {
+        if (!flagReasonsById.has(k)) flagReasonsById.set(k, []);
+        const arr = flagReasonsById.get(k);
+        if (arr.indexOf(reason) === -1) arr.push(reason);
+      }
+    };
 
     const invAmounts = inPeriod.filter((v) => v.type === 'Hóa đơn đầu vào' || v.type === 'Hóa đơn đầu ra').map((v) => Number(v.amount) || 0);
     const avgAmt = invAmounts.length ? invAmounts.reduce((a, b) => a + b, 0) / invAmounts.length : 0;
@@ -1623,7 +1635,7 @@
               seenDup.add(ck);
               dups.push({ id: v.id, code: v.code || v.id, amount: amt, reason: `Trùng số hóa đơn "${v.code}" (${v.type})` });
             }
-            addFlag(v.id); addFlag(byCode.get(ck).id);
+            addFlag(v.id, 'Trùng số hóa đơn'); addFlag(byCode.get(ck).id, 'Trùng số hóa đơn');
           } else byCode.set(ck, v);
         }
         const pn = String(v.partner || '').trim().toLowerCase();
@@ -1634,18 +1646,18 @@
             if (String(prev.code || '').trim().toLowerCase() !== cn && !seenDup.has(sk)) {
               seenDup.add(sk);
               dups.push({ id: v.id, code: v.code || v.id, amount: amt, reason: `Nghi trùng nội dung (${v.partner}, ${fmt(amt)}, ${v.docDate})` });
-              addFlag(v.id); addFlag(prev.id);
+              addFlag(v.id, 'Nghi trùng nội dung'); addFlag(prev.id, 'Nghi trùng nội dung');
             }
           } else bySig.set(sk, v);
         }
         if (invAmounts.length >= 5 && avgAmt > 0 && amt >= avgAmt * 3) {
           outliers.push({ id: v.id, code: v.code || v.id, amount: amt, docDate: v.docDate });
-          addFlag(v.id);
+          addFlag(v.id, 'Giá trị cao bất thường (≥ 3× TB)');
         }
         const dow = new Date(v.docDate + 'T00:00:00').getDay();
         if ((dow === 0 || dow === 6) && amt >= 5000000) {
           weekendLarge.push({ id: v.id, code: v.code || v.id, amount: amt, docDate: v.docDate });
-          addFlag(v.id);
+          addFlag(v.id, 'Hóa đơn lớn cuối tuần (T7/CN)');
         }
         if (v.type === 'Hóa đơn đầu vào') {
           const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
@@ -1653,7 +1665,7 @@
           const isBank = pay === '112' || pay.includes('chuyển khoản') || pay.includes('chuyen khoan') || pay.includes('bank') || pay.includes('ck');
           if (amt >= 5000000 && r > 0 && !isBank) {
             cashRisk.push({ id: v.id, code: v.code || v.id, amount: amt, vatAmt: Math.round((amt * r) / (100 + r)) });
-            addFlag(v.id);
+            addFlag(v.id, 'Thiếu chứng từ chuyển khoản (≥ 5tr)');
           }
         }
       }
@@ -1664,7 +1676,8 @@
     const xchk = (typeof crossCheckSubledgers === 'function') ? crossCheckSubledgers() : { ok: true, mismatches: [] };
     const citRe = /(vi phạm hành chính|phạt chậm nộp|tiền phạt|truy thu thuế|không có hóa đơn|không hóa đơn|chi cá nhân|tiếp khách|quà tặng|biếu tặng)/i;
     const sensitiveCit = inPeriod.filter((v) => v.type !== 'Hóa đơn đầu ra' && citRe.test(String(v.desc || '')));
-    sensitiveCit.forEach((v) => addFlag(v.id));
+    unpostedInvoices.forEach((v) => addFlag(v.id, 'Chưa khớp bút toán ghi sổ'));
+    sensitiveCit.forEach((v) => addFlag(v.id, 'Chi phí nhạy cảm TNDN'));
 
     // Bước 5: Kiểm tra chéo & nâng mức ưu tiên ca dính nhiều cờ
     const multiFlagCount = Array.from(flagCountById.values()).filter((c) => c >= 2).length;
@@ -1770,9 +1783,179 @@
         { step: 6, name: 'AI 6 — Tổng hợp & kết luận', status: exceptions.some((e) => e.sev === 'P0') ? 'ERR' : (exceptions.length ? 'WARN' : 'DONE'), summary: `${exceptions.filter((e) => e.sev === 'P0').length} P0 • ${exceptions.filter((e) => e.sev === 'P1').length} P1 • ${exceptions.filter((e) => e.sev === 'P2').length} P2 (${durationMs}ms, 0 token).` }
       ],
       metrics: { totalVouchers: allVouchers.length, inPeriodCount: inPeriod.length, totalInAmt: Math.round(totalInAmt), totalOutAmt: Math.round(totalOutAmt), unpostedCount: unpostedInvoices.length, dupCount: dups.length, cashRiskCount: cashRisk.length, outlierCount: outliers.length, weekendLargeCount: weekendLarge.length, sensitiveCitCount: sensitiveCit.length, multiFlagCount },
+      multiFlagItems: Array.from(flagCountById.entries())
+        .filter((e) => e[1] >= 2)
+        .map(([id, cnt]) => {
+          const v = voucherById.get(id) || {};
+          return { id, code: v.code || id, docDate: v.docDate || '', partner: v.partner || '', amount: Math.round(Number(v.amount) || 0), flagCount: cnt, reasons: flagReasonsById.get(id) || [] };
+        })
+        .sort((a, b) => (b.flagCount - a.flagCount) || (b.amount - a.amount))
+        .slice(0, 15),
+      flaggedItems: Array.from(flagCountById.entries())
+        .map(([id, cnt]) => {
+          const v = voucherById.get(id) || {};
+          const reasons = flagReasonsById.get(id) || [];
+          const sev = (cnt >= 2 || reasons.some((r) => r.includes('Trùng'))) ? 'P0' : (reasons.some((r) => r.includes('chuyển khoản') || r.includes('Chưa khớp') || r.includes('TNDN')) ? 'P1' : 'P2');
+          return { id, sev, code: v.code || id, docDate: v.docDate || '', partner: v.partner || '', amount: Math.round(Number(v.amount) || 0), flagCount: cnt, reasons };
+        })
+        .sort((a, b) => ({ P0: 0, P1: 1, P2: 2 }[a.sev] - { P0: 0, P1: 1, P2: 2 }[b.sev]) || (b.flagCount - a.flagCount) || (b.amount - a.amount))
+        .slice(0, 500),
       exceptions,
       aiPromptCompact
     };
+  }
+
+  /* ==================== v9.65: NHẬP HÀNG LOẠT CSV 5.000+ HĐ & XUẤT BÁO CÁO SAI LỆCH ==================== */
+  let aiExFilter = 'ALL';
+
+  function _normalizeImportDate(raw) {
+    const s = String(raw || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return s;
+  }
+
+  function _parseVnMoney(raw) {
+    let s = String(raw || '').trim().replace(/[đ₫\s]/gi, '');
+    if (!s) return 0;
+    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
+    const n = Number(s);
+    return Number.isFinite(n) ? Math.round(n) : 0;
+  }
+
+  function _splitDelimitedLine(line, delim) {
+    const out = [];
+    let cur = '', inQ = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
+        else inQ = !inQ;
+      } else if (ch === delim && !inQ) {
+        out.push(cur.trim()); cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  }
+
+  function parseBulkInvoicesCsv(text) {
+    const raw = String(text || '').replace(/^\uFEFF/, '');
+    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    if (!lines.length) return { vouchers: [], skipped: 0 };
+    const headLine = lines[0];
+    const delim = headLine.includes('\t') ? '\t' : ((headLine.split(';').length > headLine.split(',').length) ? ';' : ',');
+    const headers = _splitDelimitedLine(headLine, delim).map((h) => h.toLowerCase().trim());
+    const findIdx = (keys) => headers.findIndex((h) => keys.some((k) => h === k || h.includes(k)));
+    const idxCode = findIdx(['code', 'số hđ', 'so hd', 'số hóa đơn', 'so hoa don', 'mã ct', 'ma ct', 'invoice']);
+    const idxDate = findIdx(['docdate', 'date', 'ngày', 'ngay']);
+    const idxType = findIdx(['type', 'loại', 'loai']);
+    const idxPartner = findIdx(['partner', 'đối tác', 'doi tac', 'ncc', 'khách hàng', 'khach hang', 'vendor', 'customer']);
+    const idxAmt = findIdx(['amount', 'số tiền', 'so tien', 'tổng tiền', 'tong tien', 'thành tiền', 'thanh tien', 'total']);
+    const idxVat = findIdx(['vatrate', 'vat', 'thuế suất', 'thue suat', 'gtgt']);
+    const idxPay = findIdx(['paymentmethod', 'paymethod', 'thanh toán', 'thanh toan', 'pttt', 'payment']);
+    const idxDesc = findIdx(['desc', 'diễn giải', 'dien giai', 'nội dung', 'noi dung', 'note']);
+
+    const startRow = (idxCode >= 0 || idxDate >= 0 || idxAmt >= 0) ? 1 : 0;
+    const vouchers = [];
+    let skipped = 0;
+    const stamp = Date.now();
+    for (let i = startRow; i < lines.length; i++) {
+      const cols = _splitDelimitedLine(lines[i], delim);
+      const get = (idx, fallback) => (idx >= 0 ? cols[idx] : cols[fallback]) || '';
+      const code = String(get(idxCode, 0)).trim();
+      const docDate = _normalizeImportDate(get(idxDate, 1));
+      const rawType = String(get(idxType, 2)).trim().toLowerCase();
+      const partner = String(get(idxPartner, 3)).trim();
+      const amount = _parseVnMoney(get(idxAmt, 4));
+      if (!code && !amount) { skipped++; continue; }
+      let type = 'Hóa đơn đầu vào';
+      if (rawType.includes('ra') || rawType.includes('out') || rawType.includes('bán') || rawType.includes('ban')) type = 'Hóa đơn đầu ra';
+      else if (rawType.includes('chi')) type = 'Phiếu chi';
+      else if (rawType.includes('thu')) type = 'Phiếu thu';
+      const vatRaw = String(get(idxVat, 5)).replace('%', '').trim();
+      const vatRate = vatRaw === '' ? 10 : (Number.isFinite(Number(vatRaw)) ? Number(vatRaw) : 10);
+      const paymentMethod = String(get(idxPay, 6)).trim() || '112';
+      const desc = String(get(idxDesc, 7)).trim() || `${type} ${code}`.trim();
+      vouchers.push({
+        id: `imp_${stamp}_${i}`,
+        code: code || `HD-IMP-${i}`,
+        docDate,
+        type,
+        partner,
+        amount,
+        vatRate,
+        paymentMethod,
+        desc,
+        voided: false
+      });
+    }
+    return { vouchers, skipped };
+  }
+
+  function importBulkInvoicesCsv(text) {
+    if (!state) loadState();
+    const parsed = parseBulkInvoicesCsv(text);
+    if (!parsed.vouchers.length) {
+      notify('Không đọc được dòng hóa đơn hợp lệ nào từ file CSV.', 'warn');
+      return { added: 0, skipped: parsed.skipped, pipeline: null };
+    }
+    if (!Array.isArray(state.vouchers)) state.vouchers = [];
+    for (let i = 0; i < parsed.vouchers.length; i++) state.vouchers.push(parsed.vouchers[i]);
+    if (typeof saveState === 'function') saveState();
+    const pipeline = runProactiveAuditPipeline();
+    if (typeof render === 'function') render();
+    notify(`Đã nhập ${parsed.vouchers.length} chứng từ & tự quét 6 bước (${pipeline.durationMs}ms, 0 token).`, 'success');
+    return { added: parsed.vouchers.length, skipped: parsed.skipped, pipeline };
+  }
+
+  function importBulkInvoicesFile(inputEl) {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try { importBulkInvoicesCsv(String(reader.result || '')); }
+      finally { inputEl.value = ''; }
+    };
+    reader.onerror = () => { notify('Không đọc được file đã chọn.', 'error'); inputEl.value = ''; };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function exportExceptionsCsv() {
+    const p = runProactiveAuditPipeline();
+    const csvCell = (v) => {
+      let t = String(v ?? '');
+      if (/^[\s]*[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t.trim())) t = "'" + t;
+      return '"' + t.replace(/"/g, '""') + '"';
+    };
+    const header = ['MucDo', 'MaChungTu', 'Ngay', 'DoiTac', 'SoTien', 'SoCoRuiRo', 'LyDoViSaoCoLoi', 'HuongXuLy'];
+    const rows = [header];
+    if (p.flaggedItems && p.flaggedItems.length) {
+      p.flaggedItems.forEach((it) => {
+        const action = it.sev === 'P0' ? 'Kiểm tra chứng từ gốc & loại trùng/sai lệch ngay' : (it.sev === 'P1' ? 'Bổ sung hồ sơ/ủy nhiệm chi/hạch toán đầy đủ' : 'Chọn mẫu xác minh thực tế giao dịch');
+        rows.push([it.sev, it.code, it.docDate, it.partner, it.amount, it.flagCount, (it.reasons || []).join('; '), action]);
+      });
+    } else {
+      p.exceptions.forEach((e) => {
+        rows.push([e.sev, e.code, '', '', e.amount || 0, 1, e.why, e.action]);
+      });
+    }
+    const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `BaoCao_SaiLech_AuditPro_${todayISO()}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    notify(`Đã xuất báo cáo sai lệch (${rows.length - 1} dòng).`, 'success');
+    return rows.length - 1;
   }
 
   function runFourLayerReview() {
@@ -2598,6 +2781,16 @@
     });
   }
 
+  function _hasCloudAiReady() {
+    try {
+      const s = (typeof global.getCloudSession === 'function') ? global.getCloudSession() : null;
+      const c = (typeof global.getCloudSyncConfig === 'function') ? global.getCloudSyncConfig() : null;
+      return Boolean(s && s.token && c && c.url && typeof global.cloudApiFetch === 'function');
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function sendAccountingAiChat(rawQuestion) {
     const q = String(rawQuestion || '').trim();
     if (!q || aiChatBusy) return null;
@@ -2610,7 +2803,8 @@
     let reply = null;
     try {
       const providers = getAvailableAiProviders();
-      const canLive = !aiUseLocalOnly && providers.length > 0 && typeof global.callSingleProvider === 'function';
+      const hasCloud = _hasCloudAiReady();
+      const canLive = !aiUseLocalOnly && (hasCloud || (providers.length > 0 && typeof global.callSingleProvider === 'function'));
 
       if (canLive) {
         let ctx = '';
@@ -2636,7 +2830,42 @@
           : q;
 
         let lastErr = '';
-        for (const p of providers) {
+        if (hasCloud) {
+          try {
+            const cloudRes = await withTimeout(
+              global.cloudApiFetch('/api/ai/chat', {
+                method: 'POST',
+                timeoutMs: 45000,
+                body: JSON.stringify({
+                  provider: 'gemini',
+                  system: systemPrompt,
+                  userText: userPrompt,
+                  imagesBase64: []
+                })
+              }),
+              46000,
+              'Cloudflare AI phản hồi quá 45 giây'
+            );
+            if (reqId !== aiChatReqSeq) return null;
+            if (cloudRes && cloudRes.ok && cloudRes.text && String(cloudRes.text).trim()) {
+              const localHint = answerAccountingQueryLocal(q);
+              reply = {
+                role: 'assistant',
+                text: String(cloudRes.text).trim(),
+                mode: 'live',
+                source: `AI Cloud: ${cloudRes.provider || 'cloudflare'}`,
+                links: localHint.links || [],
+                time: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+              };
+            } else {
+              lastErr = (cloudRes && cloudRes.error) ? String(cloudRes.error) : 'AI Cloud không trả nội dung.';
+            }
+          } catch (cloudErr) {
+            if (reqId !== aiChatReqSeq) return null;
+            lastErr = (cloudErr && cloudErr.message) ? cloudErr.message : String(cloudErr);
+          }
+        }
+        if (!reply) for (const p of providers) {
           if (reqId !== aiChatReqSeq) return null;
           try {
             const out = await withTimeout(
@@ -2716,12 +2945,19 @@
 
   function renderAiChatHtml() {
     const providers = getAvailableAiProviders();
-    const hasKey = providers.length > 0 && typeof global.callSingleProvider === 'function';
+    const hasCloud = _hasCloudAiReady();
+    const hasKey = hasCloud || (providers.length > 0 && typeof global.callSingleProvider === 'function');
     const isLive = hasKey && !aiUseLocalOnly;
+    const cloudSt = (global.APP && global.APP._cloudAiStatus) ? global.APP._cloudAiStatus : null;
+    const cloudCnt = (cloudSt && Array.isArray(cloudSt.ready)) ? cloudSt.ready.length : 0;
     const statusCls = aiChatBusy ? 'busy' : (isLive ? 'live' : '');
     const statusTxt = aiChatBusy
       ? '⏳ Đang phân tích...'
-      : (isLive ? `🟢 AI trực tiếp: ${providers[0].provider}` : '🔵 Truy vấn cục bộ (0 cần key)');
+      : (isLive
+          ? (hasCloud
+              ? `🟢 AI Cloud${cloudCnt ? ` (${cloudCnt})` : ''}: sẵn sàng`
+              : `🟢 AI trực tiếp: ${providers[0].provider}`)
+          : '🔵 Truy vấn cục bộ (0 cần key)');
     const msgsHtml = aiChatHistory.length
       ? aiChatHistory.map((m, idx) => {
           if (m.role === 'user') {
@@ -3259,11 +3495,28 @@
             const p0 = p.exceptions.filter((e) => e.sev === 'P0').length;
             const p1 = p.exceptions.filter((e) => e.sev === 'P1').length;
             const p2 = p.exceptions.filter((e) => e.sev === 'P2').length;
+            const filteredEx = aiExFilter === 'ALL' ? p.exceptions : p.exceptions.filter((e) => e.sev === aiExFilter);
+            const mf = p.multiFlagItems || [];
+            const pillStyle = (k) => aiExFilter === k ? 'class="btn-primary btn-sm"' : 'class="btn-secondary btn-sm"';
             return `<div class="ap-acc-note" style="margin-bottom:8px;">
               <strong>Quy trình tự tìm lỗi 6 bước (${p.durationMs}ms • 0 token):</strong> ${p0} P0 • ${p1} P1 • ${p2} P2<br/>
               ${p.stages.map((st) => `• <strong>${esc(st.name)}</strong> [${esc(st.status)}]: ${esc(st.summary)}`).join('<br/>')}
-              ${p.exceptions.length ? `<div style="margin-top:6px;"><strong>Vấn đề cần chú ý trước:</strong><br/>${p.exceptions.slice(0, 8).map((e) => `• <strong>[${esc(e.sev)}] ${esc(e.title)}</strong> — ${esc(e.why)} <em>(Xử lý: ${esc(e.action)})</em>`).join('<br/>')}</div>` : '<div style="margin-top:6px;"><em>Chưa phát hiện sai lệch nào trong kỳ hiện tại.</em></div>'}
-              ${p.exceptions.length ? `<div class="ap-acc-actions" style="margin-top:6px;"><button type="button" class="btn-primary btn-sm" data-acc-act="ai-explain-exceptions">✨ Nhờ AI giải thích P0/P1 (1 lượt ngắn)</button></div>` : ''}
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px;">
+                <label class="btn-secondary btn-sm" style="cursor:pointer; display:flex; align-items:center; justify-content:center; margin:0; text-align:center;">
+                  <input type="file" accept=".csv,.tsv,.txt" style="display:none;" onchange="window.AccountingPro.importBulkInvoicesFile(this)" />
+                  📂 Nhập CSV 5.000+ HĐ
+                </label>
+                <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-export-exceptions">↓ Xuất sai lệch (.csv)</button>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                <button type="button" ${pillStyle('ALL')} data-acc-act="ai-ex-filter" data-ex-sev="ALL">Tất cả (${p.exceptions.length})</button>
+                <button type="button" ${pillStyle('P0')} data-acc-act="ai-ex-filter" data-ex-sev="P0">P0 (${p0})</button>
+                <button type="button" ${pillStyle('P1')} data-acc-act="ai-ex-filter" data-ex-sev="P1">P1 (${p1})</button>
+                <button type="button" ${pillStyle('P2')} data-acc-act="ai-ex-filter" data-ex-sev="P2">P2 (${p2})</button>
+              </div>
+              ${filteredEx.length ? `<div style="margin-top:6px;"><strong>Vấn đề cần chú ý trước:</strong><br/>${filteredEx.slice(0, 8).map((e) => `• <strong>[${esc(e.sev)}] ${esc(e.title)}</strong> — ${esc(e.why)} <em>(Xử lý: ${esc(e.action)})</em>`).join('<br/>')}</div>` : '<div style="margin-top:6px;"><em>Không có sai lệch nào ở bộ lọc này.</em></div>'}
+              ${mf.length ? `<div style="margin-top:6px; padding-top:6px; border-top:1px solid rgba(255,255,255,0.12);"><strong>AI 5 — Chứng từ dính nhiều cờ nhất (ưu tiên số 1):</strong><br/>${mf.slice(0, 5).map((it) => `• <strong>${esc(it.code)}</strong> (${esc(it.docDate)} • ${fmt(it.amount)}) — ${esc(it.reasons.join(', '))}`).join('<br/>')}</div>` : ''}
+              ${p.exceptions.length ? `<div class="ap-acc-actions" style="margin-top:8px;"><button type="button" class="btn-primary btn-sm" style="width:100%;" data-acc-act="ai-explain-exceptions">✨ Nhờ AI giải thích P0/P1 (1 lượt ngắn)</button></div>` : ''}
             </div>`;
           })()}
           ${renderAiChatHtml()}
@@ -3717,6 +3970,11 @@
       if (!String(txt || '').trim()) return notify('Nhập câu hỏi trước khi gửi nhé.', 'info');
       if (inp) inp.value = '';
       sendAccountingAiChat(txt);
+    } else if (act === 'ai-ex-filter') {
+      aiExFilter = btn.getAttribute('data-ex-sev') || 'ALL';
+      render();
+    } else if (act === 'ai-export-exceptions') {
+      exportExceptionsCsv();
     } else if (act === 'ai-explain-exceptions') {
       const p = runProactiveAuditPipeline();
       if (!p.exceptions.length) return notify('Không có sai lệch P0/P1 nào cần giải thích.', 'info');
@@ -3968,6 +4226,10 @@
     reverseJournalEntry,
     runFourLayerReview,
     runProactiveAuditPipeline,
+    parseBulkInvoicesCsv,
+    importBulkInvoicesCsv,
+    importBulkInvoicesFile,
+    exportExceptionsCsv,
     runDiagnostics,
     computeTaxCompliance,
     buildVatScheduleRows,
