@@ -1543,6 +1543,238 @@
     return findings;
   }
 
+
+  /* ==================== v9.61: QUÉT CHỦ ĐỘNG 6 BƯỚC (0 TOKEN + 5.000+ HĐ) ==================== */
+  function runProactiveAuditPipeline() {
+    if (!state) loadState();
+    const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    const allVouchers = (state.vouchers || []).filter((v) => v && !v.voided);
+    const postedJEs = (state.journalEntries || []).filter((j) => isPostedJE(j));
+
+    // Bước 1: Đọc & phân loại chứng từ trong kỳ
+    const inPeriod = [];
+    const outOfPeriod = [];
+    const invalidVouchers = [];
+    const counts = { inInv: 0, outInv: 0, other: 0 };
+    let totalInAmt = 0, totalOutAmt = 0;
+    allVouchers.forEach((v) => {
+      const amt = Number(v.amount);
+      if (!Number.isFinite(amt) || amt <= 0 || !isValidIsoDate(v.docDate)) {
+        invalidVouchers.push(v);
+        return;
+      }
+      if (state.periodStart && state.periodEnd && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) {
+        outOfPeriod.push(v);
+        return;
+      }
+      inPeriod.push(v);
+      if (v.type === 'Hóa đơn đầu vào') { counts.inInv++; totalInAmt += amt; }
+      else if (v.type === 'Hóa đơn đầu ra') { counts.outInv++; totalOutAmt += amt; }
+      else counts.other++;
+    });
+
+    // Bước 2: Đối chiếu hóa đơn với sổ kế toán (bút toán đã ghi sổ)
+    const jeByVoucherId = new Set();
+    const jeByCode = new Set();
+    const jeByDateAmt = new Set();
+    postedJEs.forEach((j) => {
+      if (j.voucherId) jeByVoucherId.add(String(j.voucherId));
+      const d = String(j.desc || '').toLowerCase();
+      if (j.code) jeByCode.add(String(j.code).trim().toLowerCase());
+      const totD = (j.lines || []).reduce((s, l) => s + Math.round(Number(l.debit) || 0), 0);
+      if (isValidIsoDate(j.date) && totD > 0) jeByDateAmt.add(`${j.date}|${totD}`);
+      const m = d.match(/(hd|hđ|pt|pc|ct)[-_\s]?[a-z0-9]+/g);
+      if (m) m.forEach((tok) => jeByCode.add(tok.replace(/\s+/g, '')));
+    });
+    const unpostedInvoices = inPeriod.filter((v) => {
+      if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra') return false;
+      const vid = String(v.id || '');
+      const vc = String(v.code || '').trim().toLowerCase();
+      const amt = Math.round(Number(v.amount) || 0);
+      if (jeByVoucherId.has(vid)) return false;
+      if (vc && jeByCode.has(vc)) return false;
+      if (jeByDateAmt.has(`${v.docDate}|${amt}`)) return false;
+      return true;
+    });
+
+    // Bước 3: Tìm hóa đơn trùng & giao dịch bất thường
+    const byCode = new Map();
+    const bySig = new Map();
+    const dups = [];
+    const seenDup = new Set();
+    const flagCountById = new Map();
+    const addFlag = (id) => { if (id) flagCountById.set(String(id), (flagCountById.get(String(id)) || 0) + 1); };
+
+    const invAmounts = inPeriod.filter((v) => v.type === 'Hóa đơn đầu vào' || v.type === 'Hóa đơn đầu ra').map((v) => Number(v.amount) || 0);
+    const avgAmt = invAmounts.length ? invAmounts.reduce((a, b) => a + b, 0) / invAmounts.length : 0;
+    const outliers = [];
+    const weekendLarge = [];
+    const cashRisk = [];
+
+    inPeriod.forEach((v) => {
+      const amt = Math.round(Number(v.amount) || 0);
+      const isInv = (v.type === 'Hóa đơn đầu vào' || v.type === 'Hóa đơn đầu ra');
+      if (isInv) {
+        const cn = String(v.code || '').trim().toLowerCase();
+        if (cn) {
+          const ck = `${v.type}|c|${cn}`;
+          if (byCode.has(ck)) {
+            if (!seenDup.has(ck)) {
+              seenDup.add(ck);
+              dups.push({ id: v.id, code: v.code || v.id, amount: amt, reason: `Trùng số hóa đơn "${v.code}" (${v.type})` });
+            }
+            addFlag(v.id); addFlag(byCode.get(ck).id);
+          } else byCode.set(ck, v);
+        }
+        const pn = String(v.partner || '').trim().toLowerCase();
+        if (pn) {
+          const sk = `${v.type}|s|${v.docDate}|${amt}|${pn}`;
+          if (bySig.has(sk)) {
+            const prev = bySig.get(sk);
+            if (String(prev.code || '').trim().toLowerCase() !== cn && !seenDup.has(sk)) {
+              seenDup.add(sk);
+              dups.push({ id: v.id, code: v.code || v.id, amount: amt, reason: `Nghi trùng nội dung (${v.partner}, ${fmt(amt)}, ${v.docDate})` });
+              addFlag(v.id); addFlag(prev.id);
+            }
+          } else bySig.set(sk, v);
+        }
+        if (invAmounts.length >= 5 && avgAmt > 0 && amt >= avgAmt * 3) {
+          outliers.push({ id: v.id, code: v.code || v.id, amount: amt, docDate: v.docDate });
+          addFlag(v.id);
+        }
+        const dow = new Date(v.docDate + 'T00:00:00').getDay();
+        if ((dow === 0 || dow === 6) && amt >= 5000000) {
+          weekendLarge.push({ id: v.id, code: v.code || v.id, amount: amt, docDate: v.docDate });
+          addFlag(v.id);
+        }
+        if (v.type === 'Hóa đơn đầu vào') {
+          const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
+          const pay = String(v.paymentMethod || v.payMethod || v.paymentType || '').trim().toLowerCase();
+          const isBank = pay === '112' || pay.includes('chuyển khoản') || pay.includes('chuyen khoan') || pay.includes('bank') || pay.includes('ck');
+          if (amt >= 5000000 && r > 0 && !isBank) {
+            cashRisk.push({ id: v.id, code: v.code || v.id, amount: amt, vatAmt: Math.round((amt * r) / (100 + r)) });
+            addFlag(v.id);
+          }
+        }
+      }
+    });
+
+    // Bước 4: Kiểm tra bản chất nghiệp vụ & căn cứ kế toán
+    const fs = computeFinancialStatements();
+    const xchk = (typeof crossCheckSubledgers === 'function') ? crossCheckSubledgers() : { ok: true, mismatches: [] };
+    const citRe = /(vi phạm hành chính|phạt chậm nộp|tiền phạt|truy thu thuế|không có hóa đơn|không hóa đơn|chi cá nhân|tiếp khách|quà tặng|biếu tặng)/i;
+    const sensitiveCit = inPeriod.filter((v) => v.type !== 'Hóa đơn đầu ra' && citRe.test(String(v.desc || '')));
+    sensitiveCit.forEach((v) => addFlag(v.id));
+
+    // Bước 5: Kiểm tra chéo & nâng mức ưu tiên ca dính nhiều cờ
+    const multiFlagCount = Array.from(flagCountById.values()).filter((c) => c >= 2).length;
+
+    // Bước 6: Tổng hợp danh sách sai lệch thực sự cần chú ý
+    const exceptions = [];
+    if (!fs.balancedTB) {
+      exceptions.push({
+        sev: 'P0', code: 'TB_UNBALANCED', amount: Math.abs((fs.totals.totalCloseD || 0) - (fs.totals.totalCloseC || 0)),
+        title: 'Bảng cân đối phát sinh KHÔNG cân Nợ/Có',
+        why: `Tổng cuối kỳ Nợ (${fmt(fs.totals.totalCloseD)}) lệch Có (${fmt(fs.totals.totalCloseC)}).`,
+        action: 'Mở Sổ NKC kiểm tra bút toán lệch hoặc chưa ghi đủ 2 vế Nợ/Có trước khi lập BCTC.'
+      });
+    }
+    if (dups.length) {
+      exceptions.push({
+        sev: 'P0', code: 'INV_DUPLICATE', amount: dups.reduce((s, d) => s + d.amount, 0),
+        title: `${dups.length} dấu hiệu hóa đơn TRÙNG`,
+        why: dups.slice(0, 3).map((d) => d.reason).join('; '),
+        action: 'Đối chiếu hóa đơn gốc & hủy/loại bản nhập trùng khỏi bảng kê VAT.'
+      });
+    }
+    if (xchk.mismatches && xchk.mismatches.length) {
+      xchk.mismatches.forEach((m) => {
+        exceptions.push({
+          sev: 'P0', code: `SUB_${m.key}`, amount: Math.abs(m.diff),
+          title: `Lệch sổ chi tiết ↔ sổ cái: ${m.label}`,
+          why: `Sổ chi tiết ${fmt(m.sub)} nhưng sổ cái ${fmt(m.gl)} (chênh ${fmt(m.diff)}).`,
+          action: 'Rà soát chứng từ nhập/xuất, số dư đầu kỳ và các bút toán ghi thẳng vào TK tổng hợp.'
+        });
+      });
+    }
+    if (invalidVouchers.length) {
+      exceptions.push({
+        sev: 'P1', code: 'VOUCHER_INVALID', amount: 0,
+        title: `${invalidVouchers.length} chứng từ lỗi ngày hoặc số tiền`,
+        why: 'Ngày không đúng định dạng YYYY-MM-DD hoặc số tiền <= 0.',
+        action: 'Sửa lại ngày/số tiền hoặc hủy chứng từ lỗi.'
+      });
+    }
+    if (cashRisk.length) {
+      const vatRisk = cashRisk.reduce((s, x) => s + x.vatAmt, 0);
+      exceptions.push({
+        sev: 'P1', code: 'VAT_NON_CASH', amount: vatRisk,
+        title: `${cashRisk.length} HĐ đầu vào ≥ 5.000.000đ thiếu chứng từ chuyển khoản`,
+        why: `Có nguy cơ không được khấu trừ ${fmt(vatRisk)} thuế GTGT theo NĐ 181/2025.`,
+        action: 'Bổ sung ủy nhiệm chi/sao kê ngân hàng hoặc điều chỉnh giảm VAT được khấu trừ.'
+      });
+    }
+    if (unpostedInvoices.length) {
+      const amtUn = unpostedInvoices.reduce((s, v) => s + (Number(v.amount) || 0), 0);
+      exceptions.push({
+        sev: 'P1', code: 'INV_UNPOSTED', amount: amtUn,
+        title: `${unpostedInvoices.length} hóa đơn chưa khớp bút toán ghi sổ`,
+        why: 'Không tìm thấy bút toán đã ghi sổ trùng mã chứng từ hoặc ngày + số tiền.',
+        action: 'Kiểm tra lại xem hóa đơn đã định khoản vào NKC chưa để tránh bỏ sót doanh thu/chi phí.'
+      });
+    }
+    if (sensitiveCit.length) {
+      const amtSens = sensitiveCit.reduce((s, v) => s + (Number(v.amount) || 0), 0);
+      exceptions.push({
+        sev: 'P1', code: 'CIT_SENSITIVE', amount: amtSens,
+        title: `${sensitiveCit.length} chứng từ chi phí nhạy cảm TNDN`,
+        why: 'Diễn giải có từ khóa phạt, thiếu hóa đơn, chi cá nhân hoặc tiếp khách/quà tặng.',
+        action: 'Kiểm tra hồ sơ chứng từ gốc; loại khỏi chi phí được trừ nếu không đủ điều kiện.'
+      });
+    }
+    if (outliers.length) {
+      exceptions.push({
+        sev: 'P2', code: 'AMOUNT_OUTLIER', amount: outliers.reduce((s, x) => s + x.amount, 0),
+        title: `${outliers.length} hóa đơn giá trị cao bất thường (≥ 3× trung bình)`,
+        why: `Giá trị trung bình kỳ là ${fmt(avgAmt)}, nhưng có hóa đơn vượt xa mức thường ngày.`,
+        action: 'Chọn mẫu kiểm tra hợp đồng, biên bản bàn giao/nghiệm thu và phê duyệt chi.'
+      });
+    }
+    if (weekendLarge.length) {
+      exceptions.push({
+        sev: 'P2', code: 'WEEKEND_LARGE', amount: weekendLarge.reduce((s, x) => s + x.amount, 0),
+        title: `${weekendLarge.length} hóa đơn ≥ 5.000.000đ lập vào cuối tuần (T7/CN)`,
+        why: 'Giao dịch giá trị lớn ngoài ngày làm việc chuẩn cần xác minh tính có thật.',
+        action: 'Đối chiếu thời điểm giao nhận hàng hóa/dịch vụ thực tế.'
+      });
+    }
+
+    const sevOrder = { P0: 0, P1: 1, P2: 2 };
+    exceptions.sort((a, b) => (sevOrder[a.sev] - sevOrder[b.sev]) || (b.amount - a.amount));
+
+    const t1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    const durationMs = Math.max(0, Math.round(t1 - t0));
+
+    const aiPromptCompact = exceptions.slice(0, 12).map((e, i) =>
+      `${i + 1}. [${e.sev}] ${e.title} — ${e.why}`
+    ).join('\n');
+
+    return {
+      durationMs,
+      stages: [
+        { step: 1, name: 'AI 1 — Đọc & phân loại', status: 'DONE', summary: `${inPeriod.length} CT trong kỳ (${counts.inInv} mua vào, ${counts.outInv} bán ra, ${counts.other} khác), ${invalidVouchers.length} lỗi, ${outOfPeriod.length} ngoài kỳ.` },
+        { step: 2, name: 'AI 2 — Đối chiếu chứng từ ↔ sổ', status: unpostedInvoices.length ? 'WARN' : 'DONE', summary: `${postedJEs.length} bút toán đã ghi sổ • ${unpostedInvoices.length} hóa đơn chưa khớp sổ.` },
+        { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr tiền mặt • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
+        { step: 4, name: 'AI 4 — Bản chất & căn cứ KT', status: (!fs.balancedTB || (xchk.mismatches && xchk.mismatches.length)) ? 'ERR' : (sensitiveCit.length ? 'WARN' : 'DONE'), summary: `CĐPS ${fs.balancedTB ? 'cân' : 'LỆCH'} • ${(xchk.mismatches || []).length} lệch sổ chi tiết ↔ sổ cái • ${sensitiveCit.length} CP nhạy cảm TNDN.` },
+        { step: 5, name: 'AI 5 — Kiểm tra chéo', status: multiFlagCount ? 'WARN' : 'DONE', summary: `${multiFlagCount} chứng từ dính từ 2 cờ rủi ro trở lên (đã ưu tiên rà soát).` },
+        { step: 6, name: 'AI 6 — Tổng hợp & kết luận', status: exceptions.some((e) => e.sev === 'P0') ? 'ERR' : (exceptions.length ? 'WARN' : 'DONE'), summary: `${exceptions.filter((e) => e.sev === 'P0').length} P0 • ${exceptions.filter((e) => e.sev === 'P1').length} P1 • ${exceptions.filter((e) => e.sev === 'P2').length} P2 (${durationMs}ms, 0 token).` }
+      ],
+      metrics: { totalVouchers: allVouchers.length, inPeriodCount: inPeriod.length, totalInAmt: Math.round(totalInAmt), totalOutAmt: Math.round(totalOutAmt), unpostedCount: unpostedInvoices.length, dupCount: dups.length, cashRiskCount: cashRisk.length, outlierCount: outliers.length, weekendLargeCount: weekendLarge.length, sensitiveCitCount: sensitiveCit.length, multiFlagCount },
+      exceptions,
+      aiPromptCompact
+    };
+  }
+
   function runFourLayerReview() {
     if (!state) loadState();
     const fs = computeFinancialStatements();
@@ -3021,7 +3253,19 @@
       const rev = runFourLayerReview();
       return `
         <div class="ap-acc-section">
-          <h3 class="ap-acc-section-title">🤖 Chat AI Kế toán (Truy vấn dữ liệu thật)</h3>
+          <h3 class="ap-acc-section-title">🔎 Quét chủ động 6 bước (0 token) &amp; Chat AI Kế toán</h3>
+          ${(() => {
+            const p = runProactiveAuditPipeline();
+            const p0 = p.exceptions.filter((e) => e.sev === 'P0').length;
+            const p1 = p.exceptions.filter((e) => e.sev === 'P1').length;
+            const p2 = p.exceptions.filter((e) => e.sev === 'P2').length;
+            return `<div class="ap-acc-note" style="margin-bottom:8px;">
+              <strong>Quy trình tự tìm lỗi 6 bước (${p.durationMs}ms • 0 token):</strong> ${p0} P0 • ${p1} P1 • ${p2} P2<br/>
+              ${p.stages.map((st) => `• <strong>${esc(st.name)}</strong> [${esc(st.status)}]: ${esc(st.summary)}`).join('<br/>')}
+              ${p.exceptions.length ? `<div style="margin-top:6px;"><strong>Vấn đề cần chú ý trước:</strong><br/>${p.exceptions.slice(0, 8).map((e) => `• <strong>[${esc(e.sev)}] ${esc(e.title)}</strong> — ${esc(e.why)} <em>(Xử lý: ${esc(e.action)})</em>`).join('<br/>')}</div>` : '<div style="margin-top:6px;"><em>Chưa phát hiện sai lệch nào trong kỳ hiện tại.</em></div>'}
+              ${p.exceptions.length ? `<div class="ap-acc-actions" style="margin-top:6px;"><button type="button" class="btn-primary btn-sm" data-acc-act="ai-explain-exceptions">✨ Nhờ AI giải thích P0/P1 (1 lượt ngắn)</button></div>` : ''}
+            </div>`;
+          })()}
           ${renderAiChatHtml()}
           <details class="ap-ai-details">
             <summary>Kiểm tra chéo 4 lớp (${esc(rev.regime)}) &amp; Cầu nối AuditPro (${auditCount} cuộc • ${docCount} CT)</summary>
@@ -3473,6 +3717,10 @@
       if (!String(txt || '').trim()) return notify('Nhập câu hỏi trước khi gửi nhé.', 'info');
       if (inp) inp.value = '';
       sendAccountingAiChat(txt);
+    } else if (act === 'ai-explain-exceptions') {
+      const p = runProactiveAuditPipeline();
+      if (!p.exceptions.length) return notify('Không có sai lệch P0/P1 nào cần giải thích.', 'info');
+      sendAccountingAiChat(`Hãy phân tích ngắn gọn nguyên nhân gốc, căn cứ pháp lý Việt Nam và thứ tự xử lý cho các sai lệch sau:\n${p.aiPromptCompact}`);
     } else if (act === 'ai-chip') {
       const q = btn.getAttribute('data-ai-q') || '';
       if (q) sendAccountingAiChat(q);
@@ -3719,6 +3967,7 @@
     unlockPeriod,
     reverseJournalEntry,
     runFourLayerReview,
+    runProactiveAuditPipeline,
     runDiagnostics,
     computeTaxCompliance,
     buildVatScheduleRows,

@@ -1934,7 +1934,7 @@
       .auth-gate-overlay { display: none !important; }
     }
 
-    /* ==================== v9.60: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
+    /* ==================== v9.62: CHỐNG RUNG LẮC KHI CUỘN TRÊN IPHONE SAFARI ==================== */
     html, body {
       overflow-x: clip;
       max-width: 100vw;
@@ -1992,7 +1992,7 @@
       <p class="text-xs text-muted" style="margin:12px 0 0; line-height:1.45;">Không có đăng ký công khai. Liên hệ <strong>Admin</strong> để được cấp tài khoản riêng.</p>
     </div>
   </div>
-  <!-- v9.60: Màn hình bắt buộc đổi mật khẩu tạm -->
+  <!-- v9.62: Màn hình bắt buộc đổi mật khẩu tạm -->
   <div id="cloudForcePassOverlay" class="auth-gate-overlay" role="dialog" aria-modal="true" aria-labelledby="forcePassTitle" style="display:none; z-index:10050;">
     <div class="auth-gate-card">
       <div id="forcePassTitle" style="font-size:18px; font-weight:800; margin-bottom:6px;">🔐 Đổi mật khẩu bắt buộc</div>
@@ -2068,7 +2068,7 @@
       <div class="section-head" style="flex-wrap:wrap; gap:8px;">
         <div style="flex:1; min-width:155px;">
           <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.60 • Đa tài khoản, đồng bộ Cloudflare</p>
+          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v9.62 • Đa tài khoản, đồng bộ Cloudflare</p>
         </div>
         <div class="dash-head-tools">
           <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" onclick="openGlobalSearch()">
@@ -4513,13 +4513,27 @@
     }
 
     function _aiProviderLabel(p) {
-      const k = String(p || '').toLowerCase();
-      if (k === 'anthropic') return 'Claude';
-      if (k === 'openai') return 'OpenAI';
-      if (k === 'groq') return 'Groq';
-      if (k === 'openrouter') return 'OpenRouter';
-      if (k === 'gemini') return 'Gemini';
-      return p ? String(p) : 'AI';
+      let k = String(p || '').toLowerCase();
+      const isCloud = k.startsWith('cloud:');
+      if (isCloud) k = k.slice(6);
+      let name = p ? String(p) : 'AI';
+      if (k === 'anthropic') name = 'Claude';
+      else if (k === 'openai') name = 'OpenAI';
+      else if (k === 'groq') name = 'Groq';
+      else if (k === 'kilo') name = 'Kilo';
+      else if (k === 'openrouter') name = 'OpenRouter';
+      else if (k === 'gemini') name = 'Gemini';
+      return isCloud ? `Cloud ${name}` : name;
+    }
+
+    function _hasCloudSessionReady() {
+      try {
+        const s = (typeof getCloudSession === 'function') ? getCloudSession() : null;
+        const c = (typeof getCloudSyncConfig === 'function') ? getCloudSyncConfig() : { url: '' };
+        return Boolean(s && s.token && c && c.url && typeof cloudApiFetch === 'function');
+      } catch (_) {
+        return false;
+      }
     }
 
     function _getEffectiveHeaderAiProvider() {
@@ -4529,20 +4543,52 @@
         const first = getAiPool().find((it) => it && (it.key || '').trim() && it.provider);
         if (first) return first.provider;
       }
+      if (typeof APP !== 'undefined' && APP._cloudAiStatus && APP._cloudAiStatus.any && Array.isArray(APP._cloudAiStatus.ready) && APP._cloudAiStatus.ready.length) {
+        return `cloud:${APP._cloudAiStatus.ready[0]}`;
+      }
       return '';
+    }
+
+    function _ensureCloudAiStatusChecked() {
+      if (typeof APP === 'undefined' || !APP) return;
+      if (!_hasCloudSessionReady()) return;
+      if (typeof checkCloudAiStatus !== 'function') return;
+      const now = Date.now();
+      if (APP._cloudAiCheckInFlight) return;
+      if (APP._cloudAiStatus && now - (APP._cloudAiStatus.checkedAt || 0) < 60000) return;
+      APP._cloudAiCheckInFlight = true;
+      Promise.resolve(checkCloudAiStatus()).finally(() => {
+        APP._cloudAiCheckInFlight = false;
+      });
     }
 
     function updateHeaderStatus() {
       const pill = document.getElementById('aiStatusPill');
       if (!pill) return;
-      const effProvider = _getEffectiveHeaderAiProvider();
-      const hasKey = !!(typeof getApiKey === 'function' && getApiKey()) || !!effProvider;
       const online = navigator.onLine !== false;
       if (!online) {
         pill.innerHTML = '<span class="dot off"></span>Ngoại tuyến';
-      } else if (hasKey) {
+        return;
+      }
+      const effProvider = _getEffectiveHeaderAiProvider();
+      const hasKey = !!(typeof getApiKey === 'function' && getApiKey()) || !!effProvider;
+      const cs = (typeof APP !== 'undefined' && APP) ? APP._cloudAiStatus : null;
+      if (hasKey) {
         const pName = _aiProviderLabel(effProvider || APP.prefs.provider);
-        pill.innerHTML = `<span class="dot"></span>AI: ${esc(pName)}`;
+        const countBadge = (String(effProvider).startsWith('cloud:') && cs && Array.isArray(cs.ready) && cs.ready.length > 1)
+          ? ` (${cs.ready.length})`
+          : '';
+        pill.innerHTML = `<span class="dot"></span>AI ${esc(pName)}${countBadge}`;
+        if (cs && Array.isArray(cs.ready) && cs.ready.length) {
+          pill.title = 'AI trên Cloudflare sẵn sàng: ' + cs.ready.join(', ');
+        }
+      } else if (_hasCloudSessionReady()) {
+        if (!cs) {
+          pill.innerHTML = '<span class="dot"></span>AI Cloud…';
+          _ensureCloudAiStatusChecked();
+        } else {
+          pill.innerHTML = '<span class="dot warn"></span>Chưa có key';
+        }
       } else {
         pill.innerHTML = '<span class="dot warn"></span>Chưa có key';
       }
@@ -11094,7 +11140,7 @@ CHỈ trả về JSON đúng schema:
       }
 
       let lastErr = null;
-      // v9.60: Ưu tiên dùng API Key AI gắn sẵn trên Cloudflare Worker khi người dùng đã đăng nhập
+      // v9.62: Ưu tiên dùng API Key AI gắn sẵn trên Cloudflare Worker khi người dùng đã đăng nhập
       if (canUseCloudAi) {
         try {
           const cloudRes = await cloudApiFetch('/api/ai/chat', {
@@ -11138,12 +11184,21 @@ CHỈ trả về JSON đúng schema:
         const res = await cloudApiFetch('/api/ai/status', { method: 'GET', timeoutMs: 12000 });
         if (res && res.ok) {
           const ready = (res.providers || []).filter((p) => p.configured).map((p) => p.provider);
-          return { ok: true, any: Boolean(res.any_configured), ready };
+          const st = { ok: true, any: Boolean(res.any_configured), ready, checkedAt: Date.now() };
+          if (typeof APP !== 'undefined' && APP) APP._cloudAiStatus = st;
+          if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+          return st;
         }
       } catch (err) {
-        return { ok: false, any: false, ready: [], error: err && err.message ? err.message : String(err) };
+        const st = { ok: false, any: false, ready: [], checkedAt: Date.now(), error: err && err.message ? err.message : String(err) };
+        if (typeof APP !== 'undefined' && APP) APP._cloudAiStatus = st;
+        if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+        return st;
       }
-      return { ok: false, any: false, ready: [] };
+      const st = { ok: false, any: false, ready: [], checkedAt: Date.now() };
+      if (typeof APP !== 'undefined' && APP) APP._cloudAiStatus = st;
+      if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+      return st;
     }
 
     async function testPrimaryAi() {
@@ -11635,7 +11690,7 @@ importBackupJson = async function(file) {
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
-          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.60' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
+          await addLog(isAllInOne ? 'Khôi phục All-in-One v9.62' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
           renderAll();
           toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
@@ -14956,7 +15011,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
             const ae = document.activeElement;
             const isEditing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
             if (isEditing) {
-              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.60 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
+              if (typeof toast === 'function') toast('Đã có bản AuditPro v9.62 mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
               return;
             }
             _swReloaded = true;
@@ -15058,7 +15113,7 @@ Lưu ý cuối: Đây là kịch bản giả lập nội bộ để chuẩn bị
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.60`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.62`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
