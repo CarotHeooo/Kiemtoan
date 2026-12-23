@@ -182,10 +182,12 @@
       voided: false,
       createdAt: new Date().toISOString()
     };
+    const prevLogs = Array.isArray(state.logs) ? state.logs.slice() : [];
     state.journalEntries.unshift(je);
     addAccLog('Ghi sổ bút toán', `${je.code}: ${je.desc} (${fmt(je.totalDebit)})`);
     if (!saveState()) {
       state.journalEntries = state.journalEntries.filter((j) => j.id !== je.id);
+      state.logs = prevLogs;
       return { ok: false, errors: ['Không lưu được vào bộ nhớ (đầy). Bút toán đã hoàn tác, chưa ghi sổ.'], warnings: v.warnings };
     }
     return { ok: true, entry: je, warnings: v.warnings };
@@ -236,11 +238,13 @@
     };
     orig.reversedById = rev.id;
     orig.reversalReason = cleanReason;
+    const prevLogs = Array.isArray(state.logs) ? state.logs.slice() : [];
     state.journalEntries.unshift(rev);
     addAccLog('Đảo bút toán (Storno)', `${rev.code} đảo ${orig.code} bởi ${rev.actor} • Lý do: ${cleanReason}`);
     if (!saveState()) {
       state.journalEntries = state.journalEntries.filter((j) => j.id !== rev.id);
       delete orig.reversedById; delete orig.reversalReason;
+      state.logs = prevLogs;
       return { ok: false, error: 'Không lưu được vào bộ nhớ (đầy). Đảo bút toán đã hoàn tác.' };
     }
     return { ok: true, reversal: rev, original: orig };
@@ -292,8 +296,17 @@
     };
     const _amountExVat = _moneyField(v.amountExVat, 'Tiền chưa VAT');
     const _vatAmount = _moneyField(v.vatAmount, 'Tiền thuế GTGT');
-    if (_amountExVat !== undefined && _vatAmount !== undefined && Math.abs((_amountExVat + _vatAmount) - amt) > 1000) warnings.push(`Tiền chưa VAT + tiền VAT lệch tổng chứng từ ${fmt(Math.abs((_amountExVat + _vatAmount) - amt))} — kiểm tra chiết khấu/phí/OCR.`);
-    if (_amountExVat !== undefined && _vatAmount !== undefined && vatR >= 0 && Math.abs(Math.round((_amountExVat * vatR) / 100) - _vatAmount) > 1000) warnings.push('Tiền VAT không khớp tiền chưa VAT × thuế suất — bảng kê dùng tiền VAT thực tế trên chứng từ.');
+    const _vatReason = String(v.vatMismatchReason || '').trim();
+    if (_amountExVat !== undefined && _vatAmount !== undefined && Math.abs((_amountExVat + _vatAmount) - amt) > 1000) {
+      const msg = `Tiền chưa VAT + tiền VAT lệch tổng chứng từ ${fmt(Math.abs((_amountExVat + _vatAmount) - amt))} — kiểm tra chiết khấu/phí/OCR.`;
+      if (_vatReason) warnings.push(msg + ` (Lý do ngoại lệ: ${_vatReason})`);
+      else errors.push(msg + ' (AP-23: nhập vatMismatchReason nếu có chiết khấu/phí hợp lệ.)');
+    }
+    if (_amountExVat !== undefined && _vatAmount !== undefined && vatR >= 0 && Math.abs(Math.round((_amountExVat * vatR) / 100) - _vatAmount) > 1000) {
+      const msg2 = 'Tiền VAT không khớp tiền chưa VAT × thuế suất — kiểm tra thuế suất/giá trị chịu thuế.';
+      if (_vatReason) warnings.push(msg2 + ` (Lý do ngoại lệ: ${_vatReason})`);
+      else errors.push(msg2 + ' (AP-23: nhập vatMismatchReason nếu có ngoại lệ.)');
+    }
     const dAcc = String(v.debitAcc || '').trim();
     const cAcc = String(v.creditAcc || '').trim();
     if (dAcc && cAcc && dAcc === cAcc) errors.push(`TK Nợ và TK Có trùng nhau (${dAcc}) — định khoản không hợp lệ.`);
@@ -428,40 +441,60 @@
           amount: (Number(l.debit) || 0) - (Number(l.credit) || 0)
         })));
     const usedL = new Set();
-    const exact = [], partial = [], bankOnly = [], dupBank = [], invalidRows = [];
+    const exact = [], partial = [], ambiguous = [], bankOnly = [], dupBank = [], invalidRows = [];
     const seenBank = new Set();
+    const normRef = (x) => String(x || '').trim().toLowerCase();
     (statementRows || []).forEach((st) => {
       if (!st || !isValidIsoDate(st.date) || !Number.isFinite(Number(st.amount)) || Number(st.amount) === 0) { invalidRows.push(st); return; }
       const sig = `${st.date}|${Math.round(st.amount)}|${String(st.desc || '').toLowerCase()}`;
       if (seenBank.has(sig)) dupBank.push(st);
       else seenBank.add(sig);
 
-      let hit = -1, kind = '';
+      const stRef = normRef(st.ref);
+      const exactCands = [];
       for (let i = 0; i < ledger.length; i++) {
         if (usedL.has(i)) continue;
         if (ledger[i].date === st.date && Math.round(ledger[i].amount) === Math.round(st.amount)) {
-          hit = i; kind = 'exact'; break;
+          exactCands.push(i);
         }
       }
-      if (hit === -1) {
+      let hit = -1, kind = '', isAmbiguous = false, candIndices = [];
+      if (exactCands.length === 1) {
+        hit = exactCands[0]; kind = 'exact';
+      } else if (exactCands.length > 1) {
+        const refHits = stRef ? exactCands.filter((i) => normRef(ledger[i].code) === stRef || normRef(ledger[i].desc).includes(stRef)) : [];
+        if (refHits.length === 1) { hit = refHits[0]; kind = 'exact'; }
+        else { isAmbiguous = true; candIndices = exactCands; }
+      } else {
+        const partialCands = [];
         for (let i = 0; i < ledger.length; i++) {
           if (usedL.has(i)) continue;
           const dayDiff = Math.abs((new Date(ledger[i].date + 'T00:00:00') - new Date(st.date + 'T00:00:00')) / 86400000);
           if (Math.round(ledger[i].amount) === Math.round(st.amount) && dayDiff <= 3) {
-            hit = i; kind = 'partial'; break;
+            partialCands.push(i);
           }
+        }
+        if (partialCands.length === 1) {
+          hit = partialCands[0]; kind = 'partial';
+        } else if (partialCands.length > 1) {
+          const refHits = stRef ? partialCands.filter((i) => normRef(ledger[i].code) === stRef || normRef(ledger[i].desc).includes(stRef)) : [];
+          if (refHits.length === 1) { hit = refHits[0]; kind = 'partial'; }
+          else { isAmbiguous = true; candIndices = partialCands; }
         }
       }
       if (hit >= 0) {
         usedL.add(hit);
         if (kind === 'exact') exact.push({ bank: st, ledger: ledger[hit] });
         else partial.push({ bank: st, ledger: ledger[hit] });
+      } else if (isAmbiguous) {
+        ambiguous.push({ bank: st, candidates: candIndices.map((i) => ledger[i]) });
+        bankOnly.push(st);
       } else {
         bankOnly.push(st);
       }
     });
     const ledgerOnly = ledger.filter((_, i) => !usedL.has(i));
-    const reconResult = { exact, partial, bankOnly, ledgerOnly, dupBank, invalidRows };
+    const reconResult = { exact, partial, ambiguous, bankOnly, ledgerOnly, dupBank, invalidRows };
     try {
       if (state) {
         state.lastBankRecon = {

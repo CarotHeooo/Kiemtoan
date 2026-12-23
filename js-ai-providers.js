@@ -119,9 +119,10 @@
     if (typeof window !== 'undefined') window.callSingleProvider = callSingleProvider;
 
     function confirmAiDataSend(userText, providerName, imageCount) {
+      const consentKey = 'auditpro_ai_consent_' + String(providerName || 'default').toLowerCase().replace(/[^a-z0-9_-]/g, '_');
       return new Promise((resolve) => {
         try {
-          if (sessionStorage.getItem('auditpro_ai_consent_ok') === '1') return resolve(true);
+          if (sessionStorage.getItem(consentKey) === '1') return resolve(true);
         } catch (e) {}
         const txt = String(userText || '');
         const hasSensitive = /\[(?:EMAIL|MST|CCCD|SDT|TK)_\d+\]|\b\d{10,12}\b|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(txt);
@@ -129,7 +130,8 @@
         if (hasKeyLeak) {
           toast('Cảnh báo bảo mật: phát hiện chuỗi giống API key trong nội dung gửi AI.', 'error');
         }
-        if (!hasSensitive && !imageCount && !hasKeyLeak) return resolve(true);
+        // AP-13: Mọi nội dung gửi ra AI đều cần xác nhận theo từng nhà cung cấp (không chỉ dựa regex PII)
+        if (!txt.trim() && !imageCount && !hasKeyLeak) return resolve(true);
         if (typeof document === 'undefined' || !document.body) return resolve(true);
 
         const existing = document.getElementById('aiConsentModal');
@@ -160,7 +162,7 @@
         modal.querySelector('#aiConsentOk').onclick = () => {
           const chk = modal.querySelector('#aiConsentRemember');
           if (chk && chk.checked) {
-            try { sessionStorage.setItem('auditpro_ai_consent_ok', '1'); } catch (e) {}
+            try { sessionStorage.setItem(consentKey, '1'); } catch (e) {}
           }
           cleanup(true);
         };
@@ -269,11 +271,18 @@
           throw new Error('Cloud AI trả về nội dung rỗng.');
         } catch (err) {
           lastErr = err;
-          if (!candidates.length) throw err;
+          // AP-14: Không tự động chuyển dữ liệu sang nhà cung cấp dự phòng khác khi chưa bật allowAiFallback
+          const allowFallback = !!(APP.prefs && APP.prefs.allowAiFallback === true);
+          if (!candidates.length || !allowFallback) throw err;
         }
       }
+      const primaryProvider = candidates[0] ? candidates[0].provider : '';
+      const allowCrossProvider = !!(APP.prefs && APP.prefs.allowAiFallback === true);
       for (let i = 0; i < candidates.length; i++) {
         const c = candidates[i];
+        if (i > 0 && c.provider !== primaryProvider && !allowCrossProvider) {
+          continue;
+        }
         try {
           if (i > 0) toast(`Đang chuyển sang ${c.label}...`, 'warn');
           const out = await callSingleProvider({ ...c, system: enforcedSystem, userText, imagesBase64 });

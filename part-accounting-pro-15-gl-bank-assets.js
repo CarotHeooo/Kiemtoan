@@ -224,13 +224,13 @@
         bookValue, risk, flags,
         rationale: flags.length ? flags.join('; ') : (pm > 0 ? `Giá trị sổ ${fmt(bookValue)} so với PM ${fmt(pm)}` : 'Chưa tính được PM (thiếu benchmark)'),
         mus: { sampleSize: musN, interval, reliabilityFactor: rf },
-        random: { sampleSize: randomN, confidence: '95%', tolerableDeviation: risk === 'Cao' ? '5%' : (risk === 'Trung bình' ? '8%' : '11%') }
+        random: { sampleSize: randomN, confidence: 'Tham chiếu ước tính (~95%, 0 sai lệch kỳ vọng)', tolerableDeviation: risk === 'Cao' ? '5%' : (risk === 'Trung bình' ? '8%' : '11%') }
       };
     });
     return {
       materiality: { benchmark: mat.benchmark, baseLabel: mat.baseLabel, base: mat.base, overall: mat.overall, performance: pm, trivial: mat.trivial },
       areas,
-      note: 'MUS: n = BV x RF / (PM - sai sót dự kiến x 1,6); RF=3,0 ở rủi ro chấp nhận sai 5%. Mẫu ngẫu nhiên thuộc tính 95% tin cậy. KTV phải hiệu chỉnh theo đánh giá rủi ro thực tế (VSA 320/530).'
+      note: 'MUS: n = BV x RF / (PM - sai sót dự kiến x 1,6); RF=3,0 ở rủi ro chấp nhận sai 5%. Cỡ mẫu ngẫu nhiên 59/36/25 chỉ là mức tham chiếu ước tính (giả định tổng thể lớn, 0 sai lệch kỳ vọng) — chưa thay thế tính toán thống kê theo quy mô tổng thể thực tế. KTV phải hiệu chỉnh theo đánh giá rủi ro (VSA 320/530).'
     };
   }
 

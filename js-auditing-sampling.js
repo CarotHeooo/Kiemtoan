@@ -34,7 +34,9 @@
       const docs = APP.documents.filter((d) => d.audit_id === aid);
       const list = docs; if(!list.length){toast('Cuộc kiểm toán này chưa có chứng từ — không lấy chứng từ cuộc khác làm tổng thể.','warn');return;}
       document.getElementById('smpPopCount').value = list.length;
-      document.getElementById('smpPopValue').value = list.reduce((s, d) => s + (Number(d.total) || 0), 0);
+      const invalidTotals = list.filter((d) => !Number.isFinite(Number(d.total)) || Number(d.total) < 0);
+      if (invalidTotals.length) toast(`Cảnh báo: ${invalidTotals.length} chứng từ có tổng tiền không hợp lệ — kiểm tra lại trước khi chọn mẫu.`, 'warn');
+      document.getElementById('smpPopValue').value = list.reduce((s, d) => s + (Number.isFinite(Number(d.total)) && Number(d.total) >= 0 ? Number(d.total) : 0), 0);
       document.getElementById('smpItemsText').value = list.map((d) => `${d.doc_number} | ${d.vendor} | ${d.total || 0}`).join('\n');
       toast(`Đã nạp ${list.length} chứng từ làm tổng thể`, 'info');
     }
@@ -49,10 +51,14 @@
         if (vt.startsWith('-')) { vneg = true; vt = vt.slice(1); }
         if (vt.includes(',')) vt = vt.replace(/\./g, '').replace(',', '.');
         else if ((vt.match(/\./g) || []).length > 1 || /^\d{1,3}(\.\d{3})+$/.test(vt)) vt = vt.replace(/\./g, '');
-        const vnum = Number(vt.replace(/[^\d.]/g, '')) || 0;
-        return { code: p[0] || `M-${i+1}`, desc: p[1] || '', value: vneg ? -vnum : vnum };
+        const rawClean = vt.replace(/[^\d.,]/g, '');
+        const hasGarbage = /[a-zA-Z]/.test(vt.replace(/^(vnd|vnđ|đ|usd|₫)+|(vnd|vnđ|đ|usd|₫)+$/gi, ''));
+        const vnum = hasGarbage || !rawClean ? NaN : Number(vt.replace(/[^\d.]/g, ''));
+        return { code: p[0] || `M-${i+1}`, desc: p[1] || '', value: Number.isFinite(vnum) ? (vneg ? -vnum : vnum) : NaN, invalid: !Number.isFinite(vnum) };
       });
       if (!items.length) return toast('Nhập danh sách tổng thể (hoặc bấm Nạp từ chứng từ)', 'warn');
+      const badItems = items.filter((x) => x.invalid);
+      if (badItems.length) return toast(`Phát hiện ${badItems.length} dòng có giá trị không hợp lệ (ví dụ: ${badItems[0].code}). Sửa trước khi chọn mẫu.`, 'error');
       const method = document.getElementById('smpMethod').value;
       const size = Math.min(items.length, Math.max(1, Number(document.getElementById('smpSize').value) || 1));
       const seed = Number(document.getElementById('smpSeed').value) || 1;
@@ -85,14 +91,14 @@
       const actualPopValue = items.reduce((s, x) => s + x.value, 0);
       const selectionKind = method === 'top_value' ? 'key_items' : 'representative';
       const pickedVal = picked.reduce((s, x) => s + x.value, 0);
-      const covPct = actualPopValue > 0 ? ((pickedVal / actualPopValue) * 100).toFixed(1) : '0.0';
+      const covPct = actualPopValue > 0 ? ((pickedVal / actualPopValue) * 100).toFixed(1) : 'N/A';
       APP.lastSamplingResult = {
         audit_id: document.getElementById('smpAuditId').value,
         method, selection_kind: selectionKind, seed, sample_size: picked.length,
         pop_count: actualPopCount,
         pop_value: actualPopValue,
         sample_value: pickedVal,
-        coverage_pct: Number(covPct),
+        coverage_pct: covPct === 'N/A' ? null : Number(covPct),
         items: picked
       };
       const kindLabel = selectionKind === 'key_items'

@@ -113,12 +113,13 @@
       }
       const remEl2 = document.getElementById('fnRemediation');
       const remVal2 = remEl2 ? remEl2.value.trim() : ((prev && prev.remediation_note) || '');
-      if (document.getElementById('fnStatus').value === 'Đã đóng' && !remVal2) {
-        return toast('Bắt buộc nhập bằng chứng khắc phục trước khi chuyển phát hiện sang Đã đóng.', 'error');
-      }
       const docRefs = document.getElementById('fnDocRefs')
         ? Array.from(document.getElementById('fnDocRefs').selectedOptions).map((o) => o.value)
         : [];
+      const nextStatus = document.getElementById('fnStatus').value;
+      if (nextStatus === 'Đã đóng' && (!remVal2 || !docRefs.length)) {
+        return toast('AP-24: Bắt buộc nhập bằng chứng khắc phục và gắn ít nhất 1 tài liệu liên kết trước khi đóng phát hiện.', 'error');
+      }
       const history = (prev && Array.isArray(prev.edit_history)) ? [...prev.edit_history] : [];
       history.push({
         time: new Date().toISOString(),

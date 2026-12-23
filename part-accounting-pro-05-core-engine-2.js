@@ -11,9 +11,9 @@
     const p = state.payrollPolicy;
     const warnings = [];
     const clamp = (x, label) => {
-      const n = Number(x) || 0;
-      if (!Number.isFinite(n) || n < 0) { warnings.push(label + ' không hợp lệ/âm — đã coi bằng 0.'); return 0; }
-      return n;
+      const raw = (x === undefined || x === null || String(x).trim() === '') ? 0 : Number(x);
+      if (!Number.isFinite(raw) || raw < 0) { warnings.push(label + ' không hợp lệ/âm — đã coi bằng 0.'); return 0; }
+      return raw;
     };
     const _po = opts && typeof opts === 'object' ? opts : {};
     const g = clamp(gross, 'Lương gross');
@@ -42,7 +42,20 @@
     const statutoryCapBB = effDate < '2026-07-01' ? 46800000 : 50600000;
     const configuredCapBB = dedAmt(p.insCapBhxhBhyt, 'Trần BHXH/BHYT');
     const capBB = (configuredCapBB && configuredCapBB !== 50600000 && configuredCapBB !== 46800000) ? configuredCapBB : statutoryCapBB;
-    const capTN = dedAmt(p.insCapBhtn, 'Trần BHTN') || 106200000;
+    // AP-22: Trần BHTN theo vùng (I-IV) và ngày hiệu lực (20x lương tối thiểu vùng)
+    const _bhtnRegion = ['I', 'II', 'III', 'IV'].includes(String(_po.region || p.region || 'I').toUpperCase())
+      ? String(_po.region || p.region || 'I').toUpperCase() : 'I';
+    const _bhtnTable = Array.isArray(p.bhtnCapsByEffectiveDate) && p.bhtnCapsByEffectiveDate.length
+      ? p.bhtnCapsByEffectiveDate
+      : [
+          { from: '2026-01-01', I: 106200000, II: 94600000, III: 82800000, IV: 74000000 },
+          { from: '2027-01-01', I: 114000000, II: 101600000, III: 89000000, IV: 80800000 }
+        ];
+    const _bhtnRow = _bhtnTable.slice().sort((a, b) => String(a.from).localeCompare(String(b.from))).filter((r) => effDate >= String(r.from)).pop() || _bhtnTable[0];
+    const statutoryCapTN = Number(_bhtnRow[_bhtnRegion]) || 106200000;
+    const configuredCapTN = dedAmt(p.insCapBhtn, 'Trần BHTN');
+    const knownDefaultBhtn = [106200000, 94600000, 82800000, 74000000, 114000000, 101600000, 89000000, 80800000];
+    const capTN = (configuredCapTN && !knownDefaultBhtn.includes(configuredCapTN)) ? configuredCapTN : statutoryCapTN;
     const baseBB = Math.min(insBase, capBB);
     const baseTN = Math.min(insBase, capTN);
     if (insBase > capBB) warnings.push('Nền đóng BH vượt trần BHXH/BHYT ' + fmt(capBB) + ' — phần vượt không tính BHXH/BHYT.');
@@ -174,8 +187,8 @@
     const citRatePct = (policyRate !== 20) ? policyRate : defaultRate;
     const citTierLabel = !hasPrevRev && policyRate === 20
       ? '20% (phổ thông — chưa nhập doanh thu kỳ tính thuế liền trước)'
-      : (citRatePct === 15 ? '15% (doanh thu năm trước liền kề ≤ 3 tỷ — Luật TNDN 67/2025)' :
-        (citRatePct === 17 ? '17% (doanh thu năm trước liền kề > 3–50 tỷ — Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`));
+      : (citRatePct === 15 ? '15% ước tính (DT năm trước ≤ 3 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' :
+        (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`));
     const estimatedCit = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
     const risks = [];
     if (!hasPrevRev && policyRate === 20) {

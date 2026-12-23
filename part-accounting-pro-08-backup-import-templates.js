@@ -30,6 +30,20 @@
         return { ok: false, error: 'Mã kiểm tra checksum không khớp — file backup đã bị sửa đổi hoặc hỏng.' };
       }
     }
+    for (let i = 0; i < rawData.journalEntries.length; i++) {
+      const je = rawData.journalEntries[i];
+      if (!je || typeof je !== 'object') return { ok: false, error: `Bút toán thứ ${i + 1} trong backup không hợp lệ.` };
+      if (!je.voided && String(je.status || 'posted') !== 'void') {
+        if (!Array.isArray(je.lines) || je.lines.length < 2) {
+          return { ok: false, error: `Bút toán "${je.code || je.id || i + 1}" trong backup phải có ít nhất 2 dòng Nợ/Có.` };
+        }
+        const dSum = je.lines.reduce((s, l) => s + (Number(l && l.debit) || 0), 0);
+        const cSum = je.lines.reduce((s, l) => s + (Number(l && l.credit) || 0), 0);
+        if (!Number.isFinite(dSum) || !Number.isFinite(cSum) || Math.abs(dSum - cSum) > 1) {
+          return { ok: false, error: `Bút toán "${je.code || je.id || i + 1}" trong backup không cân Nợ/Có (Nợ ${Math.round(dSum)} ≠ Có ${Math.round(cSum)}).` };
+        }
+      }
+    }
     const activeWs = getActiveWorkspaceId();
     if (o.requireWorkspaceId && !payload.workspaceId) {
       return { ok: false, error: 'File backup thiếu workspaceId — không xác định được hồ sơ công ty.' };
@@ -205,6 +219,21 @@
     if (total <= 0) return { ok: false, error: 'Không có số khấu hao phát sinh trong kỳ (tài sản đã khấu hao hết hoặc chưa đến ngày sử dụng).' };
     const expAcc = expenseAccCode || pickLeafAccount(state.regime === 'TT133_2016' ? ['6422','6421','642'] : ['6424','6421','642']);
     const acc214 = pickLeafAccount(['2141', '214']);
+    const prevAssets = depPlan.map(({ asset }) => ({
+      asset,
+      hasAccum: Object.prototype.hasOwnProperty.call(asset, 'accumulated'),
+      accumulated: asset.accumulated,
+      hasAccumDep: Object.prototype.hasOwnProperty.call(asset, 'accumDep'),
+      accumDep: asset.accumDep,
+      hasLastDepMonth: Object.prototype.hasOwnProperty.call(asset, 'lastDepMonth'),
+      lastDepMonth: asset.lastDepMonth
+    }));
+    depPlan.forEach(({ asset, charge }) => {
+      const nextAccum = Math.round((Math.max(0, Number(asset.accumulated !== undefined ? asset.accumulated : asset.accumDep) || 0)) + charge);
+      asset.accumulated = nextAccum;
+      asset.accumDep = nextAccum;
+      asset.lastDepMonth = ym;
+    });
     const jRes = postJournalEntry({
       date: dt,
       desc: tag,
@@ -213,14 +242,12 @@
         { account: acc214, debit: 0, credit: Math.round(total), note: 'Hao mòn lũy kế TSCĐ' }
       ]
     });
-    if (jRes && jRes.ok && !jRes.duplicate) {
-      depPlan.forEach(({ asset, charge }) => {
-        const nextAccum = Math.round((Math.max(0, Number(asset.accumulated !== undefined ? asset.accumulated : asset.accumDep) || 0)) + charge);
-        asset.accumulated = nextAccum;
-        asset.accumDep = nextAccum;
-        asset.lastDepMonth = ym;
+    if (!jRes || !jRes.ok || jRes.duplicate) {
+      prevAssets.forEach((snap) => {
+        if (snap.hasAccum) snap.asset.accumulated = snap.accumulated; else delete snap.asset.accumulated;
+        if (snap.hasAccumDep) snap.asset.accumDep = snap.accumDep; else delete snap.asset.accumDep;
+        if (snap.hasLastDepMonth) snap.asset.lastDepMonth = snap.lastDepMonth; else delete snap.asset.lastDepMonth;
       });
-      saveState();
     }
     return jRes;
   }
@@ -301,11 +328,13 @@
       return { ok: false, error: `Số tiền thanh toán phải từ 0 đến ${fmt(item.amount)}.` };
     }
     const prev = Number(item.paid) || 0;
-    item.paid = Math.round(nextPaid);
+    const nextRounded = Math.round(nextPaid);
+    const prevLogs = Array.isArray(state.logs) ? state.logs.slice() : [];
+    const delta = nextRounded - prev;
+    item.paid = nextRounded;
     addAccLog('Cập nhật thanh toán công nợ', `${item.party}: ${fmt(prev)} → ${fmt(item.paid)}`);
-    // Tu ghi so tien thu/chi theo chenh lech da thanh toan
+    // Tự ghi sổ tiền thu/chi theo chênh lệch đã thanh toán (nguyên tử cùng state.logs & item.paid)
     let journal = null;
-    const delta = item.paid - prev;
     if (delta !== 0) {
       const isAR = String(item.kind || '').toUpperCase() !== 'AP';
       const cashAcc = pickLeafAccount(String(payAccCode || '').startsWith('112') ? ['1121','112'] : ['1111','111']);
@@ -316,10 +345,19 @@
         ? [{ account: cashAcc, debit: amt, credit: 0 }, { account: debtAcc, debit: 0, credit: amt }]
         : [{ account: debtAcc, debit: amt, credit: 0 }, { account: cashAcc, debit: 0, credit: amt }];
       const jr = postJournalEntry({ date: todayISO(), desc: `${thu ? 'Thu' : 'Chi'} công nợ ${item.party}`, lines, idempotencyKey: 'arap:' + item.id + ':' + prev + '>' + item.paid + ':' + todayISO() });
-      if (!jr.ok) { item.paid = prev; return { ok: false, error: 'Chưa cập nhật công nợ vì bút toán lỗi: ' + (jr.errors || []).join(' ') }; }
+      if (!jr.ok) {
+        item.paid = prev;
+        state.logs = prevLogs;
+        return { ok: false, error: 'Chưa cập nhật công nợ vì bút toán lỗi: ' + (jr.errors || []).join(' ') };
+      }
       journal = jr.entry;
+      return { ok: true, item, journal };
     }
-    if (!saveState()) { item.paid = prev; return { ok: false, error: 'Không lưu được cập nhật công nợ.' }; }
+    if (!saveState()) {
+      item.paid = prev;
+      state.logs = prevLogs;
+      return { ok: false, error: 'Không lưu được cập nhật công nợ.' };
+    }
     return { ok: true, item, journal };
   }
 

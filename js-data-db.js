@@ -23,17 +23,21 @@
             APP.db = db;
             resolve(APP.db);
           };
-          req.onblocked = () => {
-            console.warn('[AuditPro] IndexedDB bị chặn bởi tab khác — chuyển tạm chế độ bộ nhớ.');
+          const markMemMode = (reason) => {
             APP.memMode = true;
-            resolve(null);
+            APP.persistenceStatus = 'memory_only';
+            console.warn('[AuditPro] IndexedDB không khả dụng (' + reason + ') — dữ liệu chỉ lưu tạm trong RAM, cần xuất backup trước khi tải lại.');
+            if (!APP._memModeWarned && typeof toast === 'function') {
+              APP._memModeWarned = true;
+              toast('Bộ nhớ bền vững (IndexedDB) bị lỗi — dữ liệu phiên này chỉ giữ tạm trong RAM, hãy xuất backup!', 'error');
+            }
           };
-          req.onerror = () => {
-            APP.memMode = true;
-            resolve(null);
-          };
+          req.onblocked = () => { markMemMode('bị chặn bởi tab khác'); resolve(null); };
+          req.onerror = () => { markMemMode('lỗi mở DB'); resolve(null); };
         } catch (err) {
           APP.memMode = true;
+          APP.persistenceStatus = 'memory_only';
+          console.warn('[AuditPro] IndexedDB ngoại lệ:', err);
           resolve(null);
         }
       });

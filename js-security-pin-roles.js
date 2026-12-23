@@ -19,7 +19,7 @@
       let hasPin = false;
       try { hasPin = !!localStorage.getItem(LS_PIN_HASH); } catch (e) {}
       const ps = document.getElementById('pinStatusText');
-      if (ps) ps.textContent = hasPin ? 'Trạng thái: Đang bật khóa PIN.' : 'Trạng thái: Chưa bật khóa PIN.';
+      if (ps) ps.textContent = hasPin ? 'Trạng thái: Đang bật khóa PIN (lưu ý: chỉ khóa giao diện, dữ liệu cục bộ chưa mã hóa at-rest — hãy dùng Sao lưu mã hóa AES-GCM).' : 'Trạng thái: Chưa bật khóa PIN (dữ liệu cục bộ chưa mã hóa at-rest).';
     }
 
     function onRoleChange() {

@@ -153,7 +153,7 @@
       const tokEl = document.getElementById('cloudAuthToken');
       const url = normalizeCloudUrl(urlEl ? urlEl.value : '');
       const token = String(tokEl ? tokEl.value : '').trim();
-      if (!/^https?:\/\/[^/\s]+/i.test(url)) {
+      if (!/^https:\/\/[^/\s]+/i.test(url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url)) {
         setCloudSyncStatus('Worker URL không hợp lệ (cần bắt đầu bằng https://).', 'err');
         if (typeof toast === 'function') toast('Worker URL không hợp lệ.', 'error');
         return false;
@@ -169,7 +169,7 @@
 
     async function cloudApiFetch(path, options) {
       const cfg = getCloudSyncConfig();
-      if (!cfg.url || !/^https?:\/\//i.test(cfg.url)) {
+      if (!cfg.url || (!/^https:\/\//i.test(cfg.url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(cfg.url))) {
         throw new Error('Chưa cấu hình Worker URL hợp lệ.');
       }
       const isPublic = path === '/health';
@@ -317,22 +317,41 @@
         if (!res || !res.data || typeof res.data !== 'object') {
           throw new Error('Dữ liệu bản sao lưu không hợp lệ.');
         }
-        let restored = 0;
+        // AP-11: Tự tính & đối chiếu SHA-256 trước khi ghi vào IndexedDB
+        let hashStatus = 'UNVERIFIABLE';
+        const expectedSha = String((res.checksum_sha256 || (res.meta && res.meta.checksum_sha256) || '')).trim().toLowerCase();
+        if (expectedSha && typeof sha256Hex === 'function') {
+          try {
+            const actualSha = String(await sha256Hex(JSON.stringify(res.data))).trim().toLowerCase();
+            if (actualSha === expectedSha) hashStatus = 'MATCH';
+            else {
+              hashStatus = 'MISMATCH';
+              throw new Error(`SHA-256 không khớp (kỳ vọng ${expectedSha.slice(0,10)}…, thực tế ${actualSha.slice(0,10)}…) — từ chối khôi phục.`);
+            }
+          } catch (shaErr) {
+            if (hashStatus === 'MISMATCH') throw shaErr;
+            hashStatus = 'UNVERIFIABLE';
+          }
+        }
+        const staged = [];
         for (const store of ALL_AUDITPRO_STORES) {
           const arr = res.data[store];
           if (!Array.isArray(arr)) continue;
           for (const item of arr) {
-            if (item && typeof item === 'object' && item.id) {
-              await dbPut(store, item, true);
-              restored++;
-            }
+            if (item && typeof item === 'object' && item.id) staged.push([store, item]);
           }
+        }
+        let restored = 0;
+        for (const [store, item] of staged) {
+          await dbPut(store, item, true);
+          restored++;
         }
         await refreshAppFromIndexedDB();
         const cfg = getCloudSyncConfig();
         cfg.lastSyncAt = new Date().toISOString();
         persistCloudSyncConfig(cfg);
-        setCloudSyncStatus(`Khôi phục xong ${restored} bản ghi từ ${id} (SHA-256 đã xác thực).`, 'ok');
+        const shaNote = hashStatus === 'MATCH' ? 'SHA-256: MATCH' : 'SHA-256: UNVERIFIABLE (chưa đủ dữ liệu đối chiếu)';
+        setCloudSyncStatus(`Khôi phục xong ${restored} bản ghi từ ${id} (${shaNote}).`, hashStatus === 'MATCH' ? 'ok' : 'warn');
         if (typeof addLog === 'function') {
           await addLog('Khôi phục Cloud', `${id} • ${restored} bản ghi`, '');
         }

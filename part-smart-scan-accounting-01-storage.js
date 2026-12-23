@@ -213,15 +213,31 @@
     const canOffload = !!global.indexedDB;
     if (!canOffload) return rawStore;
     const clone = Object.assign({}, rawStore, {
-      records: (rawStore.records || []).map((r) => Object.assign({}, r, { attachments: (r.attachments || []).map((a) => { const c = Object.assign({}, a); delete c.dataUrl; return c; }),
+      records: (rawStore.records || []).map((r) => Object.assign({}, r, {
+        attachments: (r.attachments || []).map((a) => {
+          if (!a) return a;
+          const c = Object.assign({}, a);
+          if (c.blobStored === true) delete c.dataUrl;
+          return c;
+        }),
         pages: (r.pages || []).map((pg) => {
           if (!pg) return pg;
           const copy = Object.assign({}, pg);
           if (copy.originalDataUrl || copy.processedDataUrl) {
-            idbPutPageBlob(copy);
-            copy.blobStored = true;
-            delete copy.originalDataUrl;
-            delete copy.processedDataUrl;
+            if (copy.blobStored === true) {
+              delete copy.originalDataUrl;
+              delete copy.processedDataUrl;
+            } else if (!copy._blobSaving) {
+              copy._blobSaving = true;
+              pg._blobSaving = true;
+              idbPutPageBlob(copy).then((ok) => {
+                pg._blobSaving = false;
+                if (ok) {
+                  pg.blobStored = true;
+                  try { saveStore(); } catch (_) {}
+                }
+              }).catch(() => { pg._blobSaving = false; });
+            }
           }
           return copy;
         })

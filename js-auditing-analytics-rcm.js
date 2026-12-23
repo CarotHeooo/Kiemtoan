@@ -345,10 +345,18 @@
     /* ---- 3. Evidence SHA-256 Hash + EV-xxx Ref Code ---- */
     const _v2SaveScannedDoc = saveScannedDocument;
     saveScannedDocument = async function() {
+      const allPages = (APP.scanQueue || []).map((p) => (p && (p.curDataUrl || p.dataUrl)) || '').filter(Boolean);
       const page = APP.scanQueue[APP.activePageIdx];
       let evHash = '';
-      if (page && page.curDataUrl) {
-        try { evHash = await sha256Hex(page.curDataUrl); } catch (e) {}
+      let shaScope = 'none';
+      if (allPages.length > 0) {
+        try {
+          const payload = allPages.map((d, idx) => `#${idx + 1}:${d}`).join('\n');
+          evHash = await sha256Hex(payload);
+          shaScope = 'all_pages';
+        } catch (e) {}
+      } else if (page && page.curDataUrl) {
+        try { evHash = await sha256Hex(page.curDataUrl); shaScope = 'single_page'; } catch (e) {}
       }
       const evCode = `EV-${String(APP.documents.length + 1).padStart(3, '0')}`;
       await _v2SaveScannedDoc();
@@ -356,6 +364,8 @@
       if (newest && !newest.ev_code) {
         newest.ev_code = evCode;
         newest.sha256 = evHash;
+        newest.sha256_scope = shaScope;
+        newest.sha256_page_count = allPages.length || (evHash ? 1 : 0);
         await dbPut('documents', newest);
       }
     };

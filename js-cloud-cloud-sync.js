@@ -223,6 +223,15 @@
         const items = [];
         const fallbackTs = new Date().toISOString();
         const baseTsMap = getCloudBaseTsMap();
+        const hashKeyLS = 'auditpro_cloud_base_hashes_v1';
+        let baseHashMap = {};
+        try { baseHashMap = JSON.parse(localStorage.getItem(hashKeyLS) || '{}') || {}; } catch (e) { baseHashMap = {}; }
+        const quickHash = (str) => {
+          let h = 2166136261;
+          for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+          return (h >>> 0).toString(16) + '_' + str.length;
+        };
+        const pendingHashes = {};
         const tombstones = getCloudTombstones();
         const pushedKeys = new Set();
         const cfg0 = getCloudSyncConfig();
@@ -234,7 +243,14 @@
             const k = store + ':' + String(rec.id);
             const recTs = String(rec.updated_at || rec.created_at || fallbackTs);
             const baseTs = baseTsMap[k] ? String(baseTsMap[k]) : '';
-            if (!fullPush && baseTs && lastSyncAt && recTs <= baseTs && !rec._deleted) continue;
+            // AP-10: So sánh hash nội dung thay vì chỉ dựa đồng hồ thiết bị (tránh sót sửa khi đồng hồ iPhone chạy chậm)
+            const curHash = quickHash(JSON.stringify(rec));
+            const prevHash = baseHashMap[k] ? String(baseHashMap[k]) : '';
+            if (!fullPush && baseTs && lastSyncAt && !rec._deleted) {
+              if (prevHash && curHash === prevHash) continue;
+              if (!prevHash && recTs <= baseTs) continue;
+            }
+            pendingHashes[k] = curHash;
             items.push({
               store,
               id: String(rec.id),
@@ -294,12 +310,14 @@
             const k = it.store + ':' + String(it.id);
             if (conflictKeySet.has(k)) return;
             baseTsMap[k] = srvTime;
+            if (pendingHashes[k]) baseHashMap[k] = pendingHashes[k];
           });
           total += Number(res && res.upserted) || Math.max(0, batch.length - batchConflicts.length);
         }
         sentTombKeys.forEach((k) => { if (!conflictKeySet.has(k)) delete tombstones[k]; });
         saveCloudTombstones(tombstones);
         saveCloudBaseTsMap(baseTsMap);
+        try { localStorage.setItem(hashKeyLS, JSON.stringify(baseHashMap)); } catch (e) {}
         const cfg = getCloudSyncConfig();
         cfg.lastSyncAt = lastServerTime;
         persistCloudSyncConfig(cfg);

@@ -109,8 +109,25 @@
     if (!data || !Array.isArray(data.accounts) || !Array.isArray(data.vouchers || []) || !Array.isArray(data.journalEntries || [])) {
       return { ok: false, error: 'Dữ liệu kéo từ Cloud không đúng cấu trúc Accounting Pro.' };
     }
+    const allowUnverified = !!(opts && opts.allowUnverified);
+    if (!allowUnverified && (!parsed || !parsed.checksum || !parsed.data)) {
+      return { ok: false, error: 'Bản sao lưu R2 thiếu checksum hoặc dữ liệu bọc chuẩn — từ chối khôi phục để tránh dữ liệu hỏng (AP-08).' };
+    }
     if (parsed && parsed.checksum && parsed.data && checksumString(JSON.stringify(parsed.data)) !== parsed.checksum) {
       return { ok: false, error: 'Checksum bản sao lưu R2 không khớp — dữ liệu có thể đã hỏng/sửa, từ chối khôi phục.' };
+    }
+    const r2Entries = Array.isArray(data.journalEntries) ? data.journalEntries : [];
+    for (const je of r2Entries) {
+      if (!je || !isPostedJE(je)) continue;
+      const lines = Array.isArray(je.lines) ? je.lines : [];
+      if (lines.length < 2) {
+        return { ok: false, error: `Bút toán ${je.code || je.id || ''} có ít hơn 2 dòng định khoản — từ chối khôi phục R2 (AP-08).` };
+      }
+      const sumD = lines.reduce((a, l) => a + (Number(l && l.debit) || 0), 0);
+      const sumC = lines.reduce((a, l) => a + (Number(l && l.credit) || 0), 0);
+      if (Math.abs(sumD - sumC) > 1) {
+        return { ok: false, error: `Bút toán ${je.code || je.id || ''} không cân đối Nợ/Có (${sumD} ≠ ${sumC}) — từ chối khôi phục R2 (AP-08).` };
+      }
     }
     const prevState = state || loadState();
     const remoteTs = String((parsed && parsed.updatedAt) || (data && data.updatedAt) || '');

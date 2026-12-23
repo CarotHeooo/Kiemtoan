@@ -126,6 +126,30 @@
       base.push({ code: '6427', name: 'Chi phí dịch vụ mua ngoài', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
       base.push({ code: '6428', name: 'Chi phí bằng tiền khác', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
     }
+    if (regimeId === 'TT99_2025') {
+      // AP-20: Đồng bộ tên đổi & bổ sung các TK mới theo Phụ lục II Thông tư 99/2025/TT-BTC (hiệu lực 01/01/2026)
+      const renames = {
+        '112': 'Tiền gửi không kỳ hạn',
+        '155': 'Sản phẩm',
+        '242': 'Chi phí chờ phân bổ'
+      };
+      base.forEach((a) => { if (renames[a.code]) a.name = renames[a.code]; });
+      const extra99 = [
+        { code: '158', name: 'Nguyên liệu, vật tư tại kho bảo thuế', group: '1', level: 1, nature: 'D' },
+        { code: '215', name: 'Tài sản sinh học', group: '2', level: 1, nature: 'D' },
+        { code: '2295', name: 'Dự phòng tổn thất tài sản sinh học', group: '2', level: 2, nature: 'C' },
+        { code: '2413', name: 'Sửa chữa, bảo dưỡng định kỳ TSCĐ', group: '2', level: 2, nature: 'D' },
+        { code: '2414', name: 'Nâng cấp, cải tạo TSCĐ', group: '2', level: 2, nature: 'D' },
+        { code: '244', name: 'Ký quỹ, ký cược', group: '2', level: 1, nature: 'D' },
+        { code: '332', name: 'Phải trả cổ tức, lợi nhuận', group: '3', level: 1, nature: 'C' },
+        { code: '419', name: 'Cổ phiếu mua lại của chính mình', group: '4', level: 1, nature: 'D' }
+      ];
+      extra99.forEach((x) => {
+        if (!base.some((a) => a.code === x.code)) {
+          base.push(Object.assign({}, x, { active: true, openD: 0, openC: 0 }));
+        }
+      });
+    }
     return base.sort((a, b) => a.code.localeCompare(b.code));
   }
 
@@ -238,9 +262,14 @@
         orgBhxhPct: 17.5, orgBhytPct: 3, orgBhtnPct: 1,
         personalDeduction: 15500000,
         dependentDeduction: 6200000,
+        region: 'I',
         insCapBhxhBhyt: 50600000,
         insCapBhtn: 106200000,
-        note: 'Giảm trừ gia cảnh từ kỳ tính thuế 2026: 15,5tr bản thân, 6,2tr/người phụ thuộc (NQ 110/2025/UBTVQH15; Luật TNCN 109/2025/QH15). Kiểm tra văn bản hiệu lực tại thời điểm tính lương.'
+        bhtnCapsByEffectiveDate: [
+          { from: '2026-01-01', I: 106200000, II: 94600000, III: 82800000, IV: 74000000 },
+          { from: '2027-01-01', I: 114000000, II: 101600000, III: 89000000, IV: 80800000 }
+        ],
+        note: 'Giảm trừ gia cảnh từ kỳ tính thuế 2026: 15,5tr bản thân, 6,2tr/người phụ thuộc (NQ 110/2025/UBTVQH15; Luật TNCN 109/2025/QH15). Trần BHTN = 20x lương tối thiểu vùng (2026 theo NĐ 293/2025/NĐ-CP; từ 01/01/2027 tăng theo vùng).'
       },
       taxPolicy: {
         citRatePct: 20,

@@ -238,6 +238,30 @@
       base.push({ code: '6427', name: 'Chi phí dịch vụ mua ngoài', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
       base.push({ code: '6428', name: 'Chi phí bằng tiền khác', group: '6', level: 2, nature: 'D', active: true, openD: 0, openC: 0 });
     }
+    if (regimeId === 'TT99_2025') {
+      // AP-20: Đồng bộ tên đổi & bổ sung các TK mới theo Phụ lục II Thông tư 99/2025/TT-BTC (hiệu lực 01/01/2026)
+      const renames = {
+        '112': 'Tiền gửi không kỳ hạn',
+        '155': 'Sản phẩm',
+        '242': 'Chi phí chờ phân bổ'
+      };
+      base.forEach((a) => { if (renames[a.code]) a.name = renames[a.code]; });
+      const extra99 = [
+        { code: '158', name: 'Nguyên liệu, vật tư tại kho bảo thuế', group: '1', level: 1, nature: 'D' },
+        { code: '215', name: 'Tài sản sinh học', group: '2', level: 1, nature: 'D' },
+        { code: '2295', name: 'Dự phòng tổn thất tài sản sinh học', group: '2', level: 2, nature: 'C' },
+        { code: '2413', name: 'Sửa chữa, bảo dưỡng định kỳ TSCĐ', group: '2', level: 2, nature: 'D' },
+        { code: '2414', name: 'Nâng cấp, cải tạo TSCĐ', group: '2', level: 2, nature: 'D' },
+        { code: '244', name: 'Ký quỹ, ký cược', group: '2', level: 1, nature: 'D' },
+        { code: '332', name: 'Phải trả cổ tức, lợi nhuận', group: '3', level: 1, nature: 'C' },
+        { code: '419', name: 'Cổ phiếu mua lại của chính mình', group: '4', level: 1, nature: 'D' }
+      ];
+      extra99.forEach((x) => {
+        if (!base.some((a) => a.code === x.code)) {
+          base.push(Object.assign({}, x, { active: true, openD: 0, openC: 0 }));
+        }
+      });
+    }
     return base.sort((a, b) => a.code.localeCompare(b.code));
   }
 
@@ -350,9 +374,14 @@
         orgBhxhPct: 17.5, orgBhytPct: 3, orgBhtnPct: 1,
         personalDeduction: 15500000,
         dependentDeduction: 6200000,
+        region: 'I',
         insCapBhxhBhyt: 50600000,
         insCapBhtn: 106200000,
-        note: 'Giảm trừ gia cảnh từ kỳ tính thuế 2026: 15,5tr bản thân, 6,2tr/người phụ thuộc (NQ 110/2025/UBTVQH15; Luật TNCN 109/2025/QH15). Kiểm tra văn bản hiệu lực tại thời điểm tính lương.'
+        bhtnCapsByEffectiveDate: [
+          { from: '2026-01-01', I: 106200000, II: 94600000, III: 82800000, IV: 74000000 },
+          { from: '2027-01-01', I: 114000000, II: 101600000, III: 89000000, IV: 80800000 }
+        ],
+        note: 'Giảm trừ gia cảnh từ kỳ tính thuế 2026: 15,5tr bản thân, 6,2tr/người phụ thuộc (NQ 110/2025/UBTVQH15; Luật TNCN 109/2025/QH15). Trần BHTN = 20x lương tối thiểu vùng (2026 theo NĐ 293/2025/NĐ-CP; từ 01/01/2027 tăng theo vùng).'
       },
       taxPolicy: {
         citRatePct: 20,
@@ -864,10 +893,12 @@
       voided: false,
       createdAt: new Date().toISOString()
     };
+    const prevLogs = Array.isArray(state.logs) ? state.logs.slice() : [];
     state.journalEntries.unshift(je);
     addAccLog('Ghi sổ bút toán', `${je.code}: ${je.desc} (${fmt(je.totalDebit)})`);
     if (!saveState()) {
       state.journalEntries = state.journalEntries.filter((j) => j.id !== je.id);
+      state.logs = prevLogs;
       return { ok: false, errors: ['Không lưu được vào bộ nhớ (đầy). Bút toán đã hoàn tác, chưa ghi sổ.'], warnings: v.warnings };
     }
     return { ok: true, entry: je, warnings: v.warnings };
@@ -918,11 +949,13 @@
     };
     orig.reversedById = rev.id;
     orig.reversalReason = cleanReason;
+    const prevLogs = Array.isArray(state.logs) ? state.logs.slice() : [];
     state.journalEntries.unshift(rev);
     addAccLog('Đảo bút toán (Storno)', `${rev.code} đảo ${orig.code} bởi ${rev.actor} • Lý do: ${cleanReason}`);
     if (!saveState()) {
       state.journalEntries = state.journalEntries.filter((j) => j.id !== rev.id);
       delete orig.reversedById; delete orig.reversalReason;
+      state.logs = prevLogs;
       return { ok: false, error: 'Không lưu được vào bộ nhớ (đầy). Đảo bút toán đã hoàn tác.' };
     }
     return { ok: true, reversal: rev, original: orig };
@@ -974,8 +1007,17 @@
     };
     const _amountExVat = _moneyField(v.amountExVat, 'Tiền chưa VAT');
     const _vatAmount = _moneyField(v.vatAmount, 'Tiền thuế GTGT');
-    if (_amountExVat !== undefined && _vatAmount !== undefined && Math.abs((_amountExVat + _vatAmount) - amt) > 1000) warnings.push(`Tiền chưa VAT + tiền VAT lệch tổng chứng từ ${fmt(Math.abs((_amountExVat + _vatAmount) - amt))} — kiểm tra chiết khấu/phí/OCR.`);
-    if (_amountExVat !== undefined && _vatAmount !== undefined && vatR >= 0 && Math.abs(Math.round((_amountExVat * vatR) / 100) - _vatAmount) > 1000) warnings.push('Tiền VAT không khớp tiền chưa VAT × thuế suất — bảng kê dùng tiền VAT thực tế trên chứng từ.');
+    const _vatReason = String(v.vatMismatchReason || '').trim();
+    if (_amountExVat !== undefined && _vatAmount !== undefined && Math.abs((_amountExVat + _vatAmount) - amt) > 1000) {
+      const msg = `Tiền chưa VAT + tiền VAT lệch tổng chứng từ ${fmt(Math.abs((_amountExVat + _vatAmount) - amt))} — kiểm tra chiết khấu/phí/OCR.`;
+      if (_vatReason) warnings.push(msg + ` (Lý do ngoại lệ: ${_vatReason})`);
+      else errors.push(msg + ' (AP-23: nhập vatMismatchReason nếu có chiết khấu/phí hợp lệ.)');
+    }
+    if (_amountExVat !== undefined && _vatAmount !== undefined && vatR >= 0 && Math.abs(Math.round((_amountExVat * vatR) / 100) - _vatAmount) > 1000) {
+      const msg2 = 'Tiền VAT không khớp tiền chưa VAT × thuế suất — kiểm tra thuế suất/giá trị chịu thuế.';
+      if (_vatReason) warnings.push(msg2 + ` (Lý do ngoại lệ: ${_vatReason})`);
+      else errors.push(msg2 + ' (AP-23: nhập vatMismatchReason nếu có ngoại lệ.)');
+    }
     const dAcc = String(v.debitAcc || '').trim();
     const cAcc = String(v.creditAcc || '').trim();
     if (dAcc && cAcc && dAcc === cAcc) errors.push(`TK Nợ và TK Có trùng nhau (${dAcc}) — định khoản không hợp lệ.`);
@@ -1110,40 +1152,60 @@
           amount: (Number(l.debit) || 0) - (Number(l.credit) || 0)
         })));
     const usedL = new Set();
-    const exact = [], partial = [], bankOnly = [], dupBank = [], invalidRows = [];
+    const exact = [], partial = [], ambiguous = [], bankOnly = [], dupBank = [], invalidRows = [];
     const seenBank = new Set();
+    const normRef = (x) => String(x || '').trim().toLowerCase();
     (statementRows || []).forEach((st) => {
       if (!st || !isValidIsoDate(st.date) || !Number.isFinite(Number(st.amount)) || Number(st.amount) === 0) { invalidRows.push(st); return; }
       const sig = `${st.date}|${Math.round(st.amount)}|${String(st.desc || '').toLowerCase()}`;
       if (seenBank.has(sig)) dupBank.push(st);
       else seenBank.add(sig);
 
-      let hit = -1, kind = '';
+      const stRef = normRef(st.ref);
+      const exactCands = [];
       for (let i = 0; i < ledger.length; i++) {
         if (usedL.has(i)) continue;
         if (ledger[i].date === st.date && Math.round(ledger[i].amount) === Math.round(st.amount)) {
-          hit = i; kind = 'exact'; break;
+          exactCands.push(i);
         }
       }
-      if (hit === -1) {
+      let hit = -1, kind = '', isAmbiguous = false, candIndices = [];
+      if (exactCands.length === 1) {
+        hit = exactCands[0]; kind = 'exact';
+      } else if (exactCands.length > 1) {
+        const refHits = stRef ? exactCands.filter((i) => normRef(ledger[i].code) === stRef || normRef(ledger[i].desc).includes(stRef)) : [];
+        if (refHits.length === 1) { hit = refHits[0]; kind = 'exact'; }
+        else { isAmbiguous = true; candIndices = exactCands; }
+      } else {
+        const partialCands = [];
         for (let i = 0; i < ledger.length; i++) {
           if (usedL.has(i)) continue;
           const dayDiff = Math.abs((new Date(ledger[i].date + 'T00:00:00') - new Date(st.date + 'T00:00:00')) / 86400000);
           if (Math.round(ledger[i].amount) === Math.round(st.amount) && dayDiff <= 3) {
-            hit = i; kind = 'partial'; break;
+            partialCands.push(i);
           }
+        }
+        if (partialCands.length === 1) {
+          hit = partialCands[0]; kind = 'partial';
+        } else if (partialCands.length > 1) {
+          const refHits = stRef ? partialCands.filter((i) => normRef(ledger[i].code) === stRef || normRef(ledger[i].desc).includes(stRef)) : [];
+          if (refHits.length === 1) { hit = refHits[0]; kind = 'partial'; }
+          else { isAmbiguous = true; candIndices = partialCands; }
         }
       }
       if (hit >= 0) {
         usedL.add(hit);
         if (kind === 'exact') exact.push({ bank: st, ledger: ledger[hit] });
         else partial.push({ bank: st, ledger: ledger[hit] });
+      } else if (isAmbiguous) {
+        ambiguous.push({ bank: st, candidates: candIndices.map((i) => ledger[i]) });
+        bankOnly.push(st);
       } else {
         bankOnly.push(st);
       }
     });
     const ledgerOnly = ledger.filter((_, i) => !usedL.has(i));
-    const reconResult = { exact, partial, bankOnly, ledgerOnly, dupBank, invalidRows };
+    const reconResult = { exact, partial, ambiguous, bankOnly, ledgerOnly, dupBank, invalidRows };
     try {
       if (state) {
         state.lastBankRecon = {
@@ -1297,9 +1359,9 @@
     const p = state.payrollPolicy;
     const warnings = [];
     const clamp = (x, label) => {
-      const n = Number(x) || 0;
-      if (!Number.isFinite(n) || n < 0) { warnings.push(label + ' không hợp lệ/âm — đã coi bằng 0.'); return 0; }
-      return n;
+      const raw = (x === undefined || x === null || String(x).trim() === '') ? 0 : Number(x);
+      if (!Number.isFinite(raw) || raw < 0) { warnings.push(label + ' không hợp lệ/âm — đã coi bằng 0.'); return 0; }
+      return raw;
     };
     const _po = opts && typeof opts === 'object' ? opts : {};
     const g = clamp(gross, 'Lương gross');
@@ -1328,7 +1390,20 @@
     const statutoryCapBB = effDate < '2026-07-01' ? 46800000 : 50600000;
     const configuredCapBB = dedAmt(p.insCapBhxhBhyt, 'Trần BHXH/BHYT');
     const capBB = (configuredCapBB && configuredCapBB !== 50600000 && configuredCapBB !== 46800000) ? configuredCapBB : statutoryCapBB;
-    const capTN = dedAmt(p.insCapBhtn, 'Trần BHTN') || 106200000;
+    // AP-22: Trần BHTN theo vùng (I-IV) và ngày hiệu lực (20x lương tối thiểu vùng)
+    const _bhtnRegion = ['I', 'II', 'III', 'IV'].includes(String(_po.region || p.region || 'I').toUpperCase())
+      ? String(_po.region || p.region || 'I').toUpperCase() : 'I';
+    const _bhtnTable = Array.isArray(p.bhtnCapsByEffectiveDate) && p.bhtnCapsByEffectiveDate.length
+      ? p.bhtnCapsByEffectiveDate
+      : [
+          { from: '2026-01-01', I: 106200000, II: 94600000, III: 82800000, IV: 74000000 },
+          { from: '2027-01-01', I: 114000000, II: 101600000, III: 89000000, IV: 80800000 }
+        ];
+    const _bhtnRow = _bhtnTable.slice().sort((a, b) => String(a.from).localeCompare(String(b.from))).filter((r) => effDate >= String(r.from)).pop() || _bhtnTable[0];
+    const statutoryCapTN = Number(_bhtnRow[_bhtnRegion]) || 106200000;
+    const configuredCapTN = dedAmt(p.insCapBhtn, 'Trần BHTN');
+    const knownDefaultBhtn = [106200000, 94600000, 82800000, 74000000, 114000000, 101600000, 89000000, 80800000];
+    const capTN = (configuredCapTN && !knownDefaultBhtn.includes(configuredCapTN)) ? configuredCapTN : statutoryCapTN;
     const baseBB = Math.min(insBase, capBB);
     const baseTN = Math.min(insBase, capTN);
     if (insBase > capBB) warnings.push('Nền đóng BH vượt trần BHXH/BHYT ' + fmt(capBB) + ' — phần vượt không tính BHXH/BHYT.');
@@ -1460,8 +1535,8 @@
     const citRatePct = (policyRate !== 20) ? policyRate : defaultRate;
     const citTierLabel = !hasPrevRev && policyRate === 20
       ? '20% (phổ thông — chưa nhập doanh thu kỳ tính thuế liền trước)'
-      : (citRatePct === 15 ? '15% (doanh thu năm trước liền kề ≤ 3 tỷ — Luật TNDN 67/2025)' :
-        (citRatePct === 17 ? '17% (doanh thu năm trước liền kề > 3–50 tỷ — Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`));
+      : (citRatePct === 15 ? '15% ước tính (DT năm trước ≤ 3 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' :
+        (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`));
     const estimatedCit = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
     const risks = [];
     if (!hasPrevRev && policyRate === 20) {
@@ -2400,6 +2475,20 @@
         return { ok: false, error: 'Mã kiểm tra checksum không khớp — file backup đã bị sửa đổi hoặc hỏng.' };
       }
     }
+    for (let i = 0; i < rawData.journalEntries.length; i++) {
+      const je = rawData.journalEntries[i];
+      if (!je || typeof je !== 'object') return { ok: false, error: `Bút toán thứ ${i + 1} trong backup không hợp lệ.` };
+      if (!je.voided && String(je.status || 'posted') !== 'void') {
+        if (!Array.isArray(je.lines) || je.lines.length < 2) {
+          return { ok: false, error: `Bút toán "${je.code || je.id || i + 1}" trong backup phải có ít nhất 2 dòng Nợ/Có.` };
+        }
+        const dSum = je.lines.reduce((s, l) => s + (Number(l && l.debit) || 0), 0);
+        const cSum = je.lines.reduce((s, l) => s + (Number(l && l.credit) || 0), 0);
+        if (!Number.isFinite(dSum) || !Number.isFinite(cSum) || Math.abs(dSum - cSum) > 1) {
+          return { ok: false, error: `Bút toán "${je.code || je.id || i + 1}" trong backup không cân Nợ/Có (Nợ ${Math.round(dSum)} ≠ Có ${Math.round(cSum)}).` };
+        }
+      }
+    }
     const activeWs = getActiveWorkspaceId();
     if (o.requireWorkspaceId && !payload.workspaceId) {
       return { ok: false, error: 'File backup thiếu workspaceId — không xác định được hồ sơ công ty.' };
@@ -2575,6 +2664,21 @@
     if (total <= 0) return { ok: false, error: 'Không có số khấu hao phát sinh trong kỳ (tài sản đã khấu hao hết hoặc chưa đến ngày sử dụng).' };
     const expAcc = expenseAccCode || pickLeafAccount(state.regime === 'TT133_2016' ? ['6422','6421','642'] : ['6424','6421','642']);
     const acc214 = pickLeafAccount(['2141', '214']);
+    const prevAssets = depPlan.map(({ asset }) => ({
+      asset,
+      hasAccum: Object.prototype.hasOwnProperty.call(asset, 'accumulated'),
+      accumulated: asset.accumulated,
+      hasAccumDep: Object.prototype.hasOwnProperty.call(asset, 'accumDep'),
+      accumDep: asset.accumDep,
+      hasLastDepMonth: Object.prototype.hasOwnProperty.call(asset, 'lastDepMonth'),
+      lastDepMonth: asset.lastDepMonth
+    }));
+    depPlan.forEach(({ asset, charge }) => {
+      const nextAccum = Math.round((Math.max(0, Number(asset.accumulated !== undefined ? asset.accumulated : asset.accumDep) || 0)) + charge);
+      asset.accumulated = nextAccum;
+      asset.accumDep = nextAccum;
+      asset.lastDepMonth = ym;
+    });
     const jRes = postJournalEntry({
       date: dt,
       desc: tag,
@@ -2583,14 +2687,12 @@
         { account: acc214, debit: 0, credit: Math.round(total), note: 'Hao mòn lũy kế TSCĐ' }
       ]
     });
-    if (jRes && jRes.ok && !jRes.duplicate) {
-      depPlan.forEach(({ asset, charge }) => {
-        const nextAccum = Math.round((Math.max(0, Number(asset.accumulated !== undefined ? asset.accumulated : asset.accumDep) || 0)) + charge);
-        asset.accumulated = nextAccum;
-        asset.accumDep = nextAccum;
-        asset.lastDepMonth = ym;
+    if (!jRes || !jRes.ok || jRes.duplicate) {
+      prevAssets.forEach((snap) => {
+        if (snap.hasAccum) snap.asset.accumulated = snap.accumulated; else delete snap.asset.accumulated;
+        if (snap.hasAccumDep) snap.asset.accumDep = snap.accumDep; else delete snap.asset.accumDep;
+        if (snap.hasLastDepMonth) snap.asset.lastDepMonth = snap.lastDepMonth; else delete snap.asset.lastDepMonth;
       });
-      saveState();
     }
     return jRes;
   }
@@ -2671,11 +2773,13 @@
       return { ok: false, error: `Số tiền thanh toán phải từ 0 đến ${fmt(item.amount)}.` };
     }
     const prev = Number(item.paid) || 0;
-    item.paid = Math.round(nextPaid);
+    const nextRounded = Math.round(nextPaid);
+    const prevLogs = Array.isArray(state.logs) ? state.logs.slice() : [];
+    const delta = nextRounded - prev;
+    item.paid = nextRounded;
     addAccLog('Cập nhật thanh toán công nợ', `${item.party}: ${fmt(prev)} → ${fmt(item.paid)}`);
-    // Tu ghi so tien thu/chi theo chenh lech da thanh toan
+    // Tự ghi sổ tiền thu/chi theo chênh lệch đã thanh toán (nguyên tử cùng state.logs & item.paid)
     let journal = null;
-    const delta = item.paid - prev;
     if (delta !== 0) {
       const isAR = String(item.kind || '').toUpperCase() !== 'AP';
       const cashAcc = pickLeafAccount(String(payAccCode || '').startsWith('112') ? ['1121','112'] : ['1111','111']);
@@ -2686,10 +2790,19 @@
         ? [{ account: cashAcc, debit: amt, credit: 0 }, { account: debtAcc, debit: 0, credit: amt }]
         : [{ account: debtAcc, debit: amt, credit: 0 }, { account: cashAcc, debit: 0, credit: amt }];
       const jr = postJournalEntry({ date: todayISO(), desc: `${thu ? 'Thu' : 'Chi'} công nợ ${item.party}`, lines, idempotencyKey: 'arap:' + item.id + ':' + prev + '>' + item.paid + ':' + todayISO() });
-      if (!jr.ok) { item.paid = prev; return { ok: false, error: 'Chưa cập nhật công nợ vì bút toán lỗi: ' + (jr.errors || []).join(' ') }; }
+      if (!jr.ok) {
+        item.paid = prev;
+        state.logs = prevLogs;
+        return { ok: false, error: 'Chưa cập nhật công nợ vì bút toán lỗi: ' + (jr.errors || []).join(' ') };
+      }
       journal = jr.entry;
+      return { ok: true, item, journal };
     }
-    if (!saveState()) { item.paid = prev; return { ok: false, error: 'Không lưu được cập nhật công nợ.' }; }
+    if (!saveState()) {
+      item.paid = prev;
+      state.logs = prevLogs;
+      return { ok: false, error: 'Không lưu được cập nhật công nợ.' };
+    }
     return { ok: true, item, journal };
   }
 
@@ -4729,8 +4842,25 @@
     if (!data || !Array.isArray(data.accounts) || !Array.isArray(data.vouchers || []) || !Array.isArray(data.journalEntries || [])) {
       return { ok: false, error: 'Dữ liệu kéo từ Cloud không đúng cấu trúc Accounting Pro.' };
     }
+    const allowUnverified = !!(opts && opts.allowUnverified);
+    if (!allowUnverified && (!parsed || !parsed.checksum || !parsed.data)) {
+      return { ok: false, error: 'Bản sao lưu R2 thiếu checksum hoặc dữ liệu bọc chuẩn — từ chối khôi phục để tránh dữ liệu hỏng (AP-08).' };
+    }
     if (parsed && parsed.checksum && parsed.data && checksumString(JSON.stringify(parsed.data)) !== parsed.checksum) {
       return { ok: false, error: 'Checksum bản sao lưu R2 không khớp — dữ liệu có thể đã hỏng/sửa, từ chối khôi phục.' };
+    }
+    const r2Entries = Array.isArray(data.journalEntries) ? data.journalEntries : [];
+    for (const je of r2Entries) {
+      if (!je || !isPostedJE(je)) continue;
+      const lines = Array.isArray(je.lines) ? je.lines : [];
+      if (lines.length < 2) {
+        return { ok: false, error: `Bút toán ${je.code || je.id || ''} có ít hơn 2 dòng định khoản — từ chối khôi phục R2 (AP-08).` };
+      }
+      const sumD = lines.reduce((a, l) => a + (Number(l && l.debit) || 0), 0);
+      const sumC = lines.reduce((a, l) => a + (Number(l && l.credit) || 0), 0);
+      if (Math.abs(sumD - sumC) > 1) {
+        return { ok: false, error: `Bút toán ${je.code || je.id || ''} không cân đối Nợ/Có (${sumD} ≠ ${sumC}) — từ chối khôi phục R2 (AP-08).` };
+      }
     }
     const prevState = state || loadState();
     const remoteTs = String((parsed && parsed.updatedAt) || (data && data.updatedAt) || '');
@@ -4975,13 +5105,13 @@
         bookValue, risk, flags,
         rationale: flags.length ? flags.join('; ') : (pm > 0 ? `Giá trị sổ ${fmt(bookValue)} so với PM ${fmt(pm)}` : 'Chưa tính được PM (thiếu benchmark)'),
         mus: { sampleSize: musN, interval, reliabilityFactor: rf },
-        random: { sampleSize: randomN, confidence: '95%', tolerableDeviation: risk === 'Cao' ? '5%' : (risk === 'Trung bình' ? '8%' : '11%') }
+        random: { sampleSize: randomN, confidence: 'Tham chiếu ước tính (~95%, 0 sai lệch kỳ vọng)', tolerableDeviation: risk === 'Cao' ? '5%' : (risk === 'Trung bình' ? '8%' : '11%') }
       };
     });
     return {
       materiality: { benchmark: mat.benchmark, baseLabel: mat.baseLabel, base: mat.base, overall: mat.overall, performance: pm, trivial: mat.trivial },
       areas,
-      note: 'MUS: n = BV x RF / (PM - sai sót dự kiến x 1,6); RF=3,0 ở rủi ro chấp nhận sai 5%. Mẫu ngẫu nhiên thuộc tính 95% tin cậy. KTV phải hiệu chỉnh theo đánh giá rủi ro thực tế (VSA 320/530).'
+      note: 'MUS: n = BV x RF / (PM - sai sót dự kiến x 1,6); RF=3,0 ở rủi ro chấp nhận sai 5%. Cỡ mẫu ngẫu nhiên 59/36/25 chỉ là mức tham chiếu ước tính (giả định tổng thể lớn, 0 sai lệch kỳ vọng) — chưa thay thế tính toán thống kê theo quy mô tổng thể thực tế. KTV phải hiệu chỉnh theo đánh giá rủi ro (VSA 320/530).'
     };
   }
 
