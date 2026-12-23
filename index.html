@@ -2798,7 +2798,7 @@
                 </div>
                 <div class="field">
                   <label>Mã mô hình</label>
-                  <input type="text" id="poolModel" value="gemini-3.6-flash" placeholder="VD: openai/gpt-oss-120b" />
+                  <input type="text" id="poolModel" value="gemini-3.8-flash" placeholder="VD: openai/gpt-oss-120b" />
                 </div>
                 <div class="field" style="grid-column:1/-1;">
                   <label>API Key dự phòng</label>
@@ -4498,8 +4498,8 @@
       ],
       gemini: [
         { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Khuyến nghị)' },
-        { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
-        { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Ổn định)' },
+        { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+        { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Ổn định)' },
         { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Phân tích sâu)' },
         { id: 'custom', label: 'Tùy chỉnh mã mô hình...' }
       ]
@@ -11174,7 +11174,7 @@ CHỈ trả về JSON đúng schema:
      * ============================================================ */
     const LS_AI_POOL = 'auditpro_ai_pool_v1';
     const POOL_DEFAULT_MODELS = {
-      gemini: 'gemini-3.6-flash',
+      gemini: 'gemini-3.8-flash',
       groq: 'openai/gpt-oss-120b',
       openrouter: 'meta-llama/llama-3.3-70b-instruct:free',
       anthropic: 'claude-3-5-haiku-20241022',
@@ -11396,8 +11396,8 @@ CHỈ trả về JSON đúng schema:
       if (primaryKey && primaryModel) {
         candidates.push({ provider: APP.prefs.provider, model: primaryModel, apiKey: primaryKey, label: `${APP.prefs.provider}/${primaryModel}` });
       }
-      if (APP.prefs.provider === 'gemini' && primaryKey && primaryModel !== 'gemini-3.6-flash') {
-        candidates.push({ provider: 'gemini', model: 'gemini-3.6-flash', apiKey: primaryKey, label: 'gemini/gemini-3.6-flash' });
+      if (APP.prefs.provider === 'gemini' && primaryKey && primaryModel !== 'gemini-3.8-flash') {
+        candidates.push({ provider: 'gemini', model: 'gemini-3.8-flash', apiKey: primaryKey, label: 'gemini/gemini-3.8-flash' });
       }
       getAiPool().forEach((it, i) => {
         if (it.key && it.model) candidates.push({ provider: it.provider, model: it.model, apiKey: it.key, label: `dự phòng #${i+1} (${it.provider})` });

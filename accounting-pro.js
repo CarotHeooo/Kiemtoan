@@ -4448,7 +4448,7 @@
         const dAcc = String(r[iDebitAcc] || '').trim();
         const cAcc = String(r[iCreditAcc] || '').trim();
         const amt = parseMoneyVN(r[iAmount]);
-        if (!code || !isValidIsoDate(date) || !dAcc || !cAcc || !Number.isFinite(amt) || amt <= 0) { skipped++; return; }
+        if (!code || !isValidIsoDate(date) || !dAcc || !cAcc || dAcc === cAcc || !Number.isFinite(amt) || amt <= 0) { skipped++; return; }
         const key = code + '|' + date;
         if (!groups.has(key)) groups.set(key, { code, date, desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', lines: [] });
         const g = groups.get(key);
