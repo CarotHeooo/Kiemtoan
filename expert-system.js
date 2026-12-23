@@ -1,4 +1,4 @@
-/* AuditPro Expert System v9.75 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
+/* AuditPro Expert System v9.74 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
 (function(global){
 'use strict';
 var HISTORY_KEY='auditpro_expert_history_v1';
@@ -178,7 +178,7 @@ function buildUI(){
  sheet.innerHTML='<div class="expert-head"><div><b>🧠 Hội Đồng 8 AI Chuyên Gia</b><div class="expert-sub">8 vai trò: Kế toán • Thuế • Kiểm toán • Gian lận • Tài chính • Kiểm soát • Giá thành • Phản biện — rule cục bộ + AI cloud Gemini/Groq/Kilo & key máy thay phiên theo vai trò (không phải 8 mô hình riêng)</div></div><button class="expert-close" aria-label="Đóng">✕</button></div>'
  +'<div class="expert-body">'
  +'<label class="expert-label" for="expertQuestion">Tình huống / câu hỏi nghiệp vụ</label><textarea id="expertQuestion" rows="7" placeholder="Ví dụ: Hóa đơn đầu vào 55 triệu trả tiền mặt, xử lý thuế và định khoản thế nào? Hoặc để trống để phân tích toàn bộ dữ liệu hiện có."></textarea>'
- +'<div class="expert-actions expert-run-actions"><button id="expertRun" class="expert-primary">▶ Chạy Hội Đồng 8 AI</button><button type="button" id="expertLocal">Phân tích nhanh không AI</button></div>'
+ +'<div class="expert-actions expert-run-actions"><button id="expertRun" class="expert-primary">▶ Chạy Hội Đồng 8 AI</button><button id="expertLocal">Phân tích nhanh không AI</button></div>'
  +'<div id="expertProgress" class="expert-progress"></div><div id="expertResult" class="expert-result"></div>'
  +'<div class="expert-actions"><button data-exp="doc">Xuất Word</button><button data-exp="xls">Xuất Excel</button><button data-exp="pdf">In / PDF</button><button id="expertCopy">Sao chép</button></div>'
  +'<h3>📚 Thư viện tình huống thực hành</h3><div class="expert-cases">'+CASES.map(function(c,i){return '<button class="expert-case" data-case="'+i+'"><b>'+esc(c[0])+'</b> — '+esc(c[1])+'</button>';}).join('')+'</div>'
@@ -192,26 +192,7 @@ function buildUI(){
   box.innerHTML=h.length?h.map(function(x,i){return '<button class="expert-case" data-hist="'+i+'">'+esc(new Date(x.at).toLocaleString('vi-VN'))+' • Rủi ro '+x.score+'/100 • '+esc((x.q||'Phân tích toàn bộ').slice(0,80))+'</button>';}).join(''):'<div class="expert-sub">Chưa có lịch sử.</div>';
   box.querySelectorAll('[data-hist]').forEach(function(b){b.onclick=function(){lastReport=h[Number(b.dataset.hist)].report;document.getElementById('expertResult').innerHTML='<pre>'+esc(lastReport)+'</pre>';};});}
  renderHistory();
- document.getElementById('expertLocal').onclick=function(){
-  var prog=document.getElementById('expertProgress');var res=document.getElementById('expertResult');
-  try{
-   var q=document.getElementById('expertQuestion').value.trim();
-   prog.textContent='Đang phân tích nhanh không AI…';
-   var a=analyzeLocal(q);var extra=[];
-   try{var lib=global.AuditProLibrary;
-    if(lib&&q){
-     var laws=(lib.searchLaws?lib.searchLaws(q):[]).slice(0,5);
-     laws.forEach(function(l){extra.push('- [Văn bản] '+(l.code||'')+' '+(l.title||'')+' (hiệu lực: '+(l.effective||'')+'): '+(l.note||''));});
-     var _cr=lib.searchCases?lib.searchCases(q):[];var cases=(Array.isArray(_cr)?_cr:(_cr.rows||[])).slice(0,5);
-     cases.forEach(function(c){extra.push('- [Tình huống] '+(c.topic||'')+' — '+(c.title||'')+': '+(c.checkpoints||''));});
-    }}catch(e2){}
-   lastReport='PHÂN TÍCH NHANH KHÔNG AI (rule cục bộ + thư viện trong máy)\n'+localReport(EXPERTS[7],q,a)+(extra.length?'\n\nTra cứu thư viện liên quan:\n'+extra.join('\n'):'');
-   res.innerHTML='<section class="expert-out"><h4>⚡ Phân tích nhanh không AI <small>Rule cục bộ</small></h4><pre>'+esc(lastReport)+'</pre></section>';
-   prog.textContent='Hoàn tất phân tích nhanh • Rủi ro cục bộ '+a.riskScore+'/100 ('+a.riskLevel+')';
-   saveHistory(q,lastReport,a.riskScore);renderHistory();
-   res.scrollIntoView({behavior:'smooth',block:'start'});
-  }catch(e){prog.textContent='Lỗi phân tích nhanh: '+(e&&e.message?e.message:e);res.innerHTML='<pre>'+esc('Lỗi: '+(e&&e.stack?e.stack:e))+'</pre>';res.scrollIntoView({behavior:'smooth',block:'start'});}
- };
+ document.getElementById('expertLocal').onclick=function(){var q=document.getElementById('expertQuestion').value.trim();var a=analyzeLocal(q);lastReport=localReport(EXPERTS[7],q,a);document.getElementById('expertResult').innerHTML='<pre>'+esc(lastReport)+'</pre>';saveHistory(q,lastReport,a.riskScore);renderHistory();};
  document.getElementById('expertRun').onclick=async function(){
   var btn=this;btn.disabled=true;var q=document.getElementById('expertQuestion').value.trim();
   var prog=document.getElementById('expertProgress');var res=document.getElementById('expertResult');res.innerHTML='';

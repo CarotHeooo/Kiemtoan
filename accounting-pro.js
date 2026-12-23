@@ -1306,6 +1306,16 @@
     if (tax.ignoredTypeCount > 0) {
       risks.push({ sev: 'warn', code: 'VAT_TYPE', msg: `${tax.ignoredTypeCount} chứng từ có thuế suất nhưng loại chứng từ không phải hóa đơn đầu vào/đầu ra.` });
     }
+    const dupVatInExcluded = Math.round(Number(tax.duplicateVatIn) || 0);
+    const dupVatOutExcluded = Math.round(Number(tax.duplicateVatOut) || 0);
+    const dupVatExcluded = dupVatInExcluded + dupVatOutExcluded;
+    if (tax.duplicateCount > 0) {
+      risks.push({
+        sev: 'warn',
+        code: 'VAT_DUPLICATE_EXCLUDED',
+        msg: `${tax.duplicateCount} hóa đơn nghi trùng đã tạm loại khỏi bảng kê VAT (VAT loại trừ: ${fmt(dupVatExcluded)}).`
+      });
+    }
     if (tax.outOfPeriodCount > 0) {
       risks.push({ sev: 'info', code: 'VAT_PERIOD', msg: `${tax.outOfPeriodCount} hóa đơn ngoài kỳ kế toán hiện tại không tính vào GTGT kỳ này.` });
     }
@@ -1314,6 +1324,9 @@
       nonCashThreshold: NON_CASH_THRESHOLD,
       cashRiskVouchers,
       vatAtRisk,
+      dupVatExcluded,
+      dupVatInExcluded,
+      dupVatOutExcluded,
       cit: { revenue: rev, profitBeforeTax, citRatePct, citTierLabel, estimatedCit },
       risks
     };
@@ -4420,13 +4433,30 @@
     const iDate = _colIdx(headers, ['ngay', 'date', 'ngayhachtoan']);
     const iDesc = _colIdx(headers, ['diengiai', 'noidung', 'desc']);
     const iAcc = _colIdx(headers, ['tk', 'taikhoan', 'account', 'sotk']);
+    const iDebitAcc = _colIdx(headers, ['tkno', 'taikhoanno', 'debitaccount', 'notk']);
+    const iCreditAcc = _colIdx(headers, ['tkco', 'taikhoanco', 'creditaccount', 'cotk']);
+    const iAmount = _colIdx(headers, ['sotien', 'amount', 'tien', 'giatri', 'tongtien']);
     const iDebit = _colIdx(headers, ['no', 'debit', 'psno', 'phatsinhno']);
     const iCredit = _colIdx(headers, ['co', 'credit', 'psco', 'phatsinhco']);
+    const isSingleLineFormat = (iDebitAcc >= 0 && iCreditAcc >= 0 && iAmount >= 0);
     const groups = new Map();
     let skipped = 0;
-    rows.forEach((r) => {
-      const code = iCode >= 0 ? String(r[iCode] || '').trim() : '';
+    rows.forEach((r, idx) => {
+      const code = (iCode >= 0 ? String(r[iCode] || '').trim() : '') || (isSingleLineFormat ? `GL-CSV-${idx + 1}` : '');
       const date = _normalizeImportDate(iDate >= 0 ? r[iDate] : '');
+      if (isSingleLineFormat) {
+        const dAcc = String(r[iDebitAcc] || '').trim();
+        const cAcc = String(r[iCreditAcc] || '').trim();
+        const amt = parseMoneyVN(r[iAmount]);
+        if (!code || !isValidIsoDate(date) || !dAcc || !cAcc || !Number.isFinite(amt) || amt <= 0) { skipped++; return; }
+        const key = code + '|' + date;
+        if (!groups.has(key)) groups.set(key, { code, date, desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', lines: [] });
+        const g = groups.get(key);
+        if (!g.desc && iDesc >= 0) g.desc = String(r[iDesc] || '').trim();
+        g.lines.push({ account: dAcc, debit: amt, credit: 0 });
+        g.lines.push({ account: cAcc, debit: 0, credit: amt });
+        return;
+      }
       const acc = iAcc >= 0 ? String(r[iAcc] || '').trim() : '';
       const debit = iDebit >= 0 ? parseMoneyVN(r[iDebit]) : 0;
       const credit = iCredit >= 0 ? parseMoneyVN(r[iCredit]) : 0;
@@ -4744,6 +4774,56 @@
     return { ok: true, total, months: n, monthly: base, rows };
   }
 
+
+  function openAccountingGuideModal() {
+    let ov = document.getElementById('apGuideOverlay');
+    if (ov) { ov.style.display = 'flex'; return; }
+    ov = document.createElement('div');
+    ov.id = 'apGuideOverlay';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,0.72);display:flex;align-items:center;justify-content:center;padding:14px;';
+    ov.onclick = (e) => { if (e.target === ov) ov.style.display = 'none'; };
+    ov.innerHTML = `
+      <div style="background:#0f172a;color:#e2e8f0;border:1px solid rgba(148,163,184,0.35);border-radius:16px;max-width:540px;width:100%;max-height:86vh;overflow-y:auto;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,0.45);font-size:13.5px;line-height:1.55;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
+          <div style="font-size:16px;font-weight:800;color:#fff;">📖 Cách dùng tab Kế Toán</div>
+          <button type="button" id="apGuideCloseBtn" style="background:rgba(148,163,184,0.2);color:#fff;border:none;border-radius:999px;width:30px;height:30px;cursor:pointer;font-size:16px;font-weight:700;">×</button>
+        </div>
+        <div style="display:grid;gap:10px;">
+          <div style="background:rgba(37,99,235,0.12);border:1px solid rgba(96,165,250,0.3);border-radius:12px;padding:10px 12px;">
+            <b>1. Thiết lập hồ sơ công ty & kỳ kế toán</b><br/>
+            Chọn công ty ở ô <i>Hồ sơ mặc định</i> hoặc bấm <b>+ Công ty</b> để tách riêng sổ sách. Chọn chế độ <b>TT 99/2025</b> và kiểm tra kỳ hiện tại trước khi nhập liệu.
+          </div>
+          <div style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);border-radius:12px;padding:10px 12px;">
+            <b>2. Nhập chứng từ & sổ sách</b><br/>
+            • <b>Smart Scan</b>: chụp/tải hóa đơn để AI đọc và đưa vào hàng đợi kiểm duyệt.<br/>
+            • <b>Chứng từ / Hạch toán</b>: nhập thủ công hoặc nhập CSV hàng loạt.<br/>
+            • <b>Nhập CSV NKC/GL</b>: hỗ trợ cả 2 kiểu cột: <code>Mã BT, Ngày, TK, Nợ, Có, Diễn giải</code> hoặc 1 dòng <code>Mã BT, Ngày, TK Nợ, TK Có, Số tiền, Diễn giải</code>.
+          </div>
+          <div style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);border-radius:12px;padding:10px 12px;">
+            <b>3. AI Kế toán & tự tìm lỗi 6 bước</b><br/>
+            Bấm <b>AI Kế toán</b> để xem quy trình tự soát lỗi 6 bước (0 token, chạy ngay trên máy): lọc trùng hóa đơn, HĐ đầu vào ≥ 5.000.000đ trả tiền mặt (NĐ 181/2025), lệch CĐPS và chi phí nhạy cảm TNDN. Có thể hỏi tiếp bằng Cloud AI.
+          </div>
+          <div style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);border-radius:12px;padding:10px 12px;">
+            <b>4. Thuế GTGT, BCTC & Khóa sổ</b><br/>
+            • Bảng kê thuế tự tạm loại hóa đơn nghi trùng và tách rõ <b>VAT tạm loại</b>.<br/>
+            • Đối chiếu <b>Bảng CĐPS</b>, <b>KQKD</b>, <b>CĐKT</b> và chạy checklist trước khi khóa sổ kỳ.
+          </div>
+          <div style="background:rgba(16,185,129,0.12);border:1px solid rgba(52,211,153,0.3);border-radius:12px;padding:10px 12px;">
+            <b>5. Đồng bộ Cloud & Bot Telegram</b><br/>
+            Bấm <b>Admin ▾ → Lưu Cloud</b> để đẩy dữ liệu kế toán lên Cloudflare. Sau đó mở bot Telegram và dùng nút <b>📒 Kế toán</b> hoặc gõ <code>/ketoan</code>, <code>/thue</code>, <code>/soatloi</code>, <code>/ai câu hỏi</code>.
+          </div>
+        </div>
+        <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+          <button type="button" id="apGuideDoneBtn" style="background:#2563eb;color:#fff;border:none;border-radius:10px;padding:8px 16px;font-weight:700;cursor:pointer;">Đã hiểu</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(ov);
+    const close = () => { ov.style.display = 'none'; };
+    ov.querySelector('#apGuideCloseBtn').onclick = close;
+    ov.querySelector('#apGuideDoneBtn').onclick = close;
+  }
+
   global.AccountingPro = {
     STORAGE_KEY,
     SCHEMA_VERSION,
@@ -4808,6 +4888,7 @@
     computeMateriality,
     revenueCostCheck,
     parseBulkJournalCsv,
+    openGuide: openAccountingGuideModal,
     importBulkJournalCsv,
     importBulkJournalFile,
     downloadCsvTemplate,

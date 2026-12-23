@@ -319,6 +319,29 @@
       color: #ffffff;
       box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
     }
+    .hdr-guide-pill {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 30px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(96, 165, 250, 0.45);
+      background: rgba(37, 99, 235, 0.18);
+      color: #e0f2fe;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .hdr-guide-pill:hover {
+      background: rgba(37, 99, 235, 0.32);
+    }
+    @media (max-width: 390px) {
+      .hdr-guide-pill { padding: 0 8px; font-size: 11px; }
+    }
     @media (max-width: 400px) {
       .hdr-mode-tab { padding: 0 10px; font-size: 12px; }
     }
@@ -2028,6 +2051,7 @@
         <button type="button" class="hdr-mode-tab active" data-hdr-mode="audit" onclick="switchTab('dashboard')">Kiểm Toán</button>
         <button type="button" class="hdr-mode-tab" data-hdr-mode="accounting" onclick="switchTab('accounting')">Kế Toán</button>
       </div>
+      <button type="button" id="hdrAccGuideBtn" class="hdr-guide-pill" title="Cách dùng tab Kế Toán" onclick="if (window.AccountingPro && typeof window.AccountingPro.openGuide === 'function') { window.AccountingPro.openGuide(); } else { switchTab('guide'); }">Cách Dùng</button>
       <div class="header-status">
         <span id="headerRolePill" class="role-pill" style="display:none;">Thực hiện</span>
         <div class="header-user-wrap" id="headerUserWrap">
@@ -8578,6 +8602,8 @@ async function sendAssistantMsg() {
       document.querySelectorAll('.hdr-mode-tab').forEach((b) => {
         b.classList.toggle('active', (b.dataset.hdrMode === 'accounting') === isAccMode);
       });
+      const _hdrAccGuide = document.getElementById('hdrAccGuideBtn');
+      if (_hdrAccGuide) _hdrAccGuide.style.display = isAccMode ? 'inline-flex' : 'none';
 
       window.scrollTo({ top: 0, behavior: 'instant' });
       if (tabName === 'dashboard') { refreshDashboard(); if (typeof renderSmartAlerts === 'function') renderSmartAlerts(); if (typeof renderSlaTracker === 'function') renderSlaTracker(); renderOverdueTrendChart(); }

@@ -1,4 +1,4 @@
-/* AuditPro Expert Library v9.75 — kho tinh huong, van ban phap luat, thu tuc kiem toan, may tinh nghiep vu */
+/* AuditPro Expert Library v9.74 — kho tinh huong, van ban phap luat, thu tuc kiem toan, may tinh nghiep vu */
 (function (global) {
 'use strict';
 var LAW_UPDATED = '23/12/2026';
@@ -182,22 +182,23 @@ function generateCases() {
 }
 var _cases = null;
 function allCases() { if (!_cases) _cases = generateCases(); return _cases; }
-function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/[^a-z0-9/ ]+/g,' ').replace(/\s+/g,' ').trim(); }
-function matchScore(hay,query){var h=norm(hay);var toks=norm(query).split(' ').filter(function(t){return t.length>=2&&['la','gi','the','nao','cua','cho','trong','khi','co','khong','va','cac','mot','duoc','phai','lam','sao'].indexOf(t)<0;});if(!toks.length)return 0;var sc=0;toks.forEach(function(t){if(h.indexOf(t)>=0)sc+=t.length>=4?2:1;var compact=t.replace(/[^a-z0-9]/g,'');var dm=t.match(/^[a-z]+(\d+)$/);if(dm&&h.indexOf(dm[1]+'/')>=0)sc+=6;if(dm&&h.indexOf(' '+dm[1]+' ')>=0)sc+=3;if(compact&&h.replace(/[^a-z0-9]/g,'').indexOf(compact)>=0)sc+=2;});return sc;}
+function norm(s) { return String(s || '').toLowerCase(); }
 function searchCases(query, topic, limit) {
-  var rows = allCases().map(function (c) {
-    if (topic && topic !== 'Tất cả' && c.topic !== topic) return null;
-    var sc = query ? matchScore(c.topic + ' ' + c.title + ' ' + c.checkpoints, query) : 1;
-    return sc > 0 ? { c: c, sc: sc } : null;
-  }).filter(Boolean).sort(function (a,b){return b.sc-a.sc;}).map(function(x){return x.c;});
+  var q = norm(query);
+  var rows = allCases().filter(function (c) {
+    if (topic && topic !== 'Tất cả' && c.topic !== topic) return false;
+    if (q && norm(c.topic + ' ' + c.title + ' ' + c.checkpoints).indexOf(q) < 0) return false;
+    return true;
+  });
   return { total: rows.length, rows: rows.slice(0, limit || 30) };
 }
 function searchLaws(query, topic) {
-  return LAW_LIBRARY.map(function (l) {
-    if (topic && topic !== 'Tất cả' && l.topic !== topic) return null;
-    var sc = query ? matchScore(l.topic + ' ' + l.code + ' ' + l.title + ' ' + l.note, query) : 1; var qd=String(query||'').match(/(\d{1,4})\s*\//)||String(query||'').match(/[a-zA-Z]{1,4}\s*(\d{1,4})\b/); if(qd&&String(l.code).indexOf(qd[1]+'/')===0)sc+=20;
-    return sc > 0 ? { l: l, sc: sc } : null;
-  }).filter(Boolean).sort(function (a,b){return b.sc-a.sc;}).map(function(x){return x.l;});
+  var q = norm(query);
+  return LAW_LIBRARY.filter(function (l) {
+    if (topic && topic !== 'Tất cả' && l.topic !== topic) return false;
+    if (q && norm(l.topic + ' ' + l.code + ' ' + l.title + ' ' + l.note).indexOf(q) < 0) return false;
+    return true;
+  });
 }
 
 var PROCEDURES = [
