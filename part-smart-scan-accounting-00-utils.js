@@ -44,16 +44,12 @@
   ];
 
   const WORKFLOW_STEPS = [
-    '1. Chụp/Tải',
-    '2. Nhận diện',
-    '3. OCR',
-    '4. Kiểm tra CL',
-    '5. Chống trùng',
-    '6. Gợi ý ĐK',
-    '7. Xác nhận',
-    '8. Lưu kho CT',
-    '9. Hạch toán',
-    '10. Sổ & BC'
+    '1. Tiếp nhận',
+    '2. Đọc & chuẩn hóa',
+    '3. Kiểm tra đầu vào',
+    '4. Xử lý kế toán',
+    '5. Đánh giá KT',
+    '6. Kết quả & xác nhận'
   ];
 
   let store = null;

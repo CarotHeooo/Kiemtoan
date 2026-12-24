@@ -3650,6 +3650,7 @@
             <div class="ap-acc-actions">
               <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">↓ Backup JSON</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="import-json-btn">↑ Nhập JSON</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">🧹 Dọn dẹp</button>
               <input type="file" id="accImportJsonInput" accept="application/json,.json" style="display:none;" />
               <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">↓ Xuất NKC (.csv)</button>
               <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">☁️ Đẩy lên Cloud</button>
@@ -3674,6 +3675,7 @@
             <button type="button" class="btn-primary btn-sm" data-acc-act="mark-self-reviewed"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Đánh dấu đã tự soát</button>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="auto-backup">💾 Sao lưu ngay</button>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="restore-auto-backup">↩ Khôi phục bản gần nhất</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">🧹 Dọn dẹp</button>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="open-guide">📖 Hướng dẫn</button>
           </div>
         </div>
@@ -4296,9 +4298,12 @@
             </select>
             <button type="button" class="btn-secondary btn-sm" style="flex:0 0 auto;min-height:40px;" data-acc-act="ws-add">+ Công ty</button>
           </div>
-          <div class="ap-acc-toolbar">
-            <select id="accRegimeSelect" aria-label="Chế độ kế toán">${regimeOpts}</select>
-            <input id="accSearchInput" type="search" value="${esc(searchQuery)}" placeholder="Tìm nghiệp vụ, tài khoản, chứng từ..." />
+          <div class="ap-acc-toolbar" style="display:flex;flex-direction:column;gap:8px;">
+            <select id="accRegimeSelect" aria-label="Chế độ kế toán" style="width:100%;">${regimeOpts}</select>
+            <div style="position:relative;width:100%;">
+              <input id="accSearchInput" type="search" value="${esc(searchQuery)}" placeholder="Tìm nhanh phân hệ, tài khoản, chứng từ..." style="width:100%;box-sizing:border-box;" />
+              <div id="accSearchDropdown" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;background:#0f1b30;border:1px solid rgba(148,163,184,.32);border-radius:12px;max-height:240px;overflow-y:auto;box-shadow:0 12px 30px rgba(0,0,0,.45);"></div>
+            </div>
           </div>
           <button type="button" class="ap-acc-ai-hero" data-acc-nav="ai">🤖 AI Kế toán <span>Chẩn đoán số liệu • Hỏi đáp • Cầu nối AuditPro</span></button>
         </div>
@@ -4333,13 +4338,52 @@
       };
     }
     const sInp = root.querySelector('#accSearchInput');
+    const sDrop = root.querySelector('#accSearchDropdown');
+    const updateAccDrop = (qRaw) => {
+      if (!sDrop) return;
+      const q = String(qRaw || '').trim().toLowerCase();
+      if (!q) { sDrop.style.display = 'none'; sDrop.innerHTML = ''; return; }
+      const hits = [];
+      MODULES.forEach((m) => {
+        if ((m.title + ' ' + m.sub).toLowerCase().includes(q)) {
+          hits.push({ mod: m.id, badge: 'Phân hệ', title: `${m.ico} ${m.title}`, sub: m.sub });
+        }
+      });
+      (state && Array.isArray(state.accounts) ? state.accounts : []).forEach((a) => {
+        if (hits.length >= 12) return;
+        if ((String(a.code || '') + ' ' + String(a.name || '')).toLowerCase().includes(q)) {
+          hits.push({ mod: 'coa', badge: 'TK', title: `${a.code} — ${a.name}`, sub: 'Hệ thống tài khoản (CoA)' });
+        }
+      });
+      (state && Array.isArray(state.vouchers) ? state.vouchers : []).forEach((v) => {
+        if (hits.length >= 16) return;
+        if ((String(v.docNo || '') + ' ' + String(v.party || '') + ' ' + String(v.desc || '')).toLowerCase().includes(q)) {
+          hits.push({ mod: 'vouchers', badge: 'CT', title: `${v.docNo || 'Chứng từ'} • ${v.party || ''}`, sub: v.desc || v.type || '' });
+        }
+      });
+      if (!hits.length) {
+        sDrop.innerHTML = '<div style="padding:10px 12px;font-size:12.5px;color:#94a3b8;">Không tìm thấy phân hệ, tài khoản hoặc chứng từ phù hợp.</div>';
+      } else {
+        sDrop.innerHTML = hits.slice(0, 10).map((h) => `<button type="button" class="ap-sd-item" data-jump-mod="${esc(h.mod)}" style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:9px 12px;background:transparent;border:0;border-bottom:1px solid rgba(148,163,184,.12);color:#e2e8f0;cursor:pointer;font-size:12.5px;">
+          <span style="font-size:10.5px;padding:2px 6px;border-radius:6px;background:rgba(147,197,253,.14);color:#93c5fd;flex-shrink:0;">${esc(h.badge)}</span>
+          <span style="min-width:0;flex:1;"><strong style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(h.title)}</strong><small style="color:#94a3b8;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(h.sub)}</small></span>
+        </button>`).join('');
+      }
+      sDrop.style.display = 'block';
+      sDrop.querySelectorAll('.ap-sd-item').forEach((b) => {
+        b.onclick = () => {
+          activeModule = b.getAttribute('data-jump-mod') || 'overview';
+          sDrop.style.display = 'none';
+          render();
+        };
+      });
+    };
     if (sInp) {
       sInp.oninput = function () {
         searchQuery = this.value;
-        render();
-        const nextInp = root.querySelector('#accSearchInput');
-        if (nextInp) { nextInp.focus(); nextInp.setSelectionRange(searchQuery.length, searchQuery.length); }
+        updateAccDrop(searchQuery);
       };
+      sInp.onfocus = function () { if (this.value && this.value.trim()) updateAccDrop(this.value); };
     }
     const aiInput = root.querySelector('#accAiChatInput');
     if (aiInput) {
@@ -4433,6 +4477,86 @@
       const r = createAutoBackup('Sao lưu thủ công từ Tổng quan');
       notify(r.ok ? 'Đã sao lưu tự động trong máy (' + r.count + '/3 bản).' : r.error, r.ok ? 'success' : 'error');
       if (r.ok) render();
+      return;
+    }
+    if (act === 'cleanup-backups') {
+      const wsId = getActiveWorkspaceId();
+      const list = listAutoBackups(wsId);
+      const logCount = (state && Array.isArray(state.logs)) ? state.logs.length : 0;
+      const existing = document.getElementById('accCleanupOverlay');
+      if (existing) existing.remove();
+      const overlay = document.createElement('div');
+      overlay.id = 'accCleanupOverlay';
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:9990;background:rgba(4,9,20,.72);display:flex;align-items:center;justify-content:center;padding:14px;';
+      const rowsHtml = list.length
+        ? list.map((x, i) => {
+          let kb = 0;
+          try { kb = Math.max(1, Math.round(JSON.stringify(x).length / 1024)); } catch (_) {}
+          return `<label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
+            <input type="checkbox" class="ap-cl-chk" data-kind="auto" data-idx="${i}" data-kb="${kb}" style="margin-top:2px;width:16px;height:16px;" />
+            <span style="flex:1;min-width:0;">
+              <span style="display:block;font-size:13px;font-weight:600;color:#e2e8f0;">Bản sao lưu #${i + 1}: ${esc(new Date(x.at).toLocaleString('vi-VN'))}</span>
+              <span style="display:block;font-size:11.5px;color:#94a3b8;">${esc(x.reason || 'Tự động')} • ~${kb} KB</span>
+            </span>
+          </label>`;
+        }).join('')
+        : '<div style="font-size:12.5px;color:#94a3b8;padding:10px;text-align:center;">Chưa có bản sao lưu tự động nào cho hồ sơ này.</div>';
+      const logsHtml = logCount > 20
+        ? `<label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
+            <input type="checkbox" class="ap-cl-chk" data-kind="trim_logs" data-idx="0" data-kb="${Math.max(1, Math.round((logCount - 20) * 0.2))}" style="margin-top:2px;width:16px;height:16px;" />
+            <span style="flex:1;min-width:0;">
+              <span style="display:block;font-size:13px;font-weight:600;color:#e2e8f0;">Thu gọn nhật ký cũ</span>
+              <span style="display:block;font-size:11.5px;color:#94a3b8;">Xóa ${logCount - 20} dòng cũ, giữ 20 dòng gần nhất</span>
+            </span>
+          </label>` : '';
+      overlay.innerHTML = `<div style="width:100%;max-width:440px;max-height:86vh;display:flex;flex-direction:column;gap:10px;background:#0f1b30;border:1px solid rgba(148,163,184,.28);border-radius:16px;padding:14px;color:#e2e8f0;box-shadow:0 20px 60px rgba(0,0,0,.55);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <strong style="font-size:15px;">🧹 Dọn dẹp file tùy chọn</strong>
+          <button type="button" id="apClClose" style="width:32px;height:32px;border-radius:8px;border:1px solid rgba(148,163,184,.25);background:#16243d;color:#e2e8f0;font-size:16px;cursor:pointer;">×</button>
+        </div>
+        <div style="font-size:12px;color:#94a3b8;line-height:1.4;">Chỉ xóa các mục bạn tích chọn. Chứng từ, bút toán và số dư không bị ảnh hưởng.</div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;cursor:pointer;">
+          <input type="checkbox" id="apClAll" style="width:15px;height:15px;" /> Chọn tất cả
+        </label>
+        <div style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:46vh;">${rowsHtml}${logsHtml}</div>
+        <div id="apClSum" style="font-size:12px;color:#93c5fd;">Đã chọn: 0 mục (~0 KB)</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button type="button" id="apClCancel" class="btn-secondary btn-sm" style="height:40px;">Hủy</button>
+          <button type="button" id="apClDel" class="btn-danger-soft btn-sm" style="height:40px;" disabled>Xóa mục đã chọn</button>
+        </div>
+      </div>`;
+      document.body.appendChild(overlay);
+      const close = () => overlay.remove();
+      const chks = () => Array.from(overlay.querySelectorAll('.ap-cl-chk'));
+      const updateSum = () => {
+        const sel = chks().filter((c) => c.checked);
+        const kb = sel.reduce((s, c) => s + (Number(c.dataset.kb) || 0), 0);
+        overlay.querySelector('#apClSum').textContent = `Đã chọn: ${sel.length} mục (~${kb} KB)`;
+        overlay.querySelector('#apClDel').disabled = sel.length === 0;
+      };
+      overlay.querySelector('#apClClose').addEventListener('click', close);
+      overlay.querySelector('#apClCancel').addEventListener('click', close);
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+      overlay.querySelector('#apClAll').addEventListener('change', (e) => { chks().forEach((c) => { c.checked = e.target.checked; }); updateSum(); });
+      chks().forEach((c) => c.addEventListener('change', updateSum));
+      overlay.querySelector('#apClDel').addEventListener('click', () => {
+        const sel = chks().filter((c) => c.checked);
+        if (!sel.length) return;
+        if (typeof global.confirm === 'function' && !global.confirm(`Xóa ${sel.length} mục đã chọn? Không thể hoàn tác.`)) return;
+        const dropIdx = new Set(sel.filter((c) => c.dataset.kind === 'auto').map((c) => Number(c.dataset.idx)));
+        if (dropIdx.size) {
+          const ls = getStorage();
+          const kept = listAutoBackups(wsId).filter((_, i) => !dropIdx.has(i));
+          if (ls) ls.setItem(autoBackupKeyForWorkspace(wsId), JSON.stringify(kept));
+        }
+        if (sel.some((c) => c.dataset.kind === 'trim_logs') && state && Array.isArray(state.logs) && state.logs.length > 20) {
+          state.logs = state.logs.slice(0, 20);
+          saveState();
+        }
+        notify(`Đã dọn dẹp ${sel.length} mục đã chọn.`, 'success');
+        close();
+        render();
+      });
       return;
     }
     if (act === 'restore-auto-backup') {

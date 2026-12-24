@@ -44,16 +44,12 @@
   ];
 
   const WORKFLOW_STEPS = [
-    '1. Chụp/Tải',
-    '2. Nhận diện',
-    '3. OCR',
-    '4. Kiểm tra CL',
-    '5. Chống trùng',
-    '6. Gợi ý ĐK',
-    '7. Xác nhận',
-    '8. Lưu kho CT',
-    '9. Hạch toán',
-    '10. Sổ & BC'
+    '1. Tiếp nhận',
+    '2. Đọc & chuẩn hóa',
+    '3. Kiểm tra đầu vào',
+    '4. Xử lý kế toán',
+    '5. Đánh giá KT',
+    '6. Kết quả & xác nhận'
   ];
 
   let store = null;
@@ -2369,10 +2365,41 @@
           </table>
         </div>
         <div class="ssa-muted" style="margin-top:6px">Diễn giải: ${esc(sug.description)} · Bộ phận: ${esc(sug.costCenter)} · Khoản mục: ${esc(sug.expenseItem)}</div>
+      <div class="ssa-card" id="ssaSecAuditEval" style="margin-top:10px;border-color:rgba(147,197,253,0.28);background:#0f1b30;">
+        <div class="ssa-card-head">
+          <h4 class="ssa-card-title">5. Đánh giá kiểm toán</h4>
+          ${(() => {
+            const hasDup = Array.isArray(rec.duplicates) && rec.duplicates.length > 0;
+            const issues = (q && Array.isArray(q.issues)) ? q.issues.length : 0;
+            const risk = hasDup ? 'Rủi ro cao' : (issues > 0 ? 'Cần soát xét' : 'Thấp');
+            const cls = hasDup ? 'warn' : (issues > 0 ? 'warn' : 'ok');
+            return `<span class="ssa-badge ${cls}">${risk}</span>`;
+          })()}
+        </div>
+        <div class="ssa-muted" style="line-height:1.5;">
+          ${(() => {
+            const docNo = getFieldVal(rec, 'docNo') || 'Chưa có số CT';
+            const totalAmt = Number(String(getFieldVal(rec, 'total') || '0').replace(/[^\d.-]/g, '')) || 0;
+            const hasDup = Array.isArray(rec.duplicates) && rec.duplicates.length > 0;
+            const notes = [];
+            notes.push(`Số CT: <strong>${esc(docNo)}</strong> • Giá trị: <strong>${fmt(totalAmt)}</strong> • Trang gốc: <strong>${rec.pages.length}</strong>`);
+            if (hasDup) notes.push(`Phát hiện <strong>${rec.duplicates.length}</strong> chứng từ nghi trùng — cần đối chiếu trước khi ghi sổ.`);
+            if (totalAmt >= 5000000) notes.push('Thủ tục gợi ý: đối chiếu chứng từ thanh toán không dùng tiền mặt / sao kê ngân hàng.');
+            if (q && q.isNonDocument) notes.push('Ảnh hiện tại có dấu hiệu không phải chứng từ gốc — cần bổ sung bản rõ nét.');
+            if (notes.length === 1) notes.push('Chưa phát hiện chênh lệch lớn; kiểm tra khớp kỳ và chữ ký trước khi xác nhận.');
+            return notes.join('<br/>');
+          })()}
+        </div>
+      </div>
         <div class="ssa-toolbar" style="margin-top:10px">
-          <button class="ssa-btn primary" data-ssa-act="confirm-post" ${rec.status === 'posted' ? 'disabled' : ''}>${rec.status === 'posted' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Đã ghi sổ' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Xác nhận, lưu kho & ghi sổ kế toán'}</button>
+          <button class="ssa-btn primary" data-ssa-act="confirm-post" ${rec.status === 'posted' ? 'disabled' : ''}>${rec.status === 'posted' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Đã ghi sổ' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>6. Xác nhận, lưu kho & ghi sổ'}</button>
           <span class="ssa-muted">${rec.status === 'posted' ? 'Đã ghi sổ liên kết Sổ cái.' : (rec.status === 'confirmed' ? 'Đã lưu kho chứng từ.' : '')}</span>
         </div>
+        ${rec.status === 'posted' ? `
+          <div class="ssa-toolbar" style="margin-top:8px">
+            <button type="button" class="ssa-btn" data-ssa-act="goto-posted-voucher">📄 Xem chứng từ vừa ghi</button>
+            <button type="button" class="ssa-btn primary" data-ssa-act="capture-single">📷 Quét chứng từ tiếp</button>
+          </div>` : ''}
       </div>
     `;
   }
@@ -2949,14 +2976,12 @@
         } else if (stepNum === 2) {
           jump('ssaSecImage');
         } else if (stepNum === 3) {
-          jump('ssaSecOcr');
-        } else if (stepNum === 4) {
-          jump('ssaSecQuality');
-        } else if (stepNum === 5) {
           if (document.getElementById('ssaSecDup')) jump('ssaSecDup');
           else jump('ssaSecQuality');
-        } else if (stepNum === 6) {
+        } else if (stepNum === 4) {
           jump('ssaSecSuggest');
+        } else if (stepNum === 5) {
+          jump('ssaSecAuditEval');
         } else {
           const saveBtn = hostEl.querySelector('[data-ssa-act="confirm-post"]') || document.getElementById('ssaSecSuggest');
           if (saveBtn) saveBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -2983,6 +3008,16 @@
         else if (act === 'view-pending') { uiView = 'pending'; render(); }
         else if (act === 'view-processed') { uiView = 'processed'; render(); }
         else if (act === 'back-home') { uiView = 'home'; statusMessage = ''; render(); }
+        else if (act === 'goto-posted-voucher') {
+          const rec = ensureActiveRecord();
+          const dn = getFieldVal(rec, 'docNo') || '';
+          if (window.AccountingPro && typeof window.AccountingPro.openModule === 'function') {
+            window.AccountingPro.openModule('vouchers', dn);
+          } else {
+            const btnV = document.querySelector('[data-acc-nav="vouchers"]');
+            if (btnV) btnV.click();
+          }
+        }
         else if (act === 'open-guide') { if (typeof window !== 'undefined' && typeof window.switchTab === 'function') window.switchTab('guide'); }
         else if (act === 'open-auditpro-cam') { openExistingAuditProCamera(); }
         else if (act === 'import-auditpro-queue') { await importFromAuditProQueue(); }
