@@ -1,3 +1,6 @@
+# Thay đổi v10.41
+- Thêm nút **Xóa dữ liệu trên Cloud** trong mục Sao lưu Cloud (`index.html`, `js-cloud-cloud-core.js`), gọi `DELETE /api/cloud-data` với 2 bước xác nhận rõ ràng (mặc định giữ lại backup kế toán `accounting_*` trên R2 trừ khi chọn xóa luôn `?includeAccounting=1`).
+
 # Thay đổi v10.40 (Nâng cấp sau kiểm định 50 hồ sơ — đang chờ duyệt)
 - **UX-01**: Tắt tự động nạp dữ liệu mẫu vào kho dữ liệu thật khi mở app lần đầu (`seedIfEmpty()` không ghi đè kho trống; chỉ nạp khi người dùng chủ động bấm "Khôi phục dữ liệu mẫu").
 - **N-02**: Chuyển `.toast-wrap` xuống phía trên thanh tab dưới cùng (`bottom: calc(var(--tab-height, 64px) + var(--safe-bottom, 0px) + 12px)`) và thêm `pointer-events: none` để không che tiêu đề/nút.

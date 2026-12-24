@@ -408,3 +408,38 @@
         return false;
       }
     }
+
+    async function cloudDeleteAllData() {
+      const ok = window.confirm(
+        'Xóa dữ liệu đồng bộ & file chứng từ trên Cloud của tài khoản hiện tại?\n\n' +
+        'Lưu ý: Các bản sao lưu kế toán trên R2 (accounting_*) mặc định ĐƯỢC GIỮ LẠI để an toàn. ' +
+        'Dữ liệu đang lưu trên máy này không bị xóa.'
+      );
+      if (!ok) return false;
+      const includeAccounting = window.confirm(
+        'Bạn có muốn xóa LUÔN cả các bản sao lưu kế toán trên R2 không?\n\n' +
+        '• Bấm Cancel (khuyên dùng): CHỈ xóa dữ liệu đồng bộ & chứng từ, GIỮ LẠI backup kế toán.\n' +
+        '• Bấm OK: Xóa cả backup kế toán trên R2 (không thể hoàn tác).'
+      );
+      const endpoint = includeAccounting ? '/api/cloud-data?includeAccounting=1' : '/api/cloud-data';
+      try {
+        setCloudSyncStatus('Đang xóa dữ liệu trên Cloud...', 'info');
+        const res = await cloudApiFetch(endpoint, { method: 'DELETE' });
+        const delRec = Number((res && res.deleted_records) || 0);
+        const delFiles = Number((res && res.deleted_files) || 0);
+        const keptAcct = Number((res && res.preserved_accounting_files) || 0);
+        const note = keptAcct > 0
+          ? `Đã xóa ${delRec} bản ghi và ${delFiles} file trên Cloud (đã giữ lại ${keptAcct} bản sao lưu kế toán).`
+          : `Đã xóa ${delRec} bản ghi và ${delFiles} file trên Cloud.`;
+        setCloudSyncStatus(note, 'ok');
+        if (typeof addLog === 'function') await addLog('Xóa dữ liệu Cloud', note, '');
+        if (typeof toast === 'function') toast(note, 'success');
+        if (typeof loadCloudBackupsList === 'function') { try { await loadCloudBackupsList(); } catch (_) {} }
+        return true;
+      } catch (err) {
+        const msg = 'Xóa dữ liệu Cloud thất bại: ' + (err && err.message ? err.message : String(err));
+        setCloudSyncStatus(msg, 'err');
+        if (typeof toast === 'function') toast(msg, 'error');
+        return false;
+      }
+    }
