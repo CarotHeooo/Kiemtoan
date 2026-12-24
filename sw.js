@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auditpro-cache-v10.26';
+const CACHE_NAME = 'auditpro-cache-v10.27';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -46,7 +46,7 @@ const CORE_ASSETS = [
   './js-cloud-cloud-core.js?v=1025',
   './js-cloud-cloud-sync.js?v=996',
   './js-cloud-r2-files.js?v=1025',
-  './js-data-guide-autobackup.js?v=1025',
+  './js-data-guide-autobackup.js?v=1027',
   './js-app-init.js?v=996',
   './css-main.css?v=996',
   './css-findings-compact.css?v=996',
@@ -122,7 +122,12 @@ self.addEventListener('fetch', (event) => {
           .then((res) => {
             if (res && res.status === 200) {
               const clone = res.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, clone));
+              caches.open(CACHE_NAME).then((cache) =>
+                cache.keys().then((keys) => {
+                  const p = url.pathname;
+                  return Promise.all(keys.filter((k) => { try { return new URL(k.url).pathname === p && k.url !== req.url; } catch (_) { return false; } }).map((k) => cache.delete(k)));
+                }).then(() => cache.put(req, clone))
+              );
             }
             return res;
           })

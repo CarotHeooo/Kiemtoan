@@ -131,7 +131,7 @@
       if (tabName === 'dashboard') renderSelfReviewCard();
     };
 
-    function openAuditCleanupModal() {
+    async function openAuditCleanupModal() {
       const _esc = (typeof esc === "function") ? esc : (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
       const existing = document.getElementById('auditCleanupOverlay');
       if (existing) existing.remove();
@@ -141,26 +141,37 @@
         try { kb = Math.max(1, Math.round(JSON.stringify(x).length / 1024)); } catch (_) {}
         return { kind: 'auto', idx: i, label: `Bản sao lưu #${i + 1}: ${new Date(x.at).toLocaleString('vi-VN')}`, sub: `${x.reason || 'Tự động'} • ~${kb} KB`, kb };
       });
-      // Check optional Smart Scan temp store key
       let scanKb = 0;
       try {
         const rawScan = localStorage.getItem('auditpro_smart_scan_acc_v1') || '';
         if (rawScan) scanKb = Math.max(1, Math.round(rawScan.length / 1024));
       } catch (_) {}
+      let cacheKeys = [];
+      try {
+        if (typeof caches !== 'undefined' && caches.keys) cacheKeys = await caches.keys();
+      } catch (_) {}
+      const logCount = (typeof APP !== 'undefined' && APP && Array.isArray(APP.logs)) ? APP.logs.length : 0;
 
       const overlay = document.createElement('div');
       overlay.id = 'auditCleanupOverlay';
       overlay.style.cssText = 'position:fixed;inset:0;z-index:9990;background:rgba(4,9,20,.72);display:flex;align-items:center;justify-content:center;padding:14px;';
-      const rowsHtml = items.length
-        ? items.map((it) => `
+      const rowsHtml = items.map((it) => `
           <label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
             <input type="checkbox" class="ac-chk" data-kind="${it.kind}" data-idx="${it.idx}" data-kb="${it.kb}" style="margin-top:2px;width:16px;height:16px;" />
             <span style="flex:1;min-width:0;">
               <span style="display:block;font-size:13px;font-weight:600;color:#e2e8f0;">${_esc(it.label)}</span>
               <span style="display:block;font-size:11.5px;color:#94a3b8;">${_esc(it.sub)}</span>
             </span>
-          </label>`).join('')
-        : '<div style="font-size:12.5px;color:#94a3b8;padding:10px;text-align:center;">Chưa có bản sao lưu tự động nào trên máy.</div>';
+          </label>`).join('');
+
+      const cacheHtml = cacheKeys.length ? `
+        <label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
+          <input type="checkbox" class="ac-chk" data-kind="sw_cache" data-idx="0" data-kb="0" style="margin-top:2px;width:16px;height:16px;" />
+          <span style="flex:1;min-width:0;">
+            <span style="display:block;font-size:13px;font-weight:600;color:#e2e8f0;">Bộ nhớ đệm web (Cache Storage)</span>
+            <span style="display:block;font-size:11.5px;color:#94a3b8;">${cacheKeys.length} kho cache trình duyệt — giúp giảm MB phình to</span>
+          </span>
+        </label>` : '';
 
       const scanHtml = scanKb > 0 ? `
         <label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
@@ -171,24 +182,36 @@
           </span>
         </label>` : '';
 
+      const logsHtml = logCount > 20 ? `
+        <label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
+          <input type="checkbox" class="ac-chk" data-kind="trim_logs" data-idx="0" data-kb="${Math.max(1, Math.round((logCount - 20) * 0.2))}" style="margin-top:2px;width:16px;height:16px;" />
+          <span style="flex:1;min-width:0;">
+            <span style="display:block;font-size:13px;font-weight:600;color:#e2e8f0;">Thu gọn lịch sử thao tác</span>
+            <span style="display:block;font-size:11.5px;color:#94a3b8;">Xóa ${logCount - 20} dòng cũ, giữ 20 dòng gần nhất</span>
+          </span>
+        </label>` : '';
+
+      const emptyHtml = (!rowsHtml && !cacheHtml && !scanHtml && !logsHtml)
+        ? '<div style="font-size:12.5px;color:#94a3b8;padding:10px;text-align:center;">Không có mục tạm hay cache nào cần dọn.</div>'
+        : '';
+
       overlay.innerHTML = `
         <div style="width:100%;max-width:440px;max-height:86vh;display:flex;flex-direction:column;gap:10px;background:#0f1b30;border:1px solid rgba(148,163,184,.28);border-radius:16px;padding:14px;color:#e2e8f0;box-shadow:0 20px 60px rgba(0,0,0,.55);">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <strong style="font-size:15px;">🧹 Dọn dẹp file tùy chọn</strong>
-            <button type="button" id="acCloseBtn" style="width:32px;height:32px;border-radius:8px;border:1px solid rgba(148,163,184,.25);background:#16243d;color:#e2e8f0;font-size:16px;cursor:pointer;">×</button>
+            <strong style="font-size:15px;">Dọn dẹp bộ nhớ & file tùy chọn</strong>
+            <button type="button" id="acCloseBtn" style="width:28px;height:28px;min-height:28px;border-radius:8px;border:1px solid rgba(148,163,184,.25);background:#16243d;color:#e2e8f0;font-size:16px;padding:0;cursor:pointer;">×</button>
           </div>
-          <div style="font-size:12px;color:#94a3b8;line-height:1.4;">Chỉ xóa các mục bạn tích chọn. Dữ liệu kiểm toán đang làm việc không bị ảnh hưởng.</div>
+          <div style="font-size:12px;color:#94a3b8;line-height:1.4;">Chỉ xóa các mục bạn tích chọn. Cuộc kiểm toán, phát hiện và chứng từ đang lưu không bị ảnh hưởng.</div>
           <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;cursor:pointer;">
             <input type="checkbox" id="acSelectAll" style="width:15px;height:15px;" /> Chọn tất cả
           </label>
           <div style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:46vh;padding-right:2px;">
-            ${rowsHtml}
-            ${scanHtml}
+            ${rowsHtml}${cacheHtml}${scanHtml}${logsHtml}${emptyHtml}
           </div>
-          <div id="acSummary" style="font-size:12px;color:#93c5fd;">Đã chọn: 0 mục (~0 KB)</div>
+          <div id="acSummary" style="font-size:12px;color:#93c5fd;">Đã chọn: 0 mục</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
             <button type="button" id="acCancelBtn" class="btn-secondary btn-sm" style="height:40px;">Hủy</button>
-            <button type="button" id="acDeleteBtn" class="btn-danger-soft btn-sm" style="height:40px;" disabled>Xóa mục đã chọn</button>
+            <button type="button" id="acDeleteBtn" class="btn-secondary btn-sm" style="height:40px;" disabled>Xóa mục đã chọn</button>
           </div>
         </div>
       `;
@@ -201,7 +224,7 @@
         const kb = sel.reduce((s, c) => s + (Number(c.dataset.kb) || 0), 0);
         const sumEl = overlay.querySelector('#acSummary');
         const delBtn = overlay.querySelector('#acDeleteBtn');
-        if (sumEl) sumEl.textContent = `Đã chọn: ${sel.length} mục (~${kb} KB)`;
+        if (sumEl) sumEl.textContent = `Đã chọn: ${sel.length} mục${kb ? ` (~${kb} KB)` : ''}`;
         if (delBtn) delBtn.disabled = sel.length === 0;
       };
       overlay.querySelector('#acCloseBtn').addEventListener('click', close);
@@ -212,7 +235,7 @@
         updateSum();
       });
       chks().forEach((c) => c.addEventListener('change', updateSum));
-      overlay.querySelector('#acDeleteBtn').addEventListener('click', () => {
+      overlay.querySelector('#acDeleteBtn').addEventListener('click', async () => {
         const sel = chks().filter((c) => c.checked);
         if (!sel.length) return;
         if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(`Xóa ${sel.length} mục đã chọn? Không thể hoàn tác.`)) return;
@@ -224,10 +247,26 @@
         if (sel.some((c) => c.dataset.kind === 'smart_scan')) {
           try { localStorage.removeItem('auditpro_smart_scan_acc_v1'); } catch (_) {}
         }
+        if (sel.some((c) => c.dataset.kind === 'sw_cache') && typeof caches !== 'undefined' && caches.keys) {
+          try {
+            const ks = await caches.keys();
+            await Promise.all(ks.map((k) => caches.delete(k)));
+          } catch (_) {}
+        }
+        if (sel.some((c) => c.dataset.kind === 'trim_logs') && typeof APP !== 'undefined' && APP && Array.isArray(APP.logs) && APP.logs.length > 20) {
+          const keptLogs = APP.logs.slice(0, 20);
+          APP.logs = keptLogs;
+          try {
+            if (typeof dbClear === 'function' && typeof dbPut === 'function') {
+              await dbClear('logs');
+              for (const lg of keptLogs) await dbPut('logs', lg);
+            }
+          } catch (_) {}
+        }
         if (typeof renderAuditAutoBackupStatus === 'function') renderAuditAutoBackupStatus();
+        if (typeof checkStorageQuota === 'function') { try { await checkStorageQuota(); } catch (_) {} }
         if (typeof toast === 'function') toast(`Đã dọn dẹp ${sel.length} mục đã chọn.`, 'success');
         close();
       });
     }
-
     if (typeof window !== "undefined") window.openAuditCleanupModal = openAuditCleanupModal;
