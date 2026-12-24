@@ -76,7 +76,7 @@
       document.querySelectorAll('[data-scantab]').forEach((b) => {
         b.classList.toggle('active', b.dataset.scantab === sub);
       });
-      ['capture', 'docs', 'crosscheck', 'anomaly', 'assistant'].forEach((t) => {
+      ['capture', 'docs', 'crosscheck', 'anomaly', 'analytics', 'summarize', 'assistant'].forEach((t) => {
         const el = document.getElementById('scantab-' + t);
         if (el) el.classList.toggle('hidden', t !== sub);
       });

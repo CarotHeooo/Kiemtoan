@@ -336,7 +336,9 @@
       if (paidStr === null || paidStr === '') return;
       const accStr = typeof global.prompt === 'function' ? global.prompt('Thu/chi qua TK nào? Nhập 111 (tiền mặt) hoặc 112 (ngân hàng):', '112') : '112';
       if (accStr === null) return;
-      const r = updateArApPayment(id, parseMoneyVN(paidStr), String(accStr).trim());
+      const dateStr = typeof global.prompt === 'function' ? global.prompt('Ngày thanh toán (YYYY-MM-DD, để trống = hôm nay):', todayISO()) : todayISO();
+      if (dateStr === null) return;
+      const r = updateArApPayment(id, parseMoneyVN(paidStr), String(accStr).trim(), String(dateStr || '').trim() || undefined);
       notify(r.ok ? 'Đã cập nhật thanh toán công nợ' : r.error, r.ok ? 'success' : 'error');
       if (r.ok) render();
       return;
@@ -497,6 +499,11 @@
     } else if (act === 'ai-chip') {
       const q = btn.getAttribute('data-ai-q') || '';
       if (q) sendAccountingAiChat(q);
+    } else if (act === 'ai-cancel') {
+      aiChatReqSeq++;
+      aiChatBusy = false;
+      notify('Đã hủy yêu cầu AI đang chờ.', 'info');
+      render();
     } else if (act === 'ai-clear') {
       aiChatReqSeq++;
       aiChatHistory = [];
