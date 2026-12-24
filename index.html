@@ -359,6 +359,21 @@
           </div>
         </div>
 
+        <div id="auditScanSummaryCard" style="background:#111c30;border:1px solid rgba(148,163,184,0.22);border-radius:14px;padding:6px 14px;margin-top:12px;">
+          <button type="button" onclick="switchScanTab('docs')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 0;background:transparent;border:0;border-bottom:1px solid rgba(148,163,184,0.14);color:#e2e8f0;font-size:14.5px;text-align:left;cursor:pointer;min-height:44px;">
+            <span>Chứng từ đã quét</span>
+            <span id="auditScanCntAll" style="min-width:30px;height:26px;padding:0 10px;border-radius:8px;background:#1d2c47;color:#cbd5e1;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;">0</span>
+          </button>
+          <button type="button" onclick="switchScanTab('docs')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 0;background:transparent;border:0;border-bottom:1px solid rgba(148,163,184,0.14);color:#e2e8f0;font-size:14.5px;text-align:left;cursor:pointer;min-height:44px;">
+            <span>Đang chờ xử lý</span>
+            <span id="auditScanCntPending" style="min-width:30px;height:26px;padding:0 10px;border-radius:8px;background:#1d2c47;color:#cbd5e1;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;">0</span>
+          </button>
+          <button type="button" onclick="switchScanTab('anomaly')" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 0;background:transparent;border:0;color:#e2e8f0;font-size:14.5px;text-align:left;cursor:pointer;min-height:44px;">
+            <span>Cần kiểm tra lại</span>
+            <span id="auditScanCntReview" style="min-width:30px;height:26px;padding:0 10px;border-radius:8px;background:#1d2c47;color:#cbd5e1;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;">0</span>
+          </button>
+        </div>
+
         <!-- Compare Original Image + Extracted Fields -->
         <div id="scanWorkspace" class="compare-grid hidden">
           <div class="card mb-0">

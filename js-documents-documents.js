@@ -6,6 +6,17 @@
       const audId = document.getElementById('docFilterAudit').value;
 
       document.getElementById('docCountBadge').textContent = APP.documents.length;
+      const _allEl = document.getElementById('auditScanCntAll');
+      const _penEl = document.getElementById('auditScanCntPending');
+      const _revEl = document.getElementById('auditScanCntReview');
+      if (_allEl || _penEl || _revEl) {
+        const _docs = Array.isArray(APP.documents) ? APP.documents : [];
+        const _penCnt = _docs.filter((d) => d && (d.status === 'pending' || d.status === 'draft' || !d.audit_id)).length;
+        const _revCnt = _docs.filter((d) => d && (d.status === 'review' || d.status === 'flagged' || d.has_signature === 'Không rõ' || d.has_signature === 'Thiếu' || d.has_stamp === 'Thiếu' || (Array.isArray(d.anomalies) && d.anomalies.length > 0))).length;
+        if (_allEl) _allEl.textContent = _docs.length;
+        if (_penEl) _penEl.textContent = _penCnt;
+        if (_revEl) _revEl.textContent = _revCnt;
+      }
 
       const list = APP.documents.filter((d) => {
         if (tp && d.doc_type !== tp) return false;
