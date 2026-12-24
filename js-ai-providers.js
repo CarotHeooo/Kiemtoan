@@ -255,23 +255,89 @@
       // v9.73: Ưu tiên dùng API Key AI gắn sẵn trên Cloudflare Worker khi người dùng đã đăng nhập
       if (canUseCloudAi) {
         try {
-          const cloudRes = await cloudApiFetch('/api/ai/chat', {
-            method: 'POST',
-            timeoutMs: 45000,
-            body: JSON.stringify({
-              provider: APP.prefs.provider || '',
-              model: '',
-              system: enforcedSystem,
-              userText,
-              imagesBase64: Array.isArray(imagesBase64) ? imagesBase64.slice(0, 4) : []
-            })
-          });
-          if (cloudRes && cloudRes.ok && typeof cloudRes.text === 'string' && cloudRes.text.trim()) {
-            APP._activeAiProvider = `cloud:${cloudRes.provider || 'ai'}`; APP._activeAiModel = cloudRes.model || ''; APP._activeAiFallback = Boolean(cloudRes.fallback_used);
-            if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
-            return cloudRes.text;
+          const imgs = Array.isArray(imagesBase64) ? imagesBase64 : [];
+          const CLOUD_AI_BATCH_SIZE = 4;
+          const BATCH_STORE_KEY = 'auditpro_ai_batch_progress_v1';
+          if (imgs.length <= CLOUD_AI_BATCH_SIZE) {
+            const cloudRes = await cloudApiFetch('/api/ai/chat', {
+              method: 'POST',
+              timeoutMs: 45000,
+              body: JSON.stringify({
+                provider: APP.prefs.provider || '',
+                model: '',
+                system: enforcedSystem,
+                userText,
+                imagesBase64: imgs
+              })
+            });
+            if (cloudRes && cloudRes.ok && typeof cloudRes.text === 'string' && cloudRes.text.trim()) {
+              APP._activeAiProvider = `cloud:${cloudRes.provider || 'ai'}`; APP._activeAiModel = cloudRes.model || ''; APP._activeAiFallback = Boolean(cloudRes.fallback_used);
+              if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+              return cloudRes.text;
+            }
+            throw new Error('Cloud AI trả về nội dung rỗng.');
           }
-          throw new Error('Cloud AI trả về nội dung rỗng.');
+          // v10.31: Chia lô tự động + lưu tiến độ từng lô khi gửi > 4 ảnh (không cắt bỏ trang)
+          const totalBatches = Math.ceil(imgs.length / CLOUD_AI_BATCH_SIZE);
+          const firstSig = String(imgs[0] || '').slice(0, 32);
+          const lastSig = String(imgs[imgs.length - 1] || '').slice(-32);
+          const jobKey = `${imgs.length}|${firstSig}|${lastSig}|${String(userText || '').slice(0, 48)}`;
+          let saved = null;
+          try {
+            const raw = localStorage.getItem(BATCH_STORE_KEY);
+            if (raw) {
+              const parsed = JSON.parse(raw);
+              if (parsed && parsed.jobKey === jobKey && Array.isArray(parsed.results)) saved = parsed;
+            }
+          } catch (_) { saved = null; }
+          const results = saved ? saved.results.slice(0, totalBatches) : new Array(totalBatches).fill(null);
+          const startBatch = saved ? results.findIndex((r) => !r) : 0;
+          const firstPending = startBatch === -1 ? totalBatches : startBatch;
+          for (let b = firstPending; b < totalBatches; b++) {
+            const fromIdx = b * CLOUD_AI_BATCH_SIZE;
+            const toIdx = Math.min(fromIdx + CLOUD_AI_BATCH_SIZE, imgs.length);
+            const slice = imgs.slice(fromIdx, toIdx);
+            if (typeof toast === 'function') {
+              toast(`Đang quét lô ${b + 1}/${totalBatches} (trang ${fromIdx + 1}–${toIdx})...`, 'info');
+            }
+            const batchPrompt = `[Lô ${b + 1}/${totalBatches} — Trang ${fromIdx + 1} đến ${toIdx} / tổng ${imgs.length} trang]\n${userText}`;
+            try {
+              const cloudRes = await cloudApiFetch('/api/ai/chat', {
+                method: 'POST',
+                timeoutMs: 60000,
+                body: JSON.stringify({
+                  provider: APP.prefs.provider || '',
+                  model: '',
+                  system: enforcedSystem,
+                  userText: batchPrompt,
+                  imagesBase64: slice
+                })
+              });
+              if (cloudRes && cloudRes.ok && typeof cloudRes.text === 'string' && cloudRes.text.trim()) {
+                results[b] = `[Trang ${fromIdx + 1}–${toIdx}]\n${cloudRes.text.trim()}`;
+                APP._activeAiProvider = `cloud:${cloudRes.provider || 'ai'}`; APP._activeAiModel = cloudRes.model || ''; APP._activeAiFallback = Boolean(cloudRes.fallback_used);
+                try {
+                  localStorage.setItem(BATCH_STORE_KEY, JSON.stringify({
+                    jobKey, totalPages: imgs.length, totalBatches,
+                    doneBatches: results.filter(Boolean).length, results, updatedAt: Date.now()
+                  }));
+                } catch (_) {}
+              } else {
+                throw new Error(`Cloud AI trả về nội dung rỗng ở lô ${b + 1}/${totalBatches}.`);
+              }
+            } catch (batchErr) {
+              try {
+                localStorage.setItem(BATCH_STORE_KEY, JSON.stringify({
+                  jobKey, totalPages: imgs.length, totalBatches,
+                  doneBatches: results.filter(Boolean).length, results, failedBatch: b + 1, updatedAt: Date.now()
+                }));
+              } catch (_) {}
+              throw new Error(`Dừng tại lô ${b + 1}/${totalBatches} (đã lưu ${results.filter(Boolean).length}/${totalBatches} lô để tiếp tục): ${batchErr.message || batchErr}`);
+            }
+          }
+          try { localStorage.removeItem(BATCH_STORE_KEY); } catch (_) {}
+          if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+          return results.filter(Boolean).join('\n\n---\n\n');
         } catch (err) {
           lastErr = err;
           // AP-14: Không tự động chuyển dữ liệu sang nhà cung cấp dự phòng khác khi chưa bật allowAiFallback
@@ -341,3 +407,13 @@
     /* -------------------- Init & Service Worker -------------------- */
     window.addEventListener('online', updateHeaderStatus);
     window.addEventListener('offline', updateHeaderStatus);
+
+    window.getAiBatchProgress = function () {
+      try {
+        const raw = localStorage.getItem('auditpro_ai_batch_progress_v1');
+        return raw ? JSON.parse(raw) : null;
+      } catch (_) { return null; }
+    };
+    window.clearAiBatchProgress = function () {
+      try { localStorage.removeItem('auditpro_ai_batch_progress_v1'); return true; } catch (_) { return false; }
+    };
