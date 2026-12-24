@@ -30,6 +30,16 @@
     { id: 'payment_voucher', name: 'Chứng từ thanh toán', voucherType: 'Chứng từ khác', kw: ['chứng từ thanh toán', 'giấy đề nghị thanh toán', 'biên lai thu tiền'] },
     { id: 'fixed_asset_doc', name: 'Chứng từ tài sản cố định', voucherType: 'Chứng từ tài sản cố định', kw: ['tài sản cố định', 'tscđ', 'nguyên giá', 'khấu hao', 'bàn giao tscđ'] },
     { id: 'allocation_doc', name: 'Chứng từ phân bổ', voucherType: 'Chứng từ phân bổ', kw: ['phân bổ', 'chi phí trả trước', '242', 'bảng phân bổ'] },
+    { id: 'einvoice', name: 'Hóa đơn điện tử', voucherType: 'Hóa đơn đầu vào', kw: ['hóa đơn điện tử', 'mã của cơ quan thuế', 'tra cứu hóa đơn', 'e-invoice', 'ký điện tử'] },
+    { id: 'ar_ap_reconcile', name: 'Biên bản đối chiếu công nợ', voucherType: 'Chứng từ khác', kw: ['đối chiếu công nợ', 'xác nhận công nợ', 'dư nợ phải thu', 'dư có phải trả'] },
+    { id: 'balance_sheet', name: 'Bảng cân đối kế toán', voucherType: 'Chứng từ khác', kw: ['bảng cân đối kế toán', 'tài sản ngắn hạn', 'tài sản dài hạn', 'nợ phải trả', 'vốn chủ sở hữu', 'mẫu số b 01'] },
+    { id: 'income_statement', name: 'Báo cáo kết quả hoạt động kinh doanh', voucherType: 'Chứng từ khác', kw: ['kết quả hoạt động kinh doanh', 'doanh thu thuần', 'lợi nhuận gộp', 'lợi nhuận sau thuế', 'mẫu số b 02'] },
+    { id: 'cash_flow', name: 'Báo cáo lưu chuyển tiền tệ', voucherType: 'Chứng từ khác', kw: ['lưu chuyển tiền tệ', 'hoạt động kinh doanh', 'hoạt động đầu tư', 'hoạt động tài chính', 'mẫu số b 03'] },
+    { id: 'trial_balance', name: 'Bảng cân đối phát sinh', voucherType: 'Chứng từ khác', kw: ['bảng cân đối phát sinh', 'bảng cân đối số phát sinh', 'số dư đầu kỳ', 'số phát sinh trong kỳ', 'số dư cuối kỳ'] },
+    { id: 'general_ledger', name: 'Sổ cái', voucherType: 'Chứng từ khác', kw: ['sổ cái', 'tên tài khoản', 'số hiệu tài khoản', 'nhật ký chung', 'mẫu số s03b'] },
+    { id: 'sub_ledger', name: 'Sổ chi tiết tài khoản', voucherType: 'Chứng từ khác', kw: ['sổ chi tiết tài khoản', 'sổ chi tiết', 'tài khoản đối ứng', 'mẫu số s38'] },
+    { id: 'general_journal', name: 'Nhật ký chung', voucherType: 'Chứng từ khác', kw: ['sổ nhật ký chung', 'mẫu số s03a', 'đã ghi sổ cái', 'tk nợ', 'tk có'] },
+    { id: 'goods_list', name: 'Bảng kê hàng hóa và dịch vụ', voucherType: 'Chứng từ khác', kw: ['bảng kê hàng hóa', 'bảng kê hóa đơn', 'hàng hóa, dịch vụ mua vào', 'hàng hóa, dịch vụ bán ra'] },
     { id: 'other', name: 'Chứng từ kế toán khác', voucherType: 'Chứng từ khác', kw: [] }
   ];
 

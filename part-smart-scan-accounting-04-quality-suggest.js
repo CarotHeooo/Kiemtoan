@@ -1,6 +1,15 @@
   // ==================== 12-CHECK DATA QUALITY GATE ====================
   function validateOcrQuality(rec) {
     const checks = [];
+    const rawStr = String(rec.rawText || '').trim();
+    const hasOcr = rawStr.length >= 8;
+    const rawNorm = normText(rawStr);
+    const docKeywordHits = [
+      'hoa don', 'gtgt', 'vat', 'phieu thu', 'phieu chi', 'bien lai', 'sao ke',
+      'ngan hang', 'chuyen khoan', 'uy nhiem chi', 'cong ty', 'mst', 'ma so thue',
+      'tong cong', 'thanh tien', 'thanh toan', 'bang luong', 'hop dong', 'bao gia',
+      'invoice', 'receipt', 'total', 'tax', 'subtotal', 'payment', 'bank', 'vnd', 'đồng'
+    ].filter((kw) => rawNorm.includes(normText(kw))).length;
     const docNo = getFieldVal(rec, 'docNo');
     const docDate = getFieldVal(rec, 'docDate');
     const sellerMst = getFieldVal(rec, 'sellerMst');
@@ -41,7 +50,7 @@
     } else if ((sellerMst && !_mstOk(sellerMst)) || (buyerMst && !_mstOk(buyerMst))) {
       checks.push({ id: 3, name: 'Định dạng MST', status: 'warn', msg: 'MST đúng định dạng nhưng sai checksum — kiểm tra lại số đọc OCR.' });
     } else {
-      checks.push({ id: 3, name: 'Định dạng MST', status: 'pass', msg: sellerMst ? `Hợp lệ (${sellerMst}).` : 'Không yêu cầu MST.' });
+      checks.push({ id: 3, name: 'Định dạng MST', status: (sellerMst || buyerMst) ? 'pass' : (hasOcr ? 'pass' : 'info'), msg: sellerMst ? `Hợp lệ (${sellerMst}).` : (hasOcr ? 'Không yêu cầu MST.' : 'Chưa chạy OCR để kiểm tra MST.') });
     }
 
     // 4. Sum line items vs subtotal
@@ -56,7 +65,7 @@
         msg: diff <= 1000 ? `Khớp (${fmt(sumItems)}).` : `Lệch ${fmt(diff)}: tổng dòng ${fmt(sumItems)} ≠ tiền hàng ${fmt(subtotal)}.`
       });
     } else {
-      checks.push({ id: 4, name: 'Tổng các dòng hàng vs tiền hàng', status: 'pass', msg: 'Chưa có bảng chi tiết để đối chiếu.' });
+      checks.push({ id: 4, name: 'Tổng các dòng hàng vs tiền hàng', status: 'info', msg: hasOcr ? 'Chưa trích xuất bảng chi tiết.' : 'Chưa có dữ liệu OCR để đối chiếu.' });
     }
 
     // 5. VAT math
@@ -71,7 +80,7 @@
         msg: diffVat <= 1000 ? `Khớp (${fmt(vatAmount)}).` : `Lệch ${fmt(diffVat)}: ${fmt(subtotal)} × ${vatRate}% = ${fmt(expectedVat)} ≠ ${fmt(vatAmount)}.`
       });
     } else {
-      checks.push({ id: 5, name: 'Thuế GTGT theo thuế suất', status: 'pass', msg: 'Không phát sinh đối chiếu thuế.' });
+      checks.push({ id: 5, name: 'Thuế GTGT theo thuế suất', status: 'info', msg: hasOcr ? 'Không phát sinh đối chiếu thuế.' : 'Chưa có dữ liệu OCR để đối chiếu thuế.' });
     }
 
     // 6. Total = subtotal + VAT
@@ -102,7 +111,7 @@
         });
       }
     } else {
-      checks.push({ id: 7, name: 'Số tiền bằng chữ vs bằng số', status: 'pass', msg: 'Không có dòng tiền bằng chữ.' });
+      checks.push({ id: 7, name: 'Số tiền bằng chữ vs bằng số', status: 'info', msg: hasOcr ? 'Không có dòng tiền bằng chữ.' : 'Chưa có dữ liệu OCR.' });
     }
 
     // 8. Missing page marker
@@ -110,7 +119,7 @@
     if (pageFrac && Number(pageFrac[2]) > (rec.pages || []).length) {
       checks.push({ id: 8, name: 'Dấu hiệu thiếu trang', status: 'warn', msg: `Văn bản ghi "${pageFrac[0]}" nhưng mới có ${(rec.pages || []).length} trang.` });
     } else {
-      checks.push({ id: 8, name: 'Dấu hiệu thiếu trang', status: 'pass', msg: `Đủ trang (${(rec.pages || []).length || 1} trang).` });
+      checks.push({ id: 8, name: 'Dấu hiệu thiếu trang', status: hasOcr ? 'pass' : 'info', msg: hasOcr ? `Đủ trang (${(rec.pages || []).length || 1} trang).` : `Đã chụp ${(rec.pages || []).length || 1} trang — chưa chạy OCR kiểm tra số trang.` });
     }
 
     // 9. Cropped border ink check
@@ -137,8 +146,8 @@
     checks.push({
       id: 11,
       name: 'Trường OCR độ tin cậy thấp (<70%)',
-      status: lowFields.length ? 'warn' : 'pass',
-      msg: lowFields.length ? `Cần kiểm tra lại: ${lowFields.join(', ')}.` : 'Tất cả trường đã trích xuất >=70% hoặc đã xác minh.'
+      status: lowFields.length ? 'warn' : (hasOcr ? 'pass' : 'info'),
+      msg: lowFields.length ? `Cần kiểm tra lại: ${lowFields.join(', ')}.` : (hasOcr ? 'Tất cả trường đã trích xuất >=70% hoặc đã xác minh.' : 'Chưa chạy OCR nên chưa có điểm tin cậy trường.')
     });
 
     // 12. Contradictions & NĐ 181/2025 cash threshold
@@ -150,8 +159,8 @@
     checks.push({
       id: 12,
       name: 'Mâu thuẫn nghiệp vụ',
-      status: contradictions.length ? 'warn' : 'pass',
-      msg: contradictions.length ? contradictions.join(' ') : 'Không phát hiện mâu thuẫn.'
+      status: contradictions.length ? 'warn' : (hasOcr ? 'pass' : 'info'),
+      msg: contradictions.length ? contradictions.join(' ') : (hasOcr ? 'Không phát hiện mâu thuẫn.' : 'Chưa có dữ liệu OCR để kiểm tra mâu thuẫn.')
     });
 
     // 13. Foreign currency: app ghi sổ VNĐ, không tự quy đổi khi chưa có tỷ giá xác nhận
@@ -160,14 +169,26 @@
     checks.push({
       id: 13,
       name: 'Tiền tệ ghi sổ',
-      status: fx ? 'fail' : 'pass',
-      msg: fx ? `Chứng từ có dấu hiệu ngoại tệ (${fx[1] || fx[0].trim()}) — app chưa tự quy đổi; nhập lại tổng VNĐ theo tỷ giá xác nhận rồi mới ghi sổ.` : 'Không phát hiện ngoại tệ, ghi sổ VNĐ.'
+      status: fx ? 'fail' : (hasOcr ? 'pass' : 'info'),
+      msg: fx ? `Chứng từ có dấu hiệu ngoại tệ (${fx[1] || fx[0].trim()}) — app chưa tự quy đổi; nhập lại tổng VNĐ theo tỷ giá xác nhận rồi mới ghi sổ.` : (hasOcr ? 'Không phát hiện ngoại tệ, ghi sổ VNĐ.' : 'Chưa chạy OCR để kiểm tra ngoại tệ.')
     });
+
+    // 14. Auto-classification & non-document detection
+    const looksLikeNonDoc = hasOcr && docKeywordHits === 0 && !docNo && !total && !sellerMst;
+    if (!hasOcr) {
+      checks.push({ id: 14, name: 'Nhận diện & phân loại tài liệu', status: 'info', msg: 'Chưa chạy OCR / AI Vision — bấm "Chạy OCR cục bộ" hoặc "AI Vision" để tự phân loại.' });
+    } else if (looksLikeNonDoc) {
+      checks.push({ id: 14, name: 'Nhận diện & phân loại tài liệu', status: 'fail', msg: 'Không giống chứng từ kế toán (không thấy từ khóa hóa đơn/phiếu/sao kê/số tiền) — vui lòng chụp rõ lại tài liệu.' });
+    } else {
+      checks.push({ id: 14, name: 'Nhận diện & phân loại tài liệu', status: 'pass', msg: `Đã nhận diện: ${rec.docTypeName || 'Chứng từ'} (${docKeywordHits} dấu hiệu khớp).` });
+    }
 
     const fails = checks.filter((c) => c.status === 'fail').length;
     const warns = checks.filter((c) => c.status === 'warn').length;
-    const score = Math.max(0, 100 - fails * 15 - warns * 6);
-    return { score, fails, warns, checks };
+    const infos = checks.filter((c) => c.status === 'info').length;
+    let score = Math.max(0, 100 - fails * 16 - warns * 6 - infos * 3);
+    if (looksLikeNonDoc) score = Math.min(score, 25);
+    return { score, fails, warns, infos, checks, isNonDocument: looksLikeNonDoc };
   }
 
   // ==================== SMART DUPLICATE DETECTION ====================

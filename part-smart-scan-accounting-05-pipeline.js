@@ -28,9 +28,33 @@
     };
   }
 
+  function reconcileHybridFields(localFields, aiFields) {
+    const keys = [
+      ['docNo', 'Số chứng từ'],
+      ['docDate', 'Ngày chứng từ'],
+      ['sellerMst', 'MST người bán'],
+      ['subtotal', 'Tiền hàng'],
+      ['vatAmount', 'Tiền thuế GTGT'],
+      ['total', 'Tổng thanh toán']
+    ];
+    const diffs = [];
+    for (const [k, label] of keys) {
+      const lv = localFields && localFields[k] ? String(localFields[k].value || '').trim() : '';
+      const av = aiFields && aiFields[k] ? String(aiFields[k].value || '').trim() : '';
+      if (lv && av && lv.replace(/[\s.,]/g, '') !== av.replace(/[\s.,]/g, '')) {
+        diffs.push({ key: k, label, localVal: lv, aiVal: av });
+      }
+    }
+    return diffs;
+  }
+
   function runAnalysisPipeline(rec, rawText, wordBoxes, engineName) {
-    rec.rawText = String(rawText || '');
-    rec.ocrEngine = engineName || rec.ocrEngine || 'manual';
+    const eng = engineName || rec.ocrEngine || 'manual';
+    const textStr = String(rawText || '');
+    if (eng === 'local-tesseract') rec.localOcrText = textStr;
+    else if (eng === 'ai-vision') rec.aiOcrText = textStr;
+    rec.rawText = textStr;
+    rec.ocrEngine = eng;
     rec.step = 2;
 
     const cls = classifyDocument(rec.rawText);
@@ -45,6 +69,15 @@
     rec.fields = ext.fields;
     rec.lineItems = ext.lineItems;
     rec.bankTxs = ext.bankTxs;
+
+    // Đối chiếu OCR cục bộ ↔ AI Vision, KHÔNG âm thầm ghi đè số liệu gốc
+    if (rec.localOcrText && rec.aiOcrText && rec.localOcrText.trim() && rec.aiOcrText.trim()) {
+      const localExt = extractStructuredData(rec.localOcrText, rec.docTypeId, []);
+      const aiExt = extractStructuredData(rec.aiOcrText, rec.docTypeId, []);
+      rec.hybridDiff = reconcileHybridFields(localExt.fields, aiExt.fields);
+    } else {
+      rec.hybridDiff = [];
+    }
 
     rec.step = 4;
     rec.duplicates = detectDuplicates(rec, store ? store.records : []);
@@ -127,17 +160,28 @@
 
   async function runLocalTesseract(dataUrl) {
     if (!global.Tesseract || typeof global.Tesseract.recognize !== 'function') {
-      return { ok: false, error: 'Chưa nạp Tesseract.js trên thiết bị. Bạn có thể dán văn bản OCR hoặc bật Gemini opt-in.' };
+      return { ok: false, error: 'Chưa nạp Tesseract.js trên thiết bị. Bạn có thể dán văn bản OCR hoặc bấm ✨ AI Vision.' };
     }
-    const res = await global.Tesseract.recognize(dataUrl, 'vie+eng');
-    const text = (res && res.data && res.data.text) || '';
-    const words = (res && res.data && res.data.words) || [];
-    const wordBoxes = words.slice(0, 250).map((w) => ({
-      text: w.text || '',
-      confidence: Math.round(w.confidence || 0),
-      bbox: w.bbox || null
-    }));
-    return { ok: true, text, wordBoxes, engine: 'local-tesseract' };
+    try {
+      const timeoutPromise = new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('OCR cục bộ quá thời gian (60s) — thử chụp rõ hơn hoặc dùng ✨ AI Vision.')), 60000)
+      );
+      const res = await Promise.race([global.Tesseract.recognize(dataUrl, 'vie+eng'), timeoutPromise]);
+      const text = (res && res.data && res.data.text) || '';
+      const words = (res && res.data && res.data.words) || [];
+      const wordBoxes = words.slice(0, 250).map((w) => ({
+        text: w.text || '',
+        confidence: Math.round(w.confidence || 0),
+        bbox: w.bbox || null
+      }));
+      const avgConf = words.length
+        ? Math.round(words.reduce((sum, w) => sum + (Number(w.confidence) || 0), 0) / words.length)
+        : (res && res.data && typeof res.data.confidence === 'number' ? Math.round(res.data.confidence) : 0);
+      const rotateHint = avgConf > 0 && avgConf < 50 ? 'Độ tin cậy OCR cục bộ thấp (<50%) — thử xoay 90°/180° hoặc bấm ✨ AI Vision.' : '';
+      return { ok: true, text, wordBoxes, confidence: avgConf, rotateHint, engine: 'local-tesseract' };
+    } catch (e) {
+      return { ok: false, error: (e && e.message) ? e.message : 'Lỗi chạy OCR cục bộ.' };
+    }
   }
 
   function confirmAndPostToAccounting(rec) {
