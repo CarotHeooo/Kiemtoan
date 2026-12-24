@@ -158,11 +158,13 @@
               <button class="ssa-btn ${page.filterMode === 'document' ? 'primary' : ''}" data-ssa-filter="document">Tài liệu</button>
               <button class="ssa-btn ${page.filterMode === 'bw' ? 'primary' : ''}" data-ssa-filter="bw">Đen trắng (Otsu)</button>
               <button class="ssa-btn danger" data-ssa-act="retake-page">Chụp lại trang</button>
+              <button class="ssa-btn danger" data-ssa-act="delete-page">✕ Xóa trang</button>
             </div>
-            ${rec.pages.length > 1 ? `
+            ${rec.pages.length >= 1 ? `
               <div class="ssa-pages-strip">
                 ${rec.pages.map((p, i) => `
                   <div class="ssa-page-thumb ${i === rec.activePageIdx ? 'active' : ''}" data-ssa-page="${i}">
+                    <button type="button" class="ssa-page-del" data-ssa-del-page="${i}" aria-label="Xóa trang ${i + 1}" title="Xóa trang ${i + 1}">×</button>
                     <img src="${esc(p.processedDataUrl)}" alt="Trang ${i + 1}" />
                     Trang ${i + 1}
                   </div>
@@ -636,7 +638,7 @@
       if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (_) {} }
       const url = pg.processedDataUrl || pg.originalDataUrl;
       if (url && url.startsWith('data:image/')) {
-        imgs.push({ mime: 'image/jpeg', base64: url.split(',')[1] });
+        imgs.push(url);
       }
     }
     if (!imgs.length) {
@@ -931,6 +933,16 @@
           saveStore();
           if (camInput) camInput.click();
           else render();
+        } else if (act === 'delete-page') {
+          const rec = ensureActiveRecord();
+          if (!rec.pages.length) return;
+          const idx = Math.max(0, Math.min(rec.activePageIdx || 0, rec.pages.length - 1));
+          if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(`Xóa Trang ${idx + 1} khỏi tài liệu này?`)) return;
+          rec.pages.splice(idx, 1);
+          rec.activePageIdx = Math.max(0, Math.min(idx, rec.pages.length - 1));
+          saveStore();
+          statusMessage = `Đã xóa Trang ${idx + 1}.`;
+          render();
         } else if (act === 'export-pdf') {
           const rec = ensureActiveRecord();
           if (!rec.pages.length) return;
@@ -991,6 +1003,21 @@
 
     hostEl.querySelectorAll('[data-ssa-filter]').forEach((btn) => {
       btn.addEventListener('click', () => reprocessActivePage(btn.dataset.ssaFilter, 0));
+    });
+
+    hostEl.querySelectorAll('[data-ssa-del-page]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const rec = ensureActiveRecord();
+        const idx = Number(btn.dataset.ssaDelPage);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= rec.pages.length) return;
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(`Xóa Trang ${idx + 1} khỏi tài liệu này?`)) return;
+        rec.pages.splice(idx, 1);
+        rec.activePageIdx = Math.max(0, Math.min(rec.activePageIdx, rec.pages.length - 1));
+        saveStore();
+        statusMessage = `Đã xóa Trang ${idx + 1}.`;
+        render();
+      });
     });
 
     hostEl.querySelectorAll('[data-ssa-page]').forEach((el) => {

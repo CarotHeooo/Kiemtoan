@@ -302,12 +302,26 @@ button[onclick*="GlobalSearch"] {
   min-height: 36px;
 }
 .pill-status .dot,
-#aiStatusPill .dot {
-  background: var(--warning) !important;
-}
+#aiStatusPill .dot,
 .pill-status .dot.ok,
 #aiStatusPill .dot.ok {
-  background: var(--success) !important;
+  width: 6px !important;
+  height: 6px !important;
+  min-width: 6px !important;
+  border-radius: 50% !important;
+  flex-shrink: 0 !important;
+  background: #22c55e !important;
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22) !important;
+}
+.pill-status .dot.warn,
+#aiStatusPill .dot.warn {
+  background: #fbbf24 !important;
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.22) !important;
+}
+.pill-status .dot.off,
+#aiStatusPill .dot.off {
+  background: #f87171 !important;
+  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.22) !important;
 }
 
 /* Unified 8 AI Chuyên Gia button (single-line, calm indigo, never clips) */
@@ -1080,6 +1094,123 @@ main,
 #btnCloudStatus .dot,
 .status-dot.online,
 .status-dot.ok {
-  background: #93c5fd !important;
-  box-shadow: 0 0 0 3px rgba(147, 197, 253, 0.18) !important;
+  width: 6px !important;
+  height: 6px !important;
+  min-width: 6px !important;
+  border-radius: 50% !important;
+  background: #22c55e !important;
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22) !important;
+}
+
+/* v10.21 — Even spacing & zero clipping on 8 AI Chuyên Gia + balanced Audit header */
+#expertFab,
+.dash-head-tools #expertFab,
+.ap-acc-hero-top #expertFab,
+.expert-hub-btn,
+.btn-expert-hub,
+.ap-expert-btn,
+button[onclick*="openExpertHub"] {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 12px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  line-height: 1 !important;
+  white-space: nowrap !important;
+  box-sizing: border-box !important;
+}
+#expertFab .ef-main,
+#expertFab .ef-sub,
+.dash-head-tools #expertFab .ef-main,
+.dash-head-tools #expertFab .ef-sub,
+.ap-acc-hero-top #expertFab .ef-main,
+.ap-acc-hero-top #expertFab .ef-sub {
+  display: inline !important;
+  width: auto !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  line-height: 1 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  opacity: 1 !important;
+}
+.dash-head-tools #expertFab .ef-main::before,
+.dash-head-tools #expertFab .ef-main::after,
+.ap-acc-hero-top #expertFab .ef-main::before,
+.ap-acc-hero-top #expertFab .ef-main::after {
+  display: none !important;
+  content: none !important;
+}
+
+.section-head .dash-head-tools {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+.section-head .dash-head-tools .icon-btn {
+  flex: 0 0 40px !important;
+  width: 40px !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  border-radius: 12px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+.section-head .dash-head-tools #aiStatusPill {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 12px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+.section-head .dash-head-tools #btnRefreshDash {
+  flex: 0 0 auto !important;
+  height: 40px !important;
+  min-height: 40px !important;
+  padding: 0 14px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  white-space: nowrap !important;
+}
+.section-head .dash-head-tools .expert-slot-audit {
+  flex: 1 1 100% !important;
+  width: 100% !important;
+  min-width: 0 !important;
+}
+.section-head .dash-head-tools .expert-slot-audit #expertFab {
+  width: 100% !important;
+}
+
+/* Balance Kế Toán Tổng Hợp hero button text with Sổ kế toán */
+.ap-acc-hero-top #expertFab,
+.ap-hero-actions .ap-acc-hero-ledger-btn,
+.ap-hero-actions button {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0 !important;
+  height: 40px !important;
+  min-height: 40px !important;
 }

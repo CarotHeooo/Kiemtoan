@@ -4,7 +4,7 @@
 .expert-slot-acc{flex:1 1 auto;justify-content:center;padding:0 2px}
 #expertFab{display:none;width:100%;min-width:0;overflow:hidden;height:44px;min-height:44px;border:0;border-radius:13px;padding:4px 8px;background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff;font-weight:800;font-size:13.5px;line-height:1.08;letter-spacing:-.01em;box-shadow:0 8px 22px rgba(37,99,235,.38);align-items:center;justify-content:center;gap:5px;white-space:nowrap;cursor:pointer}
 #expertFab:active{transform:scale(.985)}
-#expertFab .ef-main{display:block;font-size:11.5px;font-weight:700;letter-spacing:.2em;opacity:.92;line-height:1.15}
+#expertFab .ef-main{display:block;font-size:11.5px;font-weight:700;letter-spacing:0;opacity:.92;line-height:1.15}
 #expertFab .ef-sub{display:block;font-size:16px;font-weight:800;letter-spacing:.01em;line-height:1.12}
 .ap-acc-hero-top #expertFab{flex-direction:row;gap:5px;width:100%;max-width:none;height:40px;min-height:40px;border-radius:12px;padding:0 10px;white-space:nowrap}
 .ap-acc-hero-top #expertFab .ef-main{display:inline;font-size:12.5px;font-weight:800;letter-spacing:0;opacity:1;line-height:1}
@@ -51,7 +51,7 @@
 @media(min-width:760px){.expert-grid{grid-template-columns:repeat(4,1fr)}#expertSheet{left:auto;width:min(760px,100vw);box-shadow:-20px 0 60px rgba(0,0,0,.5)}}
 
 /* v9.72: hai dong can doi dong deu, Chuyen Gia to hon 8 AI */
-.dash-head-tools #expertFab .ef-main,.ap-acc-hero-top #expertFab .ef-main{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding-left:.2em;box-sizing:border-box}
+.dash-head-tools #expertFab .ef-main,.ap-acc-hero-top #expertFab .ef-main{display:flex;align-items:center;justify-content:center;gap:7px;width:100%;padding-left:0;box-sizing:border-box}
 .dash-head-tools #expertFab .ef-main::before,.dash-head-tools #expertFab .ef-main::after,.ap-acc-hero-top #expertFab .ef-main::before,.ap-acc-hero-top #expertFab .ef-main::after{content:"";flex:1 1 auto;height:1px;border-radius:1px;background:rgba(255,255,255,.45)}
 .dash-head-tools #expertFab,.ap-acc-hero-top #expertFab{gap:1px}
 
