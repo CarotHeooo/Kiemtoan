@@ -9,10 +9,35 @@
 
   function renderHome() {
     const recs = store.records || [];
+    const auditDocsCnt = (typeof window !== 'undefined' && window.APP && Array.isArray(window.APP.documents)) ? window.APP.documents.length : 0;
+    const scannedCnt = recs.length + auditDocsCnt;
     const pendingCnt = recs.filter((r) => r.status === 'pending' || r.status === 'draft').length;
+    const needReviewCnt = recs.filter((r) => {
+      if (!r) return false;
+      if (r.duplicateOf || r.status === 'review' || r.status === 'flagged') return true;
+      const q = r.quality || {};
+      const checks = Array.isArray(q.checks) ? q.checks : [];
+      if (checks.some((c) => c && (c.status === 'fail' || c.status === 'warn'))) return true;
+      if (typeof q.score === 'number' && q.score < 80) return true;
+      return false;
+    }).length;
     const processedCnt = recs.filter((r) => r.status === 'confirmed' || r.status === 'posted').length;
 
     return `
+      <div style="background:#111c30;border:1px solid rgba(148,163,184,0.22);border-radius:14px;padding:6px 14px;margin-bottom:12px;">
+        <button type="button" data-ssa-act="view-history" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 0;background:transparent;border:0;border-bottom:1px solid rgba(148,163,184,0.14);color:#e2e8f0;font-size:14.5px;text-align:left;cursor:pointer;min-height:44px;">
+          <span>Chứng từ đã quét</span>
+          <span style="min-width:30px;height:26px;padding:0 10px;border-radius:8px;background:#1d2c47;color:#cbd5e1;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;">${scannedCnt}</span>
+        </button>
+        <button type="button" data-ssa-act="view-pending" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 0;background:transparent;border:0;border-bottom:1px solid rgba(148,163,184,0.14);color:#e2e8f0;font-size:14.5px;text-align:left;cursor:pointer;min-height:44px;">
+          <span>Đang chờ xử lý</span>
+          <span style="min-width:30px;height:26px;padding:0 10px;border-radius:8px;background:#1d2c47;color:#cbd5e1;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;">${pendingCnt}</span>
+        </button>
+        <button type="button" data-ssa-act="view-pending" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 0;background:transparent;border:0;color:#e2e8f0;font-size:14.5px;text-align:left;cursor:pointer;min-height:44px;">
+          <span>Cần kiểm tra lại</span>
+          <span style="min-width:30px;height:26px;padding:0 10px;border-radius:8px;background:#1d2c47;color:#cbd5e1;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;">${needReviewCnt}</span>
+        </button>
+      </div>
       <div class="ssa-home-grid">
         <button class="ssa-action-tile primary" data-ssa-act="capture-single">
           <span class="ssa-tile-ico">📷</span>
@@ -293,9 +318,19 @@
 
     hostEl.innerHTML = `
       <div class="ssa-wrap">
+        <div class="seg-tabs ssa-unified-tabs" role="tablist" aria-label="Quét và AI thống nhất" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px;">
+          <button type="button" class="seg-tab active" style="white-space:nowrap;">⚡ Quét Kế Toán (Smart Scan)</button>
+          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('capture');">📷 Quét &amp; OCR (KT)</button>
+          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('docs');">🗂 CT đã lưu</button>
+          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('crosscheck');">🔁 Đối chiếu chéo</button>
+          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('anomaly');">⚠️ Bất thường</button>
+          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('analytics');">📊 Phân tích DL</button>
+          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('summarize');">📑 Tóm tắt HĐ</button>
+          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('assistant');">💬 Trợ lý AI</button>
+        </div>
         <div class="ssa-banner">
           <div>
-            <h3>SMART SCAN ACCOUNTING</h3>
+            <h3>QUÉT &amp; AI — KẾ TOÁN (SMART SCAN)</h3>
             <p>Quét tài liệu iPhone · Cắt phối cảnh thực · OCR Việt/Anh · 12 kiểm tra chất lượng · Chống trùng & gợi ý hạch toán</p>
           </div>
           <span class="ssa-badge">v1.0 · Local-first</span>

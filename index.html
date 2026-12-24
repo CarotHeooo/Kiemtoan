@@ -272,13 +272,14 @@
     <section id="view-scan" class="view">
       <div class="section-head">
         <div>
-          <h1 class="section-title">Quét chứng từ & Trợ lý AI</h1>
+          <h1 class="section-title">Quét &amp; AI</h1>
           <p class="section-desc">Chụp hiện trường, OCR tiếng Việt/Anh, kiểm tra logic và phát hiện bất thường</p>
         </div>
       </div>
 
       <div class="seg-tabs" role="tablist">
-        <button class="seg-tab active" data-scantab="capture" onclick="switchScanTab('capture')">📷 Quét & OCR</button>
+        <button class="seg-tab active" data-scantab="capture" onclick="switchScanTab('capture')">📷 Quét &amp; OCR (KT)</button>
+        <button type="button" class="seg-tab" data-scantab="smartscan" onclick="if(window.AccountingPro){if(typeof switchMode==='function')switchMode('accounting');AccountingPro.openModule('smart_scan');}">⚡ Quét Kế Toán (Smart Scan)</button>
         <button class="seg-tab" data-scantab="docs" onclick="switchScanTab('docs')">🗂 Chứng từ đã lưu (<span id="docCountBadge">0</span>)</button>
         <button class="seg-tab" data-scantab="crosscheck" onclick="switchScanTab('crosscheck')">🔁 Đối chiếu chéo</button>
         <button class="seg-tab" data-scantab="anomaly" onclick="switchScanTab('anomaly')">⚠️ Bất thường</button>
@@ -1657,7 +1658,7 @@
       </button>
       <button type="button" class="tab-btn" data-acc-bottom="smart_scan" onclick="if(window.AccountingPro)AccountingPro.openModule('smart_scan')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-        Smart Scan
+        Quét &amp; AI
       </button>
       <button type="button" class="tab-btn" data-acc-bottom="vouchers" onclick="if(window.AccountingPro)AccountingPro.openModule('vouchers')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="14" y2="17"/></svg>
@@ -2428,7 +2429,7 @@
   <script src="./js-core-utils.js?v=996"></script>
   <script src="./js-data-db.js?v=996"></script>
   <script src="./js-data-sample-data.js?v=996"></script>
-  <script src="./js-ui-navigation-dashboard.js?v=996"></script>
+  <script src="./js-ui-navigation-dashboard.js?v=1005"></script>
   <script src="./js-auditing-audits-findings.js?v=996"></script>
   <script src="./js-smart-scan-camera.js?v=996"></script>
   <script src="./js-smart-scan-import-image.js?v=996"></script>
@@ -2463,7 +2464,7 @@
   <script src="./js-data-guide-autobackup.js?v=996"></script>
   <script src="./js-app-init.js?v=996"></script>
   <input type="file" id="universalFileInput" multiple accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.docx,.txt,.json,.xml" class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON" onchange="onScanInputChange('any', this)" />
-    <script src="./smart-scan-accounting.js?v=996" defer></script>
+    <script src="./smart-scan-accounting.js?v=1006" defer></script>
 <script src="./accounting-pro.js?v=1004" defer></script>
   <script src="./expert-system.js?v=996" defer></script>
   <script src="./expert-library.js?v=996" defer></script>
