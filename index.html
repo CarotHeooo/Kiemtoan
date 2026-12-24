@@ -820,7 +820,10 @@
 
       <div class="settings-tab-panel" data-settings-panel="backup">
       <div class="card">
-        <div class="card-title">Sao lưu & Dữ liệu (trên máy)</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <div class="card-title" style="margin:0;">Sao lưu & Dữ liệu (trên máy)</div>
+          <button type="button" class="btn-secondary btn-sm" onclick="openAuditCleanupModal()" style="height:30px;min-height:30px;padding:0 10px;font-size:12px;white-space:nowrap;flex-shrink:0;" title="Chọn xóa bản sao lưu và bộ nhớ tạm">× Xóa</button>
+        </div>
         <div id="storageQuotaBox" class="alert alert-info text-xs">Đang kiểm tra dung lượng lưu trữ trình duyệt...</div>
         <div class="field" style="margin:8px 0;">
           <input type="password" id="backupEncPass" placeholder="Mật khẩu mã hóa AES-256 (tùy chọn)" />
@@ -840,6 +843,7 @@
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
             <button type="button" class="btn-secondary btn-sm" onclick="createAuditAutoBackup('Sao lưu thủ công từ Cài đặt', true)">💾 Sao lưu ngay</button>
             <button type="button" class="btn-secondary btn-sm" onclick="restoreAuditAutoBackup(0)">↩ Khôi phục</button>
+            <button type="button" class="btn-secondary btn-sm" style="grid-column:1 / -1;" onclick="openAuditCleanupModal()">🧹 Dọn dẹp</button>
           </div>
         </div>
         <details style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
@@ -969,6 +973,7 @@
           <button type="button" class="btn-secondary" onclick="loadCloudBackupsList()">↻ Danh sách sao lưu</button>
           <button type="button" class="btn-secondary" onclick="cloudSyncPush()">☁️ Lưu trên Cloud</button>
           <button type="button" class="btn-secondary" onclick="cloudSyncPull()">⬇️ Tải trên Cloud</button>
+          <button type="button" class="btn-secondary" style="grid-column:1 / -1;" onclick="openAuditCleanupModal()">🧹 Dọn dẹp bản sao lưu trên máy</button>
           <button type="button" class="btn-primary" style="grid-column:1 / -1;" onclick="sendTelegramReport()">📨 Gửi báo cáo Telegram</button>
         </div>
         <div id="cloudSyncStatus" class="alert alert-info text-xs mt-2" style="display:none;"></div>
