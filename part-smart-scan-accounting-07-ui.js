@@ -849,18 +849,29 @@
                 const tc = await pg.getTextContent();
                 chunks.push(tc.items.map((it) => it.str || '').join(' '));
               }
-              extracted = chunks.join('\n').slice(0, 60000);
-              note = extracted.trim() ? `PDF (${pdf.numPages} trang): đã trích lớp chữ.` : `PDF ảnh quét (${pdf.numPages} trang): cần xác nhận/nhập OCR.`;
+              const _rawPdf = chunks.join('\n');
+              const _pdfTrunc = _rawPdf.length > 60000;
+              extracted = _rawPdf.slice(0, 60000);
+              const _pdfSkip = (pdf.numPages || 0) > maxP ? ` (chỉ đọc ${maxP}/${pdf.numPages} trang đầu — bỏ qua ${pdf.numPages - maxP} trang sau)` : '';
+              const _pdfCharSkip = _pdfTrunc ? ' (đã cắt tại 60.000 ký tự)' : '';
+              note = extracted.trim() ? `PDF (${pdf.numPages} trang): đã trích lớp chữ${_pdfSkip}${_pdfCharSkip}.` : `PDF ảnh quét (${pdf.numPages} trang): cần xác nhận/nhập OCR${_pdfSkip}.`;
             } else if ((ext === 'xlsx' || ext === 'xls') && window.XLSX && typeof window.XLSX.read === 'function') {
               const buf = await f.arrayBuffer();
               const wb = window.XLSX.read(buf, { type: 'array' });
               const chunks = [];
-              (wb.SheetNames || []).slice(0, 3).forEach((sn) => {
+              const _allSheets = wb.SheetNames || [];
+              let _sheetTrunc = false;
+              _allSheets.slice(0, 3).forEach((sn) => {
                 const csv = window.XLSX.utils.sheet_to_csv(wb.Sheets[sn]);
+                if (csv.length > 20000) _sheetTrunc = true;
                 chunks.push(`[Sheet: ${sn}]\n` + csv.slice(0, 20000));
               });
-              extracted = chunks.join('\n\n').slice(0, 60000);
-              note = `Excel (${(wb.SheetNames || []).length} sheet): đã đọc dữ liệu bảng.`;
+              const _rawXls = chunks.join('\n\n');
+              if (_rawXls.length > 60000) _sheetTrunc = true;
+              extracted = _rawXls.slice(0, 60000);
+              const _xlsSkip = _allSheets.length > 3 ? ` (chỉ đọc 3/${_allSheets.length} sheet đầu — bỏ qua ${_allSheets.length - 3} sheet sau)` : '';
+              const _xlsCharSkip = _sheetTrunc ? ' (có cắt ngắn nội dung > 20.000/60.000 ký tự)' : '';
+              note = `Excel (${_allSheets.length} sheet): đã đọc dữ liệu bảng${_xlsSkip}${_xlsCharSkip}.`;
             }
           } catch (parseErr) {
             note = 'Đã đính kèm tệp gốc (chưa trích được chữ tự động khi ngoại tuyến).';

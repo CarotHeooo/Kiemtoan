@@ -135,7 +135,13 @@
       if (!a) return;
       a.review_history = a.review_history || [];
       const actionLabel = type === 'approve' ? 'Duyệt & Khóa' : type === 'return' ? 'Trả lại' : 'Mở lại hồ sơ';
-      if (type === 'approve') { a.review_status = 'Đã duyệt'; a.locked = true; }
+      if (type === 'approve') {
+        const pendingProcs = (APP.procedures || []).filter((p) => p && p.audit_id === auditId && /chưa test|chưa thực hiện|pending/i.test(String(p.status || '')));
+        if (pendingProcs.length > 0) {
+          return toast(`Chưa thể duyệt & khóa hồ sơ: còn ${pendingProcs.length} thủ tục chưa thực hiện (ví dụ: ${pendingProcs[0].title || pendingProcs[0].code || pendingProcs[0].id}).`, 'warn');
+        }
+        a.review_status = 'Đã duyệt'; a.locked = true;
+      }
       else if (type === 'return') { a.review_status = 'Trả lại'; a.locked = false; }
       else if (type === 'reopen') { a.review_status = 'Đang thực hiện'; a.locked = false; }
       a.review_history.push({ time: new Date().toISOString(), role: APP.prefs.userRole, action: actionLabel, comment });
@@ -285,7 +291,7 @@
     function exportReportDoc() {
       const content = document.getElementById('reportPreview').innerHTML;
       const docHtml = `<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net blob:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; font-src 'self' data: https:; connect-src 'self' https: blob: data:; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self';"><title>Bao cao kiem toan</title><style>body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.5;}h1{color:#0f1f3d;}h2{color:#0f1f3d;border-bottom:1px solid #0f1f3d;padding-bottom:3px;}table{width:100%;border-collapse:collapse;margin:8px 0;}th,td{border:1px solid #666;padding:6px;text-align:left;vertical-align:top;}th{background:#eef2f7;}</style></head><body>${content}</body></html>`;
+<title>Báo cáo kiểm toán AuditPro</title><style>body{font-family:Arial,sans-serif;font-size:11pt;line-height:1.5;}h1{color:#0f1f3d;}h2{color:#0f1f3d;border-bottom:1px solid #0f1f3d;padding-bottom:3px;}table{width:100%;border-collapse:collapse;margin:8px 0;}th,td{border:1px solid #666;padding:6px;text-align:left;vertical-align:top;}th{background:#eef2f7;}</style></head><body>${content}</body></html>`;
       const blob = new Blob(['\ufeff', docHtml], { type: 'application/msword' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -295,6 +301,6 @@
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      addLog('Xuất báo cáo Word', `Đã xuất file .doc ngày ${todayISO()}`);
-      toast('Đã xuất file .doc để chỉnh sửa trong Word', 'success');
+      addLog('Xuất báo cáo Word (HTML)', `Đã xuất file .doc (HTML tương thích Word) ngày ${todayISO()}`);
+      toast('Đã xuất báo cáo HTML tương thích Word (.doc) — nên mở bằng Word rồi lưu lại dạng .docx nếu cần gửi chính thức', 'success');
     }

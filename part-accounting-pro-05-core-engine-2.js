@@ -120,10 +120,11 @@
           : (v.vatIncluded === false || v.amountIncludesVat === false)
             ? Math.round((amt * r) / 100)
             : Math.round((amt * r) / (100 + r));
-      const _invCode = String(v.code || v.docNo || '').trim().toLowerCase();
-      const _invSerial = String(v.series || v.docSerial || '').trim().toLowerCase();
-      const _invParty = String(v.sellerMst || v.taxCode || v.party || v.partner || '').trim().toLowerCase().replace(/\s+/g, ' ');
-      const _invKey = _invCode ? (v.type + '|' + _invParty.replace(/[\s.]/g, '') + '|' + _invSerial + '|' + _invCode + '|' + String(v.docDate || '').slice(0, 4)) : '';
+      const _invCodeRaw = String(v.code || v.docNo || '').trim().toLowerCase().replace(/\s+/g, '');
+      const _invCode = /^\d+$/.test(_invCodeRaw) ? _invCodeRaw.replace(/^0+(?=\d)/, '') : _invCodeRaw;
+      const _invSerial = String(v.series || v.docSerial || '').trim().toLowerCase().replace(/[\s-]/g, '').replace(/^[12](?=[a-z]\d{2}[a-z])/i, '');
+      const _invParty = String(v.sellerMst || v.taxCode || v.party || v.partner || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
+      const _invKey = _invCode ? (v.type + '|' + _invParty + '|' + _invSerial + '|' + _invCode + '|' + String(v.docDate || '').slice(0, 4)) : '';
       if (_invKey && _seenInv.has(_invKey)) {
         duplicateVouchers.push({ id: v.id, code: v.code || v.docNo || '', type: v.type, docDate: v.docDate, amount: Math.round(amt), vatAmt });
         if (v.type === 'Hóa đơn đầu vào') duplicateVatIn += vatAmt; else duplicateVatOut += vatAmt;
@@ -157,25 +158,40 @@
       if (isAmbiguousTmCk(s)) return false;
       return s === '112' || s.includes('chuyển khoản') || s.includes('chuyen khoan') || s.includes('ngân hàng') || s.includes('bank') || /^ck\b|\bck$/.test(s);
     };
-    (state.vouchers || []).filter((v) => v && !v.voided && v.type === 'Hóa đơn đầu vào').forEach((v) => {
-      if (state.periodStart && state.periodEnd && isValidIsoDate(v.docDate) && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) return;
+    const _normSellerDay = (v) => {
+      const p = String(v.sellerMst || v.taxCode || v.party || v.partner || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
+      return (p && isValidIsoDate(v.docDate)) ? `${p}|${v.docDate}` : '';
+    };
+    const _dayCashTotals = new Map();
+    const _inPeriodInputs = (state.vouchers || []).filter((v) => v && !v.voided && v.type === 'Hóa đơn đầu vào' && !(state.periodStart && state.periodEnd && isValidIsoDate(v.docDate) && (v.docDate < state.periodStart || v.docDate > state.periodEnd)));
+    _inPeriodInputs.forEach((v) => {
+      const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
+      if (!isBankMethod(pay) && isCashMethod(pay)) {
+        const dk = _normSellerDay(v);
+        if (dk) _dayCashTotals.set(dk, (_dayCashTotals.get(dk) || 0) + (Number(v.amount) || 0));
+      }
+    });
+    _inPeriodInputs.forEach((v) => {
       const amt = Number(v.amount) || 0;
       const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
-      if (amt >= NON_CASH_THRESHOLD && r > 0) {
+      const dk = _normSellerDay(v);
+      const dayTotal = dk ? (_dayCashTotals.get(dk) || 0) : amt;
+      if ((amt >= NON_CASH_THRESHOLD || dayTotal >= NON_CASH_THRESHOLD) && r > 0) {
         const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
         if (!isBankMethod(pay) && isCashMethod(pay)) {
           const _hasEx = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number.isFinite(Number(v.amountExVat));
           const vatAmt = (v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number(v.vatAmount) >= 0) ? Math.round(Number(v.vatAmount)) : (_hasEx ? Math.round((Number(v.amountExVat) * r) / 100) : ((v.vatIncluded === false || v.amountIncludesVat === false) ? Math.round((amt * r) / 100) : Math.round((amt * r) / (100 + r))));
           vatAtRisk += vatAmt;
+          const aggNote = (amt < NON_CASH_THRESHOLD && dayTotal >= NON_CASH_THRESHOLD) ? ` (gộp trong ngày: ${fmt(Math.round(dayTotal))})` : '';
           cashRiskVouchers.push({
             id: v.id, code: v.code || v.id, docDate: v.docDate || '', amount: Math.round(amt),
-            vatRate: r, vatAmt, payLabel: pay ? String(pay) : 'Chưa ghi hình thức TT'
+            vatRate: r, vatAmt, payLabel: (pay ? String(pay) : 'Chưa ghi hình thức TT') + aggNote
           });
         }
       }
     });
     const rev = Math.max(0, Math.round(Number(fs.revenue) || 0));
-    const _cit821 = (state.journalEntries || []).filter((e) => isPostedJE(e) && !(e.isClosing) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd))).reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
+    const _cit821 = (state.journalEntries || []).filter((e) => isPostedJE(e) && !(e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd))).reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
     const profitBeforeTax = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
     const rawPrevRev = state.taxPolicy ? state.taxPolicy.prevYearRevenue : undefined;
     const hasPrevRev = rawPrevRev !== undefined && rawPrevRev !== null && rawPrevRev !== '' && Number.isFinite(Number(rawPrevRev)) && Number(rawPrevRev) >= 0;
@@ -315,6 +331,11 @@
     if (!isSimple) warnings.push('Phương pháp "' + m + '" chưa được tính riêng — kết quả dưới đây là giản đơn, không dùng để kết luận giá thành theo phương pháp đó.');
     const z = Math.round(inputs[3] + totalCost - inputs[4]);
     if (z < 0) warnings.push('Tổng giá thành Z âm (WIP cuối kỳ lớn hơn WIP đầu kỳ + chi phí) — số liệu không hợp lý.');
+    try {
+      const _invChk = (state && typeof computeInventorySummary === 'function') ? computeInventorySummary() : [];
+      const _negItems = _invChk.filter((it) => it && (it.negative || it.negativeValue));
+      if (_negItems.length) warnings.push(`Cảnh báo tồn kho âm ở ${_negItems.length} mã vật tư/thành phẩm (${_negItems.map((x) => x.code || x.name).slice(0, 5).join(', ')}) — cần kiểm tra lại trước khi chốt giá thành.`);
+    } catch (_) {}
     const unitCost = q > 0 && z >= 0 ? Math.round(z / q) : 0;
     return { ok: warnings.length === 0, warnings, method: m, totalCost: Math.round(totalCost), totalZ: z, qty: q, unitCost };
   }
@@ -340,9 +361,16 @@
     const entries = [];
     if (wipIn > 0) {
       const lines1 = [{ account: '154', debit: wipIn, credit: 0 }];
-      if (d621 > 0) lines1.push({ account: '621', debit: 0, credit: d621 });
-      if (d622 > 0) lines1.push({ account: '622', debit: 0, credit: d622 });
-      if (d627 > 0) lines1.push({ account: '627', debit: 0, credit: d627 });
+      ['621', '622', '627'].forEach((grp) => {
+        const grpRows = tb.filter((r) => String(r.code || '') === grp || String(r.code || '').startsWith(grp));
+        grpRows.forEach((r) => {
+          const code = String(r.code || '');
+          const isParent = (state.accounts || []).some((a) => a && a.code !== code && String(a.code).startsWith(code));
+          if (isParent) return;
+          const bal = Math.round(Number(r.closeD || 0) - Number(r.closeC || 0));
+          if (bal > 0) lines1.push({ account: code, debit: 0, credit: bal });
+        });
+      });
       const r1 = postJournalEntry({ date: dt, desc: o.desc || 'Kết chuyển chi phí sản xuất 621/622/627 sang 154', lines: lines1, isClosing: true });
       if (!r1.ok) return { ok: false, error: (r1.errors || []).join(' | ') || 'Không ghi được bút toán kết chuyển sang 154.' };
       entries.push(r1.entry);

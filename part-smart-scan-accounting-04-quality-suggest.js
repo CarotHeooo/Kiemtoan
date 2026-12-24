@@ -221,7 +221,11 @@
       const sim = jaccardSimilarity(candidate.rawText, r.rawText);
       if (sim >= 0.78) reasons.push(`Nội dung OCR giống nhau ${Math.round(sim * 100)}%`);
       if (reasons.length) {
-        alerts.push({ matchId: r.id, matchDocNo: getFieldVal(r, 'docNo') || r.title, reasons });
+        const rDocNo = getFieldVal(r, 'docNo');
+        const isDifferentDocNo = Boolean(docNo && rDocNo && String(docNo).trim() !== String(rDocNo).trim());
+        const hasStrongKey = reasons.some((x) => /SHA-256|dHash|Trùng số chứng từ|mã tra cứu/i.test(x));
+        const severity = hasStrongKey ? 'hard' : (isDifferentDocNo ? 'soft' : 'hard');
+        alerts.push({ matchId: r.id, matchDocNo: rDocNo || r.title, severity, reasons });
       }
     }
     try {
@@ -257,7 +261,10 @@
     let note = '';
 
     if (docTypeId === 'vat_in' || docTypeId === 'sales_invoice') {
-      if (text.includes('hang hoa') || text.includes('nhap kho') || text.includes('ton kho')) {
+      // AI-03: Bỏ cụm tiêu đề cột mẫu "tên hàng hóa, dịch vụ" để tránh gán nhầm dịch vụ vào TK 156
+      const textNoColHdr = text.replace(/ten\s+hang\s+hoa[,;\s/]+dich\s+vu/g, '').replace(/hang\s+hoa[,;\s/]+dich\s+vu/g, '');
+      const isServiceDesc = /\b(tu van|dich vu|thue|cuoc|bao tri|sua chua|van chuyen)\b/.test(textNoColHdr);
+      if (!isServiceDesc && (textNoColHdr.includes('hang hoa') || textNoColHdr.includes('nhap kho') || textNoColHdr.includes('ton kho'))) {
         debitAccount = '156';
         expenseItem = 'Hàng hóa nhập kho';
         costCenter = 'Kho hàng';
@@ -287,11 +294,18 @@
       creditAccount = '131';
       expenseItem = 'Thu tiền khách hàng';
     } else if (docTypeId === 'payment') {
-      debitAccount = '331';
+      // AI-06: Phân biệt chi lương (334) với trả NCC (331)
+      if (/\b(luong|tien luong|nhan vien|tam ung luong)\b/.test(text)) {
+        debitAccount = '334';
+        expenseItem = 'Chi trả lương nhân viên';
+      } else {
+        debitAccount = '331';
+        expenseItem = 'Chi tiền mặt';
+      }
       creditAccount = '1111';
-      expenseItem = 'Chi tiền mặt';
     } else if (docTypeId === 'debit_note' || docTypeId === 'payment_order') {
-      debitAccount = text.includes('phi') ? (regime === 'TT133_2016' ? '6422' : '6427') : '331';
+      // AI-06: Không khớp từ "phiếu" (phieu) thành "phí" (phi)
+      debitAccount = /\bphi\b/.test(text) ? (regime === 'TT133_2016' ? '6422' : '6427') : '331';
       creditAccount = '1121';
       expenseItem = 'Chi qua ngân hàng';
     } else if (docTypeId === 'credit_note') {

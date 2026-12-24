@@ -32,7 +32,10 @@
         current = 0;
         matchedAny = true;
       } else if (w === 'tram') {
-        group += (current || 1) * 100;
+        // AI-04: "không trăm" = 0, không được ép (0 || 1) = 100
+        const prevTok = tokens[i - 1];
+        const hundredVal = (prevTok === 'khong') ? 0 : (current || 1);
+        group += hundredVal * 100;
         current = 0;
         matchedAny = true;
       } else if (Object.prototype.hasOwnProperty.call(scales, w)) {

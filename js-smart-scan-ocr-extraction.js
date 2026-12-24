@@ -249,7 +249,10 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       else if (lower.includes('biên bản') || lower.includes('bien ban')) docType = 'Biên bản';
       else if (lower.includes('nhập kho') || lower.includes('xuất kho')) docType = 'Phiếu nhập/xuất kho';
 
-      const mstMatch = t.match(/\b(\d{10}(?:-\d{3})?)\b/);
+      // AI-05: Ưu tiên MST có nhãn, loại số điện thoại Việt Nam (03/05/07/08/09...)
+      const mstLabeled = t.match(/(?:mst|mã số thuế|ma so thue)[:\s#-]*(\d{10}(?:-\d{3})?)/i);
+      const mstFallback = mstLabeled ? null : Array.from(t.matchAll(/\b(\d{10}(?:-\d{3})?)\b/g)).map((m) => m[1]).find((c) => c.includes('-') || !/^0[35789]/.test(c));
+      const mstMatch = mstLabeled || (mstFallback ? [mstFallback, mstFallback] : null);
       const noMatch = t.match(/(?:số|so|no\.?|hđ|hd|pc)[:\s#-]*([A-Z0-9\-\/]{3,16})/i);
       const dateMatch = t.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})/);
       let isoDate = '';
@@ -259,12 +262,20 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
           isoDate = `${dateMatch[3]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[1]).padStart(2, '0')}`;
         }
       }
-      const nums = Array.from(t.matchAll(/\b\d{1,3}(?:[.,]\d{3}){2,}\b/g))
+      // AI-05: Ưu tiên số tiền có nhãn tổng tiền (hỗ trợ cả < 1 triệu như 550.000), tránh lấy hạn mức lớn hơn
+      const totalLabeled = t.match(/(?:tổng(?:\s+cộng|\s+tiền|\s+thanh\s+toán)?|tong(?:\s+cong|\s+tien|\s+thanh\s+toan)?|thành\s+tiền|thanh\s+toan)[:\s#]*([\d.,]{4,})/i);
+      const _parseTotalCand = (raw) => {
+        const s = String(raw || '').replace(/[^\d.,]/g, '');
+        if (!s) return 0;
+        if ((s.match(/[.,]/g) || []).length >= 1 && /^\d{1,3}(?:[.,]\d{3})+$/.test(s)) return Number(s.replace(/[.,]/g, ''));
+        return Number(s.replace(/[^\d]/g, '')) || 0;
+      };
+      const nums = Array.from(t.matchAll(/\b\d{1,3}(?:[.,]\d{3})+\b/g))
         .map((m) => Number(m[0].replace(/[.,]/g, '')))
-        .filter((n) => n >= 10000)
+        .filter((n) => n >= 1000)
         .sort((a, b) => b - a);
 
-      const total = nums[0] || 0;
+      const total = totalLabeled ? _parseTotalCand(totalLabeled[1]) : (nums[0] || 0);
       return {
         doc_type: docType,
         fields: {

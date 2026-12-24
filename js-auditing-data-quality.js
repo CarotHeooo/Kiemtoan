@@ -17,7 +17,8 @@
     }
 
     function projectMisstatement(sampleError, sampleValue, popValue, method = 'random', pm = null) {
-      const err = Math.max(0, Number(sampleError) || 0);
+      // KT-02: Giữ dấu sai sót âm (ghi thiếu) và so sánh theo trị tuyệt đối với PM
+      const err = Number(sampleError) || 0;
       const sVal = Number(sampleValue) || 0;
       const pVal = Number(popValue) || 0;
       if (method === 'top_value') {
@@ -25,7 +26,7 @@
           known_error: Math.round(err),
           projected_error: Math.round(err),
           extrapolated: false,
-          exceeds_pm: pm > 0 ? err >= pm : null,
+          exceeds_pm: pm > 0 ? Math.abs(err) >= pm : null,
           note: 'Chọn phần tử then chốt (key items) — KHÔNG ngoại suy ra toàn tổng thể.'
         };
       }
@@ -43,7 +44,7 @@
         known_error: Math.round(err),
         projected_error: proj,
         extrapolated: true,
-        exceeds_pm: pm > 0 ? proj >= pm : null,
+        exceeds_pm: pm > 0 ? Math.abs(proj) >= pm : null,
         note: pm > 0 ? (proj >= pm ? 'Sai sót ngoại suy ≥ PM (cần mở rộng mẫu hoặc đề nghị điều chỉnh).' : 'Sai sót ngoại suy < PM.') : 'Chưa đặt PM để so sánh.'
       };
     }

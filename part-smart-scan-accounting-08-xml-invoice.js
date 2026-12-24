@@ -66,6 +66,10 @@
     const vatRateNum = Number(String(vatRateRaw || '').replace(/[^\d.]/g, ''));
     const vatRate = Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : (subTotal > 0 && vatAmount > 0 ? Math.round((vatAmount / subTotal) * 100) : 0);
     const itemCount = (raw.match(/<(?:[\w-]+:)?HHDVu\b/gi) || []).length;
+    const paymentMethod = _xmlTag(ttChung, 'HTTToan') || _xmlTag(raw, 'HTTToan') || '';
+    const _pmLow = String(paymentMethod).toLowerCase();
+    const _isCashXml = /tiền mặt|tien mat|^tm$/i.test(_pmLow);
+    const _isBankXml = /chuyển khoản|chuyen khoan|ngân hàng|bank|^ck$/i.test(_pmLow);
 
     const warnings = [];
     if (currency !== 'VND' && currency !== 'VNĐ') {
@@ -73,6 +77,9 @@
     }
     if (!docNo) warnings.push('Thiếu số hóa đơn (SHDon).');
     if (!sellerTax) warnings.push('Thiếu MST người bán (NBan/MST).');
+    if (_isCashXml && total >= 5000000) {
+      warnings.push(`Thanh toán tiền mặt (${total.toLocaleString('vi-VN')}đ) >= 5.000.000đ — rủi ro không đủ điều kiện khấu trừ GTGT (NĐ 181/2025).`);
+    }
     if (subTotal > 0 && vatAmount > 0 && Math.abs((subTotal + vatAmount) - total) > 1000) {
       warnings.push(`Lệch cộng tổng: Tiền hàng (${subTotal}) + Thuế (${vatAmount}) ≠ Tổng thanh toán (${total}).`);
     }
@@ -92,7 +99,7 @@
       formNo, symbol, docNo, docDate, currency,
       sellerName, sellerTax, sellerAddr,
       buyerName, buyerTax,
-      subTotal, vatAmount, total, vatRate, itemCount,
+      subTotal, vatAmount, total, vatRate, itemCount, paymentMethod,
       invoiceDirection: (() => {
         try {
           const ownMst = String((window.AccountingPro && window.AccountingPro.getState && (window.AccountingPro.getState().companyTaxCode || window.AccountingPro.getState().taxCode)) || '').replace(/[^\d]/g, '');
@@ -106,8 +113,8 @@
       suggestedEntry: {
         debit: '6421',
         vatDebit: vatAmount > 0 ? '1331' : '',
-        credit: '331',
-        note: 'Mặc định tạm đề xuất mua dịch vụ (6421/1331/331) — kiểm tra chiều hóa đơn (mua vào/bán ra) và đổi sang 131/511/3331 nếu là hóa đơn bán ra.'
+        credit: _isCashXml ? '1111' : (_isBankXml ? '1121' : '331'),
+        note: `Đề xuất theo HTTToan="${paymentMethod || 'chưa ghi'}" (Có ${_isCashXml ? '1111' : (_isBankXml ? '1121' : '331')}) — kiểm tra chiều hóa đơn (mua vào/bán ra) trước khi ghi sổ.`
       },
       warnings,
       summaryText

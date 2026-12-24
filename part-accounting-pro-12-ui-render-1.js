@@ -18,16 +18,22 @@
         <div class="ap-acc-section">
           <div class="ap-acc-section-head">
             <h3 class="ap-acc-section-title">Cảnh báo & Kiểm tra nhanh</h3>
-            <div class="ap-acc-actions">
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">↓ Backup JSON</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="import-json-btn">↑ Nhập JSON</button>
-              <input type="file" id="accImportJsonInput" accept="application/json,.json" style="display:none;" />
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">↓ Xuất NKC (.csv)</button>
-              <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">☁️ Đẩy lên Cloud</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">☁️ Kéo từ Cloud</button>
+            <div class="ap-acc-actions" style="flex-wrap:wrap;gap:6px;align-items:center;">
               <input type="month" id="accPeriodPicker" class="ap-acc-input" style="width:auto;padding:4px 8px;font-size:12px;" value="${esc(state.periodLabel)}" aria-label="Chọn kỳ kế toán" />
               <button type="button" class="btn-secondary btn-sm" data-acc-act="change-period">Đổi kỳ</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="toggle-period-lock">${isPeriodLocked(state.periodLabel) ? '🔓 Mở kỳ ' + esc(state.periodLabel) : '🔒 Khóa kỳ ' + esc(state.periodLabel)}</button>
+              <details class="ap-acc-data-drawer" style="width:100%;margin-top:4px;">
+                <summary class="btn-secondary btn-sm" style="list-style:none;display:inline-flex;align-items:center;gap:6px;cursor:pointer;">Quản lý dữ liệu &amp; Sao lưu ▾</summary>
+                <div class="ap-acc-actions" style="margin-top:8px;flex-wrap:wrap;gap:6px;">
+                  <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">↓ Backup JSON</button>
+                  <button type="button" class="btn-secondary btn-sm" data-acc-act="import-json-btn">↑ Nhập JSON</button>
+                  <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">🧹 Dọn dẹp</button>
+                  <input type="file" id="accImportJsonInput" accept="application/json,.json" style="display:none;" />
+                  <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">↓ Xuất NKC (.csv)</button>
+                  <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">☁️ Đẩy lên Cloud</button>
+                  <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">☁️ Kéo từ Cloud</button>
+                </div>
+              </details>
             </div>
           </div>
           ${diags.map((d) => `<div class="ap-acc-note ${d.sev}">${esc(d.msg)}</div>`).join('')}
@@ -45,6 +51,7 @@
             <button type="button" class="btn-primary btn-sm" data-acc-act="mark-self-reviewed"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Đánh dấu đã tự soát</button>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="auto-backup">💾 Sao lưu ngay</button>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="restore-auto-backup">↩ Khôi phục bản gần nhất</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">🧹 Dọn dẹp</button>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="open-guide">📖 Hướng dẫn</button>
           </div>
         </div>
@@ -398,6 +405,7 @@
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Thuế suất TNDN áp dụng</div><div class="ap-acc-kpi-val">${tc.cit.citRatePct}%</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">TNDN tạm tính</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT rủi ro (HĐ ≥ 5tr)</div><div class="ap-acc-kpi-val ${tc.vatAtRisk ? 'neg' : 'pos'}">${fmt(tc.vatAtRisk)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT nghi trùng tạm loại</div><div class="ap-acc-kpi-val ${tc.dupVatExcluded ? 'warn' : 'pos'}">${fmt(tc.dupVatExcluded || 0)}</div></div>
           </div>
           ${tc.risks.length ? `<div class="ap-acc-note" style="margin-top:10px;"><strong>Cảnh báo rủi ro Thuế tự động (0 token):</strong><br/>${tc.risks.map((r) => `• ${esc(r.msg)}`).join('<br/>')}</div>` : `<div class="ap-acc-note" style="margin-top:10px;"><strong>Kiểm tra rủi ro Thuế (0 token):</strong> Chưa phát hiện HĐ đầu vào ≥ 5.000.000đ trả tiền mặt hay chứng từ thuế lỗi trong kỳ.</div>`}
           <div class="ap-acc-note" style="margin-top:8px;"><strong>Căn cứ & Giới hạn:</strong><br/>

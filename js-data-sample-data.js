@@ -252,10 +252,9 @@
     function isSampleSeedSkipped() { try { return localStorage.getItem(LS_SKIP_SAMPLE_SEED) === '1'; } catch (e) { return false; } }
 
     async function seedIfEmpty() {
-      if (isSampleSeedSkipped()) return;
-      if (APP.audits.length === 0 && APP.findings.length === 0 && APP.documents.length === 0) {
-        await resetToSampleData(false);
-      }
+      // UX-01: Không tự nạp dữ liệu mẫu vào kho dữ liệu thật khi mở app lần đầu.
+      // Người dùng chủ động bấm "Khôi phục dữ liệu mẫu" khi muốn dùng thử.
+      return;
     }
 
     async function resetToSampleData(showMsg = true) {

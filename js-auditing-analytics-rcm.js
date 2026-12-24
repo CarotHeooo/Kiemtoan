@@ -57,12 +57,15 @@
         out.push(cur.trim());
         return out;
       };
-      const headers = splitLine(lines[0]).map((h) => h.toLowerCase());
+      const _normHdr = (h) => String(h || '').toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd').replace(/[\s\-]+/g, '_').replace(/[^a-z0-9_]/g, '').trim();
+      const headers = splitLine(lines[0]).map(_normHdr);
       const findIdx = (kws, fallback) => {
         const idx = headers.findIndex((h) => kws.some((k) => h.includes(k)));
         return idx >= 0 ? idx : fallback;
       };
-      const iRef = findIdx(['ma', 'so_ct', 'ref', 'doc', 'id', 'chung_tu'], 0);
+      const iRef = findIdx(['ma', 'so_ct', 'so_chung_tu', 'chung_tu', 'ref', 'doc', 'id'], 0);
       const iDate = findIdx(['ngay', 'date'], 1);
       const iVendor = findIdx(['doi_tac', 'ncc', 'vendor', 'khach', 'ten', 'name'], 2);
       const iAmt = findIdx(['so_tien', 'tien', 'amount', 'total', 'gia_tri'], 3);
@@ -70,13 +73,29 @@
       const rows = [];
       for (let i = 1; i < lines.length; i++) {
         const cols = splitLine(lines[i]);
-        let vt = String(cols[iAmt] || '0').trim().replace(/\s+/g, '');
-        let vneg = false;
-        if (/^\(.*\)$/.test(vt)) { vneg = true; vt = vt.slice(1, -1); }
-        if (vt.startsWith('-')) { vneg = true; vt = vt.slice(1); }
-        if (vt.includes(',')) vt = vt.replace(/\./g, '').replace(',', '.');
-        else if ((vt.match(/\./g) || []).length > 1 || /^\d{1,3}(\.\d{3})+$/.test(vt)) vt = vt.replace(/\./g, '');
-        const amt = (Number(vt.replace(/[^\d.]/g, '')) || 0) * (vneg ? -1 : 1);
+        const _parseAmtFlex = (raw) => {
+          let t = String(raw || '0').trim().replace(/\s+/g, '').replace(/^(vnd|vnđ|đ|usd|₫)+|(vnd|vnđ|đ|usd|₫)+$/gi, '');
+          if (!t) return NaN;
+          let neg = false;
+          if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
+          if (t.startsWith('-')) { neg = true; t = t.slice(1); }
+          if (t.startsWith('+')) t = t.slice(1);
+          if (/[a-zA-Z]/.test(t) || !/^[\d.,]+$/.test(t)) return NaN;
+          if (/^[.,]|[.,]$|[.,]{2}/.test(t)) return NaN;
+          if (t.includes(',') && t.includes('.')) {
+            if (t.lastIndexOf('.') > t.lastIndexOf(',')) t = t.replace(/,/g, '');
+            else t = t.replace(/\./g, '').replace(',', '.');
+          } else if (t.includes(',')) {
+            if ((t.match(/,/g) || []).length > 1 || /^[1-9]\d{0,2}(,\d{3})+$/.test(t)) t = t.replace(/,/g, '');
+            else t = t.replace(',', '.');
+          } else if ((t.match(/\./g) || []).length > 1 || /^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) {
+            t = t.replace(/\./g, '');
+          }
+          const n = Number(t);
+          return Number.isFinite(n) ? (neg ? -n : n) : NaN;
+        };
+        const _parsedAmt = _parseAmtFlex(cols[iAmt] || '0');
+        const amt = Number.isFinite(_parsedAmt) ? _parsedAmt : 0;
         let dstr = String(cols[iDate] || '').trim();
         const dm = dstr.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
         if (dm) dstr = dm[3] + '-' + dm[2].padStart(2, '0') + '-' + dm[1].padStart(2, '0');

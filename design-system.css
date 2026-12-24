@@ -1214,3 +1214,16 @@ button[onclick*="openExpertHub"] {
   height: 40px !important;
   min-height: 40px !important;
 }
+
+/* N1: Mobile touch target >= 44px for header buttons */
+@media (max-width: 900px) {
+  .topbar button,
+  .topbar .btn,
+  .topbar .icon-btn,
+  .section-head .dash-head-tools .icon-btn,
+  header button,
+  header .icon-btn {
+    min-height: 44px !important;
+    min-width: 44px;
+  }
+}

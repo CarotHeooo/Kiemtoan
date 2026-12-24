@@ -219,7 +219,17 @@
       const depreciable = Math.max(0, cost - salvage);
       const accum = Math.max(0, Number(a.accumulated !== undefined ? a.accumulated : a.accumDep) || 0);
       if (cost > 0 && accum >= depreciable) return s;
-      const monthly = Math.max(0, Number(computeMonthlyDepreciation(a)) || 0);
+      let monthly = Math.max(0, Number(computeMonthlyDepreciation(a)) || 0);
+      // C6 (v10.37): Tháng đầu đưa vào sử dụng tính khấu hao theo số ngày còn lại trong tháng (TT 45/2013)
+      if (a.startDate && isValidIsoDate(a.startDate) && a.startDate.slice(0, 7) === ym) {
+        const y0 = Number(ym.slice(0, 4)), m0 = Number(ym.slice(5, 7));
+        const daysInMonth = new Date(y0, m0, 0).getDate();
+        const startDay = Number(a.startDate.slice(8, 10));
+        const activeDays = Math.max(1, daysInMonth - startDay + 1);
+        if (activeDays < daysInMonth) {
+          monthly = Math.round((monthly * activeDays) / daysInMonth);
+        }
+      }
       const remain = cost > 0 ? Math.max(0, depreciable - accum) : monthly;
       // Round final month cleanly to remaining depreciable value
       const charge = (remain > 0 && remain - monthly <= 1) ? Math.round(remain) : Math.round(Math.min(monthly, remain));

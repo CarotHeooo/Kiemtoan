@@ -202,8 +202,10 @@
     if (rec.needsUserConfirmation) {
       return { ok: false, error: 'Chưa ghi sổ — chứng từ còn cần người dùng xác nhận hướng mua/bán hoặc loại chứng từ.' };
     }
-    if (Array.isArray(rec.duplicates) && rec.duplicates.length > 0 && !(typeof opts === 'object' && opts && opts.allowDuplicate)) {
-      return { ok: false, error: 'Chưa ghi sổ — phát hiện nghi trùng chứng từ. Vui lòng kiểm tra trước khi xác nhận.' };
+    // AI-02: Chỉ chặn trùng cứng (cùng file/cùng số HĐ/cùng mã tra cứu); khác số HĐ cùng ngày/tiền chỉ cảnh báo mềm
+    const _hardDups = (rec.duplicates || []).filter((d) => d && d.severity !== 'soft');
+    if (_hardDups.length > 0 && !(typeof opts === 'object' && opts && opts.allowDuplicate)) {
+      return { ok: false, error: 'Chưa ghi sổ — phát hiện nghi trùng chứng từ (cùng file/số HĐ/mã tra cứu). Vui lòng kiểm tra hoặc xác nhận bỏ qua kèm lý do.' };
     }
     if (!getFieldVal(rec, 'docNo') || !getFieldVal(rec, 'docDate')) {
       return { ok: false, error: 'Chưa ghi sổ — thiếu số chứng từ hoặc ngày chứng từ, app không tự điền thay.' };

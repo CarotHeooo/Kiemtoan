@@ -1,3 +1,40 @@
+# Thay đổi v10.40 (Nâng cấp sau kiểm định 50 hồ sơ — đang chờ duyệt)
+- **UX-01**: Tắt tự động nạp dữ liệu mẫu vào kho dữ liệu thật khi mở app lần đầu (`seedIfEmpty()` không ghi đè kho trống; chỉ nạp khi người dùng chủ động bấm "Khôi phục dữ liệu mẫu").
+- **N-02**: Chuyển `.toast-wrap` xuống phía trên thanh tab dưới cùng (`bottom: calc(var(--tab-height, 64px) + var(--safe-bottom, 0px) + 12px)`) và thêm `pointer-events: none` để không che tiêu đề/nút.
+- **N-06**: Ghi rõ định dạng xuất báo cáo là HTML tương thích Word (`.doc`), bỏ thẻ CSP thừa bên trong file xuất.
+
+# Thay đổi v10.39 (Bản vá theo AuditPro_BaoCao_RaSoat.docx — đang chờ duyệt)
+- **NT-01**: Sửa đọc số tiền quốc tế `"1,234,567"` trong phân tích dữ liệu và chọn mẫu.
+- **KT-01**: Chuẩn hóa tiêu đề CSV tiếng Việt có dấu (tránh lệch cột).
+- **KT-02**: `projectMisstatement()` giữ dấu sai sót âm (ghi thiếu) và so trị tuyệt đối với PM.
+- **KT-03**: Chặn duyệt & khóa hồ sơ khi còn thủ tục `"Chưa test"`.
+- **AI-01**: `parseVietnamEInvoiceXml()` đọc thẻ `<HTTToan>`, đề xuất Có `1111`/`1121`/`331`, cảnh báo tiền mặt >= 5tr.
+- **AI-02**: Phân biệt trùng cứng (`hard`) và cảnh báo mềm (`soft`) khi khác số HĐ cùng ngày/tiền.
+- **AI-03 / AI-06**: Loại tiêu đề `"Tên hàng hóa, dịch vụ"` khi gợi ý TK `156`; chi lương gợi ý `334`; không khớp `"phiếu"` thành `"phí"`.
+- **AI-04**: `parseVietnameseAmountWords()` sửa `"không trăm"` = `0` (`15.005.000`).
+- **AI-05**: `heuristicParseVietnamese()` ưu tiên MST có nhãn, loại số ĐT, ưu tiên tổng tiền có nhãn (hỗ trợ `< 1tr`).
+- **AI-07**: Cảnh báo rõ khi cắt PDF > 10 trang, Excel > 3 sheet hoặc quá giới hạn ký tự.
+
+# Thay đổi v10.38 (Bản vá theo Báo cáo rà soát 24/12/2026 — đang chờ duyệt)
+- **C1**: Lưu cờ `isClosing` trong `postJournalEntry()`; loại bút toán kết chuyển / TK `911` khỏi `_cit821` khi tính thuế TNDN ước tính (`120.000.000đ` giữ nguyên sau kết chuyển).
+- **C2**: BE thêm `GET /api/files` (phạm vi `evidence/${account.id}/`); FE `restoreAccountingFromR2()` dự phòng liệt kê bản sao R2 khi máy mới thiếu `lastkey`.
+- **C3**: `updateVoucher()` xóa `vatAmount`/`amountExVat` cũ khi đổi `amount`/`vatRate` và kiểm tra `vatAmount <= amount` + tổng khớp sau khi gán `next.amount`.
+- **C4**: `validateJournalEntry()` kiểm tra tồn quỹ `TK 111*` lũy kế theo ngày hạch toán, chặn chi tiền mặt lùi ngày gây âm quỹ tại ngày đó.
+- **C5**: `computeTaxCompliance()` gộp hóa đơn mua vào cùng người bán (`sellerMst`/`party`) và cùng ngày trước khi so ngưỡng `5.000.000đ` (NĐ 181/2025).
+- **C6**: `postMonthlyDepreciation()` trích khấu hao tháng đầu theo số ngày sử dụng (TT 45/2013).
+- **C7**: Đồng bộ lại toàn bộ `part-accounting-pro-*.js` với `accounting-pro.js` (`build.mjs --check` đạt).
+- **T1**: `disposeFixedAsset()` ghi riêng thu nhập khác (`711`), thuế GTGT đầu ra (`33311`) và chi phí khác (`811` = GTCL + chi phí thanh lý).
+- **T2**: `adjustFixedAssetCost()` kiểm tra khóa kỳ (`isPeriodLocked`).
+- **T3**: BE `POST /api/sync/push` kiểm tra toàn bộ bản ghi trước khi ghi DB để tránh ghi dở dang.
+- **T4**: Cập nhật model Claude mặc định sang `claude-haiku-4-5-20251001` (FE + BE).
+- **T5**: BE `DELETE /api/cloud-data` bảo vệ file backup kế toán (`accounting_*` / `accounting-pro/`) trừ khi truyền `?includeAccounting=1`.
+- **T6**: `postCostingTransfer()` ghi Có đúng từng TK chi tiết (`6211`, `6221`, `6271`...) thay vì TK cha.
+- **T8**: `updateVoucher()` cảnh báo khi sửa `docNo` trùng chứng từ khác chưa hủy.
+- **T9**: `sw.js` bổ sung cache offline cho `cdn.sheetjs.com`.
+- **N1**: Đảm bảo nút đầu trang trên màn hình điện thoại (`<= 900px`) đạt tối thiểu `44px`.
+- **N2**: Cập nhật `CHANGELOG.md` từ `v9.89` đến `v10.38`.
+- **N4**: `parseMoneyVN()` sửa regex dấu tách hàng nghìn để `"0.125"`/`"0,125"` giữ đúng `0.125`.
+
 # Thay đổi v9.89
 - AP-06: Hoàn tác cả state.logs khi postJournalEntry/reverseJournalEntry gặp lỗi lưu trữ.
 - AP-05: Thu/chi công nợ nguyên tử (1 lần lưu duy nhất cùng bút toán & log).

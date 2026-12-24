@@ -45,16 +45,29 @@
       const rawLines = document.getElementById('smpItemsText').value.split('\n').map((l) => l.trim()).filter(Boolean);
       const items = rawLines.map((line, i) => {
         const p = line.split('|').map((x) => x.trim());
-        let vt = String(p[2] || '0').trim().replace(/\s+/g, '');
-        let vneg = false;
-        if (/^\(.*\)$/.test(vt)) { vneg = true; vt = vt.slice(1, -1); }
-        if (vt.startsWith('-')) { vneg = true; vt = vt.slice(1); }
-        if (vt.includes(',')) vt = vt.replace(/\./g, '').replace(',', '.');
-        else if ((vt.match(/\./g) || []).length > 1 || /^\d{1,3}(\.\d{3})+$/.test(vt)) vt = vt.replace(/\./g, '');
-        const rawClean = vt.replace(/[^\d.,]/g, '');
-        const hasGarbage = /[a-zA-Z]/.test(vt.replace(/^(vnd|vnđ|đ|usd|₫)+|(vnd|vnđ|đ|usd|₫)+$/gi, ''));
-        const vnum = hasGarbage || !rawClean ? NaN : Number(vt.replace(/[^\d.]/g, ''));
-        return { code: p[0] || `M-${i+1}`, desc: p[1] || '', value: Number.isFinite(vnum) ? (vneg ? -vnum : vnum) : NaN, invalid: !Number.isFinite(vnum) };
+        const _parseAmtFlex = (raw) => {
+          let t = String(raw || '0').trim().replace(/\s+/g, '').replace(/^(vnd|vnđ|đ|usd|₫)+|(vnd|vnđ|đ|usd|₫)+$/gi, '');
+          if (!t) return NaN;
+          let neg = false;
+          if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
+          if (t.startsWith('-')) { neg = true; t = t.slice(1); }
+          if (t.startsWith('+')) t = t.slice(1);
+          if (/[a-zA-Z]/.test(t) || !/^[\d.,]+$/.test(t)) return NaN;
+          if (/^[.,]|[.,]$|[.,]{2}/.test(t)) return NaN;
+          if (t.includes(',') && t.includes('.')) {
+            if (t.lastIndexOf('.') > t.lastIndexOf(',')) t = t.replace(/,/g, '');
+            else t = t.replace(/\./g, '').replace(',', '.');
+          } else if (t.includes(',')) {
+            if ((t.match(/,/g) || []).length > 1 || /^[1-9]\d{0,2}(,\d{3})+$/.test(t)) t = t.replace(/,/g, '');
+            else t = t.replace(',', '.');
+          } else if ((t.match(/\./g) || []).length > 1 || /^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) {
+            t = t.replace(/\./g, '');
+          }
+          const n = Number(t);
+          return Number.isFinite(n) ? (neg ? -n : n) : NaN;
+        };
+        const vnum = _parseAmtFlex(p[2] || '0');
+        return { code: p[0] || `M-${i+1}`, desc: p[1] || '', value: Number.isFinite(vnum) ? vnum : NaN, invalid: !Number.isFinite(vnum) };
       });
       if (!items.length) return toast('Nhập danh sách tổng thể (hoặc bấm Nạp từ chứng từ)', 'warn');
       const badItems = items.filter((x) => x.invalid);

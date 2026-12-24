@@ -317,8 +317,10 @@
     return { ok: true, workingPaper: wp };
   }
 
-  function adjustFixedAssetCost(assetId, deltaCost, reason) {
+  function adjustFixedAssetCost(assetId, deltaCost, reason, dateStr) {
     if (!state) loadState();
+    const _adjDt = isValidIsoDate(dateStr) ? dateStr : (state.periodEnd || todayISO());
+    if (isPeriodLocked(_adjDt)) return { ok: false, error: `Kỳ ${_adjDt.slice(0, 7)} ĐÃ KHÓA — không thể điều chỉnh nguyên giá TSCĐ.` };
     const a = (state.fixedAssets || []).find((x) => x && (x.id === assetId || x.code === assetId));
     if (!a) return { ok: false, error: 'Không tìm thấy TSCĐ.' };
     const delta = Math.round(Number(deltaCost) || 0);
@@ -360,17 +362,30 @@
     const cost = Math.round(Number(a.cost) || 0);
     const accum = Math.round(Number(a.accumulated || a.accumDep) || 0);
     const nbv = cost - accum;
+    const vatRate = Math.max(0, Math.min(100, Number(o.vatRate) || 0));
+    const vatAmount = (o.vatAmount !== undefined && o.vatAmount !== null && o.vatAmount !== '')
+      ? Math.max(0, Math.round(Number(o.vatAmount) || 0))
+      : (vatRate > 0 ? Math.round((proceeds * vatRate) / 100) : 0);
+    const totalReceipt = proceeds + vatAmount;
     const gainLoss = proceeds - disposalCost - nbv;
     const acc211 = pickLeafAccount(['2111', '211']);
     const acc214 = pickLeafAccount(['2141', '214']);
     const acc111 = pickLeafAccount([String(o.cashAccount || '').startsWith('112') ? '1121' : '1111', String(o.cashAccount || '').startsWith('112') ? '112' : '111']);
+    const acc711 = pickLeafAccount(['711', '5111']);
+    const acc811 = pickLeafAccount(['811', '6421']);
+    const acc3331 = pickLeafAccount(['33311', '3331', '333']);
     const lines = [];
+    // Bút toán ghi nhận riêng thu nhập (711), thuế GTGT đầu ra (33311) và chi phí (811) theo TT 200/TT 133 (T1)
     if (accum > 0) lines.push({ account: acc214, debit: accum, credit: 0, note: 'Xóa hao mòn lũy kế' });
-    if (proceeds > 0) lines.push({ account: acc111, debit: proceeds, credit: 0, note: 'Thu thanh lý TSCĐ' });
-    if (disposalCost > 0) lines.push({ account: acc111, debit: 0, credit: disposalCost, note: 'Chi tiền chi phí thanh lý' });
-    if (gainLoss < 0) lines.push({ account: pickLeafAccount(['811', '6421']), debit: -gainLoss, credit: 0, note: 'Lỗ thanh lý TSCĐ' });
+    if (nbv > 0) lines.push({ account: acc811, debit: nbv, credit: 0, note: 'Giá trị còn lại TSCĐ thanh lý' });
     lines.push({ account: acc211, debit: 0, credit: cost, note: 'Xóa nguyên giá TSCĐ' });
-    if (gainLoss > 0) lines.push({ account: pickLeafAccount(['711', '5111']), debit: 0, credit: gainLoss, note: 'Lãi thanh lý TSCĐ' });
+    if (totalReceipt > 0) lines.push({ account: acc111, debit: totalReceipt, credit: 0, note: 'Thu thanh lý TSCĐ (gồm VAT nếu có)' });
+    if (proceeds > 0) lines.push({ account: acc711, debit: 0, credit: proceeds, note: 'Thu nhập khác thanh lý TSCĐ' });
+    if (vatAmount > 0) lines.push({ account: acc3331, debit: 0, credit: vatAmount, note: `Thuế GTGT đầu ra thanh lý TSCĐ (${vatRate}%)` });
+    if (disposalCost > 0) {
+      lines.push({ account: acc811, debit: disposalCost, credit: 0, note: 'Chi phí thanh lý TSCĐ' });
+      lines.push({ account: acc111, debit: 0, credit: disposalCost, note: 'Chi tiền chi phí thanh lý' });
+    }
     let journal = null;
     if (o.post === true) {
       const dt = isValidIsoDate(o.date) ? o.date : todayISO();
@@ -393,9 +408,9 @@
       if (_hadStatus) a.status = _prevStatus; else delete a.status;
       if (_hadDisposedAt) a.disposedAt = _prevDisposedAt; else delete a.disposedAt;
       if (_hadDisposal) a.disposal = _prevDisposal; else delete a.disposal;
-      if (journal && Array.isArray(state.journals)) {
-        const jIdx = state.journals.findIndex((j) => j && j.id === journal.id);
-        if (jIdx !== -1) state.journals.splice(jIdx, 1);
+      if (journal && Array.isArray(state.journalEntries)) {
+        const jIdx = state.journalEntries.findIndex((j) => j && j.id === journal.id);
+        if (jIdx !== -1) state.journalEntries.splice(jIdx, 1);
       }
       if (_prevLogs) state.logs = _prevLogs;
       return { ok: false, error: 'Không thể lưu thanh lý TSCĐ (bộ nhớ đầy). Đã hoàn tác.' };

@@ -86,11 +86,43 @@
     } catch (e) {}
     const force = !!(opts && opts.force);
     const base = String(cfg.apiUrl).replace(/\/+$/, '');
-    const key = encodeURIComponent(r2Key);
-    const res = await fetch(base + '/api/files/' + key, {
+    let key = encodeURIComponent(r2Key);
+    let res = await fetch(base + '/api/files/' + key, {
       method: 'GET',
       headers: { 'Authorization': 'Bearer ' + cfg.authToken }
     });
+    // v10.36: Trên máy mới / sau khi xóa dữ liệu trình duyệt, localStorage mất lastkey ->
+    // tự gọi GET /api/files để tìm bản sao lưu R2 mới nhất của đúng hồ sơ (safeWs).
+    if (!res.ok && res.status === 404) {
+      try {
+        const listRes = await fetch(base + '/api/files', {
+          method: 'GET',
+          headers: { 'Authorization': 'Bearer ' + cfg.authToken }
+        });
+        if (listRes.ok) {
+          const listBody = await listRes.json();
+          const items = Array.isArray(listBody && listBody.files) ? listBody.files : [];
+          const matched = items
+            .filter((it) => it && typeof it.key === 'string' && it.key.includes('acc_') && (it.key.includes('_' + safeWs) || it.key.includes(safeWs)))
+            .sort((a, b) => String(b.uploaded || '').localeCompare(String(a.uploaded || '')));
+          const pick = matched[0] || items.find((it) => it && typeof it.key === 'string' && it.key.endsWith('.json') && it.key.includes('accounting'));
+          if (pick && pick.key) {
+            r2Key = pick.key;
+            key = encodeURIComponent(r2Key);
+            res = await fetch(base + '/api/files/' + key, {
+              method: 'GET',
+              headers: { 'Authorization': 'Bearer ' + cfg.authToken }
+            });
+            if (res.ok) {
+              try {
+                const ls1 = getStorage();
+                if (ls1) ls1.setItem('auditpro_acc_r2_lastkey_ws_' + safeWs, r2Key);
+              } catch (_) {}
+            }
+          }
+        }
+      } catch (_) {}
+    }
     if (!res.ok) return { ok: false, error: 'Chưa có bản sao lưu trên R2 cho hồ sơ này hoặc lỗi HTTP ' + res.status };
     const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
     let parsed = null;

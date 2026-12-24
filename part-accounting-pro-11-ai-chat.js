@@ -19,7 +19,7 @@
       const fallbackModels = {
         openai: 'gpt-4o-mini',
         gemini: 'gemini-3.8-flash',
-        anthropic: 'claude-3-5-haiku-20241022',
+        anthropic: 'claude-haiku-4-5-20251001',
         groq: 'openai/gpt-oss-120b',
         openrouter: 'meta-llama/llama-3.3-70b-instruct:free'
       };

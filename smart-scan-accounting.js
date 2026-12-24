@@ -939,7 +939,10 @@
         current = 0;
         matchedAny = true;
       } else if (w === 'tram') {
-        group += (current || 1) * 100;
+        // AI-04: "không trăm" = 0, không được ép (0 || 1) = 100
+        const prevTok = tokens[i - 1];
+        const hundredVal = (prevTok === 'khong') ? 0 : (current || 1);
+        group += hundredVal * 100;
         current = 0;
         matchedAny = true;
       } else if (Object.prototype.hasOwnProperty.call(scales, w)) {
@@ -1396,7 +1399,11 @@
       const sim = jaccardSimilarity(candidate.rawText, r.rawText);
       if (sim >= 0.78) reasons.push(`Nội dung OCR giống nhau ${Math.round(sim * 100)}%`);
       if (reasons.length) {
-        alerts.push({ matchId: r.id, matchDocNo: getFieldVal(r, 'docNo') || r.title, reasons });
+        const rDocNo = getFieldVal(r, 'docNo');
+        const isDifferentDocNo = Boolean(docNo && rDocNo && String(docNo).trim() !== String(rDocNo).trim());
+        const hasStrongKey = reasons.some((x) => /SHA-256|dHash|Trùng số chứng từ|mã tra cứu/i.test(x));
+        const severity = hasStrongKey ? 'hard' : (isDifferentDocNo ? 'soft' : 'hard');
+        alerts.push({ matchId: r.id, matchDocNo: rDocNo || r.title, severity, reasons });
       }
     }
     try {
@@ -1432,7 +1439,10 @@
     let note = '';
 
     if (docTypeId === 'vat_in' || docTypeId === 'sales_invoice') {
-      if (text.includes('hang hoa') || text.includes('nhap kho') || text.includes('ton kho')) {
+      // AI-03: Bỏ cụm tiêu đề cột mẫu "tên hàng hóa, dịch vụ" để tránh gán nhầm dịch vụ vào TK 156
+      const textNoColHdr = text.replace(/ten\s+hang\s+hoa[,;\s/]+dich\s+vu/g, '').replace(/hang\s+hoa[,;\s/]+dich\s+vu/g, '');
+      const isServiceDesc = /\b(tu van|dich vu|thue|cuoc|bao tri|sua chua|van chuyen)\b/.test(textNoColHdr);
+      if (!isServiceDesc && (textNoColHdr.includes('hang hoa') || textNoColHdr.includes('nhap kho') || textNoColHdr.includes('ton kho'))) {
         debitAccount = '156';
         expenseItem = 'Hàng hóa nhập kho';
         costCenter = 'Kho hàng';
@@ -1462,11 +1472,18 @@
       creditAccount = '131';
       expenseItem = 'Thu tiền khách hàng';
     } else if (docTypeId === 'payment') {
-      debitAccount = '331';
+      // AI-06: Phân biệt chi lương (334) với trả NCC (331)
+      if (/\b(luong|tien luong|nhan vien|tam ung luong)\b/.test(text)) {
+        debitAccount = '334';
+        expenseItem = 'Chi trả lương nhân viên';
+      } else {
+        debitAccount = '331';
+        expenseItem = 'Chi tiền mặt';
+      }
       creditAccount = '1111';
-      expenseItem = 'Chi tiền mặt';
     } else if (docTypeId === 'debit_note' || docTypeId === 'payment_order') {
-      debitAccount = text.includes('phi') ? (regime === 'TT133_2016' ? '6422' : '6427') : '331';
+      // AI-06: Không khớp từ "phiếu" (phieu) thành "phí" (phi)
+      debitAccount = /\bphi\b/.test(text) ? (regime === 'TT133_2016' ? '6422' : '6427') : '331';
       creditAccount = '1121';
       expenseItem = 'Chi qua ngân hàng';
     } else if (docTypeId === 'credit_note') {
@@ -1737,8 +1754,10 @@
     if (rec.needsUserConfirmation) {
       return { ok: false, error: 'Chưa ghi sổ — chứng từ còn cần người dùng xác nhận hướng mua/bán hoặc loại chứng từ.' };
     }
-    if (Array.isArray(rec.duplicates) && rec.duplicates.length > 0 && !(typeof opts === 'object' && opts && opts.allowDuplicate)) {
-      return { ok: false, error: 'Chưa ghi sổ — phát hiện nghi trùng chứng từ. Vui lòng kiểm tra trước khi xác nhận.' };
+    // AI-02: Chỉ chặn trùng cứng (cùng file/cùng số HĐ/cùng mã tra cứu); khác số HĐ cùng ngày/tiền chỉ cảnh báo mềm
+    const _hardDups = (rec.duplicates || []).filter((d) => d && d.severity !== 'soft');
+    if (_hardDups.length > 0 && !(typeof opts === 'object' && opts && opts.allowDuplicate)) {
+      return { ok: false, error: 'Chưa ghi sổ — phát hiện nghi trùng chứng từ (cùng file/số HĐ/mã tra cứu). Vui lòng kiểm tra hoặc xác nhận bỏ qua kèm lý do.' };
     }
     if (!getFieldVal(rec, 'docNo') || !getFieldVal(rec, 'docDate')) {
       return { ok: false, error: 'Chưa ghi sổ — thiếu số chứng từ hoặc ngày chứng từ, app không tự điền thay.' };
@@ -2925,18 +2944,29 @@
                 const tc = await pg.getTextContent();
                 chunks.push(tc.items.map((it) => it.str || '').join(' '));
               }
-              extracted = chunks.join('\n').slice(0, 60000);
-              note = extracted.trim() ? `PDF (${pdf.numPages} trang): đã trích lớp chữ.` : `PDF ảnh quét (${pdf.numPages} trang): cần xác nhận/nhập OCR.`;
+              const _rawPdf = chunks.join('\n');
+              const _pdfTrunc = _rawPdf.length > 60000;
+              extracted = _rawPdf.slice(0, 60000);
+              const _pdfSkip = (pdf.numPages || 0) > maxP ? ` (chỉ đọc ${maxP}/${pdf.numPages} trang đầu — bỏ qua ${pdf.numPages - maxP} trang sau)` : '';
+              const _pdfCharSkip = _pdfTrunc ? ' (đã cắt tại 60.000 ký tự)' : '';
+              note = extracted.trim() ? `PDF (${pdf.numPages} trang): đã trích lớp chữ${_pdfSkip}${_pdfCharSkip}.` : `PDF ảnh quét (${pdf.numPages} trang): cần xác nhận/nhập OCR${_pdfSkip}.`;
             } else if ((ext === 'xlsx' || ext === 'xls') && window.XLSX && typeof window.XLSX.read === 'function') {
               const buf = await f.arrayBuffer();
               const wb = window.XLSX.read(buf, { type: 'array' });
               const chunks = [];
-              (wb.SheetNames || []).slice(0, 3).forEach((sn) => {
+              const _allSheets = wb.SheetNames || [];
+              let _sheetTrunc = false;
+              _allSheets.slice(0, 3).forEach((sn) => {
                 const csv = window.XLSX.utils.sheet_to_csv(wb.Sheets[sn]);
+                if (csv.length > 20000) _sheetTrunc = true;
                 chunks.push(`[Sheet: ${sn}]\n` + csv.slice(0, 20000));
               });
-              extracted = chunks.join('\n\n').slice(0, 60000);
-              note = `Excel (${(wb.SheetNames || []).length} sheet): đã đọc dữ liệu bảng.`;
+              const _rawXls = chunks.join('\n\n');
+              if (_rawXls.length > 60000) _sheetTrunc = true;
+              extracted = _rawXls.slice(0, 60000);
+              const _xlsSkip = _allSheets.length > 3 ? ` (chỉ đọc 3/${_allSheets.length} sheet đầu — bỏ qua ${_allSheets.length - 3} sheet sau)` : '';
+              const _xlsCharSkip = _sheetTrunc ? ' (có cắt ngắn nội dung > 20.000/60.000 ký tự)' : '';
+              note = `Excel (${_allSheets.length} sheet): đã đọc dữ liệu bảng${_xlsSkip}${_xlsCharSkip}.`;
             }
           } catch (parseErr) {
             note = 'Đã đính kèm tệp gốc (chưa trích được chữ tự động khi ngoại tuyến).';
@@ -3279,6 +3309,10 @@
     const vatRateNum = Number(String(vatRateRaw || '').replace(/[^\d.]/g, ''));
     const vatRate = Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : (subTotal > 0 && vatAmount > 0 ? Math.round((vatAmount / subTotal) * 100) : 0);
     const itemCount = (raw.match(/<(?:[\w-]+:)?HHDVu\b/gi) || []).length;
+    const paymentMethod = _xmlTag(ttChung, 'HTTToan') || _xmlTag(raw, 'HTTToan') || '';
+    const _pmLow = String(paymentMethod).toLowerCase();
+    const _isCashXml = /tiền mặt|tien mat|^tm$/i.test(_pmLow);
+    const _isBankXml = /chuyển khoản|chuyen khoan|ngân hàng|bank|^ck$/i.test(_pmLow);
 
     const warnings = [];
     if (currency !== 'VND' && currency !== 'VNĐ') {
@@ -3286,6 +3320,9 @@
     }
     if (!docNo) warnings.push('Thiếu số hóa đơn (SHDon).');
     if (!sellerTax) warnings.push('Thiếu MST người bán (NBan/MST).');
+    if (_isCashXml && total >= 5000000) {
+      warnings.push(`Thanh toán tiền mặt (${total.toLocaleString('vi-VN')}đ) >= 5.000.000đ — rủi ro không đủ điều kiện khấu trừ GTGT (NĐ 181/2025).`);
+    }
     if (subTotal > 0 && vatAmount > 0 && Math.abs((subTotal + vatAmount) - total) > 1000) {
       warnings.push(`Lệch cộng tổng: Tiền hàng (${subTotal}) + Thuế (${vatAmount}) ≠ Tổng thanh toán (${total}).`);
     }
@@ -3305,7 +3342,7 @@
       formNo, symbol, docNo, docDate, currency,
       sellerName, sellerTax, sellerAddr,
       buyerName, buyerTax,
-      subTotal, vatAmount, total, vatRate, itemCount,
+      subTotal, vatAmount, total, vatRate, itemCount, paymentMethod,
       invoiceDirection: (() => {
         try {
           const ownMst = String((window.AccountingPro && window.AccountingPro.getState && (window.AccountingPro.getState().companyTaxCode || window.AccountingPro.getState().taxCode)) || '').replace(/[^\d]/g, '');
@@ -3319,8 +3356,8 @@
       suggestedEntry: {
         debit: '6421',
         vatDebit: vatAmount > 0 ? '1331' : '',
-        credit: '331',
-        note: 'Mặc định tạm đề xuất mua dịch vụ (6421/1331/331) — kiểm tra chiều hóa đơn (mua vào/bán ra) và đổi sang 131/511/3331 nếu là hóa đơn bán ra.'
+        credit: _isCashXml ? '1111' : (_isBankXml ? '1121' : '331'),
+        note: `Đề xuất theo HTTToan="${paymentMethod || 'chưa ghi'}" (Có ${_isCashXml ? '1111' : (_isBankXml ? '1121' : '331')}) — kiểm tra chiều hóa đơn (mua vào/bán ra) trước khi ghi sổ.`
       },
       warnings,
       summaryText
