@@ -671,7 +671,17 @@
     btnDone.onclick = () => closeCamera(true);
   }
 
+  let _smartAiBusy = false;
   async function runSmartAiVision() {
+    if (_smartAiBusy) return;
+    _smartAiBusy = true;
+    try {
+      return await _runSmartAiVisionInner();
+    } finally {
+      _smartAiBusy = false;
+    }
+  }
+  async function _runSmartAiVisionInner() {
     const rec = ensureActiveRecord();
     if (!rec.pages || !rec.pages.length) return;
     if (typeof window.callAI !== 'function') {
