@@ -1,3 +1,6 @@
+# Thay đổi v10.42
+- Xóa 2 nút dọn dẹp trùng lặp trong `index.html` (`🧹 Dọn dẹp` ở tab Sao lưu và `🧹 Dọn dẹp bản sao lưu trên máy` ở tab Cloud), giữ nguyên nút `× Xóa` ở góc trên phải thẻ Sao lưu và nút `🗑 Xóa dữ liệu trên Cloud`.
+
 # Thay đổi v10.41
 - Thêm nút **Xóa dữ liệu trên Cloud** trong mục Sao lưu Cloud (`index.html`, `js-cloud-cloud-core.js`), gọi `DELETE /api/cloud-data` với 2 bước xác nhận rõ ràng (mặc định giữ lại backup kế toán `accounting_*` trên R2 trừ khi chọn xóa luôn `?includeAccounting=1`).
 
