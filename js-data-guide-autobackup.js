@@ -130,3 +130,104 @@
       if (tabName === 'settings') renderAuditAutoBackupStatus();
       if (tabName === 'dashboard') renderSelfReviewCard();
     };
+
+    function openAuditCleanupModal() {
+      const _esc = (typeof esc === "function") ? esc : (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+      const existing = document.getElementById('auditCleanupOverlay');
+      if (existing) existing.remove();
+      const list = listAuditAutoBackups();
+      const items = list.map((x, i) => {
+        let kb = 0;
+        try { kb = Math.max(1, Math.round(JSON.stringify(x).length / 1024)); } catch (_) {}
+        return { kind: 'auto', idx: i, label: `Bản sao lưu #${i + 1}: ${new Date(x.at).toLocaleString('vi-VN')}`, sub: `${x.reason || 'Tự động'} • ~${kb} KB`, kb };
+      });
+      // Check optional Smart Scan temp store key
+      let scanKb = 0;
+      try {
+        const rawScan = localStorage.getItem('auditpro_smart_scan_acc_v1') || '';
+        if (rawScan) scanKb = Math.max(1, Math.round(rawScan.length / 1024));
+      } catch (_) {}
+
+      const overlay = document.createElement('div');
+      overlay.id = 'auditCleanupOverlay';
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:9990;background:rgba(4,9,20,.72);display:flex;align-items:center;justify-content:center;padding:14px;';
+      const rowsHtml = items.length
+        ? items.map((it) => `
+          <label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
+            <input type="checkbox" class="ac-chk" data-kind="${it.kind}" data-idx="${it.idx}" data-kb="${it.kb}" style="margin-top:2px;width:16px;height:16px;" />
+            <span style="flex:1;min-width:0;">
+              <span style="display:block;font-size:13px;font-weight:600;color:#e2e8f0;">${_esc(it.label)}</span>
+              <span style="display:block;font-size:11.5px;color:#94a3b8;">${_esc(it.sub)}</span>
+            </span>
+          </label>`).join('')
+        : '<div style="font-size:12.5px;color:#94a3b8;padding:10px;text-align:center;">Chưa có bản sao lưu tự động nào trên máy.</div>';
+
+      const scanHtml = scanKb > 0 ? `
+        <label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
+          <input type="checkbox" class="ac-chk" data-kind="smart_scan" data-idx="0" data-kb="${scanKb}" style="margin-top:2px;width:16px;height:16px;" />
+          <span style="flex:1;min-width:0;">
+            <span style="display:block;font-size:13px;font-weight:600;color:#e2e8f0;">Bộ nhớ tạm Smart Scan kế toán</span>
+            <span style="display:block;font-size:11.5px;color:#94a3b8;">Lịch sử/bản nháp quét tạm • ~${scanKb} KB</span>
+          </span>
+        </label>` : '';
+
+      overlay.innerHTML = `
+        <div style="width:100%;max-width:440px;max-height:86vh;display:flex;flex-direction:column;gap:10px;background:#0f1b30;border:1px solid rgba(148,163,184,.28);border-radius:16px;padding:14px;color:#e2e8f0;box-shadow:0 20px 60px rgba(0,0,0,.55);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <strong style="font-size:15px;">🧹 Dọn dẹp file tùy chọn</strong>
+            <button type="button" id="acCloseBtn" style="width:32px;height:32px;border-radius:8px;border:1px solid rgba(148,163,184,.25);background:#16243d;color:#e2e8f0;font-size:16px;cursor:pointer;">×</button>
+          </div>
+          <div style="font-size:12px;color:#94a3b8;line-height:1.4;">Chỉ xóa các mục bạn tích chọn. Dữ liệu kiểm toán đang làm việc không bị ảnh hưởng.</div>
+          <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;cursor:pointer;">
+            <input type="checkbox" id="acSelectAll" style="width:15px;height:15px;" /> Chọn tất cả
+          </label>
+          <div style="display:flex;flex-direction:column;gap:8px;overflow-y:auto;max-height:46vh;padding-right:2px;">
+            ${rowsHtml}
+            ${scanHtml}
+          </div>
+          <div id="acSummary" style="font-size:12px;color:#93c5fd;">Đã chọn: 0 mục (~0 KB)</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button type="button" id="acCancelBtn" class="btn-secondary btn-sm" style="height:40px;">Hủy</button>
+            <button type="button" id="acDeleteBtn" class="btn-danger-soft btn-sm" style="height:40px;" disabled>Xóa mục đã chọn</button>
+          </div>
+        </div>
+      `;
+      document.body.appendChild(overlay);
+
+      const close = () => overlay.remove();
+      const chks = () => Array.from(overlay.querySelectorAll('.ac-chk'));
+      const updateSum = () => {
+        const sel = chks().filter((c) => c.checked);
+        const kb = sel.reduce((s, c) => s + (Number(c.dataset.kb) || 0), 0);
+        const sumEl = overlay.querySelector('#acSummary');
+        const delBtn = overlay.querySelector('#acDeleteBtn');
+        if (sumEl) sumEl.textContent = `Đã chọn: ${sel.length} mục (~${kb} KB)`;
+        if (delBtn) delBtn.disabled = sel.length === 0;
+      };
+      overlay.querySelector('#acCloseBtn').addEventListener('click', close);
+      overlay.querySelector('#acCancelBtn').addEventListener('click', close);
+      overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+      overlay.querySelector('#acSelectAll').addEventListener('change', (e) => {
+        chks().forEach((c) => { c.checked = e.target.checked; });
+        updateSum();
+      });
+      chks().forEach((c) => c.addEventListener('change', updateSum));
+      overlay.querySelector('#acDeleteBtn').addEventListener('click', () => {
+        const sel = chks().filter((c) => c.checked);
+        if (!sel.length) return;
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(`Xóa ${sel.length} mục đã chọn? Không thể hoàn tác.`)) return;
+        const dropIdx = new Set(sel.filter((c) => c.dataset.kind === 'auto').map((c) => Number(c.dataset.idx)));
+        if (dropIdx.size) {
+          const kept = listAuditAutoBackups().filter((_, i) => !dropIdx.has(i));
+          localStorage.setItem(LS_AUDIT_AUTO_BACKUPS, JSON.stringify(kept));
+        }
+        if (sel.some((c) => c.dataset.kind === 'smart_scan')) {
+          try { localStorage.removeItem('auditpro_smart_scan_acc_v1'); } catch (_) {}
+        }
+        if (typeof renderAuditAutoBackupStatus === 'function') renderAuditAutoBackupStatus();
+        if (typeof toast === 'function') toast(`Đã dọn dẹp ${sel.length} mục đã chọn.`, 'success');
+        close();
+      });
+    }
+
+    if (typeof window !== "undefined") window.openAuditCleanupModal = openAuditCleanupModal;
