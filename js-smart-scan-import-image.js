@@ -250,13 +250,26 @@
       document.getElementById('scanWorkspace').classList.remove('hidden');
     }
 
-    function clearScanQueue() {
+    function clearScanQueue(skipConfirm) {
+      const q = Array.isArray(APP.scanQueue) ? APP.scanQueue : [];
+      if (!skipConfirm && q.length > 0 && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+        if (!window.confirm(`Xóa ${q.length} trang đang chờ trong hàng đợi quét?`)) return false;
+      }
+      q.forEach((p) => {
+        if (!p || typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
+        ['curDataUrl', 'origDataUrl', 'previewUrl'].forEach((k) => {
+          if (typeof p[k] === 'string' && p[k].startsWith('blob:')) {
+            try { URL.revokeObjectURL(p[k]); } catch (_) {}
+          }
+        });
+      });
       APP.scanQueue = [];
       APP.activePageIdx = -1;
       document.getElementById('pageStripWrap').classList.add('hidden');
       document.getElementById('scanWorkspace').classList.add('hidden');
       document.getElementById('logicAlerts').innerHTML = '';
       document.getElementById('aiErrorBox').classList.add('hidden');
+      return true;
     }
 
     function renderScanQueue() {

@@ -2886,7 +2886,20 @@
   // ==================== EXPORT / BACKUP ====================
   function exportJsonBackup() {
     const dataJson = JSON.stringify(state);
-    const payload = { app: 'AccountingPro', schemaVersion: SCHEMA_VERSION, workspaceId: getActiveWorkspaceId(), exportedAt: new Date().toISOString(), checksum: checksumString(dataJson), data: state };
+    const exportedAt = new Date().toISOString();
+    const wsId = getActiveWorkspaceId();
+    const checksum = checksumString(dataJson);
+    const counts = {
+      accounts: (state && Array.isArray(state.accounts)) ? state.accounts.length : 0,
+      vouchers: (state && Array.isArray(state.vouchers)) ? state.vouchers.length : 0,
+      journalEntries: (state && Array.isArray(state.journalEntries)) ? state.journalEntries.length : 0,
+      arApItems: (state && Array.isArray(state.arApItems)) ? state.arApItems.length : 0,
+      inventoryItems: (state && Array.isArray(state.inventoryItems)) ? state.inventoryItems.length : 0,
+      fixedAssets: (state && Array.isArray(state.fixedAssets)) ? state.fixedAssets.length : 0,
+      logs: (state && Array.isArray(state.logs)) ? state.logs.length : 0
+    };
+    const manifest = { app: 'AccountingPro', schemaVersion: SCHEMA_VERSION, workspaceId: wsId, exportedAt, checksum, counts, byteLength: dataJson.length };
+    const payload = { app: 'AccountingPro', schemaVersion: SCHEMA_VERSION, workspaceId: wsId, exportedAt, checksum, manifest, data: state };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
