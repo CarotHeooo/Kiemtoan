@@ -1982,7 +1982,13 @@
       _fsDiag.fsWarnings.forEach((w) => findings.push({ sev: 'warn', msg: w }));
     }
     if (!findings.length) {
-      findings.push({ sev: 'ok', msg: 'Chưa phát hiện bất thường kế toán nào trên dữ liệu hiện có.' });
+      const _vCount = (state.vouchers || []).filter((v) => v && !v.voided).length;
+      const _jCount = (state.journalEntries || []).filter((j) => j && !j.voided).length;
+      if (_vCount === 0 && _jCount === 0) {
+        findings.push({ sev: 'warn', msg: 'Chưa đủ dữ liệu để kiểm tra bất thường (hãy nhập chứng từ hoặc bút toán liên quan).' });
+      } else {
+        findings.push({ sev: 'ok', msg: 'Chưa phát hiện bất thường kế toán nào trên dữ liệu hiện có.' });
+      }
     }
     return findings;
   }
@@ -3647,17 +3653,22 @@
         <div class="ap-acc-section">
           <div class="ap-acc-section-head">
             <h3 class="ap-acc-section-title">Cảnh báo & Kiểm tra nhanh</h3>
-            <div class="ap-acc-actions">
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">↓ Backup JSON</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="import-json-btn">↑ Nhập JSON</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">🧹 Dọn dẹp</button>
-              <input type="file" id="accImportJsonInput" accept="application/json,.json" style="display:none;" />
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">↓ Xuất NKC (.csv)</button>
-              <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">☁️ Đẩy lên Cloud</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">☁️ Kéo từ Cloud</button>
+            <div class="ap-acc-actions" style="flex-wrap:wrap;gap:6px;align-items:center;">
               <input type="month" id="accPeriodPicker" class="ap-acc-input" style="width:auto;padding:4px 8px;font-size:12px;" value="${esc(state.periodLabel)}" aria-label="Chọn kỳ kế toán" />
               <button type="button" class="btn-secondary btn-sm" data-acc-act="change-period">Đổi kỳ</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="toggle-period-lock">${isPeriodLocked(state.periodLabel) ? '🔓 Mở kỳ ' + esc(state.periodLabel) : '🔒 Khóa kỳ ' + esc(state.periodLabel)}</button>
+              <details class="ap-acc-data-drawer" style="width:100%;margin-top:4px;">
+                <summary class="btn-secondary btn-sm" style="list-style:none;display:inline-flex;align-items:center;gap:6px;cursor:pointer;">Quản lý dữ liệu &amp; Sao lưu ▾</summary>
+                <div class="ap-acc-actions" style="margin-top:8px;flex-wrap:wrap;gap:6px;">
+                  <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">↓ Backup JSON</button>
+                  <button type="button" class="btn-secondary btn-sm" data-acc-act="import-json-btn">↑ Nhập JSON</button>
+                  <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">🧹 Dọn dẹp</button>
+                  <input type="file" id="accImportJsonInput" accept="application/json,.json" style="display:none;" />
+                  <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">↓ Xuất NKC (.csv)</button>
+                  <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">☁️ Đẩy lên Cloud</button>
+                  <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">☁️ Kéo từ Cloud</button>
+                </div>
+              </details>
             </div>
           </div>
           ${diags.map((d) => `<div class="ap-acc-note ${d.sev}">${esc(d.msg)}</div>`).join('')}

@@ -164,7 +164,8 @@
       if (amt >= NON_CASH_THRESHOLD && r > 0) {
         const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
         if (!isBankMethod(pay) && isCashMethod(pay)) {
-          const vatAmt = (v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number(v.vatAmount) >= 0) ? Math.round(Number(v.vatAmount)) : Math.round((amt * r) / (100 + r));
+          const _hasEx = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number.isFinite(Number(v.amountExVat));
+          const vatAmt = (v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number(v.vatAmount) >= 0) ? Math.round(Number(v.vatAmount)) : (_hasEx ? Math.round((Number(v.amountExVat) * r) / 100) : ((v.vatIncluded === false || v.amountIncludesVat === false) ? Math.round((amt * r) / 100) : Math.round((amt * r) / (100 + r))));
           vatAtRisk += vatAmt;
           cashRiskVouchers.push({
             id: v.id, code: v.code || v.id, docDate: v.docDate || '', amount: Math.round(amt),
@@ -252,8 +253,9 @@
       if (!Number.isFinite(r) || r < 0 || r > 100 || !(amt > 0) || !isValidIsoDate(v.docDate)) return;
       const hasVatAmt = v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number(v.vatAmount) >= 0;
       const hasExVat = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number(v.amountExVat) >= 0;
-      const vatAmt = hasVatAmt ? Math.round(Number(v.vatAmount)) : (hasExVat ? Math.round((Number(v.amountExVat) * r) / 100) : Math.round((amt * r) / (100 + r)));
-      const netAmt = hasExVat ? Math.round(Number(v.amountExVat)) : amt - vatAmt;
+      const _isExcl = (v.vatIncluded === false || v.amountIncludesVat === false);
+      const vatAmt = hasVatAmt ? Math.round(Number(v.vatAmount)) : (hasExVat ? Math.round((Number(v.amountExVat) * r) / 100) : (_isExcl ? Math.round((amt * r) / 100) : Math.round((amt * r) / (100 + r))));
+      const netAmt = hasExVat ? Math.round(Number(v.amountExVat)) : (_isExcl ? amt : amt - vatAmt);
       const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
       const riskNote = riskIds.has(v.id) ? 'HĐ >= 5tr trả tiền mặt/chưa rõ CK' : '';
       const isDup = _dupIds.has(v.id);
@@ -590,7 +592,13 @@
       _fsDiag.fsWarnings.forEach((w) => findings.push({ sev: 'warn', msg: w }));
     }
     if (!findings.length) {
-      findings.push({ sev: 'ok', msg: 'Chưa phát hiện bất thường kế toán nào trên dữ liệu hiện có.' });
+      const _vCount = (state.vouchers || []).filter((v) => v && !v.voided).length;
+      const _jCount = (state.journalEntries || []).filter((j) => j && !j.voided).length;
+      if (_vCount === 0 && _jCount === 0) {
+        findings.push({ sev: 'warn', msg: 'Chưa đủ dữ liệu để kiểm tra bất thường (hãy nhập chứng từ hoặc bút toán liên quan).' });
+      } else {
+        findings.push({ sev: 'ok', msg: 'Chưa phát hiện bất thường kế toán nào trên dữ liệu hiện có.' });
+      }
     }
     return findings;
   }
