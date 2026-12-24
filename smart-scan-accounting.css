@@ -286,6 +286,10 @@
   display: block;
   max-width: 100%;
   max-height: 520px;
+  touch-action: pan-y;
+}
+
+.ssa-canvas-box canvas[data-mode="crop"] {
   touch-action: none;
 }
 
@@ -711,4 +715,109 @@ button.ssa-step.done {
 }
 .ssa-page-del:active {
   transform: scale(0.92);
+}
+
+/* ==================== COMPACT MOBILE LAYOUT (v10.44) ==================== */
+.ssa-top-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.ssa-compact-details {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: var(--surface, #0f1b30);
+  border: 1px solid rgba(147, 197, 253, 0.18);
+  border-radius: 10px;
+  padding: 0;
+}
+.ssa-compact-details > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #93c5fd;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 36px;
+  user-select: none;
+}
+.ssa-compact-details > summary::-webkit-details-marker { display: none; }
+.ssa-compact-details[open] > summary {
+  border-bottom: 1px solid rgba(147, 197, 253, 0.14);
+}
+.ssa-compact-details > .ssa-compact-body {
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.ssa-tool-strip {
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  gap: 6px !important;
+  padding-bottom: 4px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.ssa-tool-strip::-webkit-scrollbar { display: none; }
+.ssa-tool-strip > .ssa-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .ssa-wrap { gap: 8px; }
+  .ssa-card { padding: 10px !important; }
+  .ssa-canvas-box { min-height: 150px; }
+  .ssa-canvas-box canvas {
+    max-height: 220px;
+    transition: max-height 0.2s ease;
+  }
+  .ssa-canvas-box.ssa-expanded canvas {
+    max-height: 480px;
+  }
+  .ssa-grid-2 {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 7px !important;
+  }
+  .ssa-grid-2 .ssa-field {
+    margin-bottom: 0 !important;
+    min-width: 0;
+  }
+  .ssa-grid-2 .ssa-field label {
+    font-size: 10.5px;
+    gap: 4px;
+  }
+  .ssa-grid-2 .ssa-field input,
+  .ssa-grid-2 .ssa-field select {
+    min-height: 36px;
+    height: 36px;
+    font-size: 12.5px;
+    padding: 0 8px;
+  }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="sellerName"],
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="buyerName"],
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="amountInWords"],
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="total"],
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="reason"],
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="address"] {
+    grid-column: 1 / -1;
+  }
+  .ssa-steps {
+    gap: 4px !important;
+    margin-bottom: 6px !important;
+  }
+  .ssa-step {
+    padding: 6px 4px !important;
+    font-size: 11px !important;
+    min-height: 34px !important;
+  }
 }

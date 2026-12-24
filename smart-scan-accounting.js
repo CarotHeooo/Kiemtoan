@@ -108,7 +108,7 @@
       else s = s.replace(/,/g, '');
     } else if (lastDot > -1) {
       const parts = s.split('.');
-      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) s = s.replace(/\./g, '');
+      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && !/^-?0$/.test(parts[0]))) s = s.replace(/\./g, '');
     }
     const n = Number(s);
     return Number.isFinite(n) ? n : 0;
@@ -2217,7 +2217,7 @@
       ${renderStepBar(rec.step || 1)}
       <div class="ssa-toolbar" style="justify-content:space-between">
         <button class="ssa-btn" data-ssa-act="back-home">← Màn hình chính</button>
-        <div class="ssa-toolbar" id="ssaSecOcr">
+        <div class="ssa-toolbar ssa-tool-strip" id="ssaSecOcr">
           <button type="button" class="ssa-btn primary" data-ssa-act="open-smart-cam">📷 Camera thông minh</button>
           <button type="button" class="ssa-btn" data-ssa-act="capture-multi">+ Thêm tệp</button>
           <button type="button" class="ssa-btn" data-ssa-act="export-pdf" ${rec.pages.length ? '' : 'disabled'}>Xuất PDF (${rec.pages.length} tr)</button>
@@ -2226,7 +2226,6 @@
         </div>
         ${page && (q.isNonDocument || !getFieldVal(rec, 'docNo') || !getFieldVal(rec, 'total')) ? `<div class="ssa-status" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;border-color:rgba(147,197,253,0.35);">
           <span>${q.isNonDocument ? 'Ảnh hiện tại chưa giống chứng từ kế toán — chụp lại giấy tờ rõ hơn hoặc thử AI Vision.' : 'Chưa đủ số chứng từ/tổng tiền — bấm <strong>AI Vision</strong> để đọc chính xác hóa đơn Việt Nam.'}</span>
-          <button type="button" class="ssa-btn primary" data-ssa-act="run-ai-vision">✨ Đọc bằng AI Vision</button>
         </div>` : ''}
       </div>
 
@@ -2234,21 +2233,24 @@
         <!-- LEFT / TOP: IMAGE & SCANNER CONTROLS -->
         <div class="ssa-card" id="ssaSecImage">
           <div class="ssa-card-head">
-            <h4 class="ssa-card-title">Ảnh chứng từ (bản gốc bảo toàn)</h4>
-            ${page && page.detectedMeta ? `<span class="ssa-badge ${page.detectedMeta.detected ? 'ok' : 'warn'}">Mép: ${page.detectedMeta.confidence}%</span>` : ''}
+            <h4 class="ssa-card-title">Ảnh chứng từ</h4>
+            <div style="display:flex;align-items:center;gap:6px;">
+              ${page && page.detectedMeta ? `<span class="ssa-badge ${page.detectedMeta.detected ? 'ok' : 'warn'}">Mép: ${page.detectedMeta.confidence}%</span>` : ''}
+              ${page ? `<button type="button" class="ssa-btn" style="min-height:28px;padding:0 8px;font-size:11.5px;" onclick="const box=this.closest('.ssa-card').querySelector('.ssa-canvas-box');if(box){const ex=box.classList.toggle('ssa-expanded');this.textContent=ex?'⤡ Thu gọn':'⤢ Phóng to';}">⤢ Phóng to</button>` : ''}
+            </div>
           </div>
           ${page ? `
             <div class="ssa-canvas-box">
               <canvas id="ssaMainCanvas" data-mode="processed"></canvas>
             </div>
-            <div class="ssa-toolbar" style="margin-top:8px">
+            <div class="ssa-toolbar ssa-tool-strip" style="margin-top:6px">
               <button class="ssa-btn" data-ssa-mode="processed">Đã xử lý</button>
               <button class="ssa-btn" data-ssa-mode="original">Bản gốc</button>
               <button class="ssa-btn" data-ssa-mode="crop">Kéo 4 góc</button>
               <button class="ssa-btn primary" data-ssa-act="apply-crop">Áp dụng cắt</button>
               <button class="ssa-btn" data-ssa-act="rotate-90">↻ 90°</button>
             </div>
-            <div class="ssa-toolbar" style="margin-top:6px">
+            <div class="ssa-toolbar ssa-tool-strip" style="margin-top:4px">
               <button class="ssa-btn ${page.filterMode === 'color' ? 'primary' : ''}" data-ssa-filter="color">Màu</button>
               <button class="ssa-btn ${page.filterMode === 'document' ? 'primary' : ''}" data-ssa-filter="document">Tài liệu</button>
               <button class="ssa-btn ${page.filterMode === 'bw' ? 'primary' : ''}" data-ssa-filter="bw">Đen trắng (Otsu)</button>
@@ -2439,16 +2441,28 @@
           </span>
         </button>` : ''}
 
-        <div class="ssa-security-bar">
-          <label class="ssa-consent">
-            <span>MST doanh nghiệp của hồ sơ này:</span>
-            <input type="text" class="ssa-mst-input" id="ssaCompanyMst" autocomplete="off" inputmode="numeric" placeholder="VD: 0312345678" value="${esc(currentCompanyMst())}" />
-            <button type="button" class="ssa-btn primary" id="ssaSaveMst">Lưu</button>
-          </label>
-          <span class="ssa-badge ok">Ảnh chỉ xử lý trên thiết bị, không gửi AI bên ngoài</span>
+        <div class="ssa-top-chips">
+          <details class="ssa-compact-details">
+            <summary>
+              <span><span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#22c55e;margin-right:6px;vertical-align:middle;"></span>MST: ${esc(currentCompanyMst() || 'Chưa nhập')}</span>
+              <span style="color:#90a4c2;font-weight:500;">Sửa ▾</span>
+            </summary>
+            <div class="ssa-compact-body">
+              <label class="ssa-consent" style="margin-bottom:6px;">
+                <input type="text" class="ssa-mst-input" id="ssaCompanyMst" autocomplete="off" inputmode="numeric" placeholder="VD: 0312345678" value="${esc(currentCompanyMst())}" />
+                <button type="button" class="ssa-btn primary" id="ssaSaveMst">Lưu</button>
+              </label>
+              <span class="ssa-badge ok">Ảnh chỉ xử lý trên thiết bị, không gửi AI bên ngoài</span>
+            </div>
+          </details>
+          <details class="ssa-compact-details" style="flex:0 0 auto;">
+            <summary><span>? Cách dùng</span></summary>
+            <div class="ssa-compact-body" style="max-width:260px;">
+              1 Chụp/tải chứng từ → 2 Kiểm tra OCR và số tiền → 3 Xác nhận định khoản rồi lưu. AI chỉ gợi ý, anh duyệt mới ghi sổ.
+              <div style="margin-top:6px;"><button type="button" class="ssa-btn" data-ssa-act="open-guide">📖 Hướng dẫn đầy đủ</button></div>
+            </div>
+          </details>
         </div>
-
-        <div class="ssa-status"><strong>Cách dùng:</strong> 1 Chụp/tải chứng từ → 2 Kiểm tra OCR và số tiền → 3 Xác nhận định khoản rồi lưu. AI chỉ gợi ý, anh duyệt mới ghi sổ. <button type="button" class="ssa-btn" data-ssa-act="open-guide">📖 Hướng dẫn</button></div>
         ${statusMessage ? `<div class="ssa-status">${esc(statusMessage)}</div>` : ''}
 
         <input type="file" id="ssaInputCamera" accept="image/*" capture="environment" style="display:none" />

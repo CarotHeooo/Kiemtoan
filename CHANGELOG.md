@@ -1,3 +1,17 @@
+# Thay đổi v10.44 (Bố cục rút gọn Quét & AI + gộp trọn gói v10.42–v10.44)
+- **Gọn giao diện Quét & AI trên iPhone (`smart-scan-accounting.css`, `part-smart-scan-accounting-07-ui.js`):**
+  - Thu gọn thanh **MST doanh nghiệp** & **Cách dùng** thành 2 nút mở gọn trên 1 hàng ngang (giữ nguyên `#ssaCompanyMst`, `#ssaSaveMst`, `data-ssa-act="open-guide"`).
+  - Thu gọn khung xem trước ảnh (`max-height: 220px` trên điện thoại) kèm nút **⤢ Phóng to / ⤡ Thu gọn**.
+  - Gom các dải nút công cụ OCR & chỉnh ảnh thành 1 dòng vuốt ngang (`.ssa-tool-strip`), giảm tình trạng xuống dòng 3 tầng.
+  - Sắp xếp 14 trường nhập liệu OCR theo **lưới 2 cột gọn gàng** trên iPhone (các trường dài như tên đơn vị, bằng chữ, tổng tiền chiếm cả dòng).
+  - Giữ nguyên bản sửa cuộn ảnh `touch-action: pan-y` (chỉ khóa `none` khi kéo 4 góc cắt), giữ nguyên `v10.42` (xóa 2 nút Dọn dẹp trùng) và `v10.43` (BUG-DA-01..04).
+
+# Thay đổi v10.43 (Deep Audit & Full Fix — chờ gom gửi 1 lượt)
+- **BUG-DA-01 (HIGH — OCR/Số tiền):** Sửa `parseNumberVN("0.125")` trong `smart-scan-accounting.js` (`part-smart-scan-accounting-00-utils.js`) trả đúng `0.125` thay vì `125` (không xóa dấu chấm thập phân khi phần nguyên là `0`/`-0`).
+- **BUG-DA-02 (HIGH — TSCĐ):** Sửa `accounting-pro.js:656` đọc thống nhất `a.accumulated ?? a.accumDep` trong danh sách kiểm tra khóa sổ (khớp các hàm tính khấu hao & BCTC).
+- **BUG-DA-03 (HIGH — Cuộn ảnh iPhone):** Sửa `.ssa-canvas-box canvas` trong `smart-scan-accounting.css` từ `touch-action: none` sang `touch-action: pan-y`; chỉ khóa `touch-action: none` khi `data-mode="crop"` (đang kéo 4 góc cắt).
+- **BUG-DA-04 (LOW — UX Quét & AI):** Bỏ nút `✨ Đọc bằng AI Vision` trùng lặp ngay dưới nút `✨ AI Vision` chính trong `part-smart-scan-accounting-07-ui.js`.
+
 # Thay đổi v10.42
 - Xóa 2 nút dọn dẹp trùng lặp trong `index.html` (`🧹 Dọn dẹp` ở tab Sao lưu và `🧹 Dọn dẹp bản sao lưu trên máy` ở tab Cloud), giữ nguyên nút `× Xóa` ở góc trên phải thẻ Sao lưu và nút `🗑 Xóa dữ liệu trên Cloud`.
 

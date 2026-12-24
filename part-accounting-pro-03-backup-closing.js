@@ -80,7 +80,7 @@
     const tax = computeTaxSummary();
     const badFa = (state.fixedAssets || []).filter((a) => {
       const cost = Number(a && a.cost) || 0;
-      const accum = Number(a && a.accumDep) || 0;
+      const accum = Number(a && (a.accumulated !== undefined ? a.accumulated : a.accumDep)) || 0;
       const life = Number(a && a.lifeMonths);
       return cost < 0 || accum < 0 || accum > cost || !Number.isFinite(life) || life <= 0;
     }).length;

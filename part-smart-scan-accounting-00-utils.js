@@ -108,7 +108,7 @@
       else s = s.replace(/,/g, '');
     } else if (lastDot > -1) {
       const parts = s.split('.');
-      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3)) s = s.replace(/\./g, '');
+      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && !/^-?0$/.test(parts[0]))) s = s.replace(/\./g, '');
     }
     const n = Number(s);
     return Number.isFinite(n) ? n : 0;
