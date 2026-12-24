@@ -157,8 +157,8 @@
               <button class="ssa-btn ${page.filterMode === 'color' ? 'primary' : ''}" data-ssa-filter="color">Màu</button>
               <button class="ssa-btn ${page.filterMode === 'document' ? 'primary' : ''}" data-ssa-filter="document">Tài liệu</button>
               <button class="ssa-btn ${page.filterMode === 'bw' ? 'primary' : ''}" data-ssa-filter="bw">Đen trắng (Otsu)</button>
-              <button class="ssa-btn danger" data-ssa-act="retake-page">Chụp lại trang</button>
-              <button class="ssa-btn danger" data-ssa-act="delete-page">✕ Xóa trang</button>
+              <button class="ssa-btn" data-ssa-act="retake-page">Chụp lại trang</button>
+              <button class="ssa-btn" data-ssa-act="delete-page">× Xóa trang</button>
             </div>
             ${rec.pages.length >= 1 ? `
               <div class="ssa-pages-strip">
@@ -425,11 +425,18 @@
   }
 
   let _smartCamCleanup = null;
+  let _smartCamOpening = false;
 
   async function openSmartLiveCamera(opts) {
     const o = opts || {};
-    if (_smartCamCleanup) _smartCamCleanup();
+    if (_smartCamOpening) return;
+    _smartCamOpening = true;
+    try {
+      if (_smartCamCleanup) _smartCamCleanup();
+      document.querySelectorAll('#ssaLiveCamOverlay').forEach((el) => el.remove());
+    } catch (_) {}
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      _smartCamOpening = false;
       if (o.fallbackInput) o.fallbackInput.click();
       return;
     }
@@ -440,11 +447,13 @@
         audio: false
       });
     } catch (_) {
+      _smartCamOpening = false;
       statusMessage = 'Không mở được camera trực tiếp (hãy kiểm tra quyền Safari → Camera). Đã chuyển sang camera iPhone gốc.';
       render();
       if (o.fallbackInput) o.fallbackInput.click();
       return;
     }
+    _smartCamOpening = false;
 
     const rec = ensureActiveRecord();
     const sessionPages = [];
@@ -502,6 +511,7 @@
     const btnUndo = overlay.querySelector('#ssaLcamUndo');
     const btnDone = overlay.querySelector('#ssaLcamDone');
     video.srcObject = stream;
+    try { const pr = video.play(); if (pr && typeof pr.catch === 'function') pr.catch(() => {}); } catch (_) {}
 
     const track = stream.getVideoTracks()[0];
     try {
@@ -584,8 +594,11 @@
     function closeCamera(commit) {
       if (closed) return;
       closed = true;
+      _smartCamOpening = false;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVis);
+      try { video.pause(); } catch (_) {}
+      try { video.srcObject = null; } catch (_) {}
       try { stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
       overlay.remove();
       _smartCamCleanup = null;
@@ -596,6 +609,9 @@
         saveStore();
         uiView = 'scan';
         statusMessage = `Đã quét ${sessionPages.length} trang liên tiếp — bấm "✨ AI Vision" hoặc "OCR cục bộ" để trích xuất & phân loại.`;
+        render();
+      } else if (!rec.pages.length) {
+        uiView = 'home';
         render();
       }
     }

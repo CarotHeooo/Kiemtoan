@@ -255,10 +255,31 @@
         const note = b.note ? ` • ${esc(b.note)}` : '';
         return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;margin-top:6px;flex-wrap:wrap;">
           <div class="text-xs"><strong>${id}</strong><br/><span class="text-muted">${when} • ${cnt} bản ghi • SHA ${sha}…${note}</span></div>
-          <button type="button" class="btn-secondary btn-sm" data-cloud-restore-id="${id}">↓ Khôi phục</button>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="btn-secondary btn-sm" data-cloud-restore-id="${id}">↓ Khôi phục</button>
+            <button type="button" class="btn-secondary btn-sm" data-cloud-delete-id="${id}" aria-label="Xóa bản sao lưu ${id}" title="Xóa bản sao lưu" style="width:28px!important;min-width:28px!important;height:28px!important;min-height:28px!important;padding:0!important;border-radius:8px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;font-size:14px!important;">×</button>
+          </div>
         </div>`;
       }).join('');
       box.innerHTML = `<div class="text-xs" style="font-weight:700;margin-top:6px;">Bản sao lưu trên Cloud (${backups.length}):</div>${rows}`;
+      if (!box._boundCloudDel) {
+        box._boundCloudDel = true;
+        box.addEventListener('click', async (ev) => {
+          const btn = ev.target && ev.target.closest ? ev.target.closest('[data-cloud-delete-id]') : null;
+          if (!btn) return;
+          const delId = btn.getAttribute('data-cloud-delete-id');
+          if (!delId) return;
+          if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(`Xóa bản sao lưu Cloud "${delId}"? Không thể hoàn tác.`)) return;
+          try {
+            await cloudApiFetch('/api/backup/' + encodeURIComponent(delId), { method: 'DELETE' });
+            if (typeof toast === 'function') toast('Đã xóa bản sao lưu trên Cloud', 'success');
+            await loadCloudBackupsList();
+          } catch (err) {
+            setCloudSyncStatus('Không xóa được bản sao lưu: ' + (err && err.message ? err.message : String(err)), 'err');
+            if (typeof toast === 'function') toast('Xóa bản sao lưu Cloud thất bại', 'error');
+          }
+        });
+      }
     }
 
     async function loadCloudBackupsList() {

@@ -41,7 +41,26 @@
       if (!box) return;
       if (!box._boundR2Download) {
         box._boundR2Download = true;
-        box.addEventListener('click', (ev) => {
+        box.addEventListener('click', async (ev) => {
+          const delBtn = ev.target && ev.target.closest ? ev.target.closest('[data-r2-delete-key]') : null;
+          if (delBtn) {
+            const key = delBtn.getAttribute('data-r2-delete-key');
+            const name = delBtn.getAttribute('data-r2-delete-name') || 'file';
+            if (!key) return;
+            if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(`Xóa file "${name}" khỏi Cloud R2 và danh sách?`)) return;
+            try {
+              if (typeof cloudApiFetch === 'function') {
+                await cloudApiFetch('/api/files/' + encodeURIComponent(key), { method: 'DELETE' });
+              }
+            } catch (err) {
+              if (typeof toast === 'function') toast('Đã xóa khỏi danh sách trên máy (Cloud: ' + ((err && err.message) || 'chưa hỗ trợ xóa R2') + ')', 'warn');
+            }
+            const kept = getR2FilesHistory().filter((f) => f && f.key !== key);
+            try { saveR2FilesHistory(kept); } catch (_) { try { localStorage.setItem(LS_R2_FILES, JSON.stringify(kept)); } catch (__) {} }
+            renderR2FilesList();
+            if (typeof toast === 'function') toast('Đã xóa file ' + name, 'success');
+            return;
+          }
           const btn = ev.target && ev.target.closest ? ev.target.closest('[data-r2-download-key]') : null;
           if (!btn) return;
           const key = btn.getAttribute('data-r2-download-key');
@@ -60,7 +79,10 @@
         const when = esc(String(f.uploaded_at || '').slice(0, 19).replace('T', ' '));
         return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:10px;margin-top:6px;flex-wrap:wrap;">
           <div class="text-xs" style="min-width:0;flex:1;"><strong>${nameEsc}</strong><br/><span class="text-muted">${_fmtBytes(f.size)} • ${when}</span></div>
-          <button type="button" class="btn-secondary btn-sm" data-r2-download-key="${keyAttr}" data-r2-download-name="${nameEsc}">↓ Tải về</button>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="btn-secondary btn-sm" data-r2-download-key="${keyAttr}" data-r2-download-name="${nameEsc}">↓ Tải về</button>
+            <button type="button" class="btn-secondary btn-sm" data-r2-delete-key="${keyAttr}" data-r2-delete-name="${nameEsc}" aria-label="Xóa file ${nameEsc}" title="Xóa file" style="width:28px!important;min-width:28px!important;height:28px!important;min-height:28px!important;padding:0!important;border-radius:8px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;font-size:14px!important;">×</button>
+          </div>
         </div>`;
       }).join('');
       box.innerHTML = `<div class="text-xs" style="font-weight:700;margin-top:4px;">File đã đẩy lên Cloud (${list.length}):</div>${rows}`;
