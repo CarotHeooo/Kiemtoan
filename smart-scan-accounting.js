@@ -2264,7 +2264,7 @@
           </div>
 
           <div class="ssa-field">
-            <label>Loại chứng từ (20 loại)</label>
+            <label>Loại chứng từ (${DOC_TYPES.length} loại)</label>
             <select id="ssaDocTypeSelect">
               ${DOC_TYPES.map((d) => `<option value="${esc(d.id)}" ${d.id === rec.docTypeId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
             </select>
