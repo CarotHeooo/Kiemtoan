@@ -3655,10 +3655,10 @@
           </div>
           <div class="ap-acc-note">Quy trình dễ nhớ: <strong>1 Quét/nhập chứng từ → 2 Hạch toán → 3 Xem cảnh báo → 4 Tự soát → 5 Khóa kỳ</strong>. Còn lỗi nặng thì app không cho khóa kỳ.</div>
           <div class="ap-acc-checklist">
-            ${closing.items.map((x) => `<button type="button" class="ap-acc-check ${x.status}" data-acc-nav="${esc(x.module)}"><span>${x.status === 'pass' ? '✅' : (x.status === 'warn' ? '⚠️' : '⛔')}</span><span><strong>${esc(x.label)}</strong><small>${esc(x.detail)}</small></span></button>`).join('')}
+            ${closing.items.map((x) => `<button type="button" class="ap-acc-check ${x.status}" data-acc-nav="${esc(x.module)}"><span>${x.status === 'pass' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>' : (x.status === 'warn' ? '⚠️' : '⛔')}</span><span><strong>${esc(x.label)}</strong><small>${esc(x.detail)}</small></span></button>`).join('')}
           </div>
           <div class="ap-acc-actions">
-            <button type="button" class="btn-primary btn-sm" data-acc-act="mark-self-reviewed">✅ Đánh dấu đã tự soát</button>
+            <button type="button" class="btn-primary btn-sm" data-acc-act="mark-self-reviewed"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Đánh dấu đã tự soát</button>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="auto-backup">💾 Sao lưu ngay</button>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="restore-auto-backup">↩ Khôi phục bản gần nhất</button>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="open-guide">📖 Hướng dẫn</button>
@@ -4083,7 +4083,7 @@
           ${(fs.fsWarnings && fs.fsWarnings.length) ? `<div class="ap-acc-note warn">${fs.fsWarnings.map((w) => '⚠️ ' + esc(w)).join('<br/>')}</div>` : ''}
           <div class="ap-acc-actions" style="margin-top:6px;">
             <button type="button" class="btn-primary btn-sm" data-acc-act="closing-preview">⚡ Xem trước kết chuyển 911 → 421</button>
-            ${closingPreviewEntries && closingPreviewEntries.entries.length ? `<button type="button" class="btn-accent btn-sm" data-acc-act="closing-post">✅ Xác nhận ghi sổ kết chuyển (${closingPreviewEntries.entries.length} BT)</button>` : ''}
+            ${closingPreviewEntries && closingPreviewEntries.entries.length ? `<button type="button" class="btn-accent btn-sm" data-acc-act="closing-post"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Xác nhận ghi sổ kết chuyển (${closingPreviewEntries.entries.length} BT)</button>` : ''}
             <button type="button" class="btn-secondary btn-sm" data-acc-act="calc-mat">📐 Tính Mức trọng yếu kiểm toán</button>
           </div>
           ${closingPreviewEntries ? (closingPreviewEntries.entries.length

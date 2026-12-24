@@ -42,7 +42,7 @@
   <link rel="stylesheet" href="./expert-system.css?v=996" />
   <link rel="stylesheet" href="./expert-library.css?v=996" />
 <link rel="stylesheet" href="./css-findings-compact.css?v=996" />
-  <link rel="stylesheet" href="./design-system.css?v=998" />
+  <link rel="stylesheet" href="./design-system.css?v=1008" />
 </head>
 <body>
   <!-- v9.36: Khung đăng nhập bắt buộc khi mở site -->
@@ -171,12 +171,12 @@
         <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="switchTab('intelligence')">🧠 Intelligence</button>
         <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="switchTab('riskplan')">🎯 Rủi ro &amp; KH</button>
         <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="switchTab('reports')">📑 Báo cáo</button>
-        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="switchTab('reviews')">✅ Soát xét</button>
+        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="switchTab('reviews')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Soát xét</button>
         <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" onclick="switchTab('programs')">📋 Chương trình</button>
       </div>
       <div class="card no-print" id="selfReviewCard" style="margin-bottom:14px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-          <div class="card-title" style="margin:0;">✅ Tự soát hôm nay</div>
+          <div class="card-title" style="margin:0;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Tự soát hôm nay</div>
           <button type="button" class="btn-secondary btn-sm" onclick="createAuditAutoBackup('Sao lưu thủ công từ Tổng quan', true)">💾 Sao lưu ngay</button>
         </div>
         <div id="selfReviewBox" class="text-xs text-muted">Đang tổng hợp việc cần soát…</div>
@@ -232,7 +232,7 @@
         <div class="roadmap-grid">
           <button class="roadmap-chip" style="text-align:left; cursor:pointer; display:block; width:100%;" onclick="switchTab('riskplan')"><strong>🎯 Rủi ro & kế hoạch năm</strong>Chấm điểm K×T (1–5), ma trận nhiệt 5×5, kế hoạch quý.</button>
           <button class="roadmap-chip" style="text-align:left; cursor:pointer; display:block; width:100%;" onclick="switchTab('audits')"><strong>📋 Hồ sơ làm việc & Chọn mẫu</strong>Thủ tục, AI gợi ý, chọn mẫu tái lập, giờ công.</button>
-          <button class="roadmap-chip" style="text-align:left; cursor:pointer; display:block; width:100%;" onclick="switchTab('reviews')"><strong>✅ Soát xét & Giao việc</strong>Duyệt/trả lại, lịch sử nhận xét bất biến, khóa hồ sơ.</button>
+          <button class="roadmap-chip" style="text-align:left; cursor:pointer; display:block; width:100%;" onclick="switchTab('reviews')"><strong><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Soát xét & Giao việc</strong>Duyệt/trả lại, lịch sử nhận xét bất biến, khóa hồ sơ.</button>
           <button class="roadmap-chip" style="text-align:left; cursor:pointer; display:block; width:100%;" onclick="switchTab('reports')"><strong>📄 Báo cáo A4 / Word</strong>Soạn nháp AI, in PDF, xuất file .doc.</button>
         </div>
       </div>

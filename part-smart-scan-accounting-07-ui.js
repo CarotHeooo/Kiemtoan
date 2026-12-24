@@ -65,7 +65,7 @@
           <span class="ssa-tile-sub">${pendingCnt} chứng từ cần duyệt</span>
         </button>
         <button class="ssa-action-tile" data-ssa-act="view-processed">
-          <span class="ssa-tile-ico">✅</span>
+          <span class="ssa-tile-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg></span>
           <span class="ssa-tile-title">ĐÃ XỬ LÝ</span>
           <span class="ssa-tile-sub">${processedCnt} chứng từ đã lưu/ghi sổ</span>
         </button>
@@ -303,7 +303,7 @@
         </div>
         <div class="ssa-muted" style="margin-top:6px">Diễn giải: ${esc(sug.description)} · Bộ phận: ${esc(sug.costCenter)} · Khoản mục: ${esc(sug.expenseItem)}</div>
         <div class="ssa-toolbar" style="margin-top:10px">
-          <button class="ssa-btn primary" data-ssa-act="confirm-post" ${rec.status === 'posted' ? 'disabled' : ''}>${rec.status === 'posted' ? '✅ Đã ghi sổ' : '✅ Xác nhận, lưu kho & ghi sổ kế toán'}</button>
+          <button class="ssa-btn primary" data-ssa-act="confirm-post" ${rec.status === 'posted' ? 'disabled' : ''}>${rec.status === 'posted' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Đã ghi sổ' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Xác nhận, lưu kho & ghi sổ kế toán'}</button>
           <span class="ssa-muted">${rec.status === 'posted' ? 'Đã ghi sổ liên kết Sổ cái.' : (rec.status === 'confirmed' ? 'Đã lưu kho chứng từ.' : '')}</span>
         </div>
       </div>

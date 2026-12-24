@@ -1070,3 +1070,16 @@ main,
     font-size: 16px !important;
   }
 }
+
+/* v10.08 — Calm sky-blue AI indicator & muted non-glaring check/status pills */
+.ap-ai-status.live {
+  background: rgba(147, 197, 253, 0.14) !important;
+  color: #93c5fd !important;
+  border-color: rgba(147, 197, 253, 0.34) !important;
+}
+#btnCloudStatus .dot,
+.status-dot.online,
+.status-dot.ok {
+  background: #93c5fd !important;
+  box-shadow: 0 0 0 3px rgba(147, 197, 253, 0.18) !important;
+}
