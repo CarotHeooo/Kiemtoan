@@ -92,7 +92,7 @@
           audit_id: 'aud_chiphi',
           title: 'Phiếu chi tiền mặt thiếu chữ ký người phê duyệt',
           condition: 'Phiếu chi PC-2026-091 trị giá 15.000.000đ (chi phí tiếp khách) chưa có chữ ký phê duyệt của Giám đốc hoặc Kế toán trưởng.',
-          criteria: 'Chế độ chứng từ kế toán (TT200/2014) và Quy chế chi tiêu nội bộ yêu cầu đủ chữ ký trước khi thủ quỹ xuất tiền.',
+          criteria: 'Chế độ chứng từ kế toán (TT 99/2025/TT-BTC; trước đây TT 200/2014/TT-BTC) và Quy chế chi tiêu nội bộ yêu cầu đủ chữ ký trước khi thủ quỹ xuất tiền.',
           cause: 'Thủ quỹ chi gấp ngoài giờ rồi quên hoàn thiện chữ ký.',
           effect: 'Rủi ro chi khống hoặc vượt thẩm quyền không được phát hiện kịp thời.',
           recommendation: 'Hoàn thiện phê duyệt bổ sung; quán triệt nguyên tắc "không đủ chữ ký, không xuất quỹ".',

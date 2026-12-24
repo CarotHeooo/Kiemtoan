@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auditpro-cache-v10.27';
+const CACHE_NAME = 'auditpro-cache-v10.28';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -10,10 +10,10 @@ const CORE_ASSETS = [
   './expert-system.js?v=996',
   './expert-library.css?v=996',
   './expert-library.js?v=996',
-  './js-core-state.js?v=996',
+  './js-core-state.js?v=1028',
   './js-core-utils.js?v=996',
   './js-data-db.js?v=996',
-  './js-data-sample-data.js?v=996',
+  './js-data-sample-data.js?v=1028',
   './js-ui-navigation-dashboard.js?v=1005',
   './js-auditing-audits-findings.js?v=996',
   './js-smart-scan-camera.js?v=996',

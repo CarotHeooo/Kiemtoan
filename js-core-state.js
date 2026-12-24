@@ -25,8 +25,7 @@
       ],
       gemini: [
         { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Khuyến nghị)' },
-        { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
-        { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Ổn định)' },
+        { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Dự phòng)' },
         { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Phân tích sâu)' },
         { id: 'custom', label: 'Tùy chỉnh mã mô hình...' }
       ]
