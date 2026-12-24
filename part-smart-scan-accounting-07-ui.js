@@ -39,11 +39,6 @@
         </button>
       </div>
       <div class="ssa-home-grid">
-        <button class="ssa-action-tile primary" data-ssa-act="capture-single">
-          <span class="ssa-tile-ico">📷</span>
-          <span class="ssa-tile-title">QUÉT TÀI LIỆU</span>
-          <span class="ssa-tile-sub">Mở camera iPhone chụp ngay</span>
-        </button>
         <button class="ssa-action-tile" data-ssa-act="upload-device">
           <span class="ssa-tile-ico">📁</span>
           <span class="ssa-tile-title">TẢI TỪ THIẾT BỊ</span>
@@ -54,35 +49,11 @@
           <span class="ssa-tile-title">QUÉT NHIỀU TRANG</span>
           <span class="ssa-tile-sub">Ghép nhiều trang & xuất PDF</span>
         </button>
-        <button class="ssa-action-tile" data-ssa-act="view-history">
-          <span class="ssa-tile-ico">🕒</span>
-          <span class="ssa-tile-title">LỊCH SỬ QUÉT</span>
-          <span class="ssa-tile-sub">${recs.length} hồ sơ đã lưu</span>
-        </button>
-        <button class="ssa-action-tile" data-ssa-act="view-pending">
-          <span class="ssa-tile-ico">⏳</span>
-          <span class="ssa-tile-title">CHỜ XÁC NHẬN</span>
-          <span class="ssa-tile-sub">${pendingCnt} chứng từ cần duyệt</span>
-        </button>
-        <button class="ssa-action-tile" data-ssa-act="view-processed">
+        <button class="ssa-action-tile" data-ssa-act="view-processed" style="grid-column: 1 / -1;">
           <span class="ssa-tile-ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg></span>
           <span class="ssa-tile-title">ĐÃ XỬ LÝ</span>
           <span class="ssa-tile-sub">${processedCnt} chứng từ đã lưu/ghi sổ</span>
         </button>
-      </div>
-
-      <div class="ssa-card">
-        <div class="ssa-card-head">
-          <h4 class="ssa-card-title">Dùng chung Camera Scanner của AuditPro</h4>
-          <span class="ssa-badge">Không trùng lặp mã nguồn</span>
-        </div>
-        <div class="ssa-toolbar">
-          <button class="ssa-btn secondary" data-ssa-act="open-auditpro-cam">Mở Camera AuditPro</button>
-          <button class="ssa-btn" data-ssa-act="import-auditpro-queue">Nhập trang từ hàng đợi AuditPro</button>
-          <button class="ssa-btn" data-ssa-act="new-manual-ocr">Dán văn bản OCR</button>
-          <button class="ssa-btn" data-ssa-act="export-backup">Sao lưu JSON</button>
-          <button class="ssa-btn danger" data-ssa-act="clear-temp">Xóa bản tạm</button>
-        </div>
       </div>
     `;
   }
@@ -318,13 +289,13 @@
 
     hostEl.innerHTML = `
       <div class="ssa-wrap">
-        <div class="ssa-banner">
-          <div>
-            <h3>QUÉT &amp; AI — KẾ TOÁN (SMART SCAN)</h3>
-            <p>Quét tài liệu iPhone · Cắt phối cảnh thực · OCR Việt/Anh · 12 kiểm tra chất lượng · Chống trùng & gợi ý hạch toán</p>
-          </div>
-          <span class="ssa-badge">v1.0 · Local-first</span>
-        </div>
+        ${uiView === 'home' ? `<button type="button" class="ssa-action-tile primary" data-ssa-act="capture-single" style="width:100%;margin-bottom:12px;display:flex;align-items:center;justify-content:center;gap:12px;min-height:68px;text-align:left;">
+          <span class="ssa-tile-ico" style="font-size:24px;margin:0;">📷</span>
+          <span>
+            <span class="ssa-tile-title" style="display:block;font-size:15.5px;">QUÉT TÀI LIỆU</span>
+            <span class="ssa-tile-sub" style="display:block;">Mở camera iPhone chụp ngay</span>
+          </span>
+        </button>` : ''}
 
         <div class="ssa-security-bar">
           <label class="ssa-consent">

@@ -63,6 +63,7 @@
         }
       }
       if (tabName === 'scan') {
+        if (typeof switchScanTab === 'function') switchScanTab('capture');
         populateAuditSelects();
         renderDocs();
         renderCrossCheckPicker();
