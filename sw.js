@@ -1,9 +1,9 @@
-const CACHE_NAME = 'auditpro-cache-v9.98';
+const CACHE_NAME = 'auditpro-cache-v10.04';
 const CORE_ASSETS = [
   './',
   './index.html',
   './accounting-pro.css?v=996',
-  './accounting-pro.js?v=996',
+  './accounting-pro.js?v=1004',
   './smart-scan-accounting.css?v=996',
   './smart-scan-accounting.js?v=996',
   './expert-system.css?v=996',

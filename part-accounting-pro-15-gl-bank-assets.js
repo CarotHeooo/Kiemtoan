@@ -275,9 +275,15 @@
       preparer, preparedAt: new Date().toISOString(),
       reviewer: '', reviewedAt: '', partner: '', partnerAt: '', note: String(inp.note || '').trim()
     };
+    const _prevLogs = Array.isArray(state.logs) ? state.logs.slice() : null;
     state.workingPapers.unshift(wp);
     addAccLog('Lập giấy tờ làm việc', `${title} — Preparer: ${preparer}`);
-    saveState();
+    if (!saveState()) {
+      const idx = state.workingPapers.indexOf(wp);
+      if (idx !== -1) state.workingPapers.splice(idx, 1);
+      if (_prevLogs) state.logs = _prevLogs;
+      return { ok: false, error: 'Không thể lưu giấy tờ làm việc (bộ nhớ đầy). Đã hoàn tác.' };
+    }
     return { ok: true, workingPaper: wp };
   }
 
@@ -287,6 +293,8 @@
     if (!wp) return { ok: false, error: 'Không tìm thấy giấy tờ làm việc.' };
     const who = String(name || '').trim();
     if (!who) return { ok: false, error: 'Cần tên người ký soát xét.' };
+    const _wpSnap = { status: wp.status, reviewer: wp.reviewer, reviewedAt: wp.reviewedAt, partner: wp.partner, partnerAt: wp.partnerAt };
+    const _prevLogs = Array.isArray(state.logs) ? state.logs.slice() : null;
     const r = String(role || '').toLowerCase();
     if (r === 'reviewer') {
       if (wp.status !== 'prepared') return { ok: false, error: `Chỉ Reviewer ký được khi trạng thái là prepared (hiện: ${wp.status}).` };
@@ -300,7 +308,12 @@
       return { ok: false, error: 'Vai trò ký phải là reviewer hoặc partner.' };
     }
     addAccLog('Ký soát xét giấy tờ làm việc', `${wp.title} — ${r}: ${who} (${wp.status})`);
-    saveState();
+    if (!saveState()) {
+      wp.status = _wpSnap.status; wp.reviewer = _wpSnap.reviewer; wp.reviewedAt = _wpSnap.reviewedAt;
+      wp.partner = _wpSnap.partner; wp.partnerAt = _wpSnap.partnerAt;
+      if (_prevLogs) state.logs = _prevLogs;
+      return { ok: false, error: 'Không thể lưu chữ ký soát xét (bộ nhớ đầy). Đã hoàn tác.' };
+    }
     return { ok: true, workingPaper: wp };
   }
 
@@ -316,11 +329,19 @@
     const newCost = oldCost + delta;
     if (newCost <= 0) return { ok: false, error: 'Nguyên giá sau điều chỉnh phải > 0.' };
     if (newCost < accum) return { ok: false, error: `Nguyên giá mới ${fmt(newCost)} thấp hơn hao mòn lũy kế ${fmt(accum)} — không hợp lệ.` };
+    const _hadAdjArr = Array.isArray(a.costAdjustments);
+    const _adjLen = _hadAdjArr ? a.costAdjustments.length : 0;
+    const _prevLogs = Array.isArray(state.logs) ? state.logs.slice() : null;
     a.cost = newCost;
-    if (!Array.isArray(a.costAdjustments)) a.costAdjustments = [];
+    if (!_hadAdjArr) a.costAdjustments = [];
     a.costAdjustments.push({ at: new Date().toISOString(), oldCost, delta, newCost, reason: String(reason).trim() });
     addAccLog('Điều chỉnh nguyên giá TSCĐ', `${a.code || a.id}: ${fmt(oldCost)} -> ${fmt(newCost)} (${String(reason).trim()})`);
-    saveState();
+    if (!saveState()) {
+      a.cost = oldCost;
+      if (_hadAdjArr) a.costAdjustments.length = _adjLen; else delete a.costAdjustments;
+      if (_prevLogs) state.logs = _prevLogs;
+      return { ok: false, error: 'Không thể lưu điều chỉnh nguyên giá TSCĐ (bộ nhớ đầy). Đã hoàn tác.' };
+    }
     return { ok: true, asset: a, oldCost, newCost, nbv: newCost - accum };
   }
 
@@ -331,6 +352,8 @@
     const st = String(a.status || '').toLowerCase();
     if (['disposed', 'liquidated', 'sold', 'thanh lý', 'đã thanh lý'].includes(st)) return { ok: false, error: 'TSCĐ đã thanh lý trước đó.' };
     const o = opts || {};
+    const _dispDt = isValidIsoDate(o.date) ? o.date : todayISO();
+    if (isPeriodLocked(_dispDt)) return { ok: false, error: `Kỳ ${_dispDt.slice(0, 7)} ĐÃ KHÓA — không thể thanh lý TSCĐ.` };
     const proceeds = Math.round(Number(o.proceeds) || 0);
     const disposalCost = Math.round(Number(o.disposalCost) || 0);
     if (proceeds < 0 || disposalCost < 0) return { ok: false, error: 'Thu thanh lý/chi phí thanh lý không được âm.' };
@@ -344,7 +367,7 @@
     const lines = [];
     if (accum > 0) lines.push({ account: acc214, debit: accum, credit: 0, note: 'Xóa hao mòn lũy kế' });
     if (proceeds > 0) lines.push({ account: acc111, debit: proceeds, credit: 0, note: 'Thu thanh lý TSCĐ' });
-    if (disposalCost > 0) lines.push({ account: pickLeafAccount(['811', '6421']), debit: disposalCost, credit: 0, note: 'Chi phí thanh lý' });
+    if (disposalCost > 0) lines.push({ account: acc111, debit: 0, credit: disposalCost, note: 'Chi tiền chi phí thanh lý' });
     if (gainLoss < 0) lines.push({ account: pickLeafAccount(['811', '6421']), debit: -gainLoss, credit: 0, note: 'Lỗ thanh lý TSCĐ' });
     lines.push({ account: acc211, debit: 0, credit: cost, note: 'Xóa nguyên giá TSCĐ' });
     if (gainLoss > 0) lines.push({ account: pickLeafAccount(['711', '5111']), debit: 0, credit: gainLoss, note: 'Lãi thanh lý TSCĐ' });
@@ -355,11 +378,28 @@
       if (!jr.ok) return { ok: false, error: 'Chưa thanh lý vì bút toán lỗi: ' + (jr.errors || []).join(' '), lines, nbv, gainLoss };
       journal = jr.entry;
     }
+    const _hadStatus = Object.prototype.hasOwnProperty.call(a, 'status');
+    const _prevStatus = a.status;
+    const _hadDisposedAt = Object.prototype.hasOwnProperty.call(a, 'disposedAt');
+    const _prevDisposedAt = a.disposedAt;
+    const _hadDisposal = Object.prototype.hasOwnProperty.call(a, 'disposal');
+    const _prevDisposal = a.disposal;
+    const _prevLogs = Array.isArray(state.logs) ? state.logs.slice() : null;
     a.status = 'disposed';
     a.disposedAt = new Date().toISOString();
     a.disposal = { proceeds, disposalCost, nbv, gainLoss };
     addAccLog('Thanh lý TSCĐ', `${a.code || a.id}: NBV ${fmt(nbv)}, lãi/lỗ ${fmt(gainLoss)}`);
-    saveState();
+    if (!saveState()) {
+      if (_hadStatus) a.status = _prevStatus; else delete a.status;
+      if (_hadDisposedAt) a.disposedAt = _prevDisposedAt; else delete a.disposedAt;
+      if (_hadDisposal) a.disposal = _prevDisposal; else delete a.disposal;
+      if (journal && Array.isArray(state.journals)) {
+        const jIdx = state.journals.findIndex((j) => j && j.id === journal.id);
+        if (jIdx !== -1) state.journals.splice(jIdx, 1);
+      }
+      if (_prevLogs) state.logs = _prevLogs;
+      return { ok: false, error: 'Không thể lưu thanh lý TSCĐ (bộ nhớ đầy). Đã hoàn tác.' };
+    }
     return { ok: true, asset: a, cost, accum, nbv, proceeds, disposalCost, gainLoss, lines, journal };
   }
 

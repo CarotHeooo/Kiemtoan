@@ -144,11 +144,13 @@
     if (!item) return { ok: false, error: 'Không tìm thấy mã vật tư: ' + code };
     if (isPeriodLocked(dt)) return { ok: false, error: `Kỳ ${dt.slice(0, 7)} ĐÃ KHÓA.` };
     if (kind === 'OUT' && !t.allowNegative) {
-      const curList = computeInventorySummary();
-      const curRow = Array.isArray(curList) ? curList.find((r) => r.id === item.id) : null;
-      const avail = curRow ? Number(curRow.qty) || 0 : (Number(item.openQty) || 0);
-      if (qty > avail) {
-        return { ok: false, error: `Tồn kho "${item.code}" chỉ còn ${avail}, không đủ để xuất ${qty}. (Dùng allowNegative: true nếu cố ý xuất âm kiểm thử.)` };
+      let availAsOf = Number(item.openQty) || 0;
+      (state.inventoryTxns || [])
+        .filter((x) => x && x.itemId === item.id && isValidIsoDate(x.date) && x.date <= dt)
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((a.dir === 'IN' ? 0 : 1) - (b.dir === 'IN' ? 0 : 1)))
+        .forEach((x) => { const xq = Number(x.qty) || 0; if (x.dir === 'IN') availAsOf += xq; else if (x.dir === 'OUT') availAsOf -= xq; });
+      if (qty > availAsOf) {
+        return { ok: false, error: `Tồn kho "${item.code}" tại ngày ${dt} chỉ còn ${availAsOf}, không đủ để xuất ${qty}. (Dùng allowNegative: true nếu cố ý xuất âm kiểm thử.)` };
       }
     }
     let effUnit = Math.round(unitCost);
@@ -168,8 +170,16 @@
         effUnit = cur ? Math.round(cur.unitAvg || 0) : 0;
       }
     }
-    const row = { id: uid('itx'), date: dt, itemId: item.id, itemCode: item.code, dir: kind, kind, qty, unitCost: effUnit, note: String(t.note || '').trim(), lot: String(t.lot || '').trim() };
     if (!Array.isArray(state.inventoryTxns)) state.inventoryTxns = [];
+    const _invNote = String(t.note || '').trim();
+    const _invKey = t.idempotencyKey ? String(t.idempotencyKey) : '';
+    if (_invKey && state.inventoryTxns.some((x) => x && x.idempotencyKey === _invKey)) {
+      return { ok: false, duplicate: true, error: 'Giao dịch kho đã ghi trước đó (chặn trùng idempotencyKey).' };
+    }
+    if (!t.allowDuplicate && state.inventoryTxns.some((x) => x && x.itemId === item.id && x.dir === kind && x.date === dt && Number(x.qty) === qty && Math.round(Number(x.unitCost) || 0) === effUnit && String(x.note || '').trim() === _invNote)) {
+      return { ok: false, duplicate: true, error: `Phát hiện giao dịch kho trùng khớp (${item.code}, ${kind}, SL ${qty}, ngày ${dt}) — chặn ghi trùng do bấm lưu nhiều lần. Dùng allowDuplicate: true nếu cố ý ghi 2 lần giống nhau.` };
+    }
+    const row = { id: uid('itx'), idempotencyKey: _invKey, date: dt, itemId: item.id, itemCode: item.code, dir: kind, kind, qty, unitCost: effUnit, note: _invNote, lot: String(t.lot || '').trim() };
     state.inventoryTxns.push(row);
     addAccLog(kind === 'IN' ? 'Nhập kho' : 'Xuất kho', `${item.code}: ${qty} × ${fmt(effUnit)} (${dt})`);
     // Tu ghi so cai de so chi tiet kho va so cai khong lech (tat bang postJournal:false)
@@ -184,7 +194,7 @@
       if (!jr.ok) { state.inventoryTxns.pop(); return { ok: false, error: 'Chưa ghi kho vì bút toán lỗi: ' + (jr.errors || []).join(' ') }; }
       journal = jr.entry; row.journalId = journal.id;
     }
-    if (!saveState()) { state.inventoryTxns.pop(); return { ok: false, error: 'Không lưu được giao dịch kho.' }; }
+    if (!saveState()) { state.inventoryTxns.pop(); if (journal) { state.journalEntries = state.journalEntries.filter((j) => j.id !== journal.id); } return { ok: false, error: 'Không lưu được giao dịch kho.' }; }
     return { ok: true, txn: row, journal };
   }
 
@@ -239,6 +249,7 @@
       date: dt,
       desc: tag,
       idempotencyKey: depKey,
+      depPlan: prevAssets.map((sn, i) => ({ id: sn.asset.id, charge: depPlan[i].charge, prevLastDepMonth: sn.lastDepMonth || '' })),
       lines: [
         { account: expAcc, debit: Math.round(total), credit: 0, note: 'Chi phí khấu hao tháng' },
         { account: acc214, debit: 0, credit: Math.round(total), note: 'Hao mòn lũy kế TSCĐ' }
@@ -260,7 +271,8 @@
     const ym = dt.slice(0, 7);
     if (isPeriodLocked(dt)) return { ok: false, error: `Kỳ ${ym} ĐÃ KHÓA — không thể ghi lương.` };
     const tag = `Ghi nhận lương & bảo hiểm kỳ ${ym}`;
-    if ((state.journalEntries || []).some((j) => isPostedJE(j) && String(j.desc || '').includes(tag))) {
+    const payrollKey = `payroll:${ym}`;
+    if ((state.journalEntries || []).some((j) => isPostedJE(j) && (j.idempotencyKey === payrollKey || String(j.desc || '').includes(tag)))) {
       return { ok: false, error: `Kỳ ${ym} đã ghi bút toán lương & bảo hiểm trước đó.` };
     }
     if (!Number.isFinite(Number(deduction)) || Number(deduction) < 0) return { ok: false, error: 'Khoản trừ lương phải là số >= 0.' };
@@ -318,11 +330,14 @@
       lines.push({ account: dAcc, debit: 0, credit: dAmt, note: dAcc === '141' ? 'Thu hồi tạm ứng lương' : (dAcc === '3382' ? 'Đoàn phí khấu trừ' : 'Khoản trừ lương phải trả khác') });
     }
     if (safeDed > dedForEntry) return { ok: false, error: 'Khoản trừ lương vượt số phải trả NLĐ sau bảo hiểm và thuế TNCN — không ghi sổ.' };
-    return postJournalEntry({ date: dt, desc: tag, lines });
+    return postJournalEntry({ date: dt, desc: tag, idempotencyKey: payrollKey, lines });
   }
 
-  function updateArApPayment(id, paidAmount, payAccCode) {
+  function updateArApPayment(id, paidAmount, payAccCode, payDate) {
     if (!state) loadState();
+    const _payDt = payDate ? String(payDate).trim() : todayISO();
+    if (!isValidIsoDate(_payDt)) return { ok: false, error: `Ngày thanh toán (${_payDt}) không hợp lệ.` };
+    if (isPeriodLocked(_payDt)) return { ok: false, error: `Kỳ ${_payDt.slice(0, 7)} ĐÃ KHÓA — không thể ghi thanh toán.` };
     const item = (state.arApItems || []).find((x) => x && x.id === id);
     if (!item) return { ok: false, error: 'Không tìm thấy khoản công nợ.' };
     const nextPaid = Number(paidAmount);
@@ -346,7 +361,7 @@
       const lines = thu
         ? [{ account: cashAcc, debit: amt, credit: 0 }, { account: debtAcc, debit: 0, credit: amt }]
         : [{ account: debtAcc, debit: amt, credit: 0 }, { account: cashAcc, debit: 0, credit: amt }];
-      const jr = postJournalEntry({ date: todayISO(), desc: `${thu ? 'Thu' : 'Chi'} công nợ ${item.party}`, lines, idempotencyKey: 'arap:' + item.id + ':' + prev + '>' + item.paid + ':' + todayISO() });
+      const jr = postJournalEntry({ date: _payDt, desc: `${thu ? 'Thu' : 'Chi'} công nợ ${item.party}`, lines, idempotencyKey: 'arap:' + item.id + ':' + prev + '>' + item.paid + ':' + _payDt });
       if (!jr.ok) {
         item.paid = prev;
         state.logs = prevLogs;
@@ -368,7 +383,11 @@
     const idx = (state.arApItems || []).findIndex((x) => x && x.id === id);
     if (idx < 0) return { ok: false, error: 'Không tìm thấy khoản công nợ.' };
     const _it = state.arApItems[idx];
+    const _itDt = _it.docDate || _it.date || '';
+    if (_itDt && isValidIsoDate(_itDt) && isPeriodLocked(_itDt)) return { ok: false, error: `Kỳ ${_itDt.slice(0, 7)} ĐÃ KHÓA — không thể xóa khoản công nợ.` };
     if ((Number(_it.paid) || 0) > 0) return { ok: false, error: 'Khoản công nợ đã có thanh toán/bút toán — không xóa, hãy đảo bút toán trước.' };
+    const _hasArapJe = (state.journalEntries || []).some((j) => j && String(j.idempotencyKey || '').startsWith('arap:' + _it.id + ':'));
+    if (_hasArapJe) return { ok: false, error: 'Khoản công nợ đã phát sinh bút toán thanh toán lịch sử trên Sổ cái — không xóa để bảo toàn dấu vết kiểm toán.' };
     const removed = state.arApItems.splice(idx, 1)[0];
     addAccLog('Xóa công nợ', `${removed.party}: ${fmt(removed.amount)}`);
     if (!saveState()) { state.arApItems.splice(idx, 0, removed); return { ok: false, error: 'Không lưu được sau khi xóa công nợ.' }; }
