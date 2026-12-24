@@ -2323,16 +2323,6 @@
 
     hostEl.innerHTML = `
       <div class="ssa-wrap">
-        <div class="seg-tabs ssa-unified-tabs" role="tablist" aria-label="Quét và AI thống nhất" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:6px;margin-bottom:8px;">
-          <button type="button" class="seg-tab active" style="white-space:nowrap;">⚡ Quét Kế Toán (Smart Scan)</button>
-          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('capture');">📷 Quét &amp; OCR (KT)</button>
-          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('docs');">🗂 CT đã lưu</button>
-          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('crosscheck');">🔁 Đối chiếu chéo</button>
-          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('anomaly');">⚠️ Bất thường</button>
-          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('analytics');">📊 Phân tích DL</button>
-          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('summarize');">📑 Tóm tắt HĐ</button>
-          <button type="button" class="seg-tab" style="white-space:nowrap;" onclick="if(typeof switchMode==='function')switchMode('audit');if(typeof switchTab==='function')switchTab('scan');if(typeof switchScanTab==='function')switchScanTab('assistant');">💬 Trợ lý AI</button>
-        </div>
         <div class="ssa-banner">
           <div>
             <h3>QUÉT &amp; AI — KẾ TOÁN (SMART SCAN)</h3>

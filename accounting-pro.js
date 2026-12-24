@@ -4289,9 +4289,9 @@
           </div>
           <button type="button" class="ap-acc-ai-hero" data-acc-nav="ai">🤖 AI Kế toán <span>Chẩn đoán số liệu • Hỏi đáp • Cầu nối AuditPro</span></button>
         </div>
-        <div class="ap-acc-nav-strip">
+        ${activeModule === 'smart_scan' ? '' : `<div class="ap-acc-nav-strip">
           ${MODULES.filter((m) => m.id !== 'ai' && m.id !== 'ledgers').map((m) => `<button type="button" class="ap-acc-pill ${activeModule === m.id ? 'active' : ''}" data-acc-nav="${m.id}">${m.ico} ${esc(m.title)}</button>`).join('')}
-        </div>
+        </div>`}
         ${renderModuleContent()}
       </div>`;
     bindEvents(root);
