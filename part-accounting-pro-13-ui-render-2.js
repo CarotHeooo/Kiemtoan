@@ -31,20 +31,25 @@
               <button type="button" class="ap-acc-hero-ledger-btn ${activeModule === 'ledgers' ? 'active' : ''}" data-acc-nav="ledgers">📚 Sổ kế toán</button>
             </div>
           </div>
-          <div class="ap-acc-toolbar" style="margin-bottom:6px;">
-            <select id="accWorkspaceSelect" aria-label="Chọn hồ sơ công ty">
-              ${listWorkspaces().map((w) => `<option value="${esc(w.id)}" ${w.id === getActiveWorkspaceId() ? 'selected' : ''}>🏢 ${esc(w.name)}</option>`).join('')}
-            </select>
-            <button type="button" class="btn-secondary btn-sm" style="flex:0 0 auto;min-height:40px;" data-acc-act="ws-add">+ Công ty</button>
+          <div class="ap-acc-hero-actions">
+            <button type="button" class="ap-acc-ai-hero" style="margin-top:0;min-height:42px;font-size:13.5px;padding:0 10px;" data-acc-nav="ai">AI Kế toán</button>
+            <details class="ap-acc-inline-details" ${searchQuery ? 'open' : ''}>
+              <summary class="ap-acc-hero-ledger-btn" style="height:42px;min-height:42px;box-sizing:border-box;">Hồ sơ &amp; Tìm ▾</summary>
+              <div class="ap-acc-inline-panel">
+                <div class="ap-acc-toolbar" style="margin:0;">
+                  <select id="accWorkspaceSelect" aria-label="Chọn hồ sơ công ty">
+                    ${listWorkspaces().map((w) => `<option value="${esc(w.id)}" ${w.id === getActiveWorkspaceId() ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}
+                  </select>
+                  <button type="button" class="btn-secondary btn-sm" style="flex:0 0 auto;min-height:42px;" data-acc-act="ws-add">+ Công ty</button>
+                </div>
+                <select id="accRegimeSelect" aria-label="Chế độ kế toán" style="width:100%;">${regimeOpts}</select>
+                <div style="position:relative;width:100%;">
+                  <input id="accSearchInput" type="search" value="${esc(searchQuery)}" placeholder="Tìm nhanh phân hệ, tài khoản, chứng từ..." style="width:100%;box-sizing:border-box;" />
+                  <div id="accSearchDropdown" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;background:#0f1b30;border:1px solid rgba(148,163,184,.28);border-radius:12px;max-height:240px;overflow-y:auto;"></div>
+                </div>
+              </div>
+            </details>
           </div>
-          <div class="ap-acc-toolbar" style="display:flex;flex-direction:column;gap:8px;">
-            <select id="accRegimeSelect" aria-label="Chế độ kế toán" style="width:100%;">${regimeOpts}</select>
-            <div style="position:relative;width:100%;">
-              <input id="accSearchInput" type="search" value="${esc(searchQuery)}" placeholder="Tìm nhanh phân hệ, tài khoản, chứng từ..." style="width:100%;box-sizing:border-box;" />
-              <div id="accSearchDropdown" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;background:#0f1b30;border:1px solid rgba(148,163,184,.32);border-radius:12px;max-height:240px;overflow-y:auto;box-shadow:0 12px 30px rgba(0,0,0,.45);"></div>
-            </div>
-          </div>
-          <button type="button" class="ap-acc-ai-hero" data-acc-nav="ai">🤖 AI Kế toán <span>Chẩn đoán số liệu • Hỏi đáp • Cầu nối AuditPro</span></button>
         </div>
         ${activeModule === 'smart_scan' ? '' : `<div class="ap-acc-nav-strip">
           ${MODULES.filter((m) => m.id !== 'ai' && m.id !== 'ledgers').map((m) => `<button type="button" class="ap-acc-pill ${activeModule === m.id ? 'active' : ''}" data-acc-nav="${m.id}">${m.ico} ${esc(m.title)}</button>`).join('')}
@@ -155,7 +160,7 @@
     }
 
     root.querySelectorAll('[data-acc-nav]').forEach((btn) => {
-      btn.onclick = function () { activeModule = this.getAttribute('data-acc-nav'); render(); };
+      btn.onclick = function () { const mod = this.getAttribute('data-acc-nav'); if (mod === 'export-live-report') { const r = exportLiveSignableReport(); notify(r.ok ? `Đã xuất báo cáo sống: ${r.filename}` : 'Không xuất được báo cáo sống.', r.ok ? 'success' : 'error'); return; } activeModule = mod; render(); };
     });
     root.querySelectorAll('[data-acc-toggle]').forEach((btn) => {
       btn.onclick = function () {
@@ -662,8 +667,20 @@
       const ok = typeof global.confirm === 'function' ? global.confirm('Xác nhận ghi sổ các bút toán kết chuyển cuối kỳ 911 → 421?') : true;
       if (!ok) return;
       const res = postClosingEntries(state.periodEnd || lastDayOfMonth(state.periodLabel));
-      notify(res.ok ? `Đã kết chuyển ${res.posted} bút toán (LN ròng ${fmt(res.netProfit)}).` : (res.error || (res.errors || []).join('; ')), res.ok ? 'success' : 'error');
+      notify(res.ok ? `Đã kết chuyển ${res.posted} bút toán (LN ròng ${fmt(res.netProfit)}). Bấm "Xuất Báo cáo sống & Ký live" để ký duyệt & lưu hồ sơ.` : (res.error || (res.errors || []).join('; ')), res.ok ? 'success' : 'error');
       render();
+    } else if (act === 'export-live-pdf') {
+      const res = exportLiveReportPdf();
+      notify(res.ok ? `Đã xuất PDF UTF-8: ${res.filename}` : res.error, res.ok ? 'success' : 'error');
+    } else if (act === 'export-live-xlsx') {
+      const res = exportLiveReportXlsx();
+      notify(res.ok ? `Đã xuất Excel chuẩn (.xlsx — ${res.sheets} sheet): ${res.filename}` : res.error, res.ok ? 'success' : 'error');
+    } else if (act === 'export-mgmt-letter') {
+      const res = exportManagementLetter();
+      notify(res.ok ? `Đã xuất Thư quản lý (A4): ${res.filename}` : 'Không xuất được Thư quản lý.', res.ok ? 'success' : 'error');
+    } else if (act === 'export-live-report') {
+      const res = exportLiveSignableReport();
+      notify(res.ok ? `Đã xuất báo cáo sống: ${res.filename} (mở file để kiểm tra, ký live và niêm phong SHA-256).` : 'Không xuất được báo cáo sống.', res.ok ? 'success' : 'error');
     } else if (act === 'calc-fct') {
       const catEl = document.getElementById('accFctCategory');
       const modeEl = document.getElementById('accFctMode');

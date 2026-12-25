@@ -54,10 +54,10 @@
         } else {
           const apRoot = document.getElementById('accountingProRoot');
           if (apRoot) {
-            apRoot.innerHTML = '<div style="padding:18px;border:1px solid #90b4d4;border-radius:12px;background:rgba(217,119,6,0.1);font-size:14px;line-height:1.5">'
+            apRoot.innerHTML = '<div style="padding:18px;border:1px solid #90b4d4;border-radius:12px;background:rgba(144,180,212,0.12);font-size:14px;line-height:1.5">'
               + '<strong>Chưa nạp được module Accounting Pro.</strong><br/>'
               + 'Nguyên nhân thường gặp: (1) chưa tải đủ file <code>accounting-pro.js</code> / <code>smart-scan-accounting.js</code> lên GitHub, hoặc (2) trình duyệt còn giữ cache cũ.<br/>'
-              + '<button type="button" onclick="location.reload()" style="margin-top:10px;padding:10px 14px;border-radius:10px;background:#0f766e;color:#fff;font-weight:700;border:none">Tải lại bản mới nhất</button>'
+              + '<button type="button" data-ap-act="reload" style="margin-top:10px;padding:10px 14px;border-radius:10px;background:#0f766e;color:#fff;font-weight:700;border:none">Tải lại bản mới nhất</button>'
               + '</div>';
           }
         }
@@ -260,7 +260,7 @@
         const od = isOverdue(f);
         const rClass = f.risk === 'Cao' ? 'badge-cao' : f.risk === 'Trung bình' ? 'badge-tb' : 'badge-thap';
         return `
-          <div class="chk-row" style="cursor:pointer;" onclick="openFindingModal('${escJs(f.id)}')">
+          <div class="chk-row" style="cursor:pointer;" data-ap-act="openFindingModal" data-ap-a1="${escJs(f.id)}">
             <div>
               <div style="font-weight:700; font-size:14px;">${esc(f.title)}</div>
               <div class="text-xs text-muted mt-2">${esc(f.owner || 'Chưa phân công')} • Hạn: ${fmtDate(f.due_date)}</div>

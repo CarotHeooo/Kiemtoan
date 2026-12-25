@@ -107,9 +107,9 @@
         } else {
           const apRoot = document.getElementById('accountingProRoot');
           if (apRoot) {
-            apRoot.innerHTML = '<div style="padding:18px;border:1px solid #90b4d4;border-radius:12px;background:rgba(217,119,6,0.1);font-size:14px;line-height:1.5">'
+            apRoot.innerHTML = '<div style="padding:18px;border:1px solid #90b4d4;border-radius:12px;background:rgba(144,180,212,0.12);font-size:14px;line-height:1.5">'
               + '<strong>Chưa nạp được module Accounting Pro.</strong><br/>'
-              + '<button type="button" onclick="location.reload()" style="margin-top:10px;padding:10px 14px;border-radius:10px;background:#0f766e;color:#fff;font-weight:700;border:none">Tải lại bản mới nhất</button>'
+              + '<button type="button" data-ap-act="reload" style="margin-top:10px;padding:10px 14px;border-radius:10px;background:#0f766e;color:#fff;font-weight:700;border:none">Tải lại bản mới nhất</button>'
               + '</div>';
           }
         }
@@ -206,7 +206,7 @@
       const lockBanner = a.locked ? `
         <div class="locked-banner">
           <span>🔒 Hồ sơ đã được DUYỆT và khóa chỉnh sửa.</span>
-          <button class="btn-secondary btn-sm" onclick="openReviewAction('${escJs(a.id)}','reopen')">Mở lại hồ sơ</button>
+          <button class="btn-secondary btn-sm" data-ap-act="openReviewAction" data-ap-a1="${escJs(a.id)}" data-ap-a2="reopen">Mở lại hồ sơ</button>
         </div>` : '';
 
       const chkHtml = (a.checklist || []).map((c) => {
@@ -226,8 +226,8 @@
               </div>
               <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-end;">
                 <span class="badge ${c.result === 'Đạt' ? 'badge-thap' : c.result === 'Không đạt' ? 'badge-cao' : 'badge-muted'}">${esc(c.result)}</span>
-                ${!a.locked ? `<button class="btn-ghost btn-sm" onclick="openProcModal('${escJs(a.id)}','${escJs(c.id)}')">Sửa</button>` : ''}
-                ${c.result === 'Không đạt' ? `<button class="btn-danger-soft btn-sm" onclick="createFindingFromProc('${escJs(a.id)}','${escJs(c.id)}')">+ Phát hiện</button>` : ''}
+                ${!a.locked ? `<button class="btn-ghost btn-sm" data-ap-act="openProcModal" data-ap-a1="${escJs(a.id)}" data-ap-a2="${escJs(c.id)}">Sửa</button>` : ''}
+                ${c.result === 'Không đạt' ? `<button class="btn-danger-soft btn-sm" data-ap-act="createFindingFromProc" data-ap-a1="${escJs(a.id)}" data-ap-a2="${escJs(c.id)}">+ Phát hiện</button>` : ''}
               </div>
             </div>
           </div>`;
@@ -261,7 +261,7 @@
           ${!a.locked ? `
           <div class="flex-gap mt-2">
             <input type="number" id="detMatOm" inputmode="numeric" value="${Number(a.materiality_om) > 0 ? a.materiality_om : ''}" placeholder="Nhập OM (VNĐ)" style="flex:1; min-height:38px;" />
-            <button class="btn-secondary btn-sm" onclick="saveAuditMateriality('${escJs(a.id)}')">Lưu trọng yếu</button>
+            <button class="btn-secondary btn-sm" data-ap-act="saveAuditMateriality" data-ap-a1="${escJs(a.id)}">Lưu trọng yếu</button>
           </div>` : ''}
         </div>
 
@@ -276,7 +276,7 @@
             <input type="number" id="detActualHrs" inputmode="numeric" value="${a.actual_hours || 0}" style="width:96px; min-height:38px;" />
             <span class="text-xs text-muted">/ ngân sách</span>
             <input type="number" id="detBudgetHrs" inputmode="numeric" value="${Number(a.budget_hours) > 0 ? a.budget_hours : ''}" placeholder="Chưa đặt" style="width:96px; min-height:38px;" />
-            <button class="btn-secondary btn-sm" onclick="saveAuditHours('${escJs(a.id)}')">Lưu giờ</button>
+            <button class="btn-secondary btn-sm" data-ap-act="saveAuditHours" data-ap-a1="${escJs(a.id)}">Lưu giờ</button>
           </div>` : ''}
         </div>
 
@@ -285,17 +285,17 @@
             <span>Chương trình kiểm toán (${(a.checklist || []).length} thủ tục)</span>
             ${!a.locked ? `
             <div class="flex-gap">
-              <button class="btn-accent btn-sm" onclick="suggestProceduresAI('${escJs(a.id)}')">✨ AI gợi ý</button>
-              <button class="btn-primary btn-sm" onclick="openProcModal('${escJs(a.id)}')">+ Thủ tục</button>
+              <button class="btn-accent btn-sm" data-ap-act="suggestProceduresAI" data-ap-a1="${escJs(a.id)}">✨ AI gợi ý</button>
+              <button class="btn-primary btn-sm" data-ap-act="openProcModal" data-ap-a1="${escJs(a.id)}">+ Thủ tục</button>
             </div>` : ''}
           </div>
           ${chkHtml || '<div class="text-sm text-muted">Chưa có thủ tục nào.</div>'}
         </div>
 
         <div class="flex-gap mt-2">
-          <button class="btn-secondary btn-sm" onclick="openSamplingModal('${escJs(a.id)}')">🎲 Chọn mẫu (${auditSamples.length})</button>
-          <button class="btn-secondary btn-sm" onclick="closeModal('auditDetailModal'); switchTab('reports'); document.getElementById('reportAuditSelect').value='${escJs(a.id)}'; renderReportPreview();">📄 Xem báo cáo</button>
-          <button class="btn-primary btn-sm" onclick="closeModal('auditDetailModal'); switchTab('scan'); switchScanTab('assistant'); document.getElementById('assistantAuditSelect').value='${escJs(a.id)}'; renderAssistantChat();">💬 Hỏi đáp AI</button>
+          <button class="btn-secondary btn-sm" data-ap-act="openSamplingModal" data-ap-a1="${escJs(a.id)}">🎲 Chọn mẫu (${auditSamples.length})</button>
+          <button class="btn-secondary btn-sm" data-ap-act="openReportsForAudit" data-ap-a1="${escJs(a.id)}">📄 Xem báo cáo</button>
+          <button class="btn-primary btn-sm" data-ap-act="openAssistantForAudit" data-ap-a1="${escJs(a.id)}">💬 Hỏi đáp AI</button>
         </div>
 
         <div class="mt-3">
@@ -303,11 +303,11 @@
             <strong style="font-size:14px;">Soát xét & Lịch sử nhận xét (${revHistory.length})</strong>
             <div class="flex-gap">
               ${!a.locked && APP.prefs.userRole === 'Người soát xét' ? `
-                <button class="btn-primary btn-sm" onclick="openReviewAction('${escJs(a.id)}','approve')">Duyệt</button>
-                <button class="btn-danger-soft btn-sm" onclick="openReviewAction('${escJs(a.id)}','return')">Trả lại</button>
+                <button class="btn-primary btn-sm" data-ap-act="openReviewAction" data-ap-a1="${escJs(a.id)}" data-ap-a2="approve">Duyệt</button>
+                <button class="btn-danger-soft btn-sm" data-ap-act="openReviewAction" data-ap-a1="${escJs(a.id)}" data-ap-a2="return">Trả lại</button>
               ` : ''}
               ${!a.locked && APP.prefs.userRole !== 'Người soát xét' ? `
-                <button class="btn-secondary btn-sm" onclick="submitForReview('${escJs(a.id)}')">Gửi soát xét</button>
+                <button class="btn-secondary btn-sm" data-ap-act="submitForReview" data-ap-a1="${escJs(a.id)}">Gửi soát xét</button>
               ` : ''}
             </div>
           </div>

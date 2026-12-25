@@ -15,46 +15,55 @@
           <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Phải trả (331)</div><div class="ap-acc-kpi-val">${fmt(fs.ap331)}</div></div>
           <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Lợi nhuận kỳ</div><div class="ap-acc-kpi-val ${fs.netProfit >= 0 ? 'pos' : 'neg'}">${fmt(fs.netProfit)}</div></div>
         </div>
-        <div class="ap-acc-section">
-          <div class="ap-acc-section-head">
-            <h3 class="ap-acc-section-title">Cảnh báo & Kiểm tra nhanh</h3>
-            <div class="ap-acc-actions" style="flex-wrap:wrap;gap:6px;align-items:center;">
-              <input type="month" id="accPeriodPicker" class="ap-acc-input" style="width:auto;padding:4px 8px;font-size:12px;" value="${esc(state.periodLabel)}" aria-label="Chọn kỳ kế toán" />
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="change-period">Đổi kỳ</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="toggle-period-lock">${isPeriodLocked(state.periodLabel) ? '🔓 Mở kỳ ' + esc(state.periodLabel) : '🔒 Khóa kỳ ' + esc(state.periodLabel)}</button>
-              <details class="ap-acc-data-drawer" style="width:100%;margin-top:4px;">
-                <summary class="btn-secondary btn-sm" style="list-style:none;display:inline-flex;align-items:center;gap:6px;cursor:pointer;">Quản lý dữ liệu &amp; Sao lưu ▾</summary>
-                <div class="ap-acc-actions" style="margin-top:8px;flex-wrap:wrap;gap:6px;">
-                  <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">↓ Backup JSON</button>
-                  <button type="button" class="btn-secondary btn-sm" data-acc-act="import-json-btn">↑ Nhập JSON</button>
-                  <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">🧹 Dọn dẹp</button>
-                  <input type="file" id="accImportJsonInput" accept="application/json,.json" style="display:none;" />
-                  <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">↓ Xuất NKC (.csv)</button>
-                  <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">☁️ Đẩy lên Cloud</button>
-                  <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">☁️ Kéo từ Cloud</button>
-                </div>
-              </details>
-            </div>
+        <div class="ap-acc-section ap-acc-compact-card">
+          <div class="ap-acc-period-row">
+            <input type="month" id="accPeriodPicker" class="ap-acc-input" style="flex:1;min-width:0;padding:6px 10px;font-size:14px;" value="${esc(state.periodLabel)}" aria-label="Chọn kỳ kế toán" />
+            <button type="button" class="btn-secondary btn-sm" style="flex:0 0 auto;min-height:42px;padding:0 14px;" data-acc-act="change-period">Đổi kỳ</button>
           </div>
           ${diags.map((d) => `<div class="ap-acc-note ${d.sev}">${esc(d.msg)}</div>`).join('')}
+          <div class="ap-acc-drawer-grid">
+            <details class="ap-acc-drawer">
+              <summary>Xuất báo cáo &amp; Ký live ▾</summary>
+              <div class="ap-acc-actions-2col">
+                <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">Xuất Báo cáo sống &amp; Ký live</button>
+                <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-xlsx">Xuất Excel (.xlsx)</button>
+                <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-pdf">Xuất PDF (.pdf)</button>
+              </div>
+            </details>
+            <details class="ap-acc-drawer">
+              <summary>Khóa kỳ &amp; Dữ liệu ▾</summary>
+              <div class="ap-acc-actions-2col">
+                <button type="button" class="btn-secondary btn-sm ap-span-2" data-acc-act="toggle-period-lock">${isPeriodLocked(state.periodLabel) ? 'Mở kỳ ' + esc(state.periodLabel) : 'Khóa kỳ ' + esc(state.periodLabel)}</button>
+                <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">Backup JSON</button>
+                <button type="button" class="btn-secondary btn-sm" data-acc-act="import-json-btn">Nhập JSON</button>
+                <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">Xuất NKC (.csv)</button>
+                <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">Dọn dẹp</button>
+                <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">Đẩy lên Cloud</button>
+                <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">Kéo từ Cloud</button>
+                <input type="file" id="accImportJsonInput" accept="application/json,.json" style="display:none;" />
+              </div>
+            </details>
+          </div>
         </div>
-        <div class="ap-acc-section">
-          <div class="ap-acc-section-head">
-            <h3 class="ap-acc-section-title">Checklist khóa sổ & tự soát kỳ ${esc(state.periodLabel)}</h3>
-            <span class="ap-acc-tag ${closing.failCount ? 'err' : (closing.warnCount ? 'warn' : 'ok')}">Đạt ${closing.passCount} • Cảnh báo ${closing.warnCount} • Lỗi ${closing.failCount}</span>
+        <details class="ap-acc-section ap-acc-collapse">
+          <summary class="ap-acc-collapse-sum">
+            <span class="ap-acc-section-title">Checklist khóa sổ ${esc(state.periodLabel)}</span>
+            <span class="ap-acc-tag ${closing.failCount ? 'err' : (closing.warnCount ? 'warn' : 'ok')}">Đạt ${closing.passCount} · CB ${closing.warnCount} · Lỗi ${closing.failCount}</span>
+          </summary>
+          <div class="ap-acc-collapse-body">
+            <div class="ap-acc-note">Quy trình: <strong>1 Quét/nhập → 2 Hạch toán → 3 Xem cảnh báo → 4 Tự soát → 5 Khóa kỳ</strong>.</div>
+            <div class="ap-acc-checklist">
+              ${closing.items.map((x) => `<button type="button" class="ap-acc-check ${x.status}" data-acc-nav="${esc(x.module)}"><span>${x.status === 'pass' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>' : (x.status === 'warn' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#90b4d4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="rgba(144,180,212,0.14)" stroke="#90b4d4"/><path d="M12 8v4m0 4h.01"/></svg>' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9fa8da" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="rgba(159,168,218,0.16)" stroke="#9fa8da"/><path d="m9 9 6 6m0-6-6 6"/></svg>')}</span><span><strong>${esc(x.label)}</strong><small>${esc(x.detail)}</small></span></button>`).join('')}
+            </div>
+            <div class="ap-acc-actions-2col">
+              <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="mark-self-reviewed">Đánh dấu đã tự soát</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="auto-backup">Sao lưu ngay</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="restore-auto-backup">Khôi phục bản gần nhất</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">Dọn dẹp</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="open-guide">Hướng dẫn</button>
+            </div>
           </div>
-          <div class="ap-acc-note">Quy trình dễ nhớ: <strong>1 Quét/nhập chứng từ → 2 Hạch toán → 3 Xem cảnh báo → 4 Tự soát → 5 Khóa kỳ</strong>. Còn lỗi nặng thì app không cho khóa kỳ.</div>
-          <div class="ap-acc-checklist">
-            ${closing.items.map((x) => `<button type="button" class="ap-acc-check ${x.status}" data-acc-nav="${esc(x.module)}"><span>${x.status === 'pass' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>' : (x.status === 'warn' ? '⚠️' : '⛔')}</span><span><strong>${esc(x.label)}</strong><small>${esc(x.detail)}</small></span></button>`).join('')}
-          </div>
-          <div class="ap-acc-actions">
-            <button type="button" class="btn-primary btn-sm" data-acc-act="mark-self-reviewed"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Đánh dấu đã tự soát</button>
-            <button type="button" class="btn-secondary btn-sm" data-acc-act="auto-backup">💾 Sao lưu ngay</button>
-            <button type="button" class="btn-secondary btn-sm" data-acc-act="restore-auto-backup">↩ Khôi phục bản gần nhất</button>
-            <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">🧹 Dọn dẹp</button>
-            <button type="button" class="btn-secondary btn-sm" data-acc-act="open-guide">📖 Hướng dẫn</button>
-          </div>
-        </div>
+        </details>
         <div class="ap-acc-section ap-acc-modules-section">
           <h3 class="ap-acc-section-title">14 Phân hệ nghiệp vụ kế toán</h3>
           <div class="ap-acc-mod-grid">
@@ -203,7 +212,7 @@
           <div class="ap-acc-actions" style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn-primary btn-sm" data-acc-act="recon-bank">Chạy đối chiếu sao kê dán</button>
             <label class="btn-secondary btn-sm" style="cursor:pointer; display:inline-flex; align-items:center; margin:0;">
-              <input type="file" accept=".csv,.tsv,.txt" style="display:none;" onchange="window.AccountingPro.importBankStatementFile(this)" />
+              <input type="file" accept=".csv,.tsv,.txt" style="display:none;" data-ap-chg="apImportBank" />
               📂 Nhập file sao kê CSV (tự đối chiếu từng dòng)
             </label>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-template-bank">⬇ Mẫu CSV sao kê</button>
@@ -490,6 +499,7 @@
 
     if (activeModule === 'reports') {
       const cf = computeCashFlowStatement();
+      const cfInd = computeCashFlowIndirect();
       const b09 = computeFinancialNotes();
       return `
         <div class="ap-acc-section">
@@ -509,6 +519,8 @@
             <button type="button" class="btn-primary btn-sm" data-acc-act="closing-preview">⚡ Xem trước kết chuyển 911 → 421</button>
             ${closingPreviewEntries && closingPreviewEntries.entries.length ? `<button type="button" class="btn-accent btn-sm" data-acc-act="closing-post"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Xác nhận ghi sổ kết chuyển (${closingPreviewEntries.entries.length} BT)</button>` : ''}
             <button type="button" class="btn-secondary btn-sm" data-acc-act="calc-mat">📐 Tính Mức trọng yếu kiểm toán</button>
+            <button type="button" class="btn-primary btn-sm" data-acc-act="export-live-report">📄 Xuất Báo cáo sống &amp; Ký live</button>
+            <button type="button" class="btn-secondary btn-sm" data-acc-act="export-mgmt-letter">📋 Xuất Thư quản lý (A4)</button>
           </div>
           ${closingPreviewEntries ? (closingPreviewEntries.entries.length
             ? `<div class="ap-acc-note info"><strong>Xem trước kết chuyển kỳ ${esc(closingPreviewEntries.period)} (${esc(closingPreviewEntries.date)}):</strong> DT ${fmt(closingPreviewEntries.totalRev)} • CP ${fmt(closingPreviewEntries.totalExp)} • Lãi/Lỗ ròng ${fmt(closingPreviewEntries.netProfit)}<br/>` +
@@ -540,6 +552,7 @@
               <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tiền cuối kỳ</div><div class="ap-acc-kpi-val pos">${fmt(cf.closingCash)}</div></div>
             </div>
             <div class="ap-acc-table-wrap" style="margin-top:8px;">
+              <div class="ap-acc-note info" style="margin-top:8px;"><strong>B03 Gián tiếp (tham chiếu từ LNTT):</strong> LNTT ${fmt(cfInd.profitBeforeTax)} • Khấu hao ${fmt(cfInd.depAdj)} • Δ131 ${fmt(cfInd.dAr)} • Δ15x ${fmt(cfInd.dInv)} • Δ242 ${fmt(cfInd.dPrepaid)} • Δ331 ${fmt(cfInd.dAp)} ⇒ CFO gián tiếp <strong>${fmt(cfInd.cfoIndirect)}</strong> (${cfInd.reconciledWithDirect ? 'khớp CFO trực tiếp' : 'chênh ' + fmt(cfInd.diffVsDirect)}).</div>
               <table class="ap-acc-table">
                 <thead><tr><th>Mã</th><th>Chỉ tiêu B03</th><th class="num">Số tiền</th></tr></thead>
                 <tbody>
@@ -661,12 +674,12 @@
               ${p.stages.map((st) => `• <strong>${esc(st.name)}</strong> [${esc(st.status)}]: ${esc(st.summary)}`).join('<br/>')}
               <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px;">
                 <label class="btn-secondary btn-sm" style="cursor:pointer; display:flex; align-items:center; justify-content:center; margin:0; text-align:center;">
-                  <input type="file" accept=".csv,.tsv,.txt" style="display:none;" onchange="window.AccountingPro.importBulkInvoicesFile(this)" />
+                  <input type="file" accept=".csv,.tsv,.txt" style="display:none;" data-ap-chg="apImportInv" />
                   📂 Nhập CSV 5.000+ HĐ
                 </label>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-export-exceptions">↓ Xuất sai lệch (.csv)</button>
                 <label class="btn-secondary btn-sm" style="cursor:pointer; display:flex; align-items:center; justify-content:center; margin:0; text-align:center;">
-                  <input type="file" accept=".csv,.tsv,.txt" style="display:none;" onchange="window.AccountingPro.importBulkJournalFile(this)" />
+                  <input type="file" accept=".csv,.tsv,.txt" style="display:none;" data-ap-chg="apImportJe" />
                   📒 Nhập CSV sổ chi tiết/bút toán (GL)
                 </label>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-template-invoices">⬇ Mẫu CSV hóa đơn</button>

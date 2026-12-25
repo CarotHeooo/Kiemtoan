@@ -249,8 +249,8 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
           <div class="text-xs" style="color:var(--text-soft); margin-top:2px;">${label}</div>
         </div>`;
       grid.innerHTML =
-        box('Quá hạn', b.overdue.length, '#9fa8da', 'rgba(220,38,38,0.08)') +
-        box('Sắp đến hạn (≤7 ngày)', b.dueSoon.length, '#90b4d4', 'rgba(217,119,6,0.09)') +
+        box('Quá hạn', b.overdue.length, '#9fa8da', 'rgba(159,168,218,0.10)') +
+        box('Sắp đến hạn (≤7 ngày)', b.dueSoon.length, '#90b4d4', 'rgba(144,180,212,0.12)') +
         box('Trong hạn', b.onTrack.length, '#059669', 'rgba(5,150,105,0.08)') +
         box('Chưa gán hạn', b.noDue.length, '#64748b', 'rgba(100,116,116,0.08)');
 
