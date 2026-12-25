@@ -1,3 +1,12 @@
+# Thay đổi v10.48 (Vá toàn bộ HIGH-01..05 & MEDIUM-01..03 từ review độc lập)
+- **HIGH-01 (`part-init-03-cloud-account.js`):** `cloudLoginAccount()` chỉ chấp nhận `https://` (chỉ cho phép `http://` trên `localhost`/`127.0.0.1`/`[::1]`).
+- **HIGH-02 (`part-smart-scan-accounting-03-ocr-extract.js`):** `extractBankTransactions()` phân biệt 3 cột Nợ/Có/Số dư, dấu `+/-`, từ khóa thu/chi; nếu không rõ hướng thì đặt `direction='unknown'`, `needsConfirmation=true`, không tự gán Nợ.
+- **HIGH-03 (`part-smart-scan-accounting-05-pipeline.js`):** `runAnalysisPipeline()` merge trường mới với trường cũ, bảo toàn `userValue`, `verified`, `history`.
+- **HIGH-04 (`part-smart-scan-accounting-04-quality-suggest.js`):** `suggestAccountingEntry()` khi có VAT nhưng thiếu tiền hàng sẽ suy `baseAmt = total - vatAmount` (hoặc chặn ghi sổ nếu `total <= vatAmount`) để Nợ luôn bằng Có.
+- **HIGH-05 (`js-auditing-analytics-rcm.js`):** `parseDelimitedText()` ưu tiên khớp chính xác tên cột, loại trừ `ma_so_thue`/`tien_thue`/`nguoi_lap`, gắn `rows.detectedColumns`.
+- **MEDIUM-01 & MEDIUM-02 (`part-smart-scan-accounting-05-pipeline.js`):** `confirmAndPostToAccounting(rec, opts)` luôn tính lại `detectDuplicates(rec)` trước khi ghi sổ, nhận `opts.allowDuplicate`, bắt buộc lý do `opts.duplicateReason`/`opts.reason` và ghi `logAudit('bypass_duplicate', ...)`.
+- **MEDIUM-03 (`part-smart-scan-accounting-01-storage.js`):** `stripHeavyBlobsForLocalStorage()` xóa `_blobSaving` khỏi bản lưu, bỏ `originalDataUrl`/`processedDataUrl` khỏi `localStorage` khi có IndexedDB và offload nền an toàn để tránh vượt quota iPhone Safari.
+
 # Thay đổi v10.47 (Hoàn tất bảng màu dịu & gộp trọn gói v10.45–v10.47)
 - **CODE-DA-02:** Chuẩn hóa toàn bộ 38 mã màu đỏ/cam/vàng còn sót trong 13 file FE (`css-main.css`, `smart-scan-accounting.css`, `part-smart-scan-accounting-07-ui.js`, `index.html`, và các module `js-auditing-*`/`js-ui-*`/`js-documents-*`/`js-app-init.js`) sang tông xanh navy dịu (`#9fa8da` lỗi, `#90b4d4` cảnh báo, `#e0e7ff`/`#dbeafe` nền/chữ nhẹ).
 - **Xác minh `CODE-DA-01`:** Không cần sửa vì cả `expert-library.js` và `expert-system.js` đều đã bọc trong IIFE `(function (global) { 'use strict'; ... })` — không xung đột global scope.

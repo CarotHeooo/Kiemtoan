@@ -109,17 +109,46 @@
     const lines = String(rawText || '').split(/\r?\n/);
     const txs = [];
     for (const line of lines) {
-      const m = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([\d.,]{4,})(?:\s+([\d.,]{4,}))?\s*$/);
+      const m3 = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([+-]?[\d.,]{4,})\s+([+-]?[\d.,]{4,})\s+([+-]?[\d.,]{4,})\s*$/);
+      if (m3) {
+        const dVal = Math.abs(parseNumberVN(m3[4]));
+        const cVal = Math.abs(parseNumberVN(m3[5]));
+        const bal = parseNumberVN(m3[6]);
+        txs.push({
+          date: m3[1],
+          txCode: (m3[2] || '').trim(),
+          desc: m3[3].trim(),
+          debit: dVal,
+          credit: cVal,
+          balance: bal,
+          direction: dVal > 0 && cVal === 0 ? 'debit' : (cVal > 0 && dVal === 0 ? 'credit' : 'unknown'),
+          needsConfirmation: (dVal > 0 && cVal > 0) || (dVal === 0 && cVal === 0),
+          fee: 0
+        });
+        continue;
+      }
+      const m = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([+-]?[\d.,]{4,})(?:\s+([+-]?[\d.,]{4,}))?\s*$/);
       if (m) {
-        const val1 = parseNumberVN(m[4]);
+        const rawAmt = String(m[4] || '').trim();
+        const absVal = Math.abs(parseNumberVN(rawAmt));
         const val2 = m[5] ? parseNumberVN(m[5]) : 0;
+        const desc = m[3].trim();
+        const normDesc = normText(desc);
+        let direction = 'unknown';
+        if (rawAmt.startsWith('+')) direction = 'credit';
+        else if (rawAmt.startsWith('-')) direction = 'debit';
+        else if (/\b(ghi co|cr|nhan tien|chuyen den|thu tien|nop tien|hoan tien|lai tien gui|khach thanh toan)\b/.test(normDesc)) direction = 'credit';
+        else if (/\b(ghi no|dr|rut tien|chuyen di|thanh toan|chi tien|tra tien|phi dich vu|phi chuyen|phi thuong nien)\b/.test(normDesc)) direction = 'debit';
         txs.push({
           date: m[1],
           txCode: (m[2] || '').trim(),
-          desc: m[3].trim(),
-          debit: val1,
-          credit: 0,
+          desc,
+          debit: direction === 'debit' ? absVal : 0,
+          credit: direction === 'credit' ? absVal : 0,
+          amount: absVal,
           balance: val2,
+          direction,
+          needsConfirmation: direction === 'unknown',
           fee: 0
         });
       }

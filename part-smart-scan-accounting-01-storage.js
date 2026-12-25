@@ -223,20 +223,27 @@
         pages: (r.pages || []).map((pg) => {
           if (!pg) return pg;
           const copy = Object.assign({}, pg);
+          delete copy._blobSaving;
           if (copy.originalDataUrl || copy.processedDataUrl) {
             if (copy.blobStored === true) {
               delete copy.originalDataUrl;
               delete copy.processedDataUrl;
-            } else if (!copy._blobSaving) {
-              copy._blobSaving = true;
-              pg._blobSaving = true;
-              idbPutPageBlob(copy).then((ok) => {
-                pg._blobSaving = false;
-                if (ok) {
-                  pg.blobStored = true;
-                  try { saveStore(); } catch (_) {}
-                }
-              }).catch(() => { pg._blobSaving = false; });
+            } else {
+              // Không lưu _blobSaving xuống localStorage và bỏ ảnh nặng khỏi bản localStorage để tránh vượt quota iPhone Safari
+              delete copy.originalDataUrl;
+              delete copy.processedDataUrl;
+              if (!pg._blobSaving) {
+                const payload = Object.assign({}, pg);
+                delete payload._blobSaving;
+                pg._blobSaving = true;
+                idbPutPageBlob(payload).then((ok) => {
+                  pg._blobSaving = false;
+                  if (ok) {
+                    pg.blobStored = true;
+                    try { saveStore(); } catch (_) {}
+                  }
+                }).catch(() => { pg._blobSaving = false; });
+              }
             }
           }
           return copy;

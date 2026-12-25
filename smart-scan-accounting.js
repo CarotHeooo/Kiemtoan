@@ -339,20 +339,27 @@
         pages: (r.pages || []).map((pg) => {
           if (!pg) return pg;
           const copy = Object.assign({}, pg);
+          delete copy._blobSaving;
           if (copy.originalDataUrl || copy.processedDataUrl) {
             if (copy.blobStored === true) {
               delete copy.originalDataUrl;
               delete copy.processedDataUrl;
-            } else if (!copy._blobSaving) {
-              copy._blobSaving = true;
-              pg._blobSaving = true;
-              idbPutPageBlob(copy).then((ok) => {
-                pg._blobSaving = false;
-                if (ok) {
-                  pg.blobStored = true;
-                  try { saveStore(); } catch (_) {}
-                }
-              }).catch(() => { pg._blobSaving = false; });
+            } else {
+              // Không lưu _blobSaving xuống localStorage và bỏ ảnh nặng khỏi bản localStorage để tránh vượt quota iPhone Safari
+              delete copy.originalDataUrl;
+              delete copy.processedDataUrl;
+              if (!pg._blobSaving) {
+                const payload = Object.assign({}, pg);
+                delete payload._blobSaving;
+                pg._blobSaving = true;
+                idbPutPageBlob(payload).then((ok) => {
+                  pg._blobSaving = false;
+                  if (ok) {
+                    pg.blobStored = true;
+                    try { saveStore(); } catch (_) {}
+                  }
+                }).catch(() => { pg._blobSaving = false; });
+              }
             }
           }
           return copy;
@@ -1016,17 +1023,46 @@
     const lines = String(rawText || '').split(/\r?\n/);
     const txs = [];
     for (const line of lines) {
-      const m = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([\d.,]{4,})(?:\s+([\d.,]{4,}))?\s*$/);
+      const m3 = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([+-]?[\d.,]{4,})\s+([+-]?[\d.,]{4,})\s+([+-]?[\d.,]{4,})\s*$/);
+      if (m3) {
+        const dVal = Math.abs(parseNumberVN(m3[4]));
+        const cVal = Math.abs(parseNumberVN(m3[5]));
+        const bal = parseNumberVN(m3[6]);
+        txs.push({
+          date: m3[1],
+          txCode: (m3[2] || '').trim(),
+          desc: m3[3].trim(),
+          debit: dVal,
+          credit: cVal,
+          balance: bal,
+          direction: dVal > 0 && cVal === 0 ? 'debit' : (cVal > 0 && dVal === 0 ? 'credit' : 'unknown'),
+          needsConfirmation: (dVal > 0 && cVal > 0) || (dVal === 0 && cVal === 0),
+          fee: 0
+        });
+        continue;
+      }
+      const m = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([+-]?[\d.,]{4,})(?:\s+([+-]?[\d.,]{4,}))?\s*$/);
       if (m) {
-        const val1 = parseNumberVN(m[4]);
+        const rawAmt = String(m[4] || '').trim();
+        const absVal = Math.abs(parseNumberVN(rawAmt));
         const val2 = m[5] ? parseNumberVN(m[5]) : 0;
+        const desc = m[3].trim();
+        const normDesc = normText(desc);
+        let direction = 'unknown';
+        if (rawAmt.startsWith('+')) direction = 'credit';
+        else if (rawAmt.startsWith('-')) direction = 'debit';
+        else if (/\b(ghi co|cr|nhan tien|chuyen den|thu tien|nop tien|hoan tien|lai tien gui|khach thanh toan)\b/.test(normDesc)) direction = 'credit';
+        else if (/\b(ghi no|dr|rut tien|chuyen di|thanh toan|chi tien|tra tien|phi dich vu|phi chuyen|phi thuong nien)\b/.test(normDesc)) direction = 'debit';
         txs.push({
           date: m[1],
           txCode: (m[2] || '').trim(),
-          desc: m[3].trim(),
-          debit: val1,
-          credit: 0,
+          desc,
+          debit: direction === 'debit' ? absVal : 0,
+          credit: direction === 'credit' ? absVal : 0,
+          amount: absVal,
           balance: val2,
+          direction,
+          needsConfirmation: direction === 'unknown',
           fee: 0
         });
       }
@@ -1518,7 +1554,24 @@
         regime, requiresManualEntry: true
       };
     }
-    const baseAmt = vatAccount && subtotal > 0 ? subtotal : total;
+    let baseAmt = total;
+    if (vatAccount && vatAmount > 0) {
+      if (subtotal > 0) {
+        baseAmt = subtotal;
+      } else if (total > vatAmount) {
+        baseAmt = Math.round((total - vatAmount) * 100) / 100;
+        note = (note ? note + ' ' : '') + 'Thiếu tiền hàng chưa thuế — đã tạm suy ra = Tổng tiền − Thuế GTGT, cần kiểm tra lại.';
+      } else {
+        return {
+          regime, debitAccount, creditAccount, vatAccount,
+          baseAmount: 0, vatAmount, totalAmount: total, lines: [],
+          expenseItem, costCenter, party: '',
+          description: 'Thiếu tiền hàng chưa thuế hợp lệ để cân đối bút toán VAT.',
+          note: 'Có thuế GTGT nhưng thiếu tiền hàng chưa thuế (subtotal <= 0 và total <= vatAmount). Vui lòng bổ sung tiền hàng trước khi ghi sổ.',
+          requiresManualEntry: true
+        };
+      }
+    }
     const lines = [];
     if (docTypeId === 'vat_out' && vatAccount) {
       lines.push({ side: 'Nợ', account: debitAccount, amount: total });
@@ -1618,7 +1671,21 @@
 
     rec.step = 3;
     const ext = extractStructuredData(rec.rawText, rec.docTypeId, wordBoxes || []);
-    rec.fields = ext.fields;
+    const _prevFields = rec.fields || {};
+    const _mergedFields = {};
+    const _allKeys = new Set([...Object.keys(ext.fields || {}), ...Object.keys(_prevFields)]);
+    for (const k of _allKeys) {
+      const nextF = (ext.fields && ext.fields[k]) || {};
+      const prevF = _prevFields[k] || {};
+      const hasManual = (prevF.userValue !== null && prevF.userValue !== undefined && String(prevF.userValue) !== '') || prevF.verified === true;
+      _mergedFields[k] = Object.assign({}, nextF, {
+        userValue: prevF.userValue !== undefined ? prevF.userValue : (nextF.userValue !== undefined ? nextF.userValue : null),
+        verified: prevF.verified === true ? true : Boolean(nextF.verified),
+        history: Array.isArray(prevF.history) ? prevF.history : (Array.isArray(nextF.history) ? nextF.history : []),
+        value: hasManual ? (nextF.value !== undefined && nextF.value !== '' ? nextF.value : prevF.value) : (nextF.value !== undefined ? nextF.value : prevF.value)
+      });
+    }
+    rec.fields = _mergedFields;
     rec.lineItems = ext.lineItems;
     rec.bankTxs = ext.bankTxs;
 
@@ -1736,7 +1803,7 @@
     }
   }
 
-  function confirmAndPostToAccounting(rec) {
+  function confirmAndPostToAccounting(rec, opts) {
     if (!rec) return { ok: false, error: 'Không có bản ghi scan.' };
     if (rec.status === 'posted' && rec.linkedJournalId) {
       return { ok: false, error: 'Chứng từ này đã được ghi sổ rồi — chặn ghi trùng.' };
@@ -1754,10 +1821,20 @@
     if (rec.needsUserConfirmation) {
       return { ok: false, error: 'Chưa ghi sổ — chứng từ còn cần người dùng xác nhận hướng mua/bán hoặc loại chứng từ.' };
     }
-    // AI-02: Chỉ chặn trùng cứng (cùng file/cùng số HĐ/cùng mã tra cứu); khác số HĐ cùng ngày/tiền chỉ cảnh báo mềm
+    // MEDIUM-01: Luôn tính lại trùng ngay trước khi ghi sổ (không dựa vào rec.duplicates cũ)
+    rec.duplicates = detectDuplicates(rec);
+    // AI-02 + MEDIUM-02: Chặn trùng cứng; cho phép bỏ qua chỉ khi truyền opts.allowDuplicate kèm lý do bắt buộc & ghi audit log
     const _hardDups = (rec.duplicates || []).filter((d) => d && d.severity !== 'soft');
-    if (_hardDups.length > 0 && !(typeof opts === 'object' && opts && opts.allowDuplicate)) {
-      return { ok: false, error: 'Chưa ghi sổ — phát hiện nghi trùng chứng từ (cùng file/số HĐ/mã tra cứu). Vui lòng kiểm tra hoặc xác nhận bỏ qua kèm lý do.' };
+    if (_hardDups.length > 0) {
+      const _allowDup = typeof opts === 'object' && opts && opts.allowDuplicate === true;
+      const _dupReason = _allowDup ? String(opts.duplicateReason || opts.reason || '').trim() : '';
+      if (!_allowDup) {
+        return { ok: false, error: 'Chưa ghi sổ — phát hiện nghi trùng chứng từ (cùng file/số HĐ/mã tra cứu). Vui lòng kiểm tra hoặc xác nhận bỏ qua kèm lý do.' };
+      }
+      if (!_dupReason) {
+        return { ok: false, error: 'Chưa ghi sổ — bắt buộc nhập lý do khi bỏ qua cảnh báo trùng chứng từ.' };
+      }
+      logAudit('bypass_duplicate', rec.id, 'Bỏ qua trùng cứng (' + _hardDups.length + '): ' + _dupReason);
     }
     if (!getFieldVal(rec, 'docNo') || !getFieldVal(rec, 'docDate')) {
       return { ok: false, error: 'Chưa ghi sổ — thiếu số chứng từ hoặc ngày chứng từ, app không tự điền thay.' };

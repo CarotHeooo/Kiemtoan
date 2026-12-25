@@ -340,7 +340,24 @@
         regime, requiresManualEntry: true
       };
     }
-    const baseAmt = vatAccount && subtotal > 0 ? subtotal : total;
+    let baseAmt = total;
+    if (vatAccount && vatAmount > 0) {
+      if (subtotal > 0) {
+        baseAmt = subtotal;
+      } else if (total > vatAmount) {
+        baseAmt = Math.round((total - vatAmount) * 100) / 100;
+        note = (note ? note + ' ' : '') + 'Thiếu tiền hàng chưa thuế — đã tạm suy ra = Tổng tiền − Thuế GTGT, cần kiểm tra lại.';
+      } else {
+        return {
+          regime, debitAccount, creditAccount, vatAccount,
+          baseAmount: 0, vatAmount, totalAmount: total, lines: [],
+          expenseItem, costCenter, party: '',
+          description: 'Thiếu tiền hàng chưa thuế hợp lệ để cân đối bút toán VAT.',
+          note: 'Có thuế GTGT nhưng thiếu tiền hàng chưa thuế (subtotal <= 0 và total <= vatAmount). Vui lòng bổ sung tiền hàng trước khi ghi sổ.',
+          requiresManualEntry: true
+        };
+      }
+    }
     const lines = [];
     if (docTypeId === 'vat_out' && vatAccount) {
       lines.push({ side: 'Nợ', account: debitAccount, amount: total });

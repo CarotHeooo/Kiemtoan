@@ -61,15 +61,24 @@
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .replace(/đ/g, 'd').replace(/[\s\-]+/g, '_').replace(/[^a-z0-9_]/g, '').trim();
       const headers = splitLine(lines[0]).map(_normHdr);
-      const findIdx = (kws, fallback) => {
-        const idx = headers.findIndex((h) => kws.some((k) => h.includes(k)));
-        return idx >= 0 ? idx : fallback;
+      const findIdx = (exactKws, partialKws, excludeKws, fallback) => {
+        const ex = excludeKws || [];
+        const isExcl = (h) => ex.some((x) => h.includes(x));
+        for (const k of exactKws) {
+          const i = headers.findIndex((h) => h === k && !isExcl(h));
+          if (i >= 0) return i;
+        }
+        for (const k of partialKws) {
+          const i = headers.findIndex((h) => h.includes(k) && !isExcl(h));
+          if (i >= 0) return i;
+        }
+        return fallback;
       };
-      const iRef = findIdx(['ma', 'so_ct', 'so_chung_tu', 'chung_tu', 'ref', 'doc', 'id'], 0);
-      const iDate = findIdx(['ngay', 'date'], 1);
-      const iVendor = findIdx(['doi_tac', 'ncc', 'vendor', 'khach', 'ten', 'name'], 2);
-      const iAmt = findIdx(['so_tien', 'tien', 'amount', 'total', 'gia_tri'], 3);
-      const iAppr = findIdx(['duyet', 'approver', 'nguoi'], 4);
+      const iRef = findIdx(['ma_gd', 'so_ct', 'so_chung_tu', 'ma_chung_tu', 'so_hd', 'ref', 'doc_no', 'id'], ['so_ct', 'so_chung_tu', 'ma_gd', 'chung_tu', 'ref', 'doc'], ['ma_so_thue', 'mst', 'ma_hang', 'ma_vt', 'ma_tk'], 0);
+      const iDate = findIdx(['ngay_ct', 'ngay_lap', 'ngay', 'date'], ['ngay', 'date'], [], 1);
+      const iVendor = findIdx(['doi_tac', 'ten_ncc', 'ncc', 'vendor', 'khach_hang', 'ten_don_vi'], ['doi_tac', 'ncc', 'vendor', 'khach', 'ten_'], ['ten_hang', 'ten_vt'], 2);
+      const iAmt = findIdx(['tong_tien', 'tong_thanh_toan', 'so_tien', 'amount', 'total', 'gia_tri'], ['tong_tien', 'so_tien', 'thanh_toan', 'amount', 'total', 'gia_tri', 'tien'], ['tien_thue', 'thue', 'vat', 'chiet_khau'], 3);
+      const iAppr = findIdx(['nguoi_duyet', 'approver', 'approved_by'], ['nguoi_duyet', 'duyet', 'approver'], ['nguoi_lap', 'nguoi_mua', 'nguoi_ban', 'nguoi_nop', 'nguoi_nhan'], 4);
       const rows = [];
       for (let i = 1; i < lines.length; i++) {
         const cols = splitLine(lines[i]);
@@ -107,6 +116,7 @@
           approver: cols[iAppr] || ''
         });
       }
+      rows.detectedColumns = { ref: headers[iRef] || '', date: headers[iDate] || '', vendor: headers[iVendor] || '', amount: headers[iAmt] || '', approver: headers[iAppr] || '' };
       return rows;
     }
 

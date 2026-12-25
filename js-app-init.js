@@ -599,8 +599,9 @@
       const url = normalizeCloudUrl(urlEl ? urlEl.value : DEFAULT_CLOUD_WORKER_URL);
       const username = String(userEl ? userEl.value : '').trim().toLowerCase();
       const password = String(passEl ? passEl.value : '');
-      if (!/^https?:\/\/[^/\s]+/i.test(url)) {
-        return setCloudSyncStatus('Worker URL không hợp lệ.', 'err');
+      const _isValidCloudUrl = /^https:\/\/[^/\s]+/i.test(url) || /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(url);
+      if (!_isValidCloudUrl) {
+        return setCloudSyncStatus('Worker URL bắt buộc dùng HTTPS (chỉ cho phép HTTP trên localhost/127.0.0.1).', 'err');
       }
       if (!username || !password) {
         return setCloudSyncStatus('Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.', 'warn');
