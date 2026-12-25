@@ -1223,3 +1223,60 @@ button[onclick*="openExpertHub"] {
     min-width: 44px;
   }
 }
+
+/* === UI/UX Audit Polish (v10.68): tabular-nums, sticky table headers, print & a11y === */
+table td.num,
+table th.num,
+table td.text-right,
+table th.text-right,
+.acc-num,
+.ap-kpi-val,
+.kpi-value,
+.money,
+.amt,
+.debit,
+.credit {
+  font-variant-numeric: tabular-nums;
+}
+
+.table-wrap,
+.acc-table-wrap,
+.ap-table-wrap,
+.table-scroll {
+  -webkit-overflow-scrolling: touch;
+}
+
+.table-wrap thead th,
+.acc-table-wrap thead th,
+.ap-table-wrap thead th,
+.table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface, var(--card, #ffffff));
+}
+
+table tr.total-row td,
+table tr.acc-total-row td,
+table tfoot td {
+  font-weight: 700;
+  border-top: 1.5px solid var(--border, #cbd5e1);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: 2px;
+}
+
+@media print {
+  .table-wrap thead th,
+  .acc-table-wrap thead th,
+  .ap-table-wrap thead th,
+  .table-scroll thead th {
+    position: static;
+  }
+}

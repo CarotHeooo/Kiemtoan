@@ -364,9 +364,9 @@
     var el = ev.target && ev.target.closest ? ev.target.closest("[data-ap-act]") : null;
     if (!el) return;
     var act = el.getAttribute("data-ap-act");
-    var a = el.getAttribute("data-ap-a");
-    var b = el.getAttribute("data-ap-b");
-    var c = el.getAttribute("data-ap-c");
+    var a = el.getAttribute("data-ap-a") || el.getAttribute("data-ap-a1");
+    var b = el.getAttribute("data-ap-b") || el.getAttribute("data-ap-a2");
+    var c = el.getAttribute("data-ap-c") || el.getAttribute("data-ap-a3");
     switch (act) {
       case "removePoolKey": if (typeof removePoolKey === "function") removePoolKey(a); break;
       case "copyText": if (navigator.clipboard && a) navigator.clipboard.writeText(a).then(function () { if (typeof toast === "function") toast("Đã copy " + a, "success"); }); break;
@@ -413,6 +413,29 @@
       case "runAiExtraction": if (typeof runAiExtraction === "function") runAiExtraction(); break;
       case "runTesseractOcr": if (typeof runTesseractOcr === "function") runTesseractOcr(); break;
       case "toggleCompactExtra": if (typeof toggleCompactExtra === "function") toggleCompactExtra(el); break;
+      case "openProcModal": if (typeof openProcModal === "function") openProcModal(a, b || null); break;
+      case "createFindingFromProc": if (typeof createFindingFromProc === "function") createFindingFromProc(a, b); break;
+      case "saveAuditMateriality": if (typeof saveAuditMateriality === "function") saveAuditMateriality(a); break;
+      case "saveAuditHours": if (typeof saveAuditHours === "function") saveAuditHours(a); break;
+      case "suggestProceduresAI": if (typeof suggestProceduresAI === "function") suggestProceduresAI(a); break;
+      case "openSamplingModal": if (typeof openSamplingModal === "function") openSamplingModal(a); break;
+      case "openReportsForAudit":
+        if (typeof closeModal === "function") closeModal("auditDetailModal");
+        if (typeof switchTab === "function") switchTab("reports");
+        if (typeof initReportsView === "function") initReportsView();
+        var rsel = document.getElementById("reportAuditSelect");
+        if (rsel && a) rsel.value = a;
+        if (typeof onReportConfigChange === "function") onReportConfigChange();
+        break;
+      case "openAssistantForAudit":
+        if (typeof closeModal === "function") closeModal("auditDetailModal");
+        if (typeof switchTab === "function") switchTab("scan");
+        if (typeof switchScanTab === "function") switchScanTab("assistant");
+        var asel = document.getElementById("assistantAuditSelect");
+        if (asel && a) asel.value = a;
+        if (typeof renderAssistantChat === "function") renderAssistantChat();
+        break;
+      case "reload": if (typeof location !== "undefined" && location.reload) location.reload(); break;
       case "toggleSsaExpand":
         var card = el.closest(".ssa-card");
         var box = card && card.querySelector(".ssa-canvas-box");
