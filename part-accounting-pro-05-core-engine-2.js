@@ -175,7 +175,9 @@
       if (!Number.isFinite(r) || r < 0 || r > 100 || !Number.isFinite(amt) || amt <= 0 || (v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && !(Number(v.amountExVat) >= 0)) || (v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && !(Number(v.vatAmount) >= 0))) { invalidCount += 1; return; }
       if (!isValidIsoDate(v.docDate)) { invalidCount += 1; return; }
       if (state.periodStart && state.periodEnd && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) { outOfPeriodCount += 1; return; }
-      if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra') { if (r > 0) ignoredTypeCount += 1; return; }
+      const isSaleAdj = (v.type === 'Hàng bán bị trả lại' || v.type === 'Giảm giá hàng bán');
+      const isBuyAdj = (v.type === 'Hàng mua trả lại' || v.type === 'Hàng mua bị trả lại' || v.type === 'Giảm giá hàng mua');
+      if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra' && !isSaleAdj && !isBuyAdj) { if (r > 0) ignoredTypeCount += 1; return; }
       const key = (r === 0 || r === 5 || r === 8 || r === 10) ? `${r}%` : 'Khác';
       if (r === 8 && v.docDate >= '2027-01-01') { expired8PctVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate }); }
       if (r !== 0 && r !== 5 && r !== 8 && r !== 10) { unusualRateVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate, vatRate: r }); }
@@ -199,7 +201,23 @@
         return;
       }
       if (_invKey) _seenInv.add(_invKey);
+      if (isSaleAdj) {
+        vatOut -= vatAmt;
+        byRate[key] -= vatAmt;
+        vatOutByRate[key] -= vatAmt;
+        return;
+      }
+      if (isBuyAdj) {
+        vatIn -= vatAmt;
+        byRate[key] -= vatAmt;
+        vatInByRate[key] -= vatAmt;
+        return;
+      }
       if (v.type === 'Hóa đơn đầu vào') {
+        // BUG-NV-002: Không cộng thuế suất bất hợp lệ (ngoài 0/5/8/10%) vào thuế GTGT đầu vào khấu trừ
+        if (r !== 0 && r !== 5 && r !== 8 && r !== 10) {
+          return;
+        }
         const pmRaw = String(v.paymentMethod || v.payMethod || '').trim();
         const pmLow = pmRaw.toLowerCase();
         const isAmbig = /tm\s*\/\s*ck|tm\s*hoặc\s*ck|tien\s*mat\s*\/\s*chuyen\s*khoan|tiền\s*mặt\s*\/\s*chuyển\s*khoản/.test(pmLow);

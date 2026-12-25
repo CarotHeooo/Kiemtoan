@@ -387,7 +387,7 @@
       lines.push({ account: acc111, debit: 0, credit: disposalCost, note: 'Chi tiền chi phí thanh lý' });
     }
     let journal = null;
-    if (o.post === true) {
+    if (o.post !== false) {
       const dt = isValidIsoDate(o.date) ? o.date : todayISO();
       const jr = postJournalEntry({ date: dt, desc: `Thanh lý TSCĐ ${a.code || a.id} ${a.name || ''}`.trim(), lines });
       if (!jr.ok) return { ok: false, error: 'Chưa thanh lý vì bút toán lỗi: ' + (jr.errors || []).join(' '), lines, nbv, gainLoss };
