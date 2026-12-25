@@ -200,7 +200,7 @@
         `• Tổng Tài sản: ${fmt(fs.assets)} | Tổng Nguồn vốn: ${fmt(fs.liabilities + fs.equity + fs.unclosedProfit)}`,
         `• CĐPS cân bằng: ${fs.balancedTB ? 'ĐẠT ✅' : 'LỆCH ❌'} | BCTC cân bằng: ${fs.balancedBS ? 'ĐẠT ✅' : 'LỆCH ❌'}`
       );
-      links.push({ label: 'Mở BCTC →', mod: 'reports' }, { label: 'Mở Hạch toán →', mod: 'journal' });
+      links.push({ label: 'Mở BCTC →', mod: 'reports' }, { label: '📄 Xuất Báo cáo sống →', mod: 'export-live-report' }, { label: 'Mở Hạch toán →', mod: 'journal' });
       return { text: parts.join('\n'), mode: 'local', source: 'BCTC tính trực tiếp từ bút toán', links };
     }
 
@@ -212,7 +212,7 @@
         `• Để tính cỡ mẫu kiểm toán, cần biết: tổng thể (N hoặc tổng giá trị), mức sai sót có thể chấp nhận được (TM), rủi ro sai sót trọng yếu và độ tin cậy mong muốn.`,
         `• Lưu ý: AI chỉ hỗ trợ tính toán theo giả định bạn cung cấp; mức trọng yếu và cỡ mẫu phải do Kiểm toán viên có thẩm quyền phê duyệt.`
       );
-      links.push({ label: 'Mở Tổng quan →', mod: 'overview' }, { label: 'Mở BCTC →', mod: 'reports' });
+      links.push({ label: 'Mở Tổng quan →', mod: 'overview' }, { label: 'Mở BCTC →', mod: 'reports' }, { label: '📄 Xuất Báo cáo sống →', mod: 'export-live-report' });
       return { text: parts.join('\n'), mode: 'local', source: 'Hướng dẫn nghiệp vụ kiểm toán (thiếu tham số)', links };
     }
 
@@ -320,7 +320,7 @@
     if (!getAvailableAiProviders().length) {
       parts.push(`💡 Mẹo: Bạn chưa nhập API key nên tôi đang trả lời bằng bộ truy vấn dữ liệu cục bộ (0 tốn phí, chạy offline). Muốn phân tích chuyên sâu tự do hơn, hãy thêm key ở mục Cài đặt AI.`);
     }
-    links.push({ label: 'Mở BCTC →', mod: 'reports' }, { label: 'Mở Smart Scan →', mod: 'smart_scan' });
+    links.push({ label: 'Mở BCTC →', mod: 'reports' }, { label: '📄 Xuất Báo cáo sống →', mod: 'export-live-report' }, { label: 'Mở Smart Scan →', mod: 'smart_scan' });
     return { text: parts.join('\n'), mode: 'local', source: 'Ảnh chụp dữ liệu kỳ ' + state.periodLabel, links };
   }
 

@@ -680,7 +680,7 @@
       notify(res.ok ? `Đã xuất Thư quản lý (A4): ${res.filename}` : 'Không xuất được Thư quản lý.', res.ok ? 'success' : 'error');
     } else if (act === 'export-live-report') {
       const res = exportLiveSignableReport();
-      notify(res.ok ? `Đã xuất báo cáo sống: ${res.filename} (mở file để kiểm tra, ký live và niêm phong SHA-256).` : 'Không xuất được báo cáo sống.', res.ok ? 'success' : 'error');
+      notify(res.ok ? (res.mode === 'window' ? 'Đã mở báo cáo sống A4 ở tab mới (chọn In / Xuất / Ký live ngay).' : `Đã tải ${res.filename} — mở bằng Safari để dùng đủ nút.`) : 'Không xuất được báo cáo sống.', res.ok ? 'success' : 'error');
     } else if (act === 'calc-fct') {
       const catEl = document.getElementById('accFctCategory');
       const modeEl = document.getElementById('accFctMode');

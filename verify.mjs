@@ -20,7 +20,15 @@ async function runTest(id, name, fn) {
 }
 
 const scriptMatches = [...html.matchAll(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/gi)];
-const mainScript = scriptMatches.map((m) => m[1]).reduce((a, b) => (b.length > a.length ? b : a), '');
+const inlineScript = scriptMatches.map((m) => m[1]).reduce((a, b) => (b.length > a.length ? b : a), '');
+const mainScript = /function\s+isSignedDoc\s*\(/.test(inlineScript)
+  ? inlineScript
+  : [
+      'js-documents-documents.js',
+      'js-auditing-data-quality.js',
+      'js-auditing-anomaly.js',
+      'js-auditing-enterprise-detectors.js',
+    ].map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n');
 
 function extractFunction(src, name) {
   const re = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`);

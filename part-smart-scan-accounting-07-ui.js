@@ -141,7 +141,7 @@
             <h4 class="ssa-card-title">Ảnh chứng từ</h4>
             <div style="display:flex;align-items:center;gap:6px;">
               ${page && page.detectedMeta ? `<span class="ssa-badge ${page.detectedMeta.detected ? 'ok' : 'warn'}">Mép: ${page.detectedMeta.confidence}%</span>` : ''}
-              ${page ? `<button type="button" class="ssa-btn" style="min-height:28px;padding:0 8px;font-size:11.5px;" onclick="const box=this.closest('.ssa-card').querySelector('.ssa-canvas-box');if(box){const ex=box.classList.toggle('ssa-expanded');this.textContent=ex?'⤡ Thu gọn':'⤢ Phóng to';}">⤢ Phóng to</button>` : ''}
+              ${page ? `<button type="button" class="ssa-btn" style="min-height:28px;padding:0 8px;font-size:11.5px;" data-ap-act="toggleSsaExpand">⤢ Phóng to</button>` : ''}
             </div>
           </div>
           ${page ? `
