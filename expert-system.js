@@ -1,4 +1,4 @@
-/* AuditPro Expert System v10.79 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo/OpenRouter & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
+/* AuditPro Expert System v10.80 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo/OpenRouter & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
 (function(global){
 'use strict';
 var HISTORY_KEY='auditpro_expert_history_v1';
@@ -897,7 +897,7 @@ function buildUI(){
  +'<div class="expert-actions expert-run-actions"><button id="expertRun" class="expert-primary">▶ Phân tích</button><button id="expertLocal">Phân tích nhanh</button></div>'
  +'<div id="expertProgress" class="expert-progress"></div><div id="expertResult" class="expert-result"></div>'
  +'<div class="expert-actions"><button data-exp="doc">Xuất Word</button><button data-exp="xls">Xuất Excel</button><button data-exp="pdf">In / PDF</button><button id="expertCopy">Sao chép</button></div>'
- +'<h3>📚 Thư viện tình huống thực hành</h3><div class="expert-cases">'+CASES.map(function(c,i){return '<button class="expert-case" data-case="'+i+'"><b>'+esc(c[0])+'</b> — '+esc(c[1])+'</button>';}).join('')+'</div>'
+ +'<details class="expert-collapse"><summary>📚 Thư viện tình huống thực hành</summary><div class="expert-cases">'+CASES.map(function(c,i){return '<button class="expert-case" data-case="'+i+'"><b>'+esc(c[0])+'</b> — '+esc(c[1])+'</button>';}).join('')+'</div></details>'
  +'<h3>🕘 Lịch sử phân tích</h3><div id="expertHistory"></div></div>';
  document.body.appendChild(sheet);
  sheet.querySelector('.expert-close').onclick=function(){sheet.classList.remove('open');};

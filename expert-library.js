@@ -318,7 +318,7 @@ function buildLibraryUI() {
   var sec = document.createElement('div');
   sec.id = 'expertLib';
   sec.innerHTML =
-    '<h3>🏛️ Thư Viện Nghiệp Vụ Chuyên Sâu</h3>' +
+    '<details class="expert-collapse"><summary>🏛️ Thư Viện Nghiệp Vụ Chuyên Sâu</summary>' +
     '<div class="expert-sub">Kho tình huống tổ hợp từ 96 tình huống gốc × thanh toán × hồ sơ × thời điểm. Văn bản cập nhật tra cứu tới ' + LAW_UPDATED + ', luôn đối chiếu bản hợp nhất chính thức trước khi kết luận.</div>' +
     '<div class="lib-tabs">' +
     '<button data-libtab="cases" class="lib-tab active">📚 Tình huống (' + allCases().length.toLocaleString('vi-VN') + ')</button>' +
@@ -348,7 +348,7 @@ function buildLibraryUI() {
 
     '<div class="lib-panel" data-libpanel="proc" style="display:none">' +
     '<div class="lib-row"><select id="libProcArea">' + areas.map(function (a) { return '<option>' + esc(a) + '</option>'; }).join('') + '</select></div>' +
-    '<div id="libProcList"></div></div>';
+    '<div id="libProcList"></div></div></details>';
 
   body.appendChild(sec);
 
