@@ -238,6 +238,26 @@
       return s + charge;
     }, 0);
     if (total <= 0) return { ok: false, error: 'Không có số khấu hao phát sinh trong kỳ (tài sản đã khấu hao hết hoặc chưa đến ngày sử dụng).' };
+    // L07: Cảnh báo nếu bỏ sót tháng khấu hao trước đó
+    const depWarnings = [];
+    const postedMonths = (state.journalEntries || [])
+      .filter((j) => isPostedJE(j) && /^dep:\d{4}-\d{2}$/.test(String(j.idempotencyKey || '')))
+      .map((j) => String(j.idempotencyKey).slice(4))
+      .sort();
+    const prevMonth = postedMonths.filter((m) => m < ym).pop();
+    if (prevMonth) {
+      const y1 = Number(prevMonth.slice(0, 4)), m1 = Number(prevMonth.slice(5, 7));
+      const y2 = Number(ym.slice(0, 4)), m2 = Number(ym.slice(5, 7));
+      const gap = (y2 - y1) * 12 + (m2 - m1) - 1;
+      if (gap > 0) {
+        const missing = [];
+        for (let i = 1; i <= Math.min(gap, 12); i++) {
+          const dtGap = new Date(y1, m1 - 1 + i, 1);
+          missing.push(`${dtGap.getFullYear()}-${String(dtGap.getMonth() + 1).padStart(2, '0')}`);
+        }
+        depWarnings.push(`Cảnh báo: thiếu khấu hao ${gap} tháng trước kỳ ${ym} (${missing.join(', ')}${gap > 12 ? ', ...' : ''}).`);
+      }
+    }
     const expAcc = expenseAccCode || pickLeafAccount(state.regime === 'TT133_2016' ? ['6422','6421','642'] : ['6424','6421','642']);
     const acc214 = pickLeafAccount(['2141', '214']);
     const prevAssets = depPlan.map(({ asset }) => ({
@@ -378,7 +398,7 @@
         return { ok: false, error: 'Chưa cập nhật công nợ vì bút toán lỗi: ' + (jr.errors || []).join(' ') };
       }
       journal = jr.entry;
-      return { ok: true, item, journal };
+      return { ok: true, item, journal , warnings: depWarnings };
     }
     if (!saveState()) {
       item.paid = prev;

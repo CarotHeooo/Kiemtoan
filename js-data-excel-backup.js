@@ -443,6 +443,8 @@ importBackupJson = async function(file) {
                     const st = acc.states[k];
                     if (!st || typeof st !== 'object') return;
                     const kKey = k === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${k}`;
+                    const _prevAcc = localStorage.getItem(kKey);
+                    if (_prevAcc) { try { localStorage.setItem(kKey + '_pre_import_backup', _prevAcc); } catch (_) {} }
                     localStorage.setItem(kKey, JSON.stringify(st));
                     restoredWsCount++;
                   });
@@ -459,9 +461,27 @@ importBackupJson = async function(file) {
                 aioRestoredParts.push(`Kế toán (${restoredWsCount} hồ sơ)`);
               }
               if (raw.bundle.smart_scan !== null && raw.bundle.smart_scan !== undefined) {
-                const ssaVal = typeof raw.bundle.smart_scan === 'string' ? raw.bundle.smart_scan : JSON.stringify(raw.bundle.smart_scan);
-                localStorage.setItem('auditpro_smart_scan_v1', ssaVal); if(window.__reloadSmartScan)window.__reloadSmartScan();
-                aioRestoredParts.push('Smart Scan');
+                const curSsa = localStorage.getItem('auditpro_smart_scan_v1');
+                if (curSsa) {
+                  try { localStorage.setItem('auditpro_smart_scan_pre_import_backup', curSsa); } catch (_) {}
+                }
+                let incObj = raw.bundle.smart_scan;
+                if (typeof incObj === 'string') { try { incObj = JSON.parse(incObj); } catch (_) { incObj = null; } }
+                let locObj = null;
+                if (curSsa) { try { locObj = JSON.parse(curSsa); } catch (_) { locObj = null; } }
+                let mergedVal = '';
+                if (incObj && Array.isArray(incObj.records) && locObj && Array.isArray(locObj.records)) {
+                  const recMap = new Map();
+                  locObj.records.forEach((r) => { if (r && r.id) recMap.set(r.id, r); });
+                  incObj.records.forEach((r) => { if (r && r.id) recMap.set(r.id, r); });
+                  mergedVal = JSON.stringify(Object.assign({}, locObj, incObj, { records: Array.from(recMap.values()) }));
+                } else {
+                  mergedVal = typeof raw.bundle.smart_scan === 'string' ? raw.bundle.smart_scan : JSON.stringify(raw.bundle.smart_scan);
+                }
+                localStorage.setItem('auditpro_smart_scan_v1', mergedVal);
+                try { localStorage.setItem('auditpro_smart_scan_updated_at', new Date().toISOString()); } catch (_) {}
+                if (window.__reloadSmartScan) window.__reloadSmartScan();
+                aioRestoredParts.push('Smart Scan (đã sao lưu & gộp theo ID)');
               }
             } catch (aioErr) {
               checksumWarn += ' • Lưu ý: lỗi khôi phục Kế toán/Smart Scan';

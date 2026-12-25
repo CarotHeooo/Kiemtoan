@@ -68,10 +68,10 @@ test('đảo bút toán bắt buộc lý do và trả số dư về 0', () => {
   assert.equal(A.computeFinancialStatements().assets, 0);
 });
 test('thuế GTGT: khấu trừ và loại hóa đơn trùng', () => {
-  const A = fresh(); const v = (type, docNo, amount, vatRate) => ok(A.addVoucher({ type, docNo, docDate: '2026-12-10', amount, vatRate, party: 'Đối tác thử' }));
+  const A = fresh(); const v = (type, docNo, amount, vatRate) => ok(A.addVoucher({ type, docNo, docDate: '2026-12-10', amount, vatRate, party: 'Đối tác thử', paymentMethod: 'Chuyển khoản' }));
   v('Hóa đơn đầu ra', 'R1', 110000000, 10); v('Hóa đơn đầu vào', 'V1', 54000000, 8);
   let t = A.computeTaxSummary(); assert.deepEqual([t.vatOut, t.vatIn, t.vatPayable], [10000000, 4000000, 6000000]);
-  A.addVoucher({ type: 'Hóa đơn đầu vào', docNo: 'V1', docDate: '2026-12-10', amount: 54000000, vatRate: 8, party: 'Đối tác thử' });
+  A.addVoucher({ type: 'Hóa đơn đầu vào', docNo: 'V1', docDate: '2026-12-10', amount: 54000000, vatRate: 8, party: 'Đối tác thử', paymentMethod: 'Chuyển khoản' });
   t = A.computeTaxSummary(); assert.equal(t.vatIn, 4000000);
 });
 test('lương 30 triệu, không người phụ thuộc (biểu 5 bậc 2026)', () => {

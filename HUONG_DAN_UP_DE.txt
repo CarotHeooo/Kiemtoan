@@ -1,8 +1,9 @@
-AuditPro v9.74 + Worker 2.4.3
-UP DE GITHUB (repo Kiemtoan) - 1 dot duy nhat:
-index.html, accounting-pro.js, accounting-pro.css, smart-scan-accounting.js, smart-scan-accounting.css, expert-system.js, expert-system.css, expert-library.js, expert-library.css, sw.js, manifest.json
-UP DE GITHUB (repo auditpro-api):
-worker.js (nam trong thu muc auditpro-api cua ZIP, up de vao goc repo auditpro-api)
-Sau khi up: mo https://carotheooo.github.io/Kiemtoan/?v=974
-Kiem tra Worker: mo https://auditpro-api.maxtnoob.workers.dev/health phai thay version 2.4.3
-Telegram: go /ai kem cau hoi, vi du /ai Hoa don 6 trieu tien mat co khau tru GTGT khong?
+AuditPro FE v10.69 + BE Worker v2.4.19
+UP DE GITHUB (repo CarotHeooo/Kiemtoan, nhanh main):
+Giai nen auditpro-fe-upde-v1069.zip va up de dung cac file co trong zip vao goc repo.
+UP DE GITHUB (repo CarotHeooo/auditpro-api, nhanh main):
+Giai nen auditpro-be-upde-v2419.zip va up de worker.js (kem src/70-telegram-accounting.js, src/00-config.js, test/api.test.mjs).
+Sau khi up:
+- Kiem tra FE: mo https://carotheooo.github.io/Kiemtoan/sw.js -> phai thay auditpro-cache-v10.69
+- Kiem tra BE: mo https://auditpro-api.maxtnoob.workers.dev/health -> phai thay version 2.4.19
+Luu y thue 2027: Theo Cong van 20931/BTC-CST (22/12/2026), thue suat GTGT 8% het han 31/12/2026 (khong gia han 2027), tu 01/01/2027 tro ve 10%.

@@ -1027,6 +1027,22 @@
     else if (!Number.isInteger(amt)) errors.push('Số tiền chứng từ (VNĐ) phải là số nguyên đồng — không tự làm tròn.');
     const vatR = (v.vatRate === '' || v.vatRate === null || v.vatRate === undefined) ? 0 : Number(v.vatRate);
     if (!Number.isFinite(vatR) || vatR < 0 || vatR > 100) errors.push(`Thuế suất GTGT (${v.vatRate}) không hợp lệ — phải từ 0% đến 100%.`);
+    // L03: Theo Công văn 20931/BTC-CST (22/12/2026), giảm thuế GTGT 2% (8%) hết hạn 31/12/2026, không gia hạn 2027.
+    const _isAdj2026 = Boolean(
+      v.isAdjustmentFor2026 ||
+      Number(v.adjustForYear) === 2026 ||
+      (v.originalDate && isValidIsoDate(v.originalDate) && String(v.originalDate) <= '2026-12-31') ||
+      (v.isAdjustment && /2026/.test(String(v.adjustmentNote || v.desc || '')))
+    );
+    if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2027-01-01') {
+      if (_isAdj2026) {
+        warnings.push('Hóa đơn ngày từ 01/01/2027 áp dụng 8% theo diện điều chỉnh/thay thế cho giao dịch năm 2026 — lưu hồ sơ gốc kèm theo.');
+      } else if (v.confirmExpired8Pct === true) {
+        warnings.push('Đã xác nhận ngoại lệ lưu thuế suất 8% cho ngày từ 01/01/2027 (chính sách giảm 2% đã hết hạn 31/12/2026 theo CV 20931/BTC-CST).');
+      } else {
+        errors.push(`Thuế suất GTGT 8% đã hết hạn sau 31/12/2026 (CV 20931/BTC-CST ngày 22/12/2026). Ngày ${v.docDate} phải áp dụng 10% (trừ hóa đơn điều chỉnh của hàng bán năm 2026 — đánh dấu isAdjustmentFor2026 hoặc confirmExpired8Pct).`);
+      }
+    }
     if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
     const _normMst = (x) => String(x || '').replace(/[\s.]/g, '').trim();
     const _sellerMst = _normMst(v.sellerMst || v.taxCode || '');
@@ -1539,7 +1555,18 @@
     if (!start || !isValidIsoDate(start)) return credit;
     const quarterly = state.periodEnd && (Date.parse(state.periodEnd) - Date.parse(start)) > 45 * 86400000;
     const seen = new Set();
+    const _isNonCashMethod = (m) => {
+      const s = String(m || '').trim().toLowerCase();
+      if (!s || /tm\s*\/\s*ck|tm\s*hoặc\s*ck|tien\s*mat\s*\/\s*chuyen\s*khoan|tiền\s*mặt\s*\/\s*chuyển\s*khoản/.test(s)) return false;
+      if (/chưa\s*(chuyển khoản|chuyen khoan|ck|thanh toán)/.test(s)) return false;
+      return s === '112' || s.includes('chuyển khoản') || s.includes('chuyen khoan') || s.includes('ngân hàng') || s.includes('bank') || /^ck\b|\bck$/.test(s);
+    };
+    const _isExplicitCash = (m) => {
+      const s = String(m || '').trim().toLowerCase();
+      return s === '111' || s === 'tm' || s.includes('tiền mặt') || s.includes('tien mat') || s === 'cash';
+    };
     const buckets = new Map();
+    const cfInputs = [];
     (state.vouchers || []).forEach((v) => {
       if (!v || v.voided || (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra')) return;
       if (!isValidIsoDate(v.docDate) || v.docDate >= start) return;
@@ -1559,7 +1586,26 @@
       if (key) seen.add(key);
       const m = Number(v.docDate.slice(5, 7));
       const b = v.docDate.slice(0, 4) + '-' + String(quarterly ? Math.ceil(m / 3) : m).padStart(2, '0');
-      buckets.set(b, (buckets.get(b) || 0) + (v.type === 'Hóa đơn đầu vào' ? vat : -vat));
+      if (v.type === 'Hóa đơn đầu vào') cfInputs.push({ v, amt, vat, b, party });
+      else buckets.set(b, (buckets.get(b) || 0) - vat);
+    });
+    // L02: Loại VAT đầu vào trả tiền mặt >= 5 triệu (gồm cộng dồn cùng NCC/ngày) theo NĐ 181/2025
+    const cfDayCash = new Map();
+    cfInputs.forEach(({ v, amt, party }) => {
+      const pm = v.paymentMethod || v.payMethod || '';
+      if (!_isNonCashMethod(pm) && _isExplicitCash(pm) && party) {
+        const dk = party + '|' + v.docDate;
+        cfDayCash.set(dk, (cfDayCash.get(dk) || 0) + amt);
+      }
+    });
+    cfInputs.forEach(({ v, amt, vat, b, party }) => {
+      const pm = v.paymentMethod || v.payMethod || '';
+      const dk = party + '|' + v.docDate;
+      const cashAgg = dk && party ? (cfDayCash.get(dk) || amt) : amt;
+      if (_isExplicitCash(pm) && (amt >= 5000000 || cashAgg >= 5000000)) return;
+      if (pm && !_isNonCashMethod(pm) && (amt >= 5000000)) return;
+      if (!pm && amt >= 5000000) return;
+      buckets.set(b, (buckets.get(b) || 0) + vat);
     });
     Array.from(buckets.keys()).sort().forEach((b) => { credit = Math.max(0, credit + buckets.get(b)); });
     return credit;
@@ -1574,7 +1620,8 @@
     const duplicateVouchers = [];
     const expired8PctVouchers = [];
     const unusualRateVouchers = [];
-    let duplicateVatIn = 0, duplicateVatOut = 0;
+    let duplicateVatIn = 0, duplicateVatOut = 0, nonDeductibleCashVatIn = 0, pendingPaymentVatIn = 0;
+    const nonDeductibleCashVouchers = [], pendingPaymentVouchers = [];
     const byRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     const vatInByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     const vatOutByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
@@ -1608,12 +1655,32 @@
         return;
       }
       if (_invKey) _seenInv.add(_invKey);
-      if (v.type === 'Hóa đơn đầu vào') { vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt; }
+      if (v.type === 'Hóa đơn đầu vào') {
+        const pmRaw = String(v.paymentMethod || v.payMethod || '').trim();
+        const pmLow = pmRaw.toLowerCase();
+        const isAmbig = /tm\s*\/\s*ck|tm\s*hoặc\s*ck|tien\s*mat\s*\/\s*chuyen\s*khoan|tiền\s*mặt\s*\/\s*chuyển\s*khoản/.test(pmLow);
+        const isNegBank = /chưa\s*(chuyển khoản|chuyen khoan|ck|thanh toán)/.test(pmLow);
+        const isBank = !isAmbig && !isNegBank && (pmLow === '112' || pmLow.includes('chuyển khoản') || pmLow.includes('chuyen khoan') || pmLow.includes('ngân hàng') || pmLow.includes('bank') || /^ck\b|\bck$/.test(pmLow));
+        const isCash = !isBank && !isAmbig && (pmLow === '111' || pmLow === 'tm' || pmLow.includes('tiền mặt') || pmLow.includes('tien mat') || pmLow === 'cash');
+        // L02: Hóa đơn mua vào >= 5 triệu (NĐ 181/2025)
+        if (amt >= 5000000 && isCash) {
+          nonDeductibleCashVatIn += vatAmt;
+          nonDeductibleCashVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate, amount: Math.round(amt), vatAmt, paymentMethod: pmRaw });
+          return;
+        }
+        if (amt >= 5000000 && (!pmRaw || isAmbig)) {
+          // Chưa rõ hình thức thanh toán: tách riêng chờ xác nhận, không tự động khấu trừ
+          pendingPaymentVatIn += vatAmt;
+          pendingPaymentVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate, amount: Math.round(amt), vatAmt, paymentMethod: pmRaw || '(chưa ghi)' });
+          return;
+        }
+        vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt;
+      }
       if (v.type === 'Hóa đơn đầu ra') { vatOut += vatAmt; byRate[key] += vatAmt; vatOutByRate[key] += vatAmt; }
     });
     const openingVatCredit = computeVatCarryForward();
     const balance = vatOut - vatIn - openingVatCredit;
-    return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, unusualRateVouchers };
+    return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, unusualRateVouchers, nonDeductibleCashVatIn, nonDeductibleCashCount: nonDeductibleCashVouchers.length, nonDeductibleCashVouchers, pendingPaymentVatIn, pendingPaymentCount: pendingPaymentVouchers.length, pendingPaymentVouchers };
   }
 
   function computeTaxCompliance() {
@@ -2888,6 +2955,26 @@
       return s + charge;
     }, 0);
     if (total <= 0) return { ok: false, error: 'Không có số khấu hao phát sinh trong kỳ (tài sản đã khấu hao hết hoặc chưa đến ngày sử dụng).' };
+    // L07: Cảnh báo nếu bỏ sót tháng khấu hao trước đó
+    const depWarnings = [];
+    const postedMonths = (state.journalEntries || [])
+      .filter((j) => isPostedJE(j) && /^dep:\d{4}-\d{2}$/.test(String(j.idempotencyKey || '')))
+      .map((j) => String(j.idempotencyKey).slice(4))
+      .sort();
+    const prevMonth = postedMonths.filter((m) => m < ym).pop();
+    if (prevMonth) {
+      const y1 = Number(prevMonth.slice(0, 4)), m1 = Number(prevMonth.slice(5, 7));
+      const y2 = Number(ym.slice(0, 4)), m2 = Number(ym.slice(5, 7));
+      const gap = (y2 - y1) * 12 + (m2 - m1) - 1;
+      if (gap > 0) {
+        const missing = [];
+        for (let i = 1; i <= Math.min(gap, 12); i++) {
+          const dtGap = new Date(y1, m1 - 1 + i, 1);
+          missing.push(`${dtGap.getFullYear()}-${String(dtGap.getMonth() + 1).padStart(2, '0')}`);
+        }
+        depWarnings.push(`Cảnh báo: thiếu khấu hao ${gap} tháng trước kỳ ${ym} (${missing.join(', ')}${gap > 12 ? ', ...' : ''}).`);
+      }
+    }
     const expAcc = expenseAccCode || pickLeafAccount(state.regime === 'TT133_2016' ? ['6422','6421','642'] : ['6424','6421','642']);
     const acc214 = pickLeafAccount(['2141', '214']);
     const prevAssets = depPlan.map(({ asset }) => ({
@@ -3028,7 +3115,7 @@
         return { ok: false, error: 'Chưa cập nhật công nợ vì bút toán lỗi: ' + (jr.errors || []).join(' ') };
       }
       journal = jr.entry;
-      return { ok: true, item, journal };
+      return { ok: true, item, journal , warnings: depWarnings };
     }
     if (!saveState()) {
       item.paid = prev;
@@ -4862,7 +4949,7 @@
         ].join('\n');
         const _maskPiiAcc = (t) => String(t || '')
           .replace(/\b(0\d{9}(?:-\d{3})?)\b/g, '[MST_DA_CHE]')
-          .replace(/\b(\d{10,16})\b/g, '[STK_DA_CHE]');
+          .replace(/((?:STK|Số\s*TK|Số\s*tài\s*khoản|Tài\s*khoản|Account|Acc|IBAN|CCCD|CMND)\s*[:\-#]?\s*)(\d{9,16}\b)/gi, '$1[STK_DA_CHE]');
         const safeSystemPrompt = (typeof global.maskSensitiveText === 'function')
           ? _maskPiiAcc(global.maskSensitiveText(systemPrompt))
           : _maskPiiAcc(systemPrompt);

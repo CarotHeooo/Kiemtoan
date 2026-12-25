@@ -345,9 +345,7 @@
               delete copy.originalDataUrl;
               delete copy.processedDataUrl;
             } else {
-              // Không lưu _blobSaving xuống localStorage và bỏ ảnh nặng khỏi bản localStorage để tránh vượt quota iPhone Safari
-              delete copy.originalDataUrl;
-              delete copy.processedDataUrl;
+              // L06: Chỉ xóa ảnh nặng khỏi bản localStorage SAU KHI IndexedDB xác nhận đã lưu thành công
               if (!pg._blobSaving) {
                 const payload = Object.assign({}, pg);
                 delete payload._blobSaving;
@@ -357,8 +355,13 @@
                   if (ok) {
                     pg.blobStored = true;
                     try { saveStore(); } catch (_) {}
+                  } else {
+                    statusMessage = 'Cảnh báo: không lưu được ảnh gốc vào IndexedDB — giữ tạm trong bộ nhớ cục bộ.';
                   }
-                }).catch(() => { pg._blobSaving = false; });
+                }).catch(() => {
+                  pg._blobSaving = false;
+                  statusMessage = 'Cảnh báo: lỗi IndexedDB khi lưu ảnh — chưa xóa bản trong localStorage.';
+                });
               }
             }
           }
@@ -374,6 +377,8 @@
     try {
       if (!global.localStorage) return false;
       global.localStorage.setItem(STORAGE_KEY, JSON.stringify(stripHeavyBlobsForLocalStorage(store)));
+      // L11: Cập nhật mốc thời gian mỗi lần lưu để Cloud sync không ghi đè bản mới bằng bản cũ
+      try { global.localStorage.setItem('auditpro_smart_scan_updated_at', new Date().toISOString()); } catch (_) {}
       return true;
     } catch (e) {
       statusMessage = 'Cảnh báo: bộ nhớ cục bộ gần đầy, hãy xuất sao lưu JSON hoặc xóa bản tạm.';
@@ -1023,7 +1028,7 @@
     const lines = String(rawText || '').split(/\r?\n/);
     const txs = [];
     for (const line of lines) {
-      const m3 = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([+-]?[\d.,]{4,})\s+([+-]?[\d.,]{4,})\s+([+-]?[\d.,]{4,})\s*$/);
+      const m3 = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s*$/);
       if (m3) {
         const dVal = Math.abs(parseNumberVN(m3[4]));
         const cVal = Math.abs(parseNumberVN(m3[5]));
@@ -1052,7 +1057,7 @@
         if (rawAmt.startsWith('+')) direction = 'credit';
         else if (rawAmt.startsWith('-')) direction = 'debit';
         else if (/\b(ghi co|cr|nhan tien|chuyen den|thu tien|nop tien|hoan tien|lai tien gui|khach thanh toan)\b/.test(normDesc)) direction = 'credit';
-        else if (/\b(ghi no|dr|rut tien|chuyen di|thanh toan|chi tien|tra tien|phi dich vu|phi chuyen|phi thuong nien)\b/.test(normDesc)) direction = 'debit';
+        else if (/\b(ghi no|dr|rut tien|chuyen di|thanh toan|tt|chi tien|tra tien|phi dich vu|phi chuyen|phi thuong nien)\b/.test(normDesc)) direction = 'debit';
         txs.push({
           date: m[1],
           txCode: (m[2] || '').trim(),
@@ -3396,9 +3401,35 @@
     const subTotal = numOf(_xmlTag(ttoan, 'TgTCThue'));
     const vatAmount = numOf(_xmlTag(ttoan, 'TgTThue'));
     const total = numOf(_xmlTag(ttoan, 'TgTTTBSo')) || (subTotal + vatAmount);
+    // L14: Tách nhiều mức thuế suất theo từng thẻ <LTSuat>
+    const taxBreakdown = [];
+    const ltRe = /<(?:[\w-]+:)?LTSuat\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?LTSuat>/gi;
+    let ltMatch;
+    while ((ltMatch = ltRe.exec(raw)) !== null) {
+      const blk = ltMatch[1];
+      const rTxt = _xmlTag(blk, 'TSuat');
+      const rNum = Number(String(rTxt || '').replace(/[^\d.]/g, ''));
+      const thTien = numOf(_xmlTag(blk, 'ThTien'));
+      const tThue = numOf(_xmlTag(blk, 'TThue'));
+      if (rTxt || thTien || tThue) {
+        taxBreakdown.push({
+          taxRateText: rTxt || (Number.isFinite(rNum) ? `${rNum}%` : ''),
+          rate: Number.isFinite(rNum) && rTxt.includes('%') ? rNum : null,
+          taxableAmount: thTien,
+          taxAmount: tThue
+        });
+      }
+    }
+    const distinctRates = Array.from(new Set(taxBreakdown.map((b) => b.rate).filter((r) => r !== null)));
+    const hasMixedRates = distinctRates.length > 1;
     const vatRateRaw = _xmlTag(raw, 'TSuat');
     const vatRateNum = Number(String(vatRateRaw || '').replace(/[^\d.]/g, ''));
-    const vatRate = Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : (subTotal > 0 && vatAmount > 0 ? Math.round((vatAmount / subTotal) * 100) : 0);
+    const vatRate = hasMixedRates
+      ? distinctRates[0]
+      : (distinctRates.length === 1
+          ? distinctRates[0]
+          : (Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : (subTotal > 0 && vatAmount > 0 ? Math.round((vatAmount / subTotal) * 100) : 0)));
+    const vatRateLabel = hasMixedRates ? distinctRates.map((r) => `${r}%`).join(' + ') : `${vatRate}%`;
     const itemCount = (raw.match(/<(?:[\w-]+:)?HHDVu\b/gi) || []).length;
     const paymentMethod = _xmlTag(ttChung, 'HTTToan') || _xmlTag(raw, 'HTTToan') || '';
     const _pmLow = String(paymentMethod).toLowerCase();
@@ -3423,7 +3454,7 @@
       `Số HĐ: ${docNo || '—'} | Ngày: ${docDate || '—'} | Tiền tệ: ${currency}`,
       `Người bán: ${sellerName || '—'} | MST: ${sellerTax || '—'}`,
       `Người mua: ${buyerName || '—'} | MST: ${buyerTax || '—'}`,
-      `Tiền hàng: ${subTotal.toLocaleString('vi-VN')} | GTGT (${vatRate}%): ${vatAmount.toLocaleString('vi-VN')} | Tổng cộng: ${total.toLocaleString('vi-VN')}`,
+      `Tiền hàng: ${subTotal.toLocaleString('vi-VN')} | GTGT (${vatRateLabel}): ${vatAmount.toLocaleString('vi-VN')} | Tổng cộng: ${total.toLocaleString('vi-VN')}`,
       `Số dòng hàng hóa: ${itemCount}`,
       warnings.length ? `Cảnh báo: ${warnings.join(' | ')}` : 'Trạng thái: Hợp lệ cấu trúc XML — sẵn sàng xác nhận ghi sổ.'
     ].join('\n');
@@ -3432,6 +3463,7 @@
       ok: true,
       formNo, symbol, docNo, docDate, currency,
       sellerName, sellerTax, sellerAddr,
+      vatRate, vatRateLabel, hasMixedRates, taxBreakdown,
       buyerName, buyerTax,
       subTotal, vatAmount, total, vatRate, itemCount, paymentMethod,
       invoiceDirection: (() => {

@@ -315,6 +315,22 @@
     else if (!Number.isInteger(amt)) errors.push('Số tiền chứng từ (VNĐ) phải là số nguyên đồng — không tự làm tròn.');
     const vatR = (v.vatRate === '' || v.vatRate === null || v.vatRate === undefined) ? 0 : Number(v.vatRate);
     if (!Number.isFinite(vatR) || vatR < 0 || vatR > 100) errors.push(`Thuế suất GTGT (${v.vatRate}) không hợp lệ — phải từ 0% đến 100%.`);
+    // L03: Theo Công văn 20931/BTC-CST (22/12/2026), giảm thuế GTGT 2% (8%) hết hạn 31/12/2026, không gia hạn 2027.
+    const _isAdj2026 = Boolean(
+      v.isAdjustmentFor2026 ||
+      Number(v.adjustForYear) === 2026 ||
+      (v.originalDate && isValidIsoDate(v.originalDate) && String(v.originalDate) <= '2026-12-31') ||
+      (v.isAdjustment && /2026/.test(String(v.adjustmentNote || v.desc || '')))
+    );
+    if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2027-01-01') {
+      if (_isAdj2026) {
+        warnings.push('Hóa đơn ngày từ 01/01/2027 áp dụng 8% theo diện điều chỉnh/thay thế cho giao dịch năm 2026 — lưu hồ sơ gốc kèm theo.');
+      } else if (v.confirmExpired8Pct === true) {
+        warnings.push('Đã xác nhận ngoại lệ lưu thuế suất 8% cho ngày từ 01/01/2027 (chính sách giảm 2% đã hết hạn 31/12/2026 theo CV 20931/BTC-CST).');
+      } else {
+        errors.push(`Thuế suất GTGT 8% đã hết hạn sau 31/12/2026 (CV 20931/BTC-CST ngày 22/12/2026). Ngày ${v.docDate} phải áp dụng 10% (trừ hóa đơn điều chỉnh của hàng bán năm 2026 — đánh dấu isAdjustmentFor2026 hoặc confirmExpired8Pct).`);
+      }
+    }
     if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
     const _normMst = (x) => String(x || '').replace(/[\s.]/g, '').trim();
     const _sellerMst = _normMst(v.sellerMst || v.taxCode || '');

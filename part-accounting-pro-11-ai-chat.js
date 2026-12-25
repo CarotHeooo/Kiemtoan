@@ -383,7 +383,7 @@
         ].join('\n');
         const _maskPiiAcc = (t) => String(t || '')
           .replace(/\b(0\d{9}(?:-\d{3})?)\b/g, '[MST_DA_CHE]')
-          .replace(/\b(\d{10,16})\b/g, '[STK_DA_CHE]');
+          .replace(/((?:STK|Số\s*TK|Số\s*tài\s*khoản|Tài\s*khoản|Account|Acc|IBAN|CCCD|CMND)\s*[:\-#]?\s*)(\d{9,16}\b)/gi, '$1[STK_DA_CHE]');
         const safeSystemPrompt = (typeof global.maskSensitiveText === 'function')
           ? _maskPiiAcc(global.maskSensitiveText(systemPrompt))
           : _maskPiiAcc(systemPrompt);

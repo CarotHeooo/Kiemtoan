@@ -109,7 +109,7 @@
     const lines = String(rawText || '').split(/\r?\n/);
     const txs = [];
     for (const line of lines) {
-      const m3 = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([+-]?[\d.,]{4,})\s+([+-]?[\d.,]{4,})\s+([+-]?[\d.,]{4,})\s*$/);
+      const m3 = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s*$/);
       if (m3) {
         const dVal = Math.abs(parseNumberVN(m3[4]));
         const cVal = Math.abs(parseNumberVN(m3[5]));
@@ -138,7 +138,7 @@
         if (rawAmt.startsWith('+')) direction = 'credit';
         else if (rawAmt.startsWith('-')) direction = 'debit';
         else if (/\b(ghi co|cr|nhan tien|chuyen den|thu tien|nop tien|hoan tien|lai tien gui|khach thanh toan)\b/.test(normDesc)) direction = 'credit';
-        else if (/\b(ghi no|dr|rut tien|chuyen di|thanh toan|chi tien|tra tien|phi dich vu|phi chuyen|phi thuong nien)\b/.test(normDesc)) direction = 'debit';
+        else if (/\b(ghi no|dr|rut tien|chuyen di|thanh toan|tt|chi tien|tra tien|phi dich vu|phi chuyen|phi thuong nien)\b/.test(normDesc)) direction = 'debit';
         txs.push({
           date: m[1],
           txCode: (m[2] || '').trim(),

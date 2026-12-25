@@ -112,12 +112,28 @@
       if (hash) document.getElementById('pinOverlay').classList.remove('hidden');
     }
 
+    const LS_PIN_LOCK_STATE = 'auditpro_pin_lock_state_v1';
+    function _getPinLockState() {
+      try { return JSON.parse(localStorage.getItem(LS_PIN_LOCK_STATE) || '{"fails":0,"lockUntil":0}') || { fails: 0, lockUntil: 0 }; } catch (e) { return { fails: 0, lockUntil: 0 }; }
+    }
+    function _savePinLockState(st) {
+      try { localStorage.setItem(LS_PIN_LOCK_STATE, JSON.stringify(st)); } catch (e) {}
+    }
     async function unlockWithPin() {
+      const errEl = document.getElementById('pinUnlockErr');
+      const now = Date.now();
+      const lockSt = _getPinLockState();
+      if (lockSt.lockUntil && now < lockSt.lockUntil) {
+        const waitSec = Math.ceil((lockSt.lockUntil - now) / 1000);
+        if (errEl) errEl.textContent = `Đã nhập sai quá nhiều lần. Vui lòng thử lại sau ${waitSec} giây.`;
+        return false;
+      }
       const pin = document.getElementById('pinUnlockInput').value.trim();
       let saved = '';
       try { saved = localStorage.getItem(LS_PIN_HASH) || ''; } catch (e) {}
       const res = await verifyPinHash(pin, saved);
       if (res.ok) {
+        _savePinLockState({ fails: 0, lockUntil: 0 });
         if (res.legacy) {
           // Tự nâng cấp mã PIN SHA-256 cũ lên PBKDF2 ngay khi mở khóa đúng
           try {
@@ -127,9 +143,20 @@
         }
         document.getElementById('pinOverlay').classList.add('hidden');
         document.getElementById('pinUnlockInput').value = '';
-        document.getElementById('pinUnlockErr').textContent = '';
+        if (errEl) errEl.textContent = '';
+        return true;
       } else {
-        document.getElementById('pinUnlockErr').textContent = 'Mã PIN không đúng. Vui lòng thử lại.';
+        const fails = (Number(lockSt.fails) || 0) + 1;
+        let lockUntil = 0;
+        if (fails >= 5) {
+          const lockSec = Math.min(900, 30 * Math.pow(2, fails - 5));
+          lockUntil = now + lockSec * 1000;
+          if (errEl) errEl.textContent = `Sai PIN ${fails} lần. Tạm khóa ${lockSec} giây để bảo mật.`;
+        } else {
+          if (errEl) errEl.textContent = `Mã PIN không đúng (${fails}/5 lần trước khi tạm khóa).`;
+        }
+        _savePinLockState({ fails, lockUntil });
+        return false;
       }
     }
 

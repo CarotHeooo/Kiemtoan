@@ -62,9 +62,35 @@
     const subTotal = numOf(_xmlTag(ttoan, 'TgTCThue'));
     const vatAmount = numOf(_xmlTag(ttoan, 'TgTThue'));
     const total = numOf(_xmlTag(ttoan, 'TgTTTBSo')) || (subTotal + vatAmount);
+    // L14: Tách nhiều mức thuế suất theo từng thẻ <LTSuat>
+    const taxBreakdown = [];
+    const ltRe = /<(?:[\w-]+:)?LTSuat\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?LTSuat>/gi;
+    let ltMatch;
+    while ((ltMatch = ltRe.exec(raw)) !== null) {
+      const blk = ltMatch[1];
+      const rTxt = _xmlTag(blk, 'TSuat');
+      const rNum = Number(String(rTxt || '').replace(/[^\d.]/g, ''));
+      const thTien = numOf(_xmlTag(blk, 'ThTien'));
+      const tThue = numOf(_xmlTag(blk, 'TThue'));
+      if (rTxt || thTien || tThue) {
+        taxBreakdown.push({
+          taxRateText: rTxt || (Number.isFinite(rNum) ? `${rNum}%` : ''),
+          rate: Number.isFinite(rNum) && rTxt.includes('%') ? rNum : null,
+          taxableAmount: thTien,
+          taxAmount: tThue
+        });
+      }
+    }
+    const distinctRates = Array.from(new Set(taxBreakdown.map((b) => b.rate).filter((r) => r !== null)));
+    const hasMixedRates = distinctRates.length > 1;
     const vatRateRaw = _xmlTag(raw, 'TSuat');
     const vatRateNum = Number(String(vatRateRaw || '').replace(/[^\d.]/g, ''));
-    const vatRate = Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : (subTotal > 0 && vatAmount > 0 ? Math.round((vatAmount / subTotal) * 100) : 0);
+    const vatRate = hasMixedRates
+      ? distinctRates[0]
+      : (distinctRates.length === 1
+          ? distinctRates[0]
+          : (Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : (subTotal > 0 && vatAmount > 0 ? Math.round((vatAmount / subTotal) * 100) : 0)));
+    const vatRateLabel = hasMixedRates ? distinctRates.map((r) => `${r}%`).join(' + ') : `${vatRate}%`;
     const itemCount = (raw.match(/<(?:[\w-]+:)?HHDVu\b/gi) || []).length;
     const paymentMethod = _xmlTag(ttChung, 'HTTToan') || _xmlTag(raw, 'HTTToan') || '';
     const _pmLow = String(paymentMethod).toLowerCase();
@@ -89,7 +115,7 @@
       `Số HĐ: ${docNo || '—'} | Ngày: ${docDate || '—'} | Tiền tệ: ${currency}`,
       `Người bán: ${sellerName || '—'} | MST: ${sellerTax || '—'}`,
       `Người mua: ${buyerName || '—'} | MST: ${buyerTax || '—'}`,
-      `Tiền hàng: ${subTotal.toLocaleString('vi-VN')} | GTGT (${vatRate}%): ${vatAmount.toLocaleString('vi-VN')} | Tổng cộng: ${total.toLocaleString('vi-VN')}`,
+      `Tiền hàng: ${subTotal.toLocaleString('vi-VN')} | GTGT (${vatRateLabel}): ${vatAmount.toLocaleString('vi-VN')} | Tổng cộng: ${total.toLocaleString('vi-VN')}`,
       `Số dòng hàng hóa: ${itemCount}`,
       warnings.length ? `Cảnh báo: ${warnings.join(' | ')}` : 'Trạng thái: Hợp lệ cấu trúc XML — sẵn sàng xác nhận ghi sổ.'
     ].join('\n');
@@ -98,6 +124,7 @@
       ok: true,
       formNo, symbol, docNo, docDate, currency,
       sellerName, sellerTax, sellerAddr,
+      vatRate, vatRateLabel, hasMixedRates, taxBreakdown,
       buyerName, buyerTax,
       subTotal, vatAmount, total, vatRate, itemCount, paymentMethod,
       invoiceDirection: (() => {

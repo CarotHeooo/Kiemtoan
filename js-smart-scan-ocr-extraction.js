@@ -30,8 +30,8 @@
         .replace(/\b03[01]\d{7}\b/g, (m) => _maskToken('MST', m))
         // 4d. SĐT Việt Nam còn lại (+84 hoặc 03/05/07/08/09 + 8 chữ số)
         .replace(/(?:\+84|0)(?:3|5|7|8|9)\d{8}\b/g, (m) => _maskToken('SDT', m))
-        // 5. MST (10 chữ số còn lại)
-        .replace(/\b\d{10}\b/g, (m) => _maskToken('MST', m));
+        // 5. MST (10 chữ số bắt đầu bằng 0 — tránh che nhầm số tiền như 2500000000)
+        .replace(/\b0\d{9}\b/g, (m) => _maskToken('MST', m));
     }
 
     function detectPromptInjection(text) {

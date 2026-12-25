@@ -229,9 +229,7 @@
               delete copy.originalDataUrl;
               delete copy.processedDataUrl;
             } else {
-              // Không lưu _blobSaving xuống localStorage và bỏ ảnh nặng khỏi bản localStorage để tránh vượt quota iPhone Safari
-              delete copy.originalDataUrl;
-              delete copy.processedDataUrl;
+              // L06: Chỉ xóa ảnh nặng khỏi bản localStorage SAU KHI IndexedDB xác nhận đã lưu thành công
               if (!pg._blobSaving) {
                 const payload = Object.assign({}, pg);
                 delete payload._blobSaving;
@@ -241,8 +239,13 @@
                   if (ok) {
                     pg.blobStored = true;
                     try { saveStore(); } catch (_) {}
+                  } else {
+                    statusMessage = 'Cảnh báo: không lưu được ảnh gốc vào IndexedDB — giữ tạm trong bộ nhớ cục bộ.';
                   }
-                }).catch(() => { pg._blobSaving = false; });
+                }).catch(() => {
+                  pg._blobSaving = false;
+                  statusMessage = 'Cảnh báo: lỗi IndexedDB khi lưu ảnh — chưa xóa bản trong localStorage.';
+                });
               }
             }
           }
@@ -258,6 +261,8 @@
     try {
       if (!global.localStorage) return false;
       global.localStorage.setItem(STORAGE_KEY, JSON.stringify(stripHeavyBlobsForLocalStorage(store)));
+      // L11: Cập nhật mốc thời gian mỗi lần lưu để Cloud sync không ghi đè bản mới bằng bản cũ
+      try { global.localStorage.setItem('auditpro_smart_scan_updated_at', new Date().toISOString()); } catch (_) {}
       return true;
     } catch (e) {
       statusMessage = 'Cảnh báo: bộ nhớ cục bộ gần đầy, hãy xuất sao lưu JSON hoặc xóa bản tạm.';

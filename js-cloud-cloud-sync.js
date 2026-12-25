@@ -63,7 +63,7 @@
         const ssaRaw = localStorage.getItem('auditpro_smart_scan_v1');
         if (ssaRaw) {
           const parsedSsa = JSON.parse(ssaRaw);
-          const ssaDocs = parsedSsa && Array.isArray(parsedSsa.docs) ? parsedSsa.docs : (Array.isArray(parsedSsa) ? parsedSsa : []);
+          const ssaDocs = parsedSsa && Array.isArray(parsedSsa.records) ? parsedSsa.records : (parsedSsa && Array.isArray(parsedSsa.docs) ? parsedSsa.docs : (Array.isArray(parsedSsa) ? parsedSsa : []));
           const ssaDocMaxTs = ssaDocs.reduce((mx, d) => {
             const t = String((d && (d.updated_at || d.updatedAt || d.created_at || d.createdAt)) || '');
             return t > mx ? t : mx;
@@ -149,8 +149,28 @@
         if (incomingTs && localTs && incomingTs < localTs) {
           return { applied: 0, skippedOlder: 1 };
         }
-        const val = typeof it.data.queue === 'string' ? it.data.queue : JSON.stringify(it.data.queue);
-        localStorage.setItem('auditpro_smart_scan_v1', val);
+        const curRaw = localStorage.getItem('auditpro_smart_scan_v1');
+        if (curRaw) {
+          try { localStorage.setItem('auditpro_smart_scan_backup_prev', curRaw); } catch (_) {}
+        }
+        let incomingObj = it.data.queue;
+        if (typeof incomingObj === 'string') { try { incomingObj = JSON.parse(incomingObj); } catch (_) { incomingObj = null; } }
+        let localObj = null;
+        if (curRaw) { try { localObj = JSON.parse(curRaw); } catch (_) { localObj = null; } }
+        let finalVal = '';
+        if (incomingObj && Array.isArray(incomingObj.records) && localObj && Array.isArray(localObj.records)) {
+          const mapById = new Map();
+          localObj.records.forEach((r) => { if (r && r.id) mapById.set(r.id, r); });
+          incomingObj.records.forEach((r) => {
+            if (!r || !r.id) return;
+            const prev = mapById.get(r.id);
+            if (!prev || String(r.updatedAt || '') >= String(prev.updatedAt || '')) mapById.set(r.id, r);
+          });
+          finalVal = JSON.stringify(Object.assign({}, localObj, incomingObj, { records: Array.from(mapById.values()) }));
+        } else {
+          finalVal = typeof it.data.queue === 'string' ? it.data.queue : JSON.stringify(it.data.queue);
+        }
+        localStorage.setItem('auditpro_smart_scan_v1', finalVal);
         if (incomingTs) localStorage.setItem('auditpro_smart_scan_updated_at', incomingTs);
         if (window.__reloadSmartScan) window.__reloadSmartScan();
         return { applied: 1, skippedOlder: 0 };
