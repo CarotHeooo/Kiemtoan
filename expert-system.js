@@ -1,4 +1,4 @@
-/* AuditPro Expert System v10.73 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo/OpenRouter & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
+/* AuditPro Expert System v10.75 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo/OpenRouter & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
 (function(global){
 'use strict';
 var HISTORY_KEY='auditpro_expert_history_v1';
@@ -258,53 +258,117 @@ function analyzeLocal(question){
 }
 var COUNCIL_CACHE_KEY='auditpro_expert_cache_v1';
 var CACHE_TTL_MS=20*60*1000;
+var _VN_STOP={cua:1,va:1,cho:1,trong:1,cac:1,mot:1,nay:1,duoc:1,khi:1,the:1,nao:1,co:1,khong:1,nhu:1,la:1,den:1,voi:1,tu:1,theo:1,tai:1,hay:1,can:1,ve:1,nhung:1,biet:1,hoac:1,sau:1,truoc:1,da:1,se:1,ra:1,vao:1,len:1,xuong:1,neu:1,thi:1,ma:1,de:1,chi:1,moi:1,het:1,tren:1,duoi:1,gia:1};
+var _DOMAIN_SYN={
+ vat:['gtgt'],gtgt:['vat'],
+ tm:['tien mat','111'],ck:['chuyen khoan','ngan hang','112'],
+ tscd:['tai san co dinh','211','214','khau hao'],
+ tncn:['luong','bao hiem','bhxh','npt'],
+ tndn:['chi phi','quyet toan','642','641'],
+ kho:['ton kho','gia von','bqgq','fifo','156','152'],
+ dt:['doanh thu','511','ban hang'],
+ hd:['hoa don','chung tu','einvoice','xml']
+};
+function _vnNorm(s){
+ return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/[^a-z0-9\s\/\-]/g,' ').replace(/\s+/g,' ').trim();
+}
+function _vnTokens(s){
+ var raw=_vnNorm(s).split(' ').filter(function(w){return w.length>=2&&!_VN_STOP[w];});
+ var seen={};var out=[];
+ raw.forEach(function(w){
+  if(!seen[w]){seen[w]=1;out.push(w);}
+  var syn=_DOMAIN_SYN[w];
+  if(syn)syn.forEach(function(sy){
+   sy.split(' ').forEach(function(sw){if(sw.length>=2&&!seen[sw]){seen[sw]=1;out.push(sw);}});
+  });
+ });
+ return out;
+}
+function _bigrams(normStr){
+ var w=normStr.split(' ').filter(Boolean);var b=[];
+ for(var k=0;k<w.length-1;k++)b.push(w[k]+' '+w[k+1]);
+ return b;
+}
+function _scoreDoc(qTokens,qBigrams,titleNorm,topicNorm,bodyNorm){
+ var score=0;
+ if(!qTokens.length)return 0;
+ for(var i=0;i<qTokens.length;i++){
+  var t=qTokens[i];
+  var idf=t.length>=5||/\d/.test(t)?1.6:1.0;
+  if(titleNorm.indexOf(t)>=0)score+=3.2*idf;
+  if(bodyNorm.indexOf(t)>=0)score+=1.9*idf;
+  if(topicNorm.indexOf(t)>=0)score+=1.4*idf;
+ }
+ for(var j=0;j<qBigrams.length;j++){
+  var bg=qBigrams[j];
+  if(titleNorm.indexOf(bg)>=0)score+=4.5;
+  else if(bodyNorm.indexOf(bg)>=0)score+=2.5;
+ }
+ return score;
+}
+var _LIB_INDEX=null;
+function _ensureLibIndex(lib){
+ if(_LIB_INDEX)return _LIB_INDEX;
+ var cases=(typeof lib.allCases==='function'?lib.allCases():[]).map(function(c){
+  return {item:c,t:_vnNorm(c.title),tp:_vnNorm(c.topic),b:_vnNorm(c.checkpoints+' '+(c.prompt||''))};
+ });
+ var laws=(Array.isArray(lib.LAW_LIBRARY)?lib.LAW_LIBRARY:[]).map(function(l){
+  return {item:l,t:_vnNorm((l.code||'')+' '+(l.title||'')),tp:_vnNorm(l.topic),b:_vnNorm(l.note||'')};
+ });
+ var procs=(Array.isArray(lib.PROCEDURES)?lib.PROCEDURES:[]).map(function(p){
+  return {item:p,t:_vnNorm((p.area||'')+' '+(p.assertion||'')),tp:_vnNorm(p.area),b:_vnNorm(p.procedure||'')};
+ });
+ _LIB_INDEX={cases:cases,laws:laws,procs:procs};
+ return _LIB_INDEX;
+}
+function _rankTop(indexed,qTokens,qBigrams,lim){
+ var hits=[];
+ for(var i=0;i<indexed.length;i++){
+  var d=indexed[i];
+  var sc=_scoreDoc(qTokens,qBigrams,d.t,d.tp,d.b);
+  if(sc>0)hits.push({item:d.item,score:sc});
+ }
+ hits.sort(function(a,b){return b.score-a.score;});
+ var seen={};var out=[];
+ for(var k=0;k<hits.length&&out.length<lim;k++){
+  var it=hits[k].item;
+  var dk=it.title?(it.title+'|'+(it.code||it.topic||'')):(it.procedure||'');
+  if(!seen[dk]){seen[dk]=1;out.push(it);}
+ }
+ return out;
+}
 function buildLibraryContext(question,limit){
  var lib=global.AuditProLibrary;
- if(!lib)return {cases:[],laws:[],text:''};
+ if(!lib)return {cases:[],laws:[],procs:[],text:''};
  var q=String(question||'').trim();
  var lim=limit||3;
- var cases=[],laws=[];
- var tokens=q.split(/[^a-zA-Z0-9À-ỹ]+/).filter(function(w){return w.length>=3;}).slice(0,4);
- try{
-  if(typeof lib.searchCases==='function'){
-   var cr=lib.searchCases(q,'',lim);
-   cases=(cr&&Array.isArray(cr.rows))?cr.rows.slice(0,lim):[];
-   if(!cases.length){
-    for(var ti=0;ti<tokens.length&&cases.length<lim;ti++){
-     var ct=lib.searchCases(tokens[ti],'',lim);
-     if(ct&&Array.isArray(ct.rows))ct.rows.forEach(function(r){if(cases.length<lim&&!cases.some(function(x){return x.title===r.title;}))cases.push(r);});
-    }
-   }
-   if(!cases.length&&typeof lib.allCases==='function')cases=lib.allCases().slice(0,2);
-  }
- }catch(e){}
- try{
-  if(typeof lib.searchLaws==='function'){
-   var lr=lib.searchLaws(q,'');
-   laws=Array.isArray(lr)?lr.slice(0,lim):[];
-   if(!laws.length){
-    for(var li=0;li<tokens.length&&laws.length<lim;li++){
-     var lt=lib.searchLaws(tokens[li],'');
-     if(Array.isArray(lt))lt.forEach(function(r){if(laws.length<lim&&!laws.some(function(x){return x.code===r.code;}))laws.push(r);});
-    }
-   }
-   if(!laws.length&&Array.isArray(lib.LAW_LIBRARY))laws=lib.LAW_LIBRARY.slice(0,2);
-  }
- }catch(e){}
+ var idx=_ensureLibIndex(lib);
+ var qNorm=_vnNorm(q);
+ var qTokens=_vnTokens(q);
+ var qBigrams=_bigrams(qNorm).slice(0,12);
+ var cases=qTokens.length?_rankTop(idx.cases,qTokens,qBigrams,lim):idx.cases.slice(0,2).map(function(d){return d.item;});
+ var laws=qTokens.length?_rankTop(idx.laws,qTokens,qBigrams,lim):idx.laws.slice(0,2).map(function(d){return d.item;});
+ var procs=qTokens.length?_rankTop(idx.procs,qTokens,qBigrams,Math.min(lim,2)):idx.procs.slice(0,2).map(function(d){return d.item;});
  var parts=[];
  if(laws.length){
-  parts.push('CĂN CỨ THƯ VIỆN PHÁP LUẬT (2025-2026):');
+  parts.push('CĂN CỨ THƯ VIỆN PHÁP LUẬT ('+laws.length+'):');
   laws.forEach(function(lw){
-   parts.push('- '+(lw.code||lw.title||lw.name||'')+': '+String(lw.summary||lw.note||lw.content||'').slice(0,180));
+   parts.push('- '+(lw.code||'')+' — '+(lw.title||'')+(lw.effective?' (hiệu lực '+lw.effective+')':'')+': '+String(lw.note||'').slice(0,180));
   });
  }
  if(cases.length){
-  parts.push('TÌNH HUỐNG TƯƠNG TỰ TỪ THƯ VIỆN ('+(cases.length)+'):');
+  parts.push('TÌNH HUỐNG TƯƠNG TỰ TỪ THƯ VIỆN ('+cases.length+'):');
   cases.forEach(function(c){
-   parts.push('- '+(c.title||c.name||c.code||'')+' — '+String(c.handling||c.guidance||c.solution||c.summary||'').slice(0,180));
+   parts.push('- ['+(c.id||'')+' | '+(c.topic||'')+'] '+(c.title||'')+' — Điểm kiểm tra: '+String(c.checkpoints||'').slice(0,180));
   });
  }
- return {cases:cases,laws:laws,text:parts.join('\n')};
+ if(procs.length){
+  parts.push('THỦ TỤC KIỂM TOÁN GỢI Ý ('+procs.length+'):');
+  procs.forEach(function(p){
+   parts.push('- ['+(p.area||'')+' | '+(p.assertion||'')+'] '+String(p.procedure||'').slice(0,200));
+  });
+ }
+ return {cases:cases,laws:laws,procs:procs,text:parts.join('\n')};
 }
 function selectRelevantExperts(question,runAll){
  if(runAll)return EXPERTS.slice();
