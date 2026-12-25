@@ -44,6 +44,150 @@ function fmt(n){n=Number(n)||0;return n.toLocaleString('vi-VN').replace(/,/g,'.'
 function getState(errs){try{if(!global.AccountingPro){if(errs)errs.push('AccountingPro chưa sẵn sàng');return null;}return global.AccountingPro.getState();}catch(e){if(errs)errs.push('Lỗi đọc sổ kế toán: '+(e&&e.message||e));return null;}}
 function normPartnerKey(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').replace(/[^a-z0-9]+/g,' ').trim();}
 function isCashPay(m){var s=String(m||'').trim().toLowerCase();return !s||s==='111'||s==='cash'||/tiền mặt|tien mat/.test(s);}
+var AP_STOP_WORDS={va:1,la:1,co:1,khong:1,cho:1,voi:1,cua:1,trong:1,theo:1,nay:1,cac:1,mot:1,nhung:1,nhu:1,khi:1,den:1,tu:1,hay:1,phan:1,tich:1,ban:1,chat:1,can:1,cu:1,dinh:1,khoan:1,thu:1,tuc:1,rui:1,ro:1,phuong:1,an:1,xu:1,ly:1,nhanh:1,kiem:1,tra:1,hoi:1};
+var AP_SYNONYMS=[
+ ['thieu hang','hao hut','mat mat','kiem ke','1381','138'],
+ ['thua hang','3381','338'],
+ ['tien mat','quy tien','111','5tr','5 trieu'],
+ ['ngan hang','sao ke','112','chuyen khoan'],
+ ['ton kho','hang hoa','156','152','155','am kho'],
+ ['cong no','phai thu','131','qua han','du phong','2293'],
+ ['phai tra','ncc','nha cung cap','331'],
+ ['tam ung','141'],
+ ['gtgt','vat','khau tru','hoa don','133','3331'],
+ ['tndn','chi phi khong duoc tru','3334'],
+ ['luong','tncn','bhxh','bhyt','bhtn','334','3383'],
+ ['tscd','khau hao','211','214'],
+ ['doanh thu','511','ban hang','cut off','ban giao'],
+ ['gian lan','khong','gia mao','bien thu','rua tien','ben lien quan']
+];
+function apFmtVnShort(iso){
+ if(!iso)return '';
+ var d=new Date(iso);if(isNaN(d.getTime()))return String(iso).slice(0,16).replace('T',' ');
+ var vn=new Date(d.getTime()+7*3600000),pad=function(n){return String(n).padStart(2,'0');};
+ return pad(vn.getUTCDate())+'/'+pad(vn.getUTCMonth()+1)+'/'+vn.getUTCFullYear()+' '+pad(vn.getUTCHours())+':'+pad(vn.getUTCMinutes())+' (GMT+7)';
+}
+function apTokens(text){
+ var norm=normPartnerKey(text);
+ if(!norm)return [];
+ var out=[],seen={};
+ norm.split(/\s+/).forEach(function(w){
+  if(w.length<2||AP_STOP_WORDS[w]||seen[w])return;
+  seen[w]=1;out.push(w);
+ });
+ return out;
+}
+function apExpandNorm(text){
+ var n=normPartnerKey(text);
+ AP_SYNONYMS.forEach(function(g){
+  if(g.some(function(k){return n.indexOf(k)>=0;}))n+=' '+g.join(' ');
+ });
+ return n;
+}
+function apExtractAccCodes(q){
+ var codes=[],seen={},re=/\b(?:tk\s*)?(1[1-8]\d{1,2}|2[1-4]\d{1,2}|3[1-5]\d{1,2}|4[1-2]\d{1,2}|5[1-2]\d{0,2}|6[1-4]\d{1,2}|711|8[1-2]1|911)\b/gi,m;
+ while((m=re.exec(String(q||'')))!==null){
+  var c=m[1];if(!seen[c]){seen[c]=1;codes.push(c);}
+ }
+ return codes;
+}
+function apScoreText(qTokens,qCodes,qExpanded,docText){
+ var dNorm=normPartnerKey(docText);
+ if(!dNorm)return 0;
+ var score=0;
+ qCodes.forEach(function(c){if(new RegExp('\\b'+c+'\\b').test(dNorm))score+=4;});
+ qTokens.forEach(function(t){if(dNorm.indexOf(t)>=0)score+=t.length>=4?2:1;});
+ AP_SYNONYMS.forEach(function(g){
+  var qHas=g.some(function(k){return qExpanded.indexOf(k)>=0;});
+  var dHas=g.some(function(k){return dNorm.indexOf(k)>=0;});
+  if(qHas&&dHas)score+=2;
+ });
+ return score;
+}
+function enrichSmartLocalKnowledge(q,add){
+ if(!q)return;
+ var qTokens=apTokens(q),qCodes=apExtractAccCodes(q),qExpanded=apExpandNorm(q);
+ // 1. Live account balances for any account codes mentioned in the question
+ if(qCodes.length){
+  try{
+   if(global.AccountingPro&&global.AccountingPro.computeAccountBalances){
+    var bm=global.AccountingPro.computeAccountBalances()||[];
+    var bl=Array.isArray(bm)?bm:Object.keys(bm).map(function(k){var x=bm[k]||{};return {code:k,name:x.name||'',closeD:x.closeD,closeC:x.closeC};});
+    var matched=[];
+    bl.forEach(function(r){
+     var rc=String(r&&r.code||'');
+     if(qCodes.some(function(c){return rc===c||rc.indexOf(c)===0;})){
+      var d=Number(r.closeD||0),c=Number(r.closeC||0);
+      matched.push('TK '+rc+(r.name?' ('+r.name+')':'')+': Nợ '+fmt(d)+' / Có '+fmt(c));
+     }
+    });
+    if(matched.length)add('thongtin','Số dư thực tế các TK liên quan',matched.slice(0,8).join(' • '));
+   }
+  }catch(e){}
+ }
+ // 2. Weighted retrieval from CASES + AuditProLibrary.CASE_BASES
+ var casePool=[],seenCase={};
+ function pushCase(cat,title,detail){
+  var k=normPartnerKey(cat+'|'+title);
+  if(!title||seenCase[k])return;seenCase[k]=1;
+  casePool.push({cat:cat,title:title,detail:detail});
+ }
+ if(Array.isArray(CASES))CASES.forEach(function(c){pushCase(c[0],c[1],c[2]);});
+ var lib=global.AuditProLibrary;
+ if(lib&&lib.CASE_BASES){
+  Object.keys(lib.CASE_BASES).forEach(function(cat){
+   (lib.CASE_BASES[cat]||[]).forEach(function(raw){
+    var parts=String(raw||'').split('|');
+    pushCase(cat,parts[0]||'',parts[1]||'');
+   });
+  });
+ }
+ var topCases=casePool.map(function(c){
+  return {c:c,s:apScoreText(qTokens,qCodes,qExpanded,c.cat+' '+c.title+' '+c.detail)};
+ }).filter(function(x){return x.s>=4;}).sort(function(a,b){return b.s-a.s;}).slice(0,3);
+ if(topCases.length){
+  add('thongtin','Tình huống chuẩn khớp nhất ('+topCases.length+')',topCases.map(function(x){
+   return '['+x.c.cat+'] '+x.c.title+(x.c.detail?' — '+x.c.detail:'');
+  }).join(' | '));
+ }
+ // 3. Weighted retrieval from LAW_LIBRARY & PROCEDURES
+ if(lib&&Array.isArray(lib.LAW_LIBRARY)){
+  var topLaws=lib.LAW_LIBRARY.map(function(l){
+   return {l:l,s:apScoreText(qTokens,qCodes,qExpanded,(l.topic||'')+' '+(l.code||'')+' '+(l.title||'')+' '+(l.note||''))};
+  }).filter(function(x){return x.s>=4;}).sort(function(a,b){return b.s-a.s;}).slice(0,2);
+  if(topLaws.length){
+   add('thongtin','Căn cứ pháp lý liên quan',topLaws.map(function(x){
+    return x.l.code+' — '+x.l.title+' (HL: '+x.l.effective+'): '+x.l.note;
+   }).join(' | '));
+  }
+ }
+ if(lib&&Array.isArray(lib.PROCEDURES)){
+  var topProcs=lib.PROCEDURES.map(function(pr){
+   return {pr:pr,s:apScoreText(qTokens,qCodes,qExpanded,(pr.area||'')+' '+(pr.assertion||'')+' '+(pr.procedure||''))};
+  }).filter(function(x){return x.s>=4;}).sort(function(a,b){return b.s-a.s;}).slice(0,2);
+  if(topProcs.length){
+   add('thongtin','Thủ tục kiểm toán gợi ý',topProcs.map(function(x){
+    return '['+x.pr.area+' / '+x.pr.assertion+'] '+x.pr.procedure;
+   }).join(' | '));
+  }
+ }
+ // 4. Auto-learn from previous Hội Đồng 8 AI runs stored in HISTORY_KEY (zero extra UI)
+ try{
+  var hist=JSON.parse(global.localStorage.getItem(HISTORY_KEY)||'[]');
+  if(Array.isArray(hist)&&hist.length){
+   var best=null,bestS=0;
+   hist.forEach(function(h){
+    if(!h||!h.q||!h.report)return;
+    var hs=apScoreText(qTokens,qCodes,qExpanded,h.q);
+    if(hs>bestS){bestS=hs;best=h;}
+   });
+   if(best&&bestS>=6){
+    var sum=String(best.report||'').replace(/\s+/g,' ').trim().slice(0,320);
+    add('thongtin','Tiền lệ đã học từ lần chạy AI trước ('+apFmtVnShort(best.at)+')','Câu hỏi gần nhất: "'+String(best.q).slice(0,120)+'" — Tóm tắt: '+sum+(String(best.report||'').length>320?'…':''));
+   }
+  }
+ }catch(e){}
+}
 function analyzeLocal(question){
  var readErrors=[];
  var st=getState(readErrors)||{};
@@ -101,6 +245,7 @@ function analyzeLocal(question){
   if(/tiền mặt|tien mat|chưa có hóa đơn|chua co hoa don|không hóa đơn|5tr|5 triệu|50tr|55tr/i.test(q))qRiskHits.push('rủi ro hóa đơn/thanh toán tiền mặt');
   if(/trùng|nhầm|âm kho|mất cân|lệch|truy thu|phạt|quá hạn/i.test(q))qRiskHits.push('rủi ro sai sót/thuế/tồn kho');
  }
+ try{enrichSmartLocalKnowledge(q,add);}catch(e){}
  var hasAnyData=(vouchers.length+jes.length+docs.length+fds.length)>0;
  if(readErrors.length||(!hasAnyData&&q)){
   var reason=readErrors.length?('Lỗi đọc dữ liệu ('+readErrors.join('; ')+')'):'Chưa có dữ liệu sổ sách/chứng từ trong app để kiểm chứng câu hỏi.';

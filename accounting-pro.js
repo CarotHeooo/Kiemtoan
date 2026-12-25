@@ -3590,7 +3590,7 @@
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
   .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
   label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-  input[type="text"], input[type="search"] { width: 100%; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+  input[type="text"], input[type="search"] { width: 100%; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; font-size: 16px; }
   input:disabled { opacity: 0.72; }
   .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
   .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
@@ -3630,6 +3630,24 @@
   .sig-date-line { text-align: right; font-size: 12.5px; font-style: italic; color: #0f172a; margin: 6px 0 10px; }
   .sig-sub { font-size: 11px; font-style: italic; color: #475569; margin-bottom: 6px; text-align: center; }
   .sig-box { text-align: center; }
+  .live-toolbar { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+  .live-toolbar-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .live-toolbar-title { font-size: 13.5px; font-weight: 700; color: var(--text); }
+  .live-jump { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--accent); text-decoration: none; padding: 5px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); }
+  .live-primary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .live-export-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+  .live-toolbar button { width: 100%; min-height: 40px; padding: 8px 10px; font-size: 13px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; text-align: center; line-height: 1.2; }
+  .live-export-grid button { font-size: 12px; font-weight: 600; min-height: 36px; padding: 6px 8px; }
+  .seal-btn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .seal-btn-grid button { width: 100%; min-height: 44px; padding: 9px 12px; font-size: 13.5px; }
+  @media (max-width: 720px) {
+    .live-toolbar button { min-height: 44px; }
+    .live-export-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .live-export-grid button:last-child { grid-column: 1 / -1; }
+  }
+  @media (max-width: 480px) {
+    .live-primary-grid, .seal-btn-grid { grid-template-columns: 1fr; }
+  }
   @media (max-width: 600px) { .doc-header { grid-template-columns: 1fr; } }
   @page { size: A4 portrait; margin: 15mm 12mm 15mm 18mm; }
   @media print {
@@ -3659,9 +3677,25 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="card no-print" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#f1f5f9;">
-    <strong style="font-size:13px;color:#0f172a;">Chọn nhanh: In A4 ký tay hoặc xuất định dạng khác (kéo xuống mục 7 để ký/xuất file)</strong>
-    <span style="font-size:12px;color:#475569;">A4 Trắng • In nét đen • Chữ ký tay</span>
+  <div class="live-toolbar no-print" role="region" aria-label="Công cụ in và xuất báo cáo">
+    <div class="live-toolbar-head">
+      <div>
+        <div class="live-toolbar-title">In &amp; Xuất báo cáo</div>
+        <div class="sub">A4 Trắng • Nét đen chuẩn nộp • Hỗ trợ ký tay hoặc ký live</div>
+      </div>
+      <a href="#btnSeal" class="live-jump">↓ Ký &amp; Niêm phong</a>
+    </div>
+    <div class="live-primary-grid">
+      <button type="button" id="btnPrint" class="primary">In / Lưu PDF A4</button>
+      <button type="button" id="btnPrintBlank">In bản ký tay trống (A4)</button>
+    </div>
+    <div class="live-export-grid">
+      <button type="button" id="btnExportWord">Word (.doc)</button>
+      <button type="button" id="btnExportExcel">Excel (5 sheet)</button>
+      <button type="button" id="btnExportCsv">CSV (UTF-8)</button>
+      <button type="button" id="btnDownloadSigned">Bản sống (.html)</button>
+      <button type="button" id="btnExportJson">JSON kiểm chứng</button>
+    </div>
   </div>
   <div class="card no-print">
     <div class="head-top" style="margin-bottom:8px;">
@@ -3799,18 +3833,9 @@
         <div class="sig-actions"><span class="sig-ts">Chưa ký</span><button type="button" class="sm sig-clear no-print">Xóa</button></div>
       </div>
     </div>
-    <div class="btn-row no-print">
+    <div class="seal-btn-grid no-print">
       <button type="button" id="btnSeal" class="primary" ${data.allPassed ? '' : 'disabled'}>Xác nhận &amp; Niêm phong SHA-256</button>
       <button type="button" id="btnVerify">Kiểm tra toàn vẹn SHA-256</button>
-    </div>
-    <div class="btn-row no-print" style="margin-top:8px;">
-      <button type="button" id="btnPrint" class="primary">In / Lưu PDF A4</button>
-      <button type="button" id="btnPrintBlank">In bản ký tay trống (A4)</button>
-      <button type="button" id="btnExportWord">Xuất Word (.doc)</button>
-      <button type="button" id="btnExportExcel">Xuất Excel (.xls — 5 sheet)</button>
-      <button type="button" id="btnExportCsv">Xuất CSV (UTF-8)</button>
-      <button type="button" id="btnDownloadSigned">Tải bản sống đã ký (.html)</button>
-      <button type="button" id="btnExportJson">Xuất JSON kiểm chứng</button>
     </div>
     <div id="sealOut" class="seal-box" style="display:none;"></div>
     <div class="note"><strong>Lưu ý pháp lý:</strong> Chữ ký vẽ tay trên màn hình kèm mã SHA-256 dùng để <strong>ký nháy nội bộ, phê duyệt soát xét và chống sửa đổi số liệu</strong>. Khi nộp chính thức cho cơ quan thuế/kiểm toán, hãy bấm <strong>In / Lưu PDF A4</strong> rồi ký số bằng chứng thư số hợp pháp (USB Token / Remote Signing theo Luật Giao dịch điện tử 2023) hoặc nộp XML qua HTKK/eTax.</div>
@@ -3824,6 +3849,14 @@
   var dataEl = document.getElementById('apReportData');
   var sealEl = document.getElementById('apSealData');
   var data = JSON.parse(dataEl.textContent || '{}');
+  function fmtVnDateTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return String(iso).slice(0, 16).replace('T', ' ');
+    var vn = new Date(d.getTime() + 7 * 3600000);
+    var p = function (n) { return String(n).padStart(2, '0'); };
+    return p(vn.getUTCDate()) + '/' + p(vn.getUTCMonth() + 1) + '/' + vn.getUTCFullYear() + ' ' + p(vn.getUTCHours()) + ':' + p(vn.getUTCMinutes()) + ' (GMT+7)';
+  }
   var seal = null;
   try { seal = JSON.parse(sealEl.textContent || 'null'); } catch (e) { seal = null; }
 
@@ -3881,7 +3914,7 @@
       if (!hasInk) {
         hasInk = true;
         signedAt = new Date().toISOString();
-        tsEl.textContent = 'Đã ký ' + signedAt.slice(0, 16).replace('T', ' ');
+        tsEl.textContent = 'Đã ký ' + fmtVnDateTime(signedAt);
       }
     });
     canvas.addEventListener('pointerup', function () { drawing = false; });
@@ -3895,7 +3928,7 @@
     });
     pads[role] = { box: box, canvas: canvas, ctx: ctx, nameInput: nameInput, tsEl: tsEl, clearBtn: clearBtn, getHasInk: function () { return hasInk; }, getSignedAt: function () { return signedAt; }, setSigned: function (imgData, name, ts) {
       nameInput.value = name || '';
-      if (ts) { signedAt = ts; tsEl.textContent = 'Đã ký ' + ts.slice(0, 16).replace('T', ' '); }
+      if (ts) { signedAt = ts; tsEl.textContent = 'Đã ký ' + fmtVnDateTime(ts); }
       if (imgData) {
         hasInk = true;
         var img = new Image();
@@ -3928,7 +3961,7 @@
       pads[r].clearBtn.disabled = true;
     });
     document.getElementById('topStatusBadge').innerHTML = '<span class="badge ok">ĐÃ KÝ &amp; NIÊM PHONG SHA-256</span>';
-    showSeal('<div><span class="hash-ok">ĐÃ NIÊM PHONG TOÀN VẸN</span> lúc ' + esc(s.sealedAt) + '</div><div><strong>SHA-256:</strong> <code>' + esc(s.sha256) + '</code></div>');
+    showSeal('<div><span class="hash-ok">ĐÃ NIÊM PHONG TOÀN VẸN</span> lúc ' + esc(fmtVnDateTime(s.sealedAt)) + '</div><div><strong>SHA-256:</strong> <code>' + esc(s.sha256) + '</code></div>');
   }
 
   if (seal && seal.sha256) {
@@ -4047,7 +4080,7 @@
       var s = seal && seal.signatures && seal.signatures[r];
       var nm = s ? s.name : (pads[r].nameInput.value || '').trim();
       var img = s && s.image ? '<img src="' + s.image + '" style="width:160px;height:75px;border:1px solid #cbd5e1;background:#ffffff;" />' : '<div style="height:65px;"></div>';
-      return '<td style="width:25%;text-align:center;vertical-align:top;padding:8px;border:1px solid #cbd5e1;"><strong>' + esc(label) + '</strong><br/>' + img + '<br/><span>' + esc(nm || '(Chưa ký)') + '</span>' + (s ? '<br/><small>' + esc(s.signedAt.slice(0,16).replace('T',' ')) + '</small>' : '') + '</td>';
+      return '<td style="width:25%;text-align:center;vertical-align:top;padding:8px;border:1px solid #cbd5e1;"><strong>' + esc(label) + '</strong><br/>' + img + '<br/><span>' + esc(nm || '(Chưa ký)') + '</span>' + (s ? '<br/><small>' + esc(fmtVnDateTime(s.signedAt)) + '</small>' : '') + '</td>';
     }).join('');
     var wordDoc = '<!doctype html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="vi"><head><meta charset="utf-8" />'
       + '<title>AuditPro Báo cáo</title>'
@@ -4068,7 +4101,7 @@
       + '<h2>5. Thuyết minh BCTC (B09)</h2><table><tr><th>Mục</th><th>Nội dung</th><th>Chi tiết</th></tr>'
       + (data.b09.sections || []).map(function (s) { return '<tr><td>' + esc(s.id) + '</td><td>' + esc(s.title) + '</td><td>' + esc(s.details) + '</td></tr>'; }).join('') + '</table>'
       + '<h2>6. Xác nhận &amp; Chữ ký</h2><table><tr>' + sigHtml + '</tr></table>'
-      + (seal ? '<p style="font-size:9pt;word-break:break-all;"><strong>SHA-256:</strong> ' + esc(seal.sha256) + ' (niêm phong lúc ' + esc(seal.sealedAt) + ')</p>' : '')
+      + (seal ? '<p style="font-size:9pt;word-break:break-all;"><strong>SHA-256:</strong> ' + esc(seal.sha256) + ' (niêm phong lúc ' + esc(fmtVnDateTime(seal.sealedAt)) + ')</p>' : '')
       + '</body></html>';
     triggerBlobDownload('\\uFEFF' + wordDoc, 'application/msword;charset=utf-8', fileBase() + '.doc');
   });
