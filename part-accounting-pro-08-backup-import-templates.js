@@ -134,8 +134,8 @@
     const _kindRaw = String(t.kind || t.type || '').trim().toUpperCase();
     if (_kindRaw !== 'IN' && _kindRaw !== 'OUT') return { ok: false, error: 'Loại nhập/xuất kho phải là IN hoặc OUT.' };
     const kind = _kindRaw;
-    const qty = Number(t.qty) || 0;
-    const unitCost = Number(t.unitCost) || 0;
+    const qty = Number(t.qty);
+    const unitCost = Number(t.unitCost ?? 0);
     if (t.date && !isValidIsoDate(t.date)) return { ok: false, error: 'Ngày nhập/xuất kho không hợp lệ.' };
     const dt = isValidIsoDate(t.date) ? t.date : todayISO();
     if (!code || qty <= 0) return { ok: false, error: 'Cần nhập mã vật tư và số lượng > 0.' };
@@ -143,33 +143,33 @@
     const item = (state.inventoryItems || []).find((x) => String(x.code).toLowerCase() === code.toLowerCase());
     if (!item) return { ok: false, error: 'Không tìm thấy mã vật tư: ' + code };
     if (isPeriodLocked(dt)) return { ok: false, error: `Kỳ ${dt.slice(0, 7)} ĐÃ KHÓA.` };
-    if (kind === 'OUT' && !t.allowNegative) {
-      let availAsOf = Number(item.openQty) || 0;
-      (state.inventoryTxns || [])
-        .filter((x) => x && x.itemId === item.id && isValidIsoDate(x.date) && x.date <= dt)
-        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((a.dir === 'IN' ? 0 : 1) - (b.dir === 'IN' ? 0 : 1)))
-        .forEach((x) => { const xq = Number(x.qty) || 0; if (x.dir === 'IN') availAsOf += xq; else if (x.dir === 'OUT') availAsOf -= xq; });
-      if (qty > availAsOf) {
-        return { ok: false, error: `Tồn kho "${item.code}" tại ngày ${dt} chỉ còn ${availAsOf}, không đủ để xuất ${qty}. (Dùng allowNegative: true nếu cố ý xuất âm kiểm thử.)` };
-      }
-    }
+    const specific = state.invMethod === 'SPECIFIC';
     let effUnit = Math.round(unitCost);
-    if (kind === 'OUT' && !(effUnit > 0)) {
-      if (state.invMethod === 'FIFO') {
-        let _q = Number(item.openQty) || 0; const _layers = _q > 0 ? [{ qty: _q, unit: (Number(item.openVal) || 0) / _q }] : [];
-        (state.inventoryTxns || []).filter((x) => x.itemId === item.id).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).forEach((x) => {
-          const xq = Number(x.qty) || 0, xu = Number(x.unitCost) || 0;
-          if (x.dir === 'IN') _layers.push({ qty: xq, unit: xu });
-          else { let need = xq; for (const L of _layers) { if (need <= 0) break; const take = Math.min(L.qty, need); L.qty -= take; need -= take; } }
-        });
-        let need = qty, cost = 0;
-        for (const L of _layers) { if (need <= 0) break; const take = Math.min(L.qty, need); cost += take * L.unit; need -= take; }
-        effUnit = qty > 0 ? Math.round(cost / qty) : 0;
-      } else {
-        const cur = computeInventorySummary().find((r) => r.id === item.id);
-        effUnit = cur ? Math.round(cur.unitAvg || 0) : 0;
-      }
+    if (!Number.isFinite(qty) || !Number.isFinite(unitCost) || unitCost < 0 ||
+        ((kind === 'IN' || specific) && !(effUnit > 0))) {
+      return { ok: false, error: 'Số lượng hoặc đơn giá không hợp lệ. Giá đích danh phải lớn hơn 0.' };
     }
+    const history = (state.inventoryTxns || []).filter(x => x && x.itemId === item.id);
+    const candidate = { date: dt, dir: kind, qty, unitCost: effUnit };
+    const priorAmounts = new Map();
+    if (history.some(x => x.date > dt || (kind === 'IN' && x.dir === 'OUT' && x.date === dt))) {
+      valueInventory(item, history, state.invMethod, (x, q, v, delta) => {
+        priorAmounts.set(x, delta);
+      });
+    }
+    let amount, shortage, changed;
+    const result = valueInventory(item, history.concat(candidate), state.invMethod, (x, q, v, delta) => {
+      if (x === candidate) amount = kind === 'IN' ? delta : -delta;
+      if (x.date >= dt && (q < 0 || v < -0.5) && !shortage) shortage = x.date;
+      if (priorAmounts.has(x) && priorAmounts.get(x) !== delta) changed = x.date;
+    });
+    if (shortage && !t.allowNegative) return { ok: false, error: 'Không đủ tồn kho hoặc giá trị kho tại ngày ' + shortage };
+    if (changed) return { ok: false, error: 'Phiếu làm thay đổi giá trị đã ghi ngày ' + changed + '. Hãy xử lý phiếu liên quan trước.' };
+    if (result.invalidOpening || result.invalidTxns || !Number.isSafeInteger(amount) || amount < 0 ||
+        !Number.isSafeInteger(result.value) || !Number.isFinite(result.qty)) {
+      return { ok: false, error: 'Dữ liệu kho hoặc số tiền không hợp lệ.' };
+    }
+    if (kind === 'OUT' && !specific) effUnit = Math.round(amount / qty);
     if (!Array.isArray(state.inventoryTxns)) state.inventoryTxns = [];
     const _invNote = String(t.note || '').trim();
     const _invKey = t.idempotencyKey ? String(t.idempotencyKey) : '';
@@ -180,21 +180,30 @@
       return { ok: false, duplicate: true, error: `Phát hiện giao dịch kho trùng khớp (${item.code}, ${kind}, SL ${qty}, ngày ${dt}) — chặn ghi trùng do bấm lưu nhiều lần. Dùng allowDuplicate: true nếu cố ý ghi 2 lần giống nhau.` };
     }
     const row = { id: uid('itx'), idempotencyKey: _invKey, date: dt, itemId: item.id, itemCode: item.code, dir: kind, kind, qty, unitCost: effUnit, note: _invNote, lot: String(t.lot || '').trim() };
+    const previousLogs = state.logs.slice();
+    // Keep an explicitly identified lot price for the SPECIFIC comparison report.
+    if (kind === 'OUT' && row.lot && unitCost > 0) row.lotUnitCost = Math.round(unitCost);
+    row.amount = amount;
     state.inventoryTxns.push(row);
-    addAccLog(kind === 'IN' ? 'Nhập kho' : 'Xuất kho', `${item.code}: ${qty} × ${fmt(effUnit)} (${dt})`);
+    addAccLog(kind === 'IN' ? 'Nhập kho' : 'Xuất kho', `${item.code}: ${qty} • ${fmt(amount)} (${dt})`);
     // Tu ghi so cai de so chi tiet kho va so cai khong lech (tat bang postJournal:false)
     let journal = null;
-    const amount = Math.round(qty * effUnit);
+
     if (t.postJournal !== false && amount > 0) {
       const invAcc = pickLeafAccount([String(t.account || item.account || '152'), '152']);
       const lines = kind === 'IN'
         ? [{ account: invAcc, debit: amount, credit: 0 }, { account: pickLeafAccount([String(t.counterAccount || '331'), '331']), debit: 0, credit: amount }]
         : [{ account: pickLeafAccount([String(t.counterAccount || '632'), '632']), debit: amount, credit: 0 }, { account: invAcc, debit: 0, credit: amount }];
-      const jr = postJournalEntry({ date: dt, desc: `${kind === 'IN' ? 'Nhập kho' : 'Xuất kho'} ${item.code} ${qty} x ${fmt(effUnit)}`, lines, idempotencyKey: 'inv:' + row.id });
-      if (!jr.ok) { state.inventoryTxns.pop(); return { ok: false, error: 'Chưa ghi kho vì bút toán lỗi: ' + (jr.errors || []).join(' ') }; }
-      journal = jr.entry; row.journalId = journal.id;
+      const jr = postLinkedEntry({ date: dt, desc: `${kind === 'IN' ? 'Nhập kho' : 'Xuất kho'} ${item.code} ${qty} • ${fmt(amount)}`, lines, idempotencyKey: 'inv:' + row.id }, row);
+      if (!jr.ok) { state.inventoryTxns.pop(); state.logs = previousLogs; return { ok: false, error: 'Chưa ghi kho vì bút toán lỗi: ' + (jr.errors || []).join(' ') }; }
+      journal = jr.entry;
     }
-    if (!saveState()) { state.inventoryTxns.pop(); if (journal) { state.journalEntries = state.journalEntries.filter((j) => j.id !== journal.id); } return { ok: false, error: 'Không lưu được giao dịch kho.' }; }
+    // Linked journals already persisted both records together.
+    if (!journal && !saveState()) {
+      state.inventoryTxns.pop();
+      state.logs = previousLogs;
+      return { ok: false, error: 'Không lưu được giao dịch kho.' };
+    }
     return { ok: true, txn: row, journal };
   }
 

@@ -175,6 +175,10 @@
   }
 
   function postJournalEntry(entry) {
+    return postLinkedEntry(entry, null);
+  }
+
+  function postLinkedEntry(entry, inventoryRow) {
     if (!state) loadState();
     if (entry && entry.idempotencyKey) {
       const existing = state.journalEntries.find((j) => j.idempotencyKey === entry.idempotencyKey && !j.voided);
@@ -207,6 +211,7 @@
       createdAt: new Date().toISOString()
     };
     const prevLogs = Array.isArray(state.logs) ? state.logs.slice() : [];
+    if (inventoryRow) inventoryRow.journalId = je.id;
     state.journalEntries.unshift(je);
     addAccLog('Ghi sổ bút toán', `${je.code}: ${je.desc} (${fmt(je.totalDebit)})`);
     if (!saveState()) {
@@ -690,16 +695,24 @@
   function computeInventorySummary(methodOverride) {
     if (!state) loadState();
     const activeMethod = methodOverride || state.invMethod;
-    const items = state.inventoryItems.map((it) => {
-      const txns = state.inventoryTxns.filter((t) => t.itemId === it.id).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((a.dir === 'IN' ? 0 : 1) - (b.dir === 'IN' ? 0 : 1)));
+    return state.inventoryItems.map((it) =>
+      valueInventory(it, state.inventoryTxns.filter((t) => t.itemId === it.id), activeMethod));
+  }
+
+  // The ledger and stock report must consume the same ordered stock layers.
+  function valueInventory(it, txns, activeMethod, onMovement) {
+      txns.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((a.dir === 'IN' ? 0 : 1) - (b.dir === 'IN' ? 0 : 1)));
       let qty = Number(it.openQty) || 0;
       let val = Number(it.openVal) || 0;
       const invalidOpening = qty < 0 || val < 0 || (qty === 0 && val !== 0);
       let invalidTxns = 0;
+      let firstLayer = 0;
       const fifoLayers = qty > 0 ? [{ qty, unit: qty > 0 ? val / qty : 0 }] : [];
       txns.forEach((t) => {
+        const before = Math.round(val);
         const tq = Number(t.qty) || 0;
-        const tu = Number(t.unitCost) || 0;
+        const tu = Number(activeMethod === 'SPECIFIC' && t.dir === 'OUT' && t.lotUnitCost
+          ? t.lotUnitCost : t.unitCost) || 0;
         if (!(tq > 0) || tu < 0 || !isValidIsoDate(t.date) || (t.dir !== 'IN' && t.dir !== 'OUT')) { invalidTxns++; return; }
         if (t.dir === 'IN') {
           qty += tq;
@@ -708,10 +721,11 @@
         } else if (t.dir === 'OUT') {
           if (activeMethod === 'FIFO') {
             let need = tq, costOut = 0;
-            for (const layer of fifoLayers) {
-              if (need <= 0) break;
+            while (need > 0 && firstLayer < fifoLayers.length) {
+              const layer = fifoLayers[firstLayer];
               const take = Math.min(layer.qty, need);
               layer.qty -= take;
+              if (!layer.qty) firstLayer++;
               need -= take;
               costOut += take * layer.unit;
             }
@@ -728,6 +742,9 @@
             val -= tq * avg;
           }
         }
+        if (Math.abs(qty) < 1e-10) qty = 0;
+        if (Math.abs(val) < 1e-8) val = 0;
+        if (onMovement) onMovement(t, qty, val, Math.round(val) - before);
       });
       return {
         id: it.id, code: it.code, name: it.name, warehouse: it.warehouse || 'Kho chính',
@@ -738,7 +755,5 @@
         invalidOpening,
         invalidTxns
       };
-    });
-    return items;
   }
 

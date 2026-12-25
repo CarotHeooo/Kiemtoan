@@ -1,4 +1,4 @@
-/* AuditPro Expert System v10.80 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo/OpenRouter & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
+/* AuditPro Expert System v10.81 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo/OpenRouter & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
 (function(global){
 'use strict';
 var HISTORY_KEY='auditpro_expert_history_v1';
@@ -439,12 +439,34 @@ function renderChatBubble(question,items,noteText,atts){
  box.classList.add('has-msg');
  box.scrollTop=0;
 }
+// Keep the displayed and exported quick recommendations on the same topic.
+function quickContext(question){
+ var q=_vnNorm(question);
+ var ctx=buildLibraryContext(question||'',1);
+ var lib=global.AuditProLibrary||{};
+ if(/(mua hang|mua vao|dau vao|khau tru)/.test(q)&&/tien mat/.test(q)&&!/khong (dung |su dung )?tien mat/.test(q)){
+  ctx.procs=[{procedure:'Đối chiếu hóa đơn mua vào, chứng từ thanh toán và tổng mua cùng nhà cung cấp trong ngày. Kiểm tra điều kiện khấu trừ GTGT theo ngày giao dịch.'}];
+  ctx.laws=(lib.LAW_LIBRARY||[]).filter(function(l){return l.code==='181/2025/NĐ-CP';});
+ }else{
+  var available=lib.PROCEDURES||[];
+  var direct=available.filter(function(p){
+   var area=_vnNorm(p.area);
+   return area && (' '+q+' ').includes(' '+area+' ');
+  });
+  if(direct.length)ctx.procs=direct.sort(function(a,b){return b.area.length-a.area.length;});
+  else ctx.procs=ctx.procs.filter(function(p){
+   return _bigrams(q).some(function(pair){return _vnNorm(p.procedure).includes(pair);});
+  });
+ }
+ if(!ctx.procs.length)ctx.procs=[{procedure:'Đối chiếu chứng từ gốc trước khi ghi sổ.'}];
+ return ctx;
+}
 function quickSummaryItems(question,analysis){
  var hasReal=(analysis&&analysis.riskScore!==null&&analysis.riskScore!==undefined);
  var topRisk=(analysis&&Array.isArray(analysis.findings))?analysis.findings.find(function(f){return f&&f.level==='cao';}):null;
  var concl=topRisk?(topRisk.title+': '+topRisk.detail):(hasReal?('Mức rủi ro '+analysis.riskScore+'/100 ('+analysis.riskLevel+').'):'Chưa có số liệu trong sổ kỳ này — không tự suy đoán số.');
  var items=[{kind:'concl',label:'KẾT LUẬN',text:concl}];
- var libCtx=buildLibraryContext(question||'',1);
+ var libCtx=quickContext(question);
  if(libCtx.cases&&libCtx.cases[0]){
   var c=libCtx.cases[0];
   items.push({kind:'focus',label:'TRỌNG TÂM',text:(c.title||'')+(c.checkpoints?' — '+c.checkpoints:'')});
@@ -461,7 +483,7 @@ function quickSummaryReport(question,analysis){
  var hasReal=(analysis&&analysis.riskScore!==null&&analysis.riskScore!==undefined);
  var topRisk=(analysis&&Array.isArray(analysis.findings))?analysis.findings.find(function(f){return f&&f.level==='cao';}):null;
  lines.push('KẾT LUẬN: '+(topRisk?topRisk.title+' — '+topRisk.detail:(hasReal?('Mức rủi ro '+analysis.riskScore+'/100 ('+analysis.riskLevel+').'):'Chưa có số liệu trong sổ để chấm điểm rủi ro.')));
- var libCtx=buildLibraryContext(question||'',1);
+ var libCtx=quickContext(question);
  if(libCtx.cases&&libCtx.cases[0]){
   var c=libCtx.cases[0];
   lines.push('TRỌNG TÂM: '+(c.title||'')+(c.checkpoints?' → '+c.checkpoints:''));

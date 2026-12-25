@@ -220,7 +220,7 @@
     const subtotalM = matchLine(text, [/(?:cộng tiền hàng|tiền hàng|thành tiền chưa thuế)\s*[:\-]?\s*([\d.,]{4,})/i], 80);
     const vatRateM = matchLine(text, [/(?:thuế suất gtgt|thuế suất|gtgt|vat)\s*[:\-]?\s*(0|5|8|10)\s*%/i], 82);
     const vatAmtM = matchLine(text, [/(?:tiền thuế gtgt|tiền thuế)\s*[:\-]?\s*([\d.,]{3,})/i], 79);
-    const totalM = matchLine(text, [/(?:tổng cộng tiền thanh toán|tổng thanh toán|tổng tiền|số tiền)\s*[:\-]?\s*([\d.,]{4,})/i], 82);
+    const totalM = matchLine(text, [/(?:tổng cộng tiền thanh toán|tổng tiền thanh toán|tổng thanh toán|tổng tiền|số tiền)\s*[:\-]?\s*([\d.,]{4,})/i], 82);
     const wordsM = matchLine(text, [/(?:số tiền viết bằng chữ|viết bằng chữ|bằng chữ)\s*[:\-]\s*(.+)/i], 74);
     const payMethodM = matchLine(text, [/(?:hình thức thanh toán|httt)\s*[:\-]\s*(.+)/i], 78);
 

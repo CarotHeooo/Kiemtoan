@@ -887,6 +887,10 @@
   }
 
   function postJournalEntry(entry) {
+    return postLinkedEntry(entry, null);
+  }
+
+  function postLinkedEntry(entry, inventoryRow) {
     if (!state) loadState();
     if (entry && entry.idempotencyKey) {
       const existing = state.journalEntries.find((j) => j.idempotencyKey === entry.idempotencyKey && !j.voided);
@@ -919,6 +923,7 @@
       createdAt: new Date().toISOString()
     };
     const prevLogs = Array.isArray(state.logs) ? state.logs.slice() : [];
+    if (inventoryRow) inventoryRow.journalId = je.id;
     state.journalEntries.unshift(je);
     addAccLog('Ghi sổ bút toán', `${je.code}: ${je.desc} (${fmt(je.totalDebit)})`);
     if (!saveState()) {
@@ -1402,16 +1407,24 @@
   function computeInventorySummary(methodOverride) {
     if (!state) loadState();
     const activeMethod = methodOverride || state.invMethod;
-    const items = state.inventoryItems.map((it) => {
-      const txns = state.inventoryTxns.filter((t) => t.itemId === it.id).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((a.dir === 'IN' ? 0 : 1) - (b.dir === 'IN' ? 0 : 1)));
+    return state.inventoryItems.map((it) =>
+      valueInventory(it, state.inventoryTxns.filter((t) => t.itemId === it.id), activeMethod));
+  }
+
+  // The ledger and stock report must consume the same ordered stock layers.
+  function valueInventory(it, txns, activeMethod, onMovement) {
+      txns.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((a.dir === 'IN' ? 0 : 1) - (b.dir === 'IN' ? 0 : 1)));
       let qty = Number(it.openQty) || 0;
       let val = Number(it.openVal) || 0;
       const invalidOpening = qty < 0 || val < 0 || (qty === 0 && val !== 0);
       let invalidTxns = 0;
+      let firstLayer = 0;
       const fifoLayers = qty > 0 ? [{ qty, unit: qty > 0 ? val / qty : 0 }] : [];
       txns.forEach((t) => {
+        const before = Math.round(val);
         const tq = Number(t.qty) || 0;
-        const tu = Number(t.unitCost) || 0;
+        const tu = Number(activeMethod === 'SPECIFIC' && t.dir === 'OUT' && t.lotUnitCost
+          ? t.lotUnitCost : t.unitCost) || 0;
         if (!(tq > 0) || tu < 0 || !isValidIsoDate(t.date) || (t.dir !== 'IN' && t.dir !== 'OUT')) { invalidTxns++; return; }
         if (t.dir === 'IN') {
           qty += tq;
@@ -1420,10 +1433,11 @@
         } else if (t.dir === 'OUT') {
           if (activeMethod === 'FIFO') {
             let need = tq, costOut = 0;
-            for (const layer of fifoLayers) {
-              if (need <= 0) break;
+            while (need > 0 && firstLayer < fifoLayers.length) {
+              const layer = fifoLayers[firstLayer];
               const take = Math.min(layer.qty, need);
               layer.qty -= take;
+              if (!layer.qty) firstLayer++;
               need -= take;
               costOut += take * layer.unit;
             }
@@ -1440,6 +1454,9 @@
             val -= tq * avg;
           }
         }
+        if (Math.abs(qty) < 1e-10) qty = 0;
+        if (Math.abs(val) < 1e-8) val = 0;
+        if (onMovement) onMovement(t, qty, val, Math.round(val) - before);
       });
       return {
         id: it.id, code: it.code, name: it.name, warehouse: it.warehouse || 'Kho chính',
@@ -1450,8 +1467,6 @@
         invalidOpening,
         invalidTxns
       };
-    });
-    return items;
   }
 
   function computeMonthlyDepreciation(asset) {
@@ -1554,65 +1569,27 @@
     const start = state.periodStart;
     if (!start || !isValidIsoDate(start)) return credit;
     const quarterly = state.periodEnd && (Date.parse(state.periodEnd) - Date.parse(start)) > 45 * 86400000;
-    const seen = new Set();
-    const _isNonCashMethod = (m) => {
-      const s = String(m || '').trim().toLowerCase();
-      if (!s || /tm\s*\/\s*ck|tm\s*hoặc\s*ck|tien\s*mat\s*\/\s*chuyen\s*khoan|tiền\s*mặt\s*\/\s*chuyển\s*khoản/.test(s)) return false;
-      if (/chưa\s*(chuyển khoản|chuyen khoan|ck|thanh toán)/.test(s)) return false;
-      return s === '112' || s.includes('chuyển khoản') || s.includes('chuyen khoan') || s.includes('ngân hàng') || s.includes('bank') || /^ck\b|\bck$/.test(s);
-    };
-    const _isExplicitCash = (m) => {
-      const s = String(m || '').trim().toLowerCase();
-      return s === '111' || s === 'tm' || s.includes('tiền mặt') || s.includes('tien mat') || s === 'cash';
-    };
-    const buckets = new Map();
-    const cfInputs = [];
-    (state.vouchers || []).forEach((v) => {
-      if (!v || v.voided || (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra')) return;
-      if (!isValidIsoDate(v.docDate) || v.docDate >= start) return;
-      const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
-      const amt = Number(v.amount);
-      if (!Number.isFinite(r) || r < 0 || r > 100 || !Number.isFinite(amt) || amt <= 0) return;
-      const has = (x) => x !== undefined && x !== null && x !== '' && Number.isFinite(Number(x)) && Number(x) >= 0;
-      const vat = has(v.vatAmount) ? Math.round(Number(v.vatAmount))
-        : has(v.amountExVat) ? Math.round(Number(v.amountExVat) * r / 100)
-          : (v.vatIncluded === false || v.amountIncludesVat === false) ? Math.round(amt * r / 100) : Math.round(amt * r / (100 + r));
-      const codeRaw = String(v.code || v.docNo || '').trim().toLowerCase().replace(/\s+/g, '');
-      const code = /^\d+$/.test(codeRaw) ? codeRaw.replace(/^0+(?=\d)/, '') : codeRaw;
-      const serial = String(v.series || v.docSerial || '').trim().toLowerCase().replace(/[\s-]/g, '').replace(/^[12](?=[a-z]\d{2}[a-z])/i, '');
-      const party = String(v.sellerMst || v.taxCode || v.party || v.partner || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
-      const key = code ? [v.type, party, serial, code, v.docDate.slice(0, 4)].join('|') : '';
-      if (key && seen.has(key)) return;
-      if (key) seen.add(key);
-      const m = Number(v.docDate.slice(5, 7));
-      const b = v.docDate.slice(0, 4) + '-' + String(quarterly ? Math.ceil(m / 3) : m).padStart(2, '0');
-      if (v.type === 'Hóa đơn đầu vào') cfInputs.push({ v, amt, vat, b, party });
-      else buckets.set(b, (buckets.get(b) || 0) - vat);
-    });
-    // L02: Loại VAT đầu vào trả tiền mặt >= 5 triệu (gồm cộng dồn cùng NCC/ngày) theo NĐ 181/2025
-    const cfDayCash = new Map();
-    cfInputs.forEach(({ v, amt, party }) => {
-      const pm = v.paymentMethod || v.payMethod || '';
-      if (!_isNonCashMethod(pm) && _isExplicitCash(pm) && party) {
-        const dk = party + '|' + v.docDate;
-        cfDayCash.set(dk, (cfDayCash.get(dk) || 0) + amt);
-      }
-    });
-    cfInputs.forEach(({ v, amt, vat, b, party }) => {
-      const pm = v.paymentMethod || v.payMethod || '';
-      const dk = party + '|' + v.docDate;
-      const cashAgg = dk && party ? (cfDayCash.get(dk) || amt) : amt;
-      if (_isExplicitCash(pm) && (amt >= 5000000 || cashAgg >= 5000000)) return;
-      if (pm && !_isNonCashMethod(pm) && (amt >= 5000000)) return;
-      if (!pm && amt >= 5000000) return;
-      buckets.set(b, (buckets.get(b) || 0) + vat);
-    });
-    Array.from(buckets.keys()).sort().forEach((b) => { credit = Math.max(0, credit + buckets.get(b)); });
+    // Apply exactly the same eligibility, adjustments and duplicate rules to past periods.
+    const periods = new Map();
+    for (const v of state.vouchers) {
+      if (!v || v.voided || !isValidIsoDate(v.docDate) || v.docDate >= start) continue;
+      const month = Number(v.docDate.slice(5, 7));
+      const key = v.docDate.slice(0, 5) + (quarterly ? Math.ceil(month / 3) : v.docDate.slice(5, 7));
+      if (!periods.has(key)) periods.set(key, []);
+      periods.get(key).push(v);
+    }
+    for (const key of [...periods.keys()].sort()) {
+      credit = summarizeVat(periods.get(key), credit).vatCredit;
+    }
     return credit;
   }
 
   function computeTaxSummary() {
     if (!state) loadState();
+    return summarizeVat(state.vouchers, computeVatCarryForward(), state.periodStart, state.periodEnd);
+  }
+
+  function summarizeVat(vouchers, openingVatCredit, start, end) {
     let vatIn = 0, vatOut = 0, invalidCount = 0, ignoredTypeCount = 0, outOfPeriodCount = 0;
     // BUG-TAX-01 (v9.73): khử trùng hóa đơn theo (loại + đối tác + số HĐ) khi tính
     // bảng kê chính thức; bản trùng bị TẠM LOẠI khỏi VAT và liệt kê riêng.
@@ -1625,12 +1602,14 @@
     const byRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     const vatInByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     const vatOutByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
-    state.vouchers.filter((v) => !v.voided).forEach((v) => {
+    const cashByDay = new Map();
+    const inputs = [];
+    vouchers.filter((v) => v && !v.voided).forEach((v) => {
       const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
       const amt = Number(v.amount);
       if (!Number.isFinite(r) || r < 0 || r > 100 || !Number.isFinite(amt) || amt <= 0 || (v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && !(Number(v.amountExVat) >= 0)) || (v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && !(Number(v.vatAmount) >= 0))) { invalidCount += 1; return; }
       if (!isValidIsoDate(v.docDate)) { invalidCount += 1; return; }
-      if (state.periodStart && state.periodEnd && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) { outOfPeriodCount += 1; return; }
+      if (start && end && (v.docDate < start || v.docDate > end)) { outOfPeriodCount += 1; return; }
       const isSaleAdj = (v.type === 'Hàng bán bị trả lại' || v.type === 'Giảm giá hàng bán');
       const isBuyAdj = (v.type === 'Hàng mua trả lại' || v.type === 'Hàng mua bị trả lại' || v.type === 'Giảm giá hàng mua');
       if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra' && !isSaleAdj && !isBuyAdj) { if (r > 0) ignoredTypeCount += 1; return; }
@@ -1680,23 +1659,28 @@
         const isNegBank = /chưa\s*(chuyển khoản|chuyen khoan|ck|thanh toán)/.test(pmLow);
         const isBank = !isAmbig && !isNegBank && (pmLow === '112' || pmLow.includes('chuyển khoản') || pmLow.includes('chuyen khoan') || pmLow.includes('ngân hàng') || pmLow.includes('bank') || /^ck\b|\bck$/.test(pmLow));
         const isCash = !isBank && !isAmbig && (pmLow === '111' || pmLow === 'tm' || pmLow.includes('tiền mặt') || pmLow.includes('tien mat') || pmLow === 'cash');
-        // L02: Hóa đơn mua vào >= 5 triệu (NĐ 181/2025)
-        if (amt >= 5000000 && isCash) {
-          nonDeductibleCashVatIn += vatAmt;
-          nonDeductibleCashVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate, amount: Math.round(amt), vatAmt, paymentMethod: pmRaw });
-          return;
-        }
-        if (amt >= 5000000 && (!pmRaw || isAmbig)) {
-          // Chưa rõ hình thức thanh toán: tách riêng chờ xác nhận, không tự động khấu trừ
-          pendingPaymentVatIn += vatAmt;
-          pendingPaymentVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate, amount: Math.round(amt), vatAmt, paymentMethod: pmRaw || '(chưa ghi)' });
-          return;
-        }
-        vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt;
+        const day = isCash && _invParty ? _invParty + '|' + v.docDate : '';
+        const gross = (v.vatIncluded === false || v.amountIncludesVat === false) ? amt + vatAmt : amt;
+        if (day) cashByDay.set(day, (cashByDay.get(day) || 0) + gross);
+        inputs.push({ v, day, gross, amt, vatAmt, key, isCash, isBank, pmRaw });
       }
       if (v.type === 'Hóa đơn đầu ra') { vatOut += vatAmt; byRate[key] += vatAmt; vatOutByRate[key] += vatAmt; }
     });
-    const openingVatCredit = computeVatCarryForward();
+    // Aggregate only unique cash invoices with a known supplier on the same day.
+    for (const { v, day, gross, amt, vatAmt, key, isCash, isBank, pmRaw } of inputs) {
+      if (!isBank && (gross >= 5000000 || (day && cashByDay.get(day) >= 5000000))) {
+        const detail = { id: v.id, code: v.code || v.docNo || '', docDate: v.docDate, amount: Math.round(amt), vatAmt, paymentMethod: pmRaw };
+        if (isCash) {
+          nonDeductibleCashVatIn += vatAmt;
+          nonDeductibleCashVouchers.push(detail);
+        } else {
+          pendingPaymentVatIn += vatAmt;
+          pendingPaymentVouchers.push(detail);
+        }
+        continue;
+      }
+      vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt;
+    }
     const balance = vatOut - vatIn - openingVatCredit;
     return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, unusualRateVouchers, nonDeductibleCashVatIn, nonDeductibleCashCount: nonDeductibleCashVouchers.length, nonDeductibleCashVouchers, pendingPaymentVatIn, pendingPaymentCount: pendingPaymentVouchers.length, pendingPaymentVouchers };
   }
@@ -2869,8 +2853,8 @@
     const _kindRaw = String(t.kind || t.type || '').trim().toUpperCase();
     if (_kindRaw !== 'IN' && _kindRaw !== 'OUT') return { ok: false, error: 'Loại nhập/xuất kho phải là IN hoặc OUT.' };
     const kind = _kindRaw;
-    const qty = Number(t.qty) || 0;
-    const unitCost = Number(t.unitCost) || 0;
+    const qty = Number(t.qty);
+    const unitCost = Number(t.unitCost ?? 0);
     if (t.date && !isValidIsoDate(t.date)) return { ok: false, error: 'Ngày nhập/xuất kho không hợp lệ.' };
     const dt = isValidIsoDate(t.date) ? t.date : todayISO();
     if (!code || qty <= 0) return { ok: false, error: 'Cần nhập mã vật tư và số lượng > 0.' };
@@ -2878,33 +2862,33 @@
     const item = (state.inventoryItems || []).find((x) => String(x.code).toLowerCase() === code.toLowerCase());
     if (!item) return { ok: false, error: 'Không tìm thấy mã vật tư: ' + code };
     if (isPeriodLocked(dt)) return { ok: false, error: `Kỳ ${dt.slice(0, 7)} ĐÃ KHÓA.` };
-    if (kind === 'OUT' && !t.allowNegative) {
-      let availAsOf = Number(item.openQty) || 0;
-      (state.inventoryTxns || [])
-        .filter((x) => x && x.itemId === item.id && isValidIsoDate(x.date) && x.date <= dt)
-        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((a.dir === 'IN' ? 0 : 1) - (b.dir === 'IN' ? 0 : 1)))
-        .forEach((x) => { const xq = Number(x.qty) || 0; if (x.dir === 'IN') availAsOf += xq; else if (x.dir === 'OUT') availAsOf -= xq; });
-      if (qty > availAsOf) {
-        return { ok: false, error: `Tồn kho "${item.code}" tại ngày ${dt} chỉ còn ${availAsOf}, không đủ để xuất ${qty}. (Dùng allowNegative: true nếu cố ý xuất âm kiểm thử.)` };
-      }
-    }
+    const specific = state.invMethod === 'SPECIFIC';
     let effUnit = Math.round(unitCost);
-    if (kind === 'OUT' && !(effUnit > 0)) {
-      if (state.invMethod === 'FIFO') {
-        let _q = Number(item.openQty) || 0; const _layers = _q > 0 ? [{ qty: _q, unit: (Number(item.openVal) || 0) / _q }] : [];
-        (state.inventoryTxns || []).filter((x) => x.itemId === item.id).sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).forEach((x) => {
-          const xq = Number(x.qty) || 0, xu = Number(x.unitCost) || 0;
-          if (x.dir === 'IN') _layers.push({ qty: xq, unit: xu });
-          else { let need = xq; for (const L of _layers) { if (need <= 0) break; const take = Math.min(L.qty, need); L.qty -= take; need -= take; } }
-        });
-        let need = qty, cost = 0;
-        for (const L of _layers) { if (need <= 0) break; const take = Math.min(L.qty, need); cost += take * L.unit; need -= take; }
-        effUnit = qty > 0 ? Math.round(cost / qty) : 0;
-      } else {
-        const cur = computeInventorySummary().find((r) => r.id === item.id);
-        effUnit = cur ? Math.round(cur.unitAvg || 0) : 0;
-      }
+    if (!Number.isFinite(qty) || !Number.isFinite(unitCost) || unitCost < 0 ||
+        ((kind === 'IN' || specific) && !(effUnit > 0))) {
+      return { ok: false, error: 'Số lượng hoặc đơn giá không hợp lệ. Giá đích danh phải lớn hơn 0.' };
     }
+    const history = (state.inventoryTxns || []).filter(x => x && x.itemId === item.id);
+    const candidate = { date: dt, dir: kind, qty, unitCost: effUnit };
+    const priorAmounts = new Map();
+    if (history.some(x => x.date > dt || (kind === 'IN' && x.dir === 'OUT' && x.date === dt))) {
+      valueInventory(item, history, state.invMethod, (x, q, v, delta) => {
+        priorAmounts.set(x, delta);
+      });
+    }
+    let amount, shortage, changed;
+    const result = valueInventory(item, history.concat(candidate), state.invMethod, (x, q, v, delta) => {
+      if (x === candidate) amount = kind === 'IN' ? delta : -delta;
+      if (x.date >= dt && (q < 0 || v < -0.5) && !shortage) shortage = x.date;
+      if (priorAmounts.has(x) && priorAmounts.get(x) !== delta) changed = x.date;
+    });
+    if (shortage && !t.allowNegative) return { ok: false, error: 'Không đủ tồn kho hoặc giá trị kho tại ngày ' + shortage };
+    if (changed) return { ok: false, error: 'Phiếu làm thay đổi giá trị đã ghi ngày ' + changed + '. Hãy xử lý phiếu liên quan trước.' };
+    if (result.invalidOpening || result.invalidTxns || !Number.isSafeInteger(amount) || amount < 0 ||
+        !Number.isSafeInteger(result.value) || !Number.isFinite(result.qty)) {
+      return { ok: false, error: 'Dữ liệu kho hoặc số tiền không hợp lệ.' };
+    }
+    if (kind === 'OUT' && !specific) effUnit = Math.round(amount / qty);
     if (!Array.isArray(state.inventoryTxns)) state.inventoryTxns = [];
     const _invNote = String(t.note || '').trim();
     const _invKey = t.idempotencyKey ? String(t.idempotencyKey) : '';
@@ -2915,21 +2899,30 @@
       return { ok: false, duplicate: true, error: `Phát hiện giao dịch kho trùng khớp (${item.code}, ${kind}, SL ${qty}, ngày ${dt}) — chặn ghi trùng do bấm lưu nhiều lần. Dùng allowDuplicate: true nếu cố ý ghi 2 lần giống nhau.` };
     }
     const row = { id: uid('itx'), idempotencyKey: _invKey, date: dt, itemId: item.id, itemCode: item.code, dir: kind, kind, qty, unitCost: effUnit, note: _invNote, lot: String(t.lot || '').trim() };
+    const previousLogs = state.logs.slice();
+    // Keep an explicitly identified lot price for the SPECIFIC comparison report.
+    if (kind === 'OUT' && row.lot && unitCost > 0) row.lotUnitCost = Math.round(unitCost);
+    row.amount = amount;
     state.inventoryTxns.push(row);
-    addAccLog(kind === 'IN' ? 'Nhập kho' : 'Xuất kho', `${item.code}: ${qty} × ${fmt(effUnit)} (${dt})`);
+    addAccLog(kind === 'IN' ? 'Nhập kho' : 'Xuất kho', `${item.code}: ${qty} • ${fmt(amount)} (${dt})`);
     // Tu ghi so cai de so chi tiet kho va so cai khong lech (tat bang postJournal:false)
     let journal = null;
-    const amount = Math.round(qty * effUnit);
+
     if (t.postJournal !== false && amount > 0) {
       const invAcc = pickLeafAccount([String(t.account || item.account || '152'), '152']);
       const lines = kind === 'IN'
         ? [{ account: invAcc, debit: amount, credit: 0 }, { account: pickLeafAccount([String(t.counterAccount || '331'), '331']), debit: 0, credit: amount }]
         : [{ account: pickLeafAccount([String(t.counterAccount || '632'), '632']), debit: amount, credit: 0 }, { account: invAcc, debit: 0, credit: amount }];
-      const jr = postJournalEntry({ date: dt, desc: `${kind === 'IN' ? 'Nhập kho' : 'Xuất kho'} ${item.code} ${qty} x ${fmt(effUnit)}`, lines, idempotencyKey: 'inv:' + row.id });
-      if (!jr.ok) { state.inventoryTxns.pop(); return { ok: false, error: 'Chưa ghi kho vì bút toán lỗi: ' + (jr.errors || []).join(' ') }; }
-      journal = jr.entry; row.journalId = journal.id;
+      const jr = postLinkedEntry({ date: dt, desc: `${kind === 'IN' ? 'Nhập kho' : 'Xuất kho'} ${item.code} ${qty} • ${fmt(amount)}`, lines, idempotencyKey: 'inv:' + row.id }, row);
+      if (!jr.ok) { state.inventoryTxns.pop(); state.logs = previousLogs; return { ok: false, error: 'Chưa ghi kho vì bút toán lỗi: ' + (jr.errors || []).join(' ') }; }
+      journal = jr.entry;
     }
-    if (!saveState()) { state.inventoryTxns.pop(); if (journal) { state.journalEntries = state.journalEntries.filter((j) => j.id !== journal.id); } return { ok: false, error: 'Không lưu được giao dịch kho.' }; }
+    // Linked journals already persisted both records together.
+    if (!journal && !saveState()) {
+      state.inventoryTxns.pop();
+      state.logs = previousLogs;
+      return { ok: false, error: 'Không lưu được giao dịch kho.' };
+    }
     return { ok: true, txn: row, journal };
   }
 
