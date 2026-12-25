@@ -243,7 +243,7 @@
             labels: ['1','2','3','4','5','6','7','8','9'],
             datasets: [
               { label: 'Thực tế (%)', data: ben.actual, backgroundColor: '#2563eb', borderRadius: 5 },
-              { label: 'Benford kỳ vọng (%)', data: ben.expected, type: 'line', borderColor: '#dc2626', backgroundColor: 'transparent', tension: 0.25 }
+              { label: 'Benford kỳ vọng (%)', data: ben.expected, type: 'line', borderColor: '#9fa8da', backgroundColor: 'transparent', tension: 0.25 }
             ]
           },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }

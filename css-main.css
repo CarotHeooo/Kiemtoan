@@ -12,9 +12,9 @@
       --text: #0f172a;
       --text-muted: #475569;
       --text-soft: #64748b;
-      --danger: #dc2626;
+      --danger: #9fa8da;
       --danger-soft: #fef2f2;
-      --warning: #d97706;
+      --warning: #90b4d4;
       --warning-soft: #fffbeb;
       --success: #059669;
       --success-soft: #ecfdf5;
@@ -415,7 +415,7 @@
       background: #22c55e;
     }
     .dot.warn { background: #fbbf24; }
-    .dot.off { background: #f87171; }
+    .dot.off { background: #9fa8da; }
 
     /* Main Layout */
     .app-main {
@@ -1323,9 +1323,9 @@
       pointer-events: auto;
       border-left: 4px solid #38bdf8;
     }
-    .toast.err { border-left-color: #ef4444; }
+    .toast.err { border-left-color: #9fa8da; }
     .toast.ok { border-left-color: #22c55e; }
-    .toast.warn { border-left-color: #f59e0b; }
+    .toast.warn { border-left-color: #90b4d4; }
 
     /* Chat */
     .chat-box {

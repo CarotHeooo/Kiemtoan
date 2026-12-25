@@ -775,7 +775,7 @@
       const next = String((document.getElementById('forceNewPass') || {}).value || '');
       const conf = String((document.getElementById('forceConfirmPass') || {}).value || '');
       const msg = document.getElementById('forcePassMsg');
-      const showErr = (t) => { if (msg) { msg.textContent = t; msg.style.display = 'block'; msg.style.color = '#dc2626'; } };
+      const showErr = (t) => { if (msg) { msg.textContent = t; msg.style.display = 'block'; msg.style.color = '#9fa8da'; } };
       if (!cur || next.length < 8) return showErr('Mật khẩu mới phải từ 8 ký tự trở lên.');
       if (next !== conf) return showErr('Xác nhận mật khẩu mới không khớp.');
       try {
@@ -796,7 +796,7 @@
       const next = String((document.getElementById('settingsNewPass') || {}).value || '');
       const conf = String((document.getElementById('settingsConfirmPass') || {}).value || '');
       const msg = document.getElementById('settingsChangePassMsg');
-      const showMsg = (t, isErr) => { if (msg) { msg.textContent = t; msg.style.display = 'block'; msg.style.color = isErr ? '#dc2626' : '#16a34a'; } };
+      const showMsg = (t, isErr) => { if (msg) { msg.textContent = t; msg.style.display = 'block'; msg.style.color = isErr ? '#9fa8da' : '#16a34a'; } };
       if (!cur || next.length < 8) return showMsg('Nhập mật khẩu hiện tại và mật khẩu mới (≥ 8 ký tự).', true);
       if (next !== conf) return showMsg('Xác nhận mật khẩu mới không khớp.', true);
       try {

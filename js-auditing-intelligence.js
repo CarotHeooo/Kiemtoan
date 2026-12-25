@@ -126,7 +126,7 @@
             const sc = p * i;
             const lv = classifyRiskScore(sc, thr);
             const cnt = enriched.filter((r) => r.prob === p && r.impact === i).length;
-            const bg = lv === 'Nghiêm trọng' ? '#991b1b' : lv === 'Rất cao' ? '#dc2626' : lv === 'Cao' ? '#d97706' : lv === 'Trung bình' ? '#ca8a04' : '#15803d';
+            const bg = lv === 'Nghiêm trọng' ? '#991b1b' : lv === 'Rất cao' ? '#9fa8da' : lv === 'Cao' ? '#90b4d4' : lv === 'Trung bình' ? '#ca8a04' : '#15803d';
             html += `<div style="padding:8px 4px; border-radius:8px; background:${bg}; color:#fff; font-weight:700; opacity:${cnt ? 1 : 0.42};">${sc}${cnt ? `<div style="font-size:10px; font-weight:600;">${cnt} RR</div>` : ''}</div>`;
           }
         }
@@ -236,7 +236,7 @@
         return;
       }
       box.innerHTML = items.map((s, idx) => `
-        <div style="padding:9px 11px; margin-bottom:8px; border-radius:10px; border-left:3px solid #d97706; background:var(--surface-2);">
+        <div style="padding:9px 11px; margin-bottom:8px; border-radius:10px; border-left:3px solid #90b4d4; background:var(--surface-2);">
           <div style="font-weight:700; margin-bottom:4px;">${idx + 1}. ${esc(s.title)}</div>
           <div><strong>Căn cứ:</strong> ${esc(s.basis)}</div>
           <div><strong>Lý do:</strong> ${esc(s.reason)}</div>

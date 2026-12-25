@@ -147,7 +147,7 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
         box.innerHTML = '<span style="color:var(--success); font-weight:600;">✓ Không có cảnh báo tồn đọng. Hồ sơ kiểm toán đang ở trạng thái tốt.</span>';
         return;
       }
-      const colorMap = { danger: '#dc2626', warn: '#d97706', info: '#0284c7' };
+      const colorMap = { danger: '#9fa8da', warn: '#90b4d4', info: '#0284c7' };
       box.innerHTML = alerts.map((a, i) =>
         `<div class="${i >= 2 ? 'compact-extra' : ''}" onclick="switchTab('${escJs(a.tab)}')" style="${i >= 2 ? 'display:none;' : ''}cursor:pointer; display:${i >= 2 ? 'none' : 'flex'}; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; margin-bottom:5px; border-radius:8px; border-left:3px solid ${colorMap[a.level] || '#0284c7'}; background:var(--surface-2);">
           <span>${esc(a.text)}</span>

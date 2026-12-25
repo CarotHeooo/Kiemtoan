@@ -1,3 +1,16 @@
+# Thay đổi v10.47 (Hoàn tất bảng màu dịu & gộp trọn gói v10.45–v10.47)
+- **CODE-DA-02:** Chuẩn hóa toàn bộ 38 mã màu đỏ/cam/vàng còn sót trong 13 file FE (`css-main.css`, `smart-scan-accounting.css`, `part-smart-scan-accounting-07-ui.js`, `index.html`, và các module `js-auditing-*`/`js-ui-*`/`js-documents-*`/`js-app-init.js`) sang tông xanh navy dịu (`#9fa8da` lỗi, `#90b4d4` cảnh báo, `#e0e7ff`/`#dbeafe` nền/chữ nhẹ).
+- **Xác minh `CODE-DA-01`:** Không cần sửa vì cả `expert-library.js` và `expert-system.js` đều đã bọc trong IIFE `(function (global) { 'use strict'; ... })` — không xung đột global scope.
+- Gộp chung với `v10.45` (sửa tràn phải lưới 2 cột OCR trên iPhone) và `v10.46` (sửa phủ định gian lận & màu cảnh báo trong `expert-system.js`).
+
+# Thay đổi v10.46 (Sửa lỗi phân loại rủi ro AI & bảng màu dịu)
+- **AI-BUG-01 (`expert-system.js`):** Sửa `stripNegatedRiskPhrases()` xử lý đúng các câu phủ định *"chưa đủ bằng chứng để kết luận gian lận"* / *"không phát hiện rủi ro nghiêm trọng"* (tránh báo động giả rủi ro cao).
+- **AI-BUG-02 (`expert-system.js`):** Đổi nhãn/màu rủi ro trong `classifyRiskLevel()` sang tông xanh navy dịu (`#9fa8da` / `#90b4d4` / `#93c5fd`), bỏ hoàn toàn đỏ/cam/vàng (`#ef4444` / `#f97316` / `#eab308`).
+
+# Thay đổi v10.45 (Sửa tràn phải lưới 2 cột OCR trên iPhone)
+- Sửa `.ssa-grid-2` trong `smart-scan-accounting.css` từ `1fr 1fr` sang `minmax(0, 1fr) minmax(0, 1fr)` kèm `width: 100%`, `min-width: 0`, `box-sizing: border-box` cho tất cả `input/select` và `.ssa-card` để chấm dứt lỗi ô nhập bị tràn ra ngoài mép phải màn hình iPhone.
+- Sắp lại thứ tự cặp trường bằng CSS `order` để không còn ô trống nửa hàng (`MST người bán` | `MST người mua`, `Tiền hàng` | `Thuế suất`, `Tiền thuế` | `Thanh toán`).
+
 # Thay đổi v10.44 (Bố cục rút gọn Quét & AI + gộp trọn gói v10.42–v10.44)
 - **Gọn giao diện Quét & AI trên iPhone (`smart-scan-accounting.css`, `part-smart-scan-accounting-07-ui.js`):**
   - Thu gọn thanh **MST doanh nghiệp** & **Cách dùng** thành 2 nút mở gọn trên 1 hàng ngang (giữ nguyên `#ssaCompanyMst`, `#ssaSaveMst`, `data-ssa-act="open-guide"`).

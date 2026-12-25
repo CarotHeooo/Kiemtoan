@@ -156,29 +156,29 @@ function extractConclusion(text,expert,analysis){
  return smartClip(fallback.join(' • ')||clean,600);
 }
 function stripNegatedRiskPhrases(s){
- var kw='(?:gian lận|vi phạm(?: nghiêm trọng)?|sai sót(?: trọng yếu)?|bất thường|truy thu|trùng chứng từ|tồn kho âm|không cân|quá hạn|rủi ro cao)';
+ var kw='(?:gian lận|vi phạm(?: nghiêm trọng)?|sai sót(?: trọng yếu)?|bất thường|truy thu|trùng chứng từ|tồn kho âm|không cân|quá hạn|rủi ro(?: cao| nghiêm trọng)?)';
  return String(s||'').toLowerCase()
   .replace(new RegExp('(?:không|chưa)\\s+(?:có|thấy|phát hiện|xuất hiện|ghi nhận)(?:\\s+(?:dấu hiệu|bằng chứng|cơ sở|rủi ro))?\\s*'+kw+'(?:\\s*(?:,|hoặc|hay|và)\\s*'+kw+')*','g'),' ')
-  .replace(/không\s+kết\s+luận\s+gian\s+lận/g,' ')
-  .replace(/chưa\s+đủ\s+bằng\s+chứng\s+(?:kết\s+luận\s+)?gian\s+lận/g,' ')
-   .replace(new RegExp('(?:không|chưa)\\s+(?:tồn tại|phát hiện|thấy|có)\\s+(?:dấu hiệu\\s+)?'+kw,'g'),' ')
-   .replace(new RegExp(kw+'\\s*[:：]\\s*(?:không|chưa|0)\\b','g'),' ');
+  .replace(/(?:không|chưa)\s+(?:đủ\s+bằng\s+chứng\s+)?(?:để\s+)?(?:kết\s+luận|khẳng\s+định)(?:\s+có)?\s+gian\s+lận/g,' ')
+  .replace(/chưa\s+đủ\s+bằng\s+chứng\s+(?:để\s+)?(?:kết\s+luận\s+)?(?:có\s+)?gian\s+lận/g,' ')
+  .replace(new RegExp('(?:không|chưa)\\s+(?:tồn tại|phát hiện|thấy|có)\\s+(?:dấu hiệu\\s+)?'+kw,'g'),' ')
+  .replace(new RegExp(kw+'\\s*[:：]\\s*(?:không|chưa|0)\\b','g'),' ');
 }
 function classifyRiskLevel(text,score){
  var s=stripNegatedRiskPhrases(text);
  var insufficient=(score===null||score===undefined);
  var num=insufficient?0:(Number(score)||0);
  if(num>=70||/gian lận|truy thu|bị loại toàn bộ|vi phạm nghiêm trọng|sai sót trọng yếu|tồn kho âm|không cân/.test(s)){
-  return {code:'red',label:'ĐỎ',desc:'Rủi ro cao',bg:'rgba(239,68,68,0.22)',border:'#ef4444',color:'#fecaca',icon:'🔴',rank:4};
+  return {code:'high',label:'CAO',desc:'Rủi ro cao',bg:'rgba(159,168,218,0.18)',border:'#9fa8da',color:'#e0e7ff',icon:'●',rank:4};
  }
  if(num>=45||/vi phạm|trùng chứng từ|tiền mặt|bất thường|cảnh báo cao|rủi ro cao|quá hạn/.test(s)){
-  return {code:'orange',label:'CAM',desc:'Trung bình - cao',bg:'rgba(249,115,22,0.22)',border:'#f97316',color:'#fed7aa',icon:'🟠',rank:3};
+  return {code:'med',label:'TB-CAO',desc:'Trung bình - cao',bg:'rgba(144,180,212,0.18)',border:'#90b4d4',color:'#dbeafe',icon:'◐',rank:3};
  }
- if(insufficient)return {code:'yellow',label:'VÀNG',desc:'Chưa đủ dữ liệu để kết luận',bg:'rgba(234,179,8,0.20)',border:'#eab308',color:'#fef08a',icon:'🟡',rank:2};
+ if(insufficient)return {code:'note',label:'THIẾU DL',desc:'Chưa đủ dữ liệu để kết luận',bg:'rgba(147,197,253,0.14)',border:'#93c5fd',color:'#dbeafe',icon:'○',rank:2};
  if(num>=15||/lưu ý|bổ sung|chưa đủ dữ liệu|chưa có hóa đơn|chưa có hoá đơn|đối chiếu|kiểm tra thêm|tạm ghi|giả định/.test(s)){
-  return {code:'yellow',label:'VÀNG',desc:'Cần lưu ý',bg:'rgba(234,179,8,0.20)',border:'#eab308',color:'#fef08a',icon:'🟡',rank:2};
+  return {code:'note',label:'LƯU Ý',desc:'Cần lưu ý',bg:'rgba(147,197,253,0.14)',border:'#93c5fd',color:'#dbeafe',icon:'○',rank:2};
  }
- return {code:'green',label:'XANH',desc:'Thấp / ổn định',bg:'rgba(34,197,94,0.20)',border:'#22c55e',color:'#bbf7d0',icon:'🟢',rank:1};
+ return {code:'low',label:'THẤP',desc:'Thấp / ổn định',bg:'rgba(34,197,94,0.14)',border:'rgba(34,197,94,0.45)',color:'#bbf7d0',icon:'•',rank:1};
 }
 function riskBadgeHtml(rk){
  var r=rk||classifyRiskLevel('',0);

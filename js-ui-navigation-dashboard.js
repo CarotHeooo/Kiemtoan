@@ -47,14 +47,14 @@
           } catch (accErr) {
             const apRoot = document.getElementById('accountingProRoot');
             if (apRoot) {
-              apRoot.innerHTML = '<div style="padding:16px;border:1px solid #dc2626;border-radius:12px;background:rgba(220,38,38,0.1);font-size:14px">'
+              apRoot.innerHTML = '<div style="padding:16px;border:1px solid #9fa8da;border-radius:12px;background:rgba(220,38,38,0.1);font-size:14px">'
                 + '<strong>Lỗi hiển thị Accounting Pro:</strong> ' + esc(String(accErr && accErr.message || accErr)) + '</div>';
             }
           }
         } else {
           const apRoot = document.getElementById('accountingProRoot');
           if (apRoot) {
-            apRoot.innerHTML = '<div style="padding:18px;border:1px solid #d97706;border-radius:12px;background:rgba(217,119,6,0.1);font-size:14px;line-height:1.5">'
+            apRoot.innerHTML = '<div style="padding:18px;border:1px solid #90b4d4;border-radius:12px;background:rgba(217,119,6,0.1);font-size:14px;line-height:1.5">'
               + '<strong>Chưa nạp được module Accounting Pro.</strong><br/>'
               + 'Nguyên nhân thường gặp: (1) chưa tải đủ file <code>accounting-pro.js</code> / <code>smart-scan-accounting.js</code> lên GitHub, hoặc (2) trình duyệt còn giữ cache cũ.<br/>'
               + '<button type="button" onclick="location.reload()" style="margin-top:10px;padding:10px 14px;border-radius:10px;background:#0f766e;color:#fff;font-weight:700;border:none">Tải lại bản mới nhất</button>'
@@ -199,7 +199,7 @@
             labels: statuses,
             datasets: [{
               data: statusCounts,
-              backgroundColor: ['#64748b', '#2563eb', '#d97706', '#0284c7', '#059669'],
+              backgroundColor: ['#64748b', '#2563eb', '#90b4d4', '#0284c7', '#059669'],
               borderWidth: 2,
               borderColor: isDark ? '#111c30' : '#ffffff'
             }]
@@ -227,7 +227,7 @@
             datasets: [{
               label: 'Số phát hiện',
               data: riskCounts,
-              backgroundColor: ['#dc2626', '#d97706', '#059669'],
+              backgroundColor: ['#9fa8da', '#90b4d4', '#059669'],
               borderRadius: 8,
               maxBarThickness: 54
             }]

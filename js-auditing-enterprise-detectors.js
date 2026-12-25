@@ -323,12 +323,12 @@
         box.innerHTML = '<span style="color:var(--success); font-weight:600;">✓ Chưa ghi nhận phát hiện nào tái diễn qua từ 2 cuộc kiểm toán trở lên.</span>';
         return;
       }
-      box.innerHTML = `<div style="font-weight:700; margin-bottom:6px; color:#dc2626;">♻ Phát hiện tái diễn qua nhiều kỳ (${clusters.length} nhóm):</div>` +
+      box.innerHTML = `<div style="font-weight:700; margin-bottom:6px; color:#9fa8da;">♻ Phát hiện tái diễn qua nhiều kỳ (${clusters.length} nhóm):</div>` +
         clusters.map((c) => `
-          <div style="padding:7px 9px; margin-bottom:6px; border-radius:8px; border-left:3px solid #dc2626; background:var(--surface-2);">
+          <div style="padding:7px 9px; margin-bottom:6px; border-radius:8px; border-left:3px solid #9fa8da; background:var(--surface-2);">
             <div style="font-weight:700;">${esc(c.keyTitle)} <span class="badge badge-danger">${c.auditCount} kỳ</span></div>
             <div class="text-xs text-muted" style="margin-top:2px;">Nguyên nhân: <strong>${esc(c.rootCause)}</strong> • Đơn vị: ${esc(c.owner)} • Cuộc KT: ${esc(c.audits.join(', '))}</div>
-            <div class="text-xs" style="margin-top:2px; color:#dc2626; font-weight:600;">→ ${esc(c.escalation)}</div>
+            <div class="text-xs" style="margin-top:2px; color:#9fa8da; font-weight:600;">→ ${esc(c.escalation)}</div>
           </div>`).join('');
     }
 

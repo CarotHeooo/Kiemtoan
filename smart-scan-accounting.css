@@ -241,9 +241,9 @@
 }
 
 .ssa-btn.warn {
-  background: #d97706;
+  background: #90b4d4;
   color: #ffffff;
-  border-color: #d97706;
+  border-color: #90b4d4;
 }
 
 .ssa-btn.danger {
@@ -339,7 +339,7 @@
 }
 
 .ssa-field.low-conf {
-  border-color: #d97706;
+  border-color: #90b4d4;
   background: rgba(217, 119, 6, 0.08);
 }
 
@@ -498,11 +498,11 @@
 }
 .ssa-badge.warn {
   background: var(--warning-soft, rgba(217, 119, 6, 0.14));
-  color: var(--warning, #d97706);
+  color: var(--warning, #90b4d4);
 }
 .ssa-badge.danger {
   background: var(--danger-soft, rgba(220, 38, 38, 0.14));
-  color: var(--danger, #dc2626);
+  color: var(--danger, #9fa8da);
 }
 .ssa-status {
   background: var(--accent-soft, rgba(37, 99, 235, 0.12));
@@ -513,7 +513,7 @@
   :root:not([data-theme="light"]) .ssa-badge { color: #38bdf8; }
   :root:not([data-theme="light"]) .ssa-badge.ok { color: #34d399; }
   :root:not([data-theme="light"]) .ssa-badge.warn { color: #fbbf24; }
-  :root:not([data-theme="light"]) .ssa-badge.danger { color: #f87171; }
+  :root:not([data-theme="light"]) .ssa-badge.danger { color: #9fa8da; }
   :root:not([data-theme="light"]) .ssa-status { color: #60a5fa; }
   :root:not([data-theme="light"]) .ssa-action-tile:not(.primary) { background: var(--surface); }
   :root:not([data-theme="light"]) .ssa-field input,
@@ -526,7 +526,7 @@
 :root[data-theme="dark"] .ssa-badge { color: #38bdf8; }
 :root[data-theme="dark"] .ssa-badge.ok { color: #34d399; }
 :root[data-theme="dark"] .ssa-badge.warn { color: #fbbf24; }
-:root[data-theme="dark"] .ssa-badge.danger { color: #f87171; }
+:root[data-theme="dark"] .ssa-badge.danger { color: #9fa8da; }
 :root[data-theme="dark"] .ssa-status { color: #60a5fa; }
 :root[data-theme="dark"] .ssa-field input,
 :root[data-theme="dark"] .ssa-field select,
@@ -783,32 +783,66 @@ button.ssa-step.done {
   .ssa-canvas-box.ssa-expanded canvas {
     max-height: 480px;
   }
+  .ssa-card {
+    max-width: 100% !important;
+    overflow-x: hidden !important;
+    box-sizing: border-box !important;
+  }
   .ssa-grid-2 {
     display: grid !important;
-    grid-template-columns: 1fr 1fr !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
     gap: 7px !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
   }
   .ssa-grid-2 .ssa-field {
     margin-bottom: 0 !important;
-    min-width: 0;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
   }
   .ssa-grid-2 .ssa-field label {
     font-size: 10.5px;
     gap: 4px;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  .ssa-grid-2 .ssa-field label > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
   }
   .ssa-grid-2 .ssa-field input,
   .ssa-grid-2 .ssa-field select {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
     min-height: 36px;
     height: 36px;
     font-size: 12.5px;
     padding: 0 8px;
+    box-sizing: border-box !important;
   }
-  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="sellerName"],
-  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="buyerName"],
-  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="amountInWords"],
-  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="total"],
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="docNo"] { order: 1; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="docDate"] { order: 2; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="series"] { order: 3; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="lookupCode"] { order: 4; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="sellerMst"] { order: 5; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="buyerMst"] { order: 6; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="sellerName"] { order: 7; grid-column: 1 / -1; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="buyerName"] { order: 8; grid-column: 1 / -1; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="subtotal"] { order: 9; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="vatRate"] { order: 10; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="vatAmount"] { order: 11; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="paymentMethod"] { order: 12; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="total"] { order: 13; grid-column: 1 / -1; }
+  .ssa-grid-2 .ssa-field[data-ssa-fieldbox="amountInWords"] { order: 14; grid-column: 1 / -1; }
   .ssa-grid-2 .ssa-field[data-ssa-fieldbox="reason"],
   .ssa-grid-2 .ssa-field[data-ssa-fieldbox="address"] {
+    order: 20;
     grid-column: 1 / -1;
   }
   .ssa-steps {

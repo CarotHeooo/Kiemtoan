@@ -2365,7 +2365,7 @@
 
       <!-- DUPLICATE DETECTION -->
       ${rec.duplicates && rec.duplicates.length ? `
-        <div class="ssa-card" id="ssaSecDup" style="border-color:#d97706">
+        <div class="ssa-card" id="ssaSecDup" style="border-color:#90b4d4">
           <h4 class="ssa-card-title" style="margin-bottom:6px">⚠️ Cảnh báo chứng từ nghi trùng (chỉ cảnh báo, không tự xóa)</h4>
           ${rec.duplicates.map((d) => `<div class="ssa-muted">• Khớp với <strong>${esc(d.matchDocNo)}</strong>: ${esc(d.reasons.join('; '))}</div>`).join('')}
         </div>

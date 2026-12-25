@@ -100,14 +100,14 @@
           } catch (accErr) {
             const apRoot = document.getElementById('accountingProRoot');
             if (apRoot) {
-              apRoot.innerHTML = '<div style="padding:16px;border:1px solid #dc2626;border-radius:12px;background:rgba(220,38,38,0.1);font-size:14px">'
+              apRoot.innerHTML = '<div style="padding:16px;border:1px solid #9fa8da;border-radius:12px;background:rgba(220,38,38,0.1);font-size:14px">'
                 + '<strong>Lỗi hiển thị Accounting Pro:</strong> ' + esc(String(accErr && accErr.message || accErr)) + '</div>';
             }
           }
         } else {
           const apRoot = document.getElementById('accountingProRoot');
           if (apRoot) {
-            apRoot.innerHTML = '<div style="padding:18px;border:1px solid #d97706;border-radius:12px;background:rgba(217,119,6,0.1);font-size:14px;line-height:1.5">'
+            apRoot.innerHTML = '<div style="padding:18px;border:1px solid #90b4d4;border-radius:12px;background:rgba(217,119,6,0.1);font-size:14px;line-height:1.5">'
               + '<strong>Chưa nạp được module Accounting Pro.</strong><br/>'
               + '<button type="button" onclick="location.reload()" style="margin-top:10px;padding:10px 14px;border-radius:10px;background:#0f766e;color:#fff;font-weight:700;border:none">Tải lại bản mới nhất</button>'
               + '</div>';
@@ -158,7 +158,7 @@
           datasets: [{
             label: 'Kiến nghị quá hạn lũy kế',
             data: counts,
-            borderColor: '#dc2626',
+            borderColor: '#9fa8da',
             backgroundColor: 'rgba(220,38,38,0.14)',
             fill: true,
             tension: 0.3,

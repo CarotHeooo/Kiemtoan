@@ -249,8 +249,8 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
           <div class="text-xs" style="color:var(--text-soft); margin-top:2px;">${label}</div>
         </div>`;
       grid.innerHTML =
-        box('Quá hạn', b.overdue.length, '#dc2626', 'rgba(220,38,38,0.08)') +
-        box('Sắp đến hạn (≤7 ngày)', b.dueSoon.length, '#d97706', 'rgba(217,119,6,0.09)') +
+        box('Quá hạn', b.overdue.length, '#9fa8da', 'rgba(220,38,38,0.08)') +
+        box('Sắp đến hạn (≤7 ngày)', b.dueSoon.length, '#90b4d4', 'rgba(217,119,6,0.09)') +
         box('Trong hạn', b.onTrack.length, '#059669', 'rgba(5,150,105,0.08)') +
         box('Chưa gán hạn', b.noDue.length, '#64748b', 'rgba(100,116,116,0.08)');
 
@@ -262,8 +262,8 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
       list.innerHTML = `<div style="font-weight:700; margin-bottom:4px;">Ưu tiên đôn đốc (${urgent.length}):</div>` +
         urgent.map((f) => {
           const badge = f._days < 0
-            ? `<strong style="color:#dc2626;">Trễ ${Math.abs(f._days)} ngày</strong>`
-            : `<strong style="color:#d97706;">Còn ${f._days} ngày</strong>`;
+            ? `<strong style="color:#9fa8da;">Trễ ${Math.abs(f._days)} ngày</strong>`
+            : `<strong style="color:#90b4d4;">Còn ${f._days} ngày</strong>`;
           return `<div style="padding:5px 0; border-bottom:1px dashed var(--border); display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
             <span>${esc((f.title || 'Kiến nghị').slice(0, 56))} <span class="text-muted">(${esc(f.owner || 'Chưa giao')})</span></span>
             <span>${badge}</span>
