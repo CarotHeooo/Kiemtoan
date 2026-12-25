@@ -106,16 +106,89 @@
         localStorage.setItem(LS_PREFS, JSON.stringify(APP.prefs));
       } catch (e) {}
     }
+    /* Bao mat API key: KHONG luu chu thuong trong localStorage.
+     * Mac dinh giu trong sessionStorage (xoa khi dong tab).
+     * Neu muon luu qua phien, dung AuditProKeyVault (AES-GCM 256-bit + PBKDF2-SHA256). */
+    const LS_KEY_VAULT = 'auditpro_key_vault_v1';
+    let _memApiKey = '';
+    (function _migrateLegacyPlaintextKey() {
+      try {
+        const legacy = localStorage.getItem(LS_API_KEY);
+        if (legacy) {
+          sessionStorage.setItem(LS_API_KEY, legacy);
+          localStorage.removeItem(LS_API_KEY);
+          _memApiKey = legacy;
+        } else {
+          _memApiKey = sessionStorage.getItem(LS_API_KEY) || '';
+        }
+      } catch (e) {}
+    })();
     function getApiKey() {
-      try { return localStorage.getItem(LS_API_KEY) || ''; } catch (e) { return ''; }
+      try { return _memApiKey || sessionStorage.getItem(LS_API_KEY) || ''; } catch (e) { return _memApiKey || ''; }
     }
     function setApiKey(k) {
+      const val = k ? String(k).trim() : '';
+      _memApiKey = val;
       try {
-        if (k) localStorage.setItem(LS_API_KEY, k.trim());
-        else localStorage.removeItem(LS_API_KEY);
+        localStorage.removeItem(LS_API_KEY); // Khong bao gio ghi plaintext vao localStorage
+        if (val) sessionStorage.setItem(LS_API_KEY, val);
+        else sessionStorage.removeItem(LS_API_KEY);
       } catch (e) {}
-      updateHeaderStatus();
+      if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
     }
+    const AuditProKeyVault = (function () {
+      const ITER = 100000;
+      const toB64 = (buf) => {
+        const b = new Uint8Array(buf);
+        let s = '';
+        for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+        return btoa(s);
+      };
+      const fromB64 = (str) => {
+        const s = atob(str);
+        const b = new Uint8Array(s.length);
+        for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+        return b;
+      };
+      async function deriveKey(passphrase, salt) {
+        const enc = new TextEncoder();
+        const baseKey = await crypto.subtle.importKey('raw', enc.encode(String(passphrase)), 'PBKDF2', false, ['deriveKey']);
+        return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' }, baseKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      }
+      async function encryptAndSave(passphrase) {
+        if (!passphrase || String(passphrase).length < 6) throw new Error('Mật khẩu kho key tối thiểu 6 ký tự.');
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const key = await deriveKey(passphrase, salt);
+        let pool = [];
+        try { pool = JSON.parse(sessionStorage.getItem('auditpro_ai_pool_v1') || '[]'); } catch (e) {}
+        const payload = JSON.stringify({ apiKey: getApiKey(), pool });
+        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(payload));
+        const record = { alg: 'AES-GCM', iter: ITER, salt: toB64(salt), iv: toB64(iv), ct: toB64(ct) };
+        localStorage.setItem(LS_KEY_VAULT, JSON.stringify(record));
+        localStorage.removeItem(LS_API_KEY);
+        localStorage.removeItem('auditpro_ai_pool_v1');
+        return true;
+      }
+      async function unlock(passphrase) {
+        const raw = localStorage.getItem(LS_KEY_VAULT);
+        if (!raw) return { ok: false, reason: 'EMPTY' };
+        const rec = JSON.parse(raw);
+        const key = await deriveKey(passphrase, fromB64(rec.salt));
+        const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64(rec.iv) }, key, fromB64(rec.ct));
+        const data = JSON.parse(new TextDecoder().decode(pt));
+        if (data.apiKey) setApiKey(data.apiKey);
+        if (Array.isArray(data.pool)) {
+          try { sessionStorage.setItem('auditpro_ai_pool_v1', JSON.stringify(data.pool)); } catch (e) {}
+          localStorage.removeItem('auditpro_ai_pool_v1');
+        }
+        return { ok: true, hasKey: Boolean(data.apiKey), poolCount: Array.isArray(data.pool) ? data.pool.length : 0 };
+      }
+      function hasVault() { try { return Boolean(localStorage.getItem(LS_KEY_VAULT)); } catch (e) { return false; } }
+      function clearVault() { try { localStorage.removeItem(LS_KEY_VAULT); } catch (e) {} }
+      return { encryptAndSave, unlock, hasVault, clearVault };
+    })();
+    if (typeof window !== 'undefined') window.AuditProKeyVault = AuditProKeyVault;
     function getEffectiveModel() {
       let m = APP.prefs.model === 'custom' ? (APP.prefs.customModel || '').trim() : APP.prefs.model;
       if (APP.prefs.provider === 'gemini' && (m === 'gemini-2.0-flash' || m === 'gemini-1.5-pro')) {

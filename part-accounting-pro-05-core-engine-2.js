@@ -92,6 +92,39 @@
     return { bonus: b, allowance: allow, insurableAllowance: insAllow, insBase, baseBB, baseTN, appliedCapBhxhBhyt: capBB, totalIncome, empIns, orgIns, empInsBreakdown, orgInsBreakdown, taxable, pit, net, deduction: d, warnings };
   }
 
+  // Kết chuyển thuế GTGT còn được khấu trừ qua các kỳ trước kỳ đang mở (theo tháng; kỳ dài hơn 45 ngày thì theo quý).
+  function computeVatCarryForward() {
+    let credit = Math.max(0, Math.round(Number(state.openingVatCredit) || 0));
+    const start = state.periodStart;
+    if (!start || !isValidIsoDate(start)) return credit;
+    const quarterly = state.periodEnd && (Date.parse(state.periodEnd) - Date.parse(start)) > 45 * 86400000;
+    const seen = new Set();
+    const buckets = new Map();
+    (state.vouchers || []).forEach((v) => {
+      if (!v || v.voided || (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra')) return;
+      if (!isValidIsoDate(v.docDate) || v.docDate >= start) return;
+      const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
+      const amt = Number(v.amount);
+      if (!Number.isFinite(r) || r < 0 || r > 100 || !Number.isFinite(amt) || amt <= 0) return;
+      const has = (x) => x !== undefined && x !== null && x !== '' && Number.isFinite(Number(x)) && Number(x) >= 0;
+      const vat = has(v.vatAmount) ? Math.round(Number(v.vatAmount))
+        : has(v.amountExVat) ? Math.round(Number(v.amountExVat) * r / 100)
+          : (v.vatIncluded === false || v.amountIncludesVat === false) ? Math.round(amt * r / 100) : Math.round(amt * r / (100 + r));
+      const codeRaw = String(v.code || v.docNo || '').trim().toLowerCase().replace(/\s+/g, '');
+      const code = /^\d+$/.test(codeRaw) ? codeRaw.replace(/^0+(?=\d)/, '') : codeRaw;
+      const serial = String(v.series || v.docSerial || '').trim().toLowerCase().replace(/[\s-]/g, '').replace(/^[12](?=[a-z]\d{2}[a-z])/i, '');
+      const party = String(v.sellerMst || v.taxCode || v.party || v.partner || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
+      const key = code ? [v.type, party, serial, code, v.docDate.slice(0, 4)].join('|') : '';
+      if (key && seen.has(key)) return;
+      if (key) seen.add(key);
+      const m = Number(v.docDate.slice(5, 7));
+      const b = v.docDate.slice(0, 4) + '-' + String(quarterly ? Math.ceil(m / 3) : m).padStart(2, '0');
+      buckets.set(b, (buckets.get(b) || 0) + (v.type === 'Hóa đơn đầu vào' ? vat : -vat));
+    });
+    Array.from(buckets.keys()).sort().forEach((b) => { credit = Math.max(0, credit + buckets.get(b)); });
+    return credit;
+  }
+
   function computeTaxSummary() {
     if (!state) loadState();
     let vatIn = 0, vatOut = 0, invalidCount = 0, ignoredTypeCount = 0, outOfPeriodCount = 0;
@@ -138,7 +171,7 @@
       if (v.type === 'Hóa đơn đầu vào') { vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt; }
       if (v.type === 'Hóa đơn đầu ra') { vatOut += vatAmt; byRate[key] += vatAmt; vatOutByRate[key] += vatAmt; }
     });
-    const openingVatCredit = Math.max(0, Math.round(Number(state.openingVatCredit !== undefined ? state.openingVatCredit : (state.taxPolicy && state.taxPolicy.openingVatCredit)) || 0));
+    const openingVatCredit = computeVatCarryForward();
     const balance = vatOut - vatIn - openingVatCredit;
     return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, unusualRateVouchers };
   }

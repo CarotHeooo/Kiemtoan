@@ -306,7 +306,8 @@ async function askCloud(provider,system,user){
  if(!text)throw new Error('Cloud AI tra ve rong');
  return {text:text,source:'Cloud '+(data.provider||provider)+(data.model?'/'+data.model:'')};
 }
-async function askAI(expert,question,analysis,prior,index,exhaustedMap){
+async function askAI(expert,question,analysis,prior,index,exhaustedMap,allowSend){
+ if(allowSend===false)return null;
  var exhausted=exhaustedMap||new Set();
  var providers=getProviders();
  var hasLocal=providers.length>0&&typeof global.callSingleProvider==='function';
@@ -316,10 +317,6 @@ async function askAI(expert,question,analysis,prior,index,exhaustedMap){
  var _maskExp=function(t){return String(t||'').replace(/\b(0\d{9}(?:-\d{3})?)\b/g,'[MST_DA_CHE]').replace(/\b(\d{10,16})\b/g,'[STK_DA_CHE]');};
  var rawUser='Tình huống: '+(question||'Phân tích toàn bộ dữ liệu hiện có')+'\n\nDữ liệu cục bộ đã tính:\n'+localReport(expert,question,analysis)+(prior?'\n\nTóm tắt các chuyên gia trước để phản biện:\n'+prior.slice(0,8000):'');
  var user=(typeof global.maskSensitiveText==='function')?_maskExp(global.maskSensitiveText(rawUser)):_maskExp(rawUser);
- if(typeof global.confirmAiDataSend==='function'){
-  var _okExp=await global.confirmAiDataSend(user,hasCloud?'Cloudflare AI':(providers[0]&&providers[0].provider||'AI'),0);
-  if(!_okExp)return null;
- }
  var idx=Number.isInteger(index)?index:0;
  var channels=[];
  var first=CLOUD_ROTATION[idx%CLOUD_ROTATION.length];
@@ -366,10 +363,17 @@ async function runCouncil(question,onProgress){
  var analysis=analyzeLocal(question);
  var outputs=[];
  var exhausted=new Set();
+ var allowSend=true;
+ var providersNow=getProviders();
+ if((cloudReady()||providersNow.length)&&typeof global.confirmAiDataSend==='function'){
+  var preview='Gửi cho '+EXPERTS.length+' vai trò AI.\nTình huống: '+(question||'Phân tích toàn bộ dữ liệu hiện có')+'\n\n'+localReport(EXPERTS[0],question,analysis);
+  if(typeof global.maskSensitiveText==='function')preview=global.maskSensitiveText(preview);
+  allowSend=Boolean(await global.confirmAiDataSend(preview,cloudReady()?'Cloudflare AI':providersNow[0].provider,0));
+ }
  for(var i=0;i<EXPERTS.length;i++){
   var ex=EXPERTS[i];if(onProgress)onProgress(i,ex);
   var prior=i===EXPERTS.length-1?outputs.map(function(o){return o.name+' ['+(o.ai?'AI':'Rule cục bộ')+', '+(o.risk?o.risk.label:'VÀNG')+']: '+o.conclusion;}).join('\n'):'';
-  var ai=await askAI(ex,question,analysis,prior,i,exhausted);
+  var ai=await askAI(ex,question,analysis,prior,i,exhausted,allowSend);
   var txt=ai?ai.text:('KẾT LUẬN:\n- '+localReport(ex,question,analysis));
   outputs.push({
    id:ex.id,

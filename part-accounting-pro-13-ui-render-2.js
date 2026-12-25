@@ -664,13 +664,20 @@
       const res = postClosingEntries(state.periodEnd || lastDayOfMonth(state.periodLabel));
       notify(res.ok ? `Đã kết chuyển ${res.posted} bút toán (LN ròng ${fmt(res.netProfit)}).` : (res.error || (res.errors || []).join('; ')), res.ok ? 'success' : 'error');
       render();
+    } else if (act === 'save-opening-vat') {
+      const raw = String((root.querySelector('#accOpeningVat') || {}).value || '').trim();
+      const n = raw === '' ? 0 : parseMoneyVN(raw);
+      if (!Number.isFinite(n) || n < 0) return notify('Số dư thuế GTGT đầu không hợp lệ.', 'warn');
+      state.openingVatCredit = Math.round(n);
+      saveState();
+      render();
     } else if (act === 'calc-mat') {
       const fsNow = computeFinancialStatements();
       const bm = fsNow.revenue > 0 ? 'revenue' : (fsNow.assets > 0 ? 'assets' : 'profit');
       const m = computeMateriality(bm, bm === 'profit' ? 5 : 1, 75);
       const box = root.querySelector('#accMatOut');
       if (box) {
-        box.innerHTML = `<div class="ap-acc-note ok"><strong>📐 Mức trọng yếu kiểm toán (từ BCTC thật):</strong><br/>• Cơ sở: ${esc(m.baseLabel)} = <strong>${fmt(m.base)}</strong> (${m.pct}%)<br/>• Trọng yếu tổng thể (OM): <strong>${fmt(m.overall)}</strong><br/>• Trọng yếu thực hiện (PM ${m.pmRatio}%): <strong>${fmt(m.performance)}</strong><br/>• Sai sót nhỏ không đáng kể (CTT 5%): <strong>${fmt(m.trivial)}</strong></div>`;
+        box.innerHTML = `${m.warning ? `<div class="ap-acc-note">${esc(m.warning)}</div>` : ''}<div class="ap-acc-note ok"><strong>📐 Mức trọng yếu kiểm toán (từ BCTC thật):</strong><br/>• Cơ sở: ${esc(m.baseLabel)} = <strong>${fmt(m.base)}</strong> (${m.pct}%)<br/>• Trọng yếu tổng thể (OM): <strong>${fmt(m.overall)}</strong><br/>• Trọng yếu thực hiện (PM ${m.pmRatio}%): <strong>${fmt(m.performance)}</strong><br/>• Sai sót nhỏ không đáng kể (CTT 5%): <strong>${fmt(m.trivial)}</strong></div>`;
       }
     } else if (act === 'gen-ai-brief') {
       const fs = computeFinancialStatements();

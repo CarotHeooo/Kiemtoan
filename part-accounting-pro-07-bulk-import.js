@@ -72,11 +72,12 @@
       else if (rawType.includes('thu')) type = 'Phiếu thu';
       const vatRaw = String(get(idxVat, 5)).replace('%', '').trim();
       const vatRate = vatRaw === '' ? 10 : (Number.isFinite(Number(vatRaw)) ? Number(vatRaw) : 10);
-      const paymentMethod = String(get(idxPay, 6)).trim() || '112';
+      const paymentMethod = String(get(idxPay, 6)).trim(); // trống = chưa rõ, không tự coi là chuyển khoản
       const desc = String(get(idxDesc, 7)).trim() || `${type} ${code}`.trim();
       vouchers.push({
         id: `imp_${stamp}_${i}`,
         code: code || `HD-IMP-${i}`,
+        docNo: code || `HD-IMP-${i}`,
         docDate,
         type,
         partner,
@@ -98,12 +99,25 @@
       return { added: 0, skipped: parsed.skipped, pipeline: null };
     }
     if (!Array.isArray(state.vouchers)) state.vouchers = [];
-    for (let i = 0; i < parsed.vouchers.length; i++) state.vouchers.push(parsed.vouchers[i]);
+    const rejected = [];
+    const accepted = [];
+    parsed.vouchers.forEach((v) => {
+      let why = '';
+      if (!isValidIsoDate(v.docDate)) why = 'ngày không hợp lệ';
+      else if (!(Number(v.amount) > 0)) why = 'số tiền không hợp lệ';
+      else if (isPeriodLocked(v.docDate)) why = 'kỳ đã khóa';
+      if (why) rejected.push(`${v.code}: ${why}`); else accepted.push(v);
+    });
+    if (!accepted.length) {
+      notify(`Không nhập được dòng nào. ${rejected.slice(0, 5).join('; ')}`, 'warn');
+      return { added: 0, skipped: parsed.skipped + rejected.length, rejected, pipeline: null };
+    }
+    accepted.forEach((v) => state.vouchers.push(v));
     if (typeof saveState === 'function') saveState();
     const pipeline = runProactiveAuditPipeline();
     if (typeof render === 'function') render();
-    notify(`Đã nhập ${parsed.vouchers.length} chứng từ & tự quét 6 bước (${pipeline.durationMs}ms, 0 token).`, 'success');
-    return { added: parsed.vouchers.length, skipped: parsed.skipped, pipeline };
+    notify(`Đã nhập ${accepted.length} chứng từ${rejected.length ? `, TỪ CHỐI ${rejected.length}: ${rejected.slice(0, 5).join('; ')}` : ''}.`, rejected.length ? 'warn' : 'success');
+    return { added: accepted.length, skipped: parsed.skipped + rejected.length, rejected, pipeline };
   }
 
   function importBulkInvoicesFile(inputEl) {

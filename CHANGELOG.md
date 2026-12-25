@@ -1,3 +1,10 @@
+# Thay đổi v10.52 / BE v2.4.18
+- Kết chuyển VAT còn khấu trừ qua các kỳ (web + Telegram); thêm ô nhập số dư đầu ở tab Thuế.
+- Nhập CSV hóa đơn: chặn kỳ đã khóa, ngày/số tiền sai; không tự điền hình thức thanh toán '112'; gán docNo.
+- Máy tính TNDN: ô doanh thu năm trước để trống không còn ra 0%.
+- Hội đồng AI hỏi xác nhận 1 lần; hủy gửi AI ở chat kế toán thì trả lời cục bộ.
+- Hiện cảnh báo trọng yếu khi lỗ; siết mẫu nhận diện file backup khi xóa Cloud; cập nhật bối cảnh TNDN cho AI.
+
 # Thay đổi v10.48 (Vá toàn bộ HIGH-01..05 & MEDIUM-01..03 từ review độc lập)
 - **HIGH-01 (`part-init-03-cloud-account.js`):** `cloudLoginAccount()` chỉ chấp nhận `https://` (chỉ cho phép `http://` trên `localhost`/`127.0.0.1`/`[::1]`).
 - **HIGH-02 (`part-smart-scan-accounting-03-ocr-extract.js`):** `extractBankTransactions()` phân biệt 3 cột Nợ/Có/Số dư, dấu `+/-`, từ khóa thu/chi; nếu không rõ hướng thì đặt `direction='unknown'`, `needsConfirmation=true`, không tự gán Nợ.

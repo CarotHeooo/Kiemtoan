@@ -427,7 +427,8 @@ function buildLibraryUI() {
     document.getElementById('cVatOut').textContent = 'Chưa GTGT: ' + fmt(r.net) + ' • GTGT ' + r.rate + '%: ' + fmt(r.vat);
   };
   document.getElementById('cCitBtn').onclick = function () {
-    var r = calcCit(val('cCitTaxable'), val('cCitRev'));
+    var prevRaw = String(document.getElementById('cCitRev').value || '').trim();
+    var r = calcCit(val('cCitTaxable'), prevRaw === '' ? '' : val('cCitRev'));
     document.getElementById('cCitOut').textContent = 'Thuế suất ' + r.rate + '% • Thuế TNDN: ' + fmt(r.tax) + ' • ' + r.basis;
   };
   document.getElementById('cPitBtn').onclick = function () {

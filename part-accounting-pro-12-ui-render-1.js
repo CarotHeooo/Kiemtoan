@@ -388,6 +388,9 @@
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT tạm phải nộp</div><div class="ap-acc-kpi-val warn">${fmt(tax.vatPayable)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT còn khấu trừ</div><div class="ap-acc-kpi-val pos">${fmt(tax.vatCredit)}</div></div>
           </div>
+          <div class="ap-acc-note" style="margin-top:8px;">Kỳ trước chuyển sang: <strong>${fmt(tax.openingVatCredit)}</strong></div>
+          <div class="ap-acc-field" style="margin-top:8px;"><label>VAT còn khấu trừ trước chứng từ đầu tiên trong app (VNĐ)</label><input id="accOpeningVat" inputmode="numeric" value="${Number(state.openingVatCredit) || 0}" /></div>
+          <button type="button" class="btn-secondary btn-sm" data-acc-act="save-opening-vat">Lưu số dư đầu</button>
           <div class="ap-acc-table-wrap" style="margin-top:10px;">
             <table class="ap-acc-table">
               <thead><tr><th>Thuế suất GTGT</th><th class="num">Đầu vào (133)</th><th class="num">Đầu ra (3331)</th><th class="num">Chênh lệch</th></tr></thead>

@@ -13,12 +13,24 @@
       openai: 'gpt-4o-mini'
     };
 
+    (function _migrateLegacyAiPool() {
+      try {
+        const legacy = localStorage.getItem(LS_AI_POOL);
+        if (legacy) {
+          sessionStorage.setItem(LS_AI_POOL, legacy);
+          localStorage.removeItem(LS_AI_POOL);
+        }
+      } catch (e) {}
+    })();
     function getAiPool() {
-      try { return JSON.parse(localStorage.getItem(LS_AI_POOL) || '[]'); } catch (e) { return []; }
+      try { return JSON.parse(sessionStorage.getItem(LS_AI_POOL) || '[]'); } catch (e) { return []; }
     }
     function saveAiPool(pool) {
-      try { localStorage.setItem(LS_AI_POOL, JSON.stringify(pool)); } catch (e) {}
-      renderAiPoolList();
+      try {
+        localStorage.removeItem(LS_AI_POOL); // Khong luu plaintext pool trong localStorage
+        sessionStorage.setItem(LS_AI_POOL, JSON.stringify(pool));
+      } catch (e) {}
+      if (typeof renderAiPoolList === 'function') renderAiPoolList();
     }
     function onPoolProviderChange() {
       const pv = document.getElementById('poolProvider').value;
