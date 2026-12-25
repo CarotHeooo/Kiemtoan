@@ -3494,7 +3494,7 @@
     ];
     const allPassed = gates.every((g) => g.ok);
     return {
-      version: 'AuditPro Live Report v10.63',
+      version: 'AuditPro Live Report v10.64',
       generatedAt: new Date().toISOString(),
       meta: {
         companyName: String(state.companyName || ''),
@@ -4111,6 +4111,20 @@
     const html = buildLiveSignableReportHtml(customMeta);
     const periodTag = (state && (state.periodLabel || state.periodEnd)) || todayISO();
     const filename = `auditpro-bao-cao-song-${periodTag}.html`;
+    let mode = 'memory';
+    // Ưu tiên mở trực tiếp trong tab trình duyệt thật để toàn bộ nút In/Xuất/Ký live chạy được trên iOS Safari (tránh Quick Look chặn JS)
+    if (typeof global.open === 'function') {
+      try {
+        const win = global.open('', '_blank');
+        if (win && win.document && typeof win.document.write === 'function') {
+          win.document.open();
+          win.document.write(html);
+          win.document.close();
+          mode = 'window';
+          return { ok: true, mode, filename, bytes: html.length, html };
+        }
+      } catch (e) {}
+    }
     if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
       const a = document.createElement('a');
@@ -4119,8 +4133,9 @@
       document.body.appendChild(a);
       a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      mode = 'download';
     }
-    return { ok: true, filename, bytes: html.length, html };
+    return { ok: true, mode, filename, bytes: html.length, html };
   }
 
   /* ==================== B03 GIÁN TIẾP / VSA 530 / THƯ QUẢN LÝ / REAL XLSX ==================== */
@@ -5791,7 +5806,7 @@
     }
 
     root.querySelectorAll('[data-acc-nav]').forEach((btn) => {
-      btn.onclick = function () { const mod = this.getAttribute('data-acc-nav'); if (mod === 'export-live-report') { const r = exportLiveSignableReport(); notify(r.ok ? `Đã xuất báo cáo sống: ${r.filename}` : 'Không xuất được báo cáo sống.', r.ok ? 'success' : 'error'); return; } activeModule = mod; render(); };
+      btn.onclick = function () { const mod = this.getAttribute('data-acc-nav'); if (mod === 'export-live-report') { const r = exportLiveSignableReport(); notify(r.ok ? (r.mode === 'window' ? 'Đã mở báo cáo A4 ở tab mới (chọn In hoặc xuất định dạng ngay).' : `Đã tải ${r.filename} — mở bằng Safari để dùng đủ nút.`) : 'Không xuất được báo cáo sống.', r.ok ? 'success' : 'error'); return; } activeModule = mod; render(); };
     });
     root.querySelectorAll('[data-acc-toggle]').forEach((btn) => {
       btn.onclick = function () {

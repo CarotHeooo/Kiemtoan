@@ -160,7 +160,7 @@
     }
 
     root.querySelectorAll('[data-acc-nav]').forEach((btn) => {
-      btn.onclick = function () { const mod = this.getAttribute('data-acc-nav'); if (mod === 'export-live-report') { const r = exportLiveSignableReport(); notify(r.ok ? `Đã xuất báo cáo sống: ${r.filename}` : 'Không xuất được báo cáo sống.', r.ok ? 'success' : 'error'); return; } activeModule = mod; render(); };
+      btn.onclick = function () { const mod = this.getAttribute('data-acc-nav'); if (mod === 'export-live-report') { const r = exportLiveSignableReport(); notify(r.ok ? (r.mode === 'window' ? 'Đã mở báo cáo A4 ở tab mới (chọn In hoặc xuất định dạng ngay).' : `Đã tải ${r.filename} — mở bằng Safari để dùng đủ nút.`) : 'Không xuất được báo cáo sống.', r.ok ? 'success' : 'error'); return; } activeModule = mod; render(); };
     });
     root.querySelectorAll('[data-acc-toggle]').forEach((btn) => {
       btn.onclick = function () {
