@@ -3494,7 +3494,7 @@
     ];
     const allPassed = gates.every((g) => g.ok);
     return {
-      version: 'AuditPro Live Report v10.64',
+      version: 'AuditPro Live Report v10.65',
       generatedAt: new Date().toISOString(),
       meta: {
         companyName: String(state.companyName || ''),
@@ -3552,6 +3552,9 @@
     const titleText = `AuditPro — Báo cáo sống ${data.meta.periodLabel || data.meta.periodEnd || ''}`.trim();
     const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const fmtVnd = (n) => Math.round(Number(n) || 0).toLocaleString('vi-VN');
+    const fmtDateVn = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : (s || '—'); };
+    const nowVn = new Date();
+    const signDateLine = `Ngày ${String(nowVn.getDate()).padStart(2,'0')} tháng ${String(nowVn.getMonth()+1).padStart(2,'0')} năm ${nowVn.getFullYear()}`;
     const statusBadge = data.allPassed
       ? '<span class="badge ok">ĐỦ ĐIỀU KIỆN KÝ NỘP (5/5 CỔNG ĐẠT)</span>'
       : '<span class="badge warn">BẢN NHÁP — CHƯA ĐỦ ĐIỀU KIỆN KÝ NỘP</span>';
@@ -3617,19 +3620,39 @@
   .note { color: var(--muted); font-size: 12px; margin-top: 8px; }
   .hash-ok { color: var(--accent); font-weight: 700; }
   .hash-fail { color: var(--err); font-weight: 700; }
+  .doc-header { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; align-items: start; border-bottom: 1.5px solid #0f172a; padding-bottom: 12px; margin-bottom: 14px; }
+  .doc-form-no { text-align: center; font-size: 12.5px; line-height: 1.45; color: #0f172a; }
+  .doc-form-no strong { font-size: 13px; display: block; }
+  .doc-title-block { text-align: center; margin: 10px 0 14px; }
+  .doc-title-block h1 { font-size: 20px; letter-spacing: 0.4px; margin: 0 0 4px; color: #0f172a; text-transform: uppercase; }
+  .doc-title-block .doc-period { font-size: 13px; font-style: italic; color: #334155; }
+  .doc-unit { text-align: right; font-size: 12px; font-style: italic; color: #334155; margin-bottom: 6px; }
+  .sig-date-line { text-align: right; font-size: 12.5px; font-style: italic; color: #0f172a; margin: 6px 0 10px; }
+  .sig-sub { font-size: 11px; font-style: italic; color: #475569; margin-bottom: 6px; text-align: center; }
+  .sig-box { text-align: center; }
+  @media (max-width: 600px) { .doc-header { grid-template-columns: 1fr; } }
+  @page { size: A4 portrait; margin: 15mm 12mm 15mm 18mm; }
   @media print {
-    body { background: #fff; color: #111; }
-    .head, .card, .kpi, .gate, .sig-box, .seal-box { background: #fff; color: #111; border-color: #cbd5e1; break-inside: avoid; }
-    h1, h2, .sig-role { color: #0f172a; }
-    .sub, .kpi-lbl, th, label, .note { color: #475569; }
-    th { background: #f1f5f9; }
+    body { background: #fff; color: #000; font-family: "Times New Roman", Times, Arial, serif; font-size: 10.5pt; }
+    .head, .card { background: #fff; color: #000; border: none; border-radius: 0; padding: 0; margin: 0 0 10px; box-shadow: none; }
+    .kpi, .sig-box, .seal-box { background: #fff; color: #000; border: 1px solid #94a3b8; border-radius: 0; break-inside: avoid; }
+    .sig-box { border: none; padding: 4px 6px; }
+    .sig-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    h1, h2, .sig-role { color: #000; }
+    h2 { font-size: 11.5pt; margin: 10px 0 6px; border-bottom: 1px solid #334155; padding-bottom: 2px; }
+    .sub, .kpi-lbl, label, .note { color: #334155; }
+    table { font-size: 9.5pt; }
+    th, td { border: 1px solid #475569; padding: 4px 6px; }
+    th { background: #f1f5f9 !important; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    input[type="text"] { border: none !important; background: transparent !important; padding: 0 !important; color: #000 !important; font-family: inherit; }
+    input[type="text"]::placeholder { color: transparent !important; }
     .no-print { display: none !important; }
-    canvas.sig-pad { background: #fff; border: 1px solid #94a3b8; }
+    canvas.sig-pad { background: #fff; border: none; height: 26mm; }
     .wrap { max-width: 100%; padding: 0; }
     thead { display: table-header-group; }
     tr { break-inside: avoid; }
-    body.blank-pen-sign canvas.sig-pad { visibility: hidden; }
-    body.blank-pen-sign .sig-box { min-height: 44mm; border: 1px solid #94a3b8; }
+    body.blank-pen-sign canvas.sig-pad { visibility: hidden; height: 32mm; }
+    body.blank-pen-sign .sig-box { min-height: 44mm; border: none; }
     body.blank-pen-sign .sig-ts { visibility: hidden; }
   }
 </style>
@@ -3640,27 +3663,35 @@
     <strong style="font-size:13px;color:#0f172a;">Chọn nhanh: In A4 ký tay hoặc xuất định dạng khác (kéo xuống mục 7 để ký/xuất file)</strong>
     <span style="font-size:12px;color:#475569;">A4 Trắng • In nét đen • Chữ ký tay</span>
   </div>
-  <div class="head">
-    <div class="head-top">
-      <div>
-        <h1>BÁO CÁO TÀI CHÍNH SỐNG — AUDITPRO</h1>
-        <div class="sub">Chế độ: <strong>${escHtml(data.meta.regime)}</strong> • Kỳ báo cáo: <strong>${escHtml(data.meta.periodStart || '—')} → ${escHtml(data.meta.periodEnd || '—')}</strong> • Xuất lúc: ${escHtml(data.generatedAt)}</div>
-      </div>
+  <div class="card no-print">
+    <div class="head-top" style="margin-bottom:8px;">
+      <strong style="font-size:13.5px;color:#0f172a;">Kiểm soát độ chính xác trước khi in / ký nộp (ẩn khi in giấy)</strong>
       <div id="topStatusBadge">${statusBadge}</div>
     </div>
-    <div class="meta-grid">
-      <div><label for="metaCompany">Tên đơn vị</label><input type="text" id="metaCompany" value="${escHtml(data.meta.companyName)}" placeholder="Nhập tên công ty..." /></div>
-      <div><label for="metaTax">Mã số thuế</label><input type="text" id="metaTax" value="${escHtml(data.meta.taxCode)}" placeholder="Nhập MST..." /></div>
-      <div><label for="metaAddr">Địa chỉ trụ sở</label><input type="text" id="metaAddr" value="${escHtml(data.meta.address)}" placeholder="Nhập địa chỉ..." /></div>
-    </div>
-  </div>
-
-  <div class="card">
-    <h2>1. Cổng kiểm soát độ chính xác (Bắt buộc trước khi ký nộp)</h2>
     <div class="gates">
       ${data.gates.map((g) => `<div class="gate ${g.ok ? 'ok' : 'fail'}"><div><strong>${escHtml(g.label)}</strong><div class="sub">${escHtml(g.detail)}</div></div><div class="st">${g.ok ? 'ĐẠT' : 'LỆCH'}</div></div>`).join('')}
     </div>
-    <div class="note">${data.allPassed ? 'Tất cả 5/5 cổng kiểm soát đều đạt. Người lập, kế toán trưởng, kiểm toán viên và giám đốc có thể ký live và niêm phong SHA-256.' : 'Còn ít nhất 1 cổng chưa đạt. Nút niêm phong nộp chính thức đang bị khóa cho đến khi sửa lệch trong AuditPro và xuất lại.'}</div>
+    <div class="note">${data.allPassed ? 'Tất cả 5/5 cổng đều đạt. Có thể in ký tay hoặc ký live và niêm phong SHA-256.' : 'Còn cổng chưa đạt (thường do kỳ chưa có phát sinh). Nút niêm phong đang khóa để tránh ký nhầm báo cáo rỗng.'}</div>
+  </div>
+
+  <div class="head">
+    <div class="doc-header">
+      <div>
+        <div><label for="metaCompany">Đơn vị báo cáo</label><input type="text" id="metaCompany" value="${escHtml(data.meta.companyName)}" placeholder="Nhập tên công ty..." style="font-weight:700;" /></div>
+        <div style="margin-top:4px;"><label for="metaAddr">Địa chỉ trụ sở</label><input type="text" id="metaAddr" value="${escHtml(data.meta.address)}" placeholder="Nhập địa chỉ..." /></div>
+        <div style="margin-top:4px;"><label for="metaTax">Mã số thuế</label><input type="text" id="metaTax" value="${escHtml(data.meta.taxCode)}" placeholder="Nhập MST..." /></div>
+      </div>
+      <div class="doc-form-no">
+        <strong>Mẫu số B01 / B02 / B03 / B09</strong>
+        <div>(Ban hành theo ${escHtml(data.meta.regime === 'TT133_2016' ? 'Thông tư số 133/2016/TT-BTC' : 'Thông tư số 99/2025/TT-BTC')})</div>
+        <div>của Bộ trưởng Bộ Tài chính</div>
+      </div>
+    </div>
+    <div class="doc-title-block">
+      <h1>BÁO CÁO TÀI CHÍNH</h1>
+      <div class="doc-period">Kỳ báo cáo: Từ ngày <strong>${escHtml(fmtDateVn(data.meta.periodStart))}</strong> đến ngày <strong>${escHtml(fmtDateVn(data.meta.periodEnd))}</strong></div>
+    </div>
+    <div class="doc-unit">Đơn vị tính: Đồng Việt Nam (VND)</div>
   </div>
 
   <div class="card">
@@ -3736,28 +3767,33 @@
   </div>
 
   <div class="card">
-    <h2>7. Chữ ký live &amp; Niêm phong toàn vẹn SHA-256</h2>
+    <h2 class="no-print">7. Chữ ký &amp; Niêm phong toàn vẹn SHA-256</h2>
+    <div class="sig-date-line">${signDateLine}</div>
     <div class="sig-grid">
       <div class="sig-box" data-role="preparer">
         <div class="sig-role">Người lập biểu</div>
+        <div class="sig-sub">(Ký, ghi rõ họ tên)</div>
         <input type="text" class="sig-name" placeholder="Họ tên người lập..." />
         <canvas class="sig-pad" width="460" height="220"></canvas>
         <div class="sig-actions"><span class="sig-ts">Chưa ký</span><button type="button" class="sm sig-clear no-print">Xóa</button></div>
       </div>
       <div class="sig-box" data-role="chief">
         <div class="sig-role">Kế toán trưởng</div>
+        <div class="sig-sub">(Ký, ghi rõ họ tên)</div>
         <input type="text" class="sig-name" placeholder="Họ tên KTT..." />
         <canvas class="sig-pad" width="460" height="220"></canvas>
         <div class="sig-actions"><span class="sig-ts">Chưa ký</span><button type="button" class="sm sig-clear no-print">Xóa</button></div>
       </div>
       <div class="sig-box" data-role="auditor">
         <div class="sig-role">Kiểm toán viên soát xét</div>
+        <div class="sig-sub">(Ký, ghi rõ họ tên)</div>
         <input type="text" class="sig-name" placeholder="Họ tên KTV..." />
         <canvas class="sig-pad" width="460" height="220"></canvas>
         <div class="sig-actions"><span class="sig-ts">Chưa ký</span><button type="button" class="sm sig-clear no-print">Xóa</button></div>
       </div>
       <div class="sig-box" data-role="director">
         <div class="sig-role">Giám đốc / Người đại diện</div>
+        <div class="sig-sub">(Ký, ghi rõ họ tên, đóng dấu)</div>
         <input type="text" class="sig-name" placeholder="Họ tên Giám đốc..." />
         <canvas class="sig-pad" width="460" height="220"></canvas>
         <div class="sig-actions"><span class="sig-ts">Chưa ký</span><button type="button" class="sm sig-clear no-print">Xóa</button></div>
