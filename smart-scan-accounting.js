@@ -1217,6 +1217,26 @@
     return f.userValue !== null && f.userValue !== undefined ? String(f.userValue) : String(f.value || '');
   }
 
+
+  function enrichRecordWithLibrary(rec) {
+    if (!rec || typeof rec !== 'object') return rec;
+    const lib = (typeof window !== 'undefined' && window.AuditProLibrary) ? window.AuditProLibrary : null;
+    if (!lib) return rec;
+    const q = [rec.docType || '', rec.desc || '', rec.sellerName || '', rec.paymentMethod || '', rec.vatRate ? ('VAT ' + rec.vatRate + '%') : ''].join(' ').trim();
+    if (!q) return rec;
+    try {
+      if (typeof lib.searchLaws === 'function') {
+        const lRows = lib.searchLaws(q, '');
+        rec.legalRefs = (Array.isArray(lRows) ? lRows.slice(0, 2) : []).map((lw) => (lw.code || lw.title || '') + (lw.note ? ': ' + String(lw.note).slice(0, 120) : '')).filter(Boolean);
+      }
+      if (typeof lib.searchCases === 'function') {
+        const cRes = lib.searchCases(q, '', 2);
+        const cRows = (cRes && Array.isArray(cRes.rows)) ? cRes.rows : [];
+        rec.matchedCases = cRows.map((c) => (c.title || c.name || '') + (c.checkpoints ? ' — ' + String(c.checkpoints).slice(0, 120) : '')).filter(Boolean);
+      }
+    } catch (e) {}
+    return rec;
+  }
   // ==================== 12-CHECK DATA QUALITY GATE ====================
   function validateOcrQuality(rec) {
     const checks = [];
