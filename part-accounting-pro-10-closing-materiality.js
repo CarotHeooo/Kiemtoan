@@ -371,16 +371,28 @@
           credit: Math.round(Number(ln.credit) || 0),
         })),
       }));
+    const hasData = tbActive.length > 0;
+    const _gateState = (id, ok) => {
+      if (id === 'data') {
+        return ok
+          ? { status: 'ok', statusLabel: 'ĐẠT', statusCode: 'DAT' }
+          : { status: 'no_data', statusLabel: 'CHƯA CÓ DL', statusCode: 'CHUA_CO_DL' };
+      }
+      if (!hasData) return { status: 'no_data', statusLabel: 'CHỜ DL', statusCode: 'CHO_DL' };
+      return ok
+        ? { status: 'ok', statusLabel: 'ĐẠT', statusCode: 'DAT' }
+        : { status: 'fail', statusLabel: 'LỆCH', statusCode: 'LECH' };
+    };
     const gates = [
-      { id: 'tb', label: 'Bảng CĐPS cân đối (Nợ = Có)', ok: !!fs.balancedTB && totalPerD === totalPerC && totalCloseD === totalCloseC, detail: `PS: ${totalPerD.toLocaleString('vi-VN')} / ${totalPerC.toLocaleString('vi-VN')} • CK: ${totalCloseD.toLocaleString('vi-VN')} / ${totalCloseC.toLocaleString('vi-VN')}` },
-      { id: 'bs', label: 'Bảng CĐKT cân đối (TS = Nợ + VCSH + LN)', ok: !!fs.balancedBS, detail: `TS: ${Math.round(Number(fs.assets) || 0).toLocaleString('vi-VN')} • Nợ: ${Math.round(Number(fs.liabilities) || 0).toLocaleString('vi-VN')} • VCSH: ${Math.round(Number(fs.equity) || 0).toLocaleString('vi-VN')}` },
-      { id: 'b03', label: 'LCTT (B03) khớp quỹ đầu/cuối kỳ', ok: !!cf.reconciled, detail: `Chênh lệch: ${Math.round(Number(cf.diff) || 0).toLocaleString('vi-VN')} đ` },
-      { id: 'je', label: 'Không còn bút toán lệch Nợ/Có', ok: unbalanced.length === 0, detail: unbalanced.length ? `${unbalanced.length} bút toán lệch: ${unbalanced.map((x) => x.code).join(', ')}` : '0 bút toán lệch' },
-      { id: 'data', label: 'Có dữ liệu phát sinh hoặc số dư kỳ báo cáo', ok: tbActive.length > 0, detail: `${tbActive.length} tài khoản có số dư • ${postedEntries.length} BT ghi sổ • ${draftCount} BT nháp` },
+      Object.assign({ id: 'tb', label: 'Bảng CĐPS cân đối (Nợ = Có)', ok: hasData && !!fs.balancedTB && totalPerD === totalPerC && totalCloseD === totalCloseC, detail: `PS: ${totalPerD.toLocaleString('vi-VN')} / ${totalPerC.toLocaleString('vi-VN')} • CK: ${totalCloseD.toLocaleString('vi-VN')} / ${totalCloseC.toLocaleString('vi-VN')}` }, _gateState('tb', !!fs.balancedTB && totalPerD === totalPerC && totalCloseD === totalCloseC)),
+      Object.assign({ id: 'bs', label: 'Bảng CĐKT cân đối (TS = Nợ + VCSH + LN)', ok: hasData && !!fs.balancedBS, detail: `TS: ${Math.round(Number(fs.assets) || 0).toLocaleString('vi-VN')} • Nợ: ${Math.round(Number(fs.liabilities) || 0).toLocaleString('vi-VN')} • VCSH: ${Math.round(Number(fs.equity) || 0).toLocaleString('vi-VN')}` }, _gateState('bs', !!fs.balancedBS)),
+      Object.assign({ id: 'b03', label: 'LCTT (B03) khớp quỹ đầu/cuối kỳ', ok: hasData && !!cf.reconciled, detail: `Chênh lệch: ${Math.round(Number(cf.diff) || 0).toLocaleString('vi-VN')} đ` }, _gateState('b03', !!cf.reconciled)),
+      Object.assign({ id: 'je', label: 'Không còn bút toán lệch Nợ/Có', ok: hasData && unbalanced.length === 0, detail: unbalanced.length ? `${unbalanced.length} bút toán lệch: ${unbalanced.map((x) => x.code).join(', ')}` : '0 bút toán lệch' }, _gateState('je', unbalanced.length === 0)),
+      Object.assign({ id: 'data', label: 'Có dữ liệu phát sinh hoặc số dư kỳ báo cáo', ok: hasData, detail: `${tbActive.length} tài khoản có số dư • ${postedEntries.length} BT ghi sổ • ${draftCount} BT nháp` }, _gateState('data', hasData)),
     ];
     const allPassed = gates.every((g) => g.ok);
     return {
-      version: 'AuditPro Live Report v10.68',
+      version: 'AuditPro Live Report v10.70',
       generatedAt: new Date().toISOString(),
       meta: {
         companyName: String(state.companyName || ''),
@@ -487,6 +499,7 @@
   .gate .st { font-weight: 700; white-space: nowrap; }
   .gate.ok .st { color: var(--accent); }
   .gate.fail .st { color: var(--err); }
+  .gate.no_data .st { color: #64748b; }
   .tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
@@ -589,7 +602,7 @@
       <div id="topStatusBadge">${statusBadge}</div>
     </div>
     <div class="gates">
-      ${data.gates.map((g) => `<div class="gate ${g.ok ? 'ok' : 'fail'}"><div><strong>${escHtml(g.label)}</strong><div class="sub">${escHtml(g.detail)}</div></div><div class="st">${g.ok ? 'ĐẠT' : 'LỆCH'}</div></div>`).join('')}
+      ${data.gates.map((g) => `<div class="gate ${g.status || (g.ok ? 'ok' : 'fail')}"><div><strong>${escHtml(g.label)}</strong><div class="sub">${escHtml(g.detail)}</div></div><div class="st">${escHtml(g.statusLabel || (g.statusLabel || (g.ok ? 'ĐẠT' : 'LỆCH')))}</div></div>`).join('')}
     </div>
     <div class="note">${data.allPassed ? 'Tất cả 5/5 cổng đều đạt. Có thể in ký tay hoặc ký live và niêm phong SHA-256.' : 'Còn cổng chưa đạt (thường do kỳ chưa có phát sinh). Nút niêm phong đang khóa để tránh ký nhầm báo cáo rỗng.'}</div>
   </div>
@@ -1014,7 +1027,7 @@
       + rowXml(['Lợi nhuận sau thuế', data.summary.netProfit])
       + rowXml(['SHA-256', seal ? seal.sha256 : 'CHUA_NIEM_PHONG'])
       + rowXml(['Cổng kiểm soát', 'Chi tiết', 'Kết quả'], true)
-      + data.gates.map(function (g) { return rowXml([g.label, g.detail, g.ok ? 'DAT' : 'LECH']); }).join('')
+      + data.gates.map(function (g) { return rowXml([g.label, g.detail, g.statusCode || (g.ok ? 'DAT' : 'LECH')]); }).join('')
       + '</Table></Worksheet>';
     var s2 = '<Worksheet ss:Name="CDPS"><Table>'
       + rowXml(['TK', 'Tên tài khoản', 'ĐK Nợ', 'ĐK Có', 'PS Nợ', 'PS Có', 'CK Nợ', 'CK Có'], true)
@@ -1276,7 +1289,7 @@
       ['Lợi nhuận sau thuế', data.summary.netProfit, 'VND'],
       [],
       ['Cổng kiểm soát', 'Kết quả', 'Chi tiết'],
-      ...data.gates.map((g) => [g.label, g.ok ? 'DAT' : 'LECH', g.detail]),
+      ...data.gates.map((g) => [g.label, g.statusCode || (g.ok ? 'DAT' : 'LECH'), g.detail]),
     ];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s1), 'TongHop_Gates');
     const s2 = [
@@ -1328,7 +1341,7 @@
         { text: '1. Cổng kiểm soát độ chính xác', bold: true, fontSize: 11, color: '#0f1f3d', margin: [0, 4, 0, 4] },
         { table: { headerRows: 1, widths: ['*', 'auto', 55], body: [
           [{ text: 'Tiêu chí', bold: true }, { text: 'Chi tiết', bold: true }, { text: 'Kết quả', bold: true, alignment: 'center' }],
-          ...data.gates.map((g) => [g.label, g.detail, { text: g.ok ? 'ĐẠT' : 'LỆCH', bold: true, alignment: 'center' }])
+          ...data.gates.map((g) => [g.label, g.detail, { text: g.statusLabel || (g.ok ? 'ĐẠT' : 'LỆCH'), bold: true, alignment: 'center' }])
         ]}},
         { text: '2. Bảng cân đối phát sinh (CĐPS)', bold: true, fontSize: 11, color: '#0f1f3d', margin: [0, 10, 0, 4] },
         { table: { headerRows: 1, widths: [38, '*', 62, 62, 62, 62], body: [

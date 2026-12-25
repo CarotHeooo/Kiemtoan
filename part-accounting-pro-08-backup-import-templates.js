@@ -292,6 +292,7 @@
         if (snap.hasLastDepMonth) snap.asset.lastDepMonth = snap.lastDepMonth; else delete snap.asset.lastDepMonth;
       });
     }
+    if (jRes && jRes.ok && depWarnings.length) jRes.warnings = depWarnings;
     return jRes;
   }
 
@@ -398,7 +399,7 @@
         return { ok: false, error: 'Chưa cập nhật công nợ vì bút toán lỗi: ' + (jr.errors || []).join(' ') };
       }
       journal = jr.entry;
-      return { ok: true, item, journal , warnings: depWarnings };
+      return { ok: true, item, journal };
     }
     if (!saveState()) {
       item.paid = prev;

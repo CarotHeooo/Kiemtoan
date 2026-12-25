@@ -3442,6 +3442,10 @@
     }
     if (!docNo) warnings.push('Thiếu số hóa đơn (SHDon).');
     if (!sellerTax) warnings.push('Thiếu MST người bán (NBan/MST).');
+    const _has8PctXml = Number(vatRate) === 8 || (Array.isArray(taxBreakdown) && taxBreakdown.some((t) => Number(t.rate) === 8));
+    if (_has8PctXml && docDate && String(docDate) >= '2027-01-01') {
+      warnings.push('Thuế suất 8% trên hóa đơn từ 01/01/2027 — NQ 204/2025/QH15 hết hiệu lực 31/12/2026 (CV 20931/BTC-CST không gia hạn). Chỉ hợp lệ nếu là HĐ điều chỉnh hàng bán năm 2026.');
+    }
     if (_isCashXml && total >= 5000000) {
       warnings.push(`Thanh toán tiền mặt (${total.toLocaleString('vi-VN')}đ) >= 5.000.000đ — rủi ro không đủ điều kiện khấu trừ GTGT (NĐ 181/2025).`);
     }

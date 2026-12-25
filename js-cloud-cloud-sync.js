@@ -485,7 +485,7 @@
         if (applied > 0 || deletedApplied > 0) await refreshAppFromIndexedDB();
         applied += appStateApplied;
         const newCfg = getCloudSyncConfig();
-        {
+        if (skippedOlder === 0) {
           newCfg.lastPullAt = (res && (res.next_since || res.server_time)) ? (res.next_since || res.server_time) : new Date().toISOString();
           newCfg.lastSyncAt = newCfg.lastPullAt;
         }
