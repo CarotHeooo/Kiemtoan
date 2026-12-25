@@ -31,7 +31,7 @@
         let i = 0;
         const usedKeys = new Set();
         for (let j = 0; j < sorted.length; j++) {
-          while (sorted[j]._ts - sorted[i]._ts > win * msPerDay) i++;
+          while (sorted[j]._ts - sorted[i]._ts >= win * msPerDay) i++;
           const slice = sorted.slice(i, j + 1);
           if (slice.length >= 2) {
             const sum = slice.reduce((acc, x) => acc + x._amt, 0);

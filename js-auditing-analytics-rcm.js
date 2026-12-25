@@ -80,10 +80,11 @@
       const iAmt = findIdx(['tong_tien', 'tong_thanh_toan', 'so_tien', 'amount', 'total', 'gia_tri'], ['tong_tien', 'so_tien', 'thanh_toan', 'amount', 'total', 'gia_tri', 'tien'], ['tien_thue', 'thue', 'vat', 'chiet_khau'], 3);
       const iAppr = findIdx(['nguoi_duyet', 'approver', 'approved_by'], ['nguoi_duyet', 'duyet', 'approver'], ['nguoi_lap', 'nguoi_mua', 'nguoi_ban', 'nguoi_nop', 'nguoi_nhan'], 4);
       const rows = [];
+      const invalidAmounts = [];
       for (let i = 1; i < lines.length; i++) {
         const cols = splitLine(lines[i]);
         const _parseAmtFlex = (raw) => {
-          let t = String(raw || '0').trim().replace(/\s+/g, '').replace(/^(vnd|vnđ|đ|usd|₫)+|(vnd|vnđ|đ|usd|₫)+$/gi, '');
+          let t = String(raw == null ? '' : raw).trim().replace(/\s+/g, '').replace(/^(vnd|vnđ|đ|usd|₫)+|(vnd|vnđ|đ|usd|₫)+$/gi, '');
           if (!t) return NaN;
           let neg = false;
           if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
@@ -103,8 +104,13 @@
           const n = Number(t);
           return Number.isFinite(n) ? (neg ? -n : n) : NaN;
         };
-        const _parsedAmt = _parseAmtFlex(cols[iAmt] || '0');
-        const amt = Number.isFinite(_parsedAmt) ? _parsedAmt : 0;
+        const rawAmt = cols[iAmt];
+        const _parsedAmt = _parseAmtFlex(rawAmt);
+        const amtValid = Number.isFinite(_parsedAmt);
+        const amt = amtValid ? _parsedAmt : null;
+        if (!amtValid) {
+          invalidAmounts.push({ row: i + 1, ref: cols[iRef] || `ROW-${i}`, raw: String(rawAmt == null ? '' : rawAmt) });
+        }
         let dstr = String(cols[iDate] || '').trim();
         const dm = dstr.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
         if (dm) dstr = dm[3] + '-' + dm[2].padStart(2, '0') + '-' + dm[1].padStart(2, '0');
@@ -113,10 +119,13 @@
           date: dstr,
           vendor: cols[iVendor] || 'Không rõ',
           amount: amt,
+          amountInvalid: !amtValid,
+          rawAmount: amtValid ? undefined : String(rawAmt == null ? '' : rawAmt),
           approver: cols[iAppr] || ''
         });
       }
       rows.detectedColumns = { ref: headers[iRef] || '', date: headers[iDate] || '', vendor: headers[iVendor] || '', amount: headers[iAmt] || '', approver: headers[iAppr] || '' };
+      rows.invalidAmounts = invalidAmounts;
       return rows;
     }
 
@@ -153,8 +162,10 @@
       const counts = Array(10).fill(0);
       let n = 0;
       amounts.forEach((a) => {
-        const s = String(Math.abs(Number(a) || 0)).replace(/[^0-9]/g, '').replace(/^0+/, '');
-        const d = Number(s[0]);
+        if (a === null || a === undefined || a === '') return;
+        const v = Math.abs(Number(a));
+        if (!Number.isFinite(v) || v === 0) return;
+        const d = Number(v.toExponential(15)[0]);
         if (d >= 1 && d <= 9) { counts[d]++; n++; }
       });
       const actual = [], expected = [];
@@ -181,7 +192,11 @@
 
       // 1. Duplicates (vendor + amount + date)
       const seen = {};
+      if (Array.isArray(rows.invalidAmounts) && rows.invalidAmounts.length) {
+        anomalies.push({ level: 'Cao', type: 'Số tiền CSV lỗi', desc: `${rows.invalidAmounts.length} dòng có số tiền không hợp lệ (không tự quy về 0): ` + rows.invalidAmounts.slice(0, 5).map((x) => `dòng ${x.row} "${x.raw}"`).join(', ') });
+      }
       rows.forEach((r) => {
+        if (r.amountInvalid || r.amount === null) return;
         const k = `${r.vendor.toLowerCase()}|${r.amount}|${r.date}`;
         if (seen[k]) anomalies.push({ level: 'Cao', type: 'Trùng lặp giao dịch', desc: `${r.ref} trùng với ${seen[k].ref}: ${r.vendor} • ${fmtMoney(r.amount)} ngày ${r.date}` });
         else seen[k] = r;
@@ -196,7 +211,7 @@
       // 2. Multi-day rolling window split transactions
       const byVendor = {};
       rows.forEach((r) => {
-        if (!r.date || r.amount >= thr) return;
+        if (!r.date || r.amount === null || r.amountInvalid || r.amount >= thr) return;
         const k = r.vendor.toLowerCase();
         (byVendor[k] = byVendor[k] || []).push(r);
       });
@@ -209,7 +224,7 @@
           const grp = [list[i]];
           for (let j = i + 1; j < list.length; j++) {
             const tj = new Date(list[j].date + 'T00:00:00').getTime();
-            if (!isNaN(tj) && (tj - t0) / 86400000 <= winDays) grp.push(list[j]);
+            if (!isNaN(tj) && tj >= t0 && (tj - t0) / 86400000 < winDays) grp.push(list[j]);
           }
           const sum = grp.reduce((s, x) => s + x.amount, 0);
           if (grp.length >= 2 && sum >= thr) {
@@ -223,7 +238,7 @@
       });
 
       APP.analyticsAnomalies = anomalies;
-      const totalAmt = rows.reduce((s, r) => s + r.amount, 0);
+      const totalAmt = rows.reduce((s, r) => s + (Number.isFinite(r.amount) ? r.amount : 0), 0);
       const sumCard = document.getElementById('anaSummaryCard');
       sumCard.classList.remove('hidden');
       sumCard.innerHTML = `<div class="card-title">Tổng quan tổng thể đã phân tích</div>
@@ -235,7 +250,7 @@
         </div>`;
 
       // Benford chart
-      const ben = computeBenford(rows.map((r) => r.amount));
+      const ben = computeBenford(rows.filter((r) => !r.amountInvalid && Number.isFinite(r.amount)).map((r) => r.amount));
       document.getElementById('anaBenfordCard').classList.remove('hidden');
       const madPct = (ben.mad * 100).toFixed(2);
       const badge = document.getElementById('anaBenfordBadge');
