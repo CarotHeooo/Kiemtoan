@@ -415,6 +415,33 @@
           • <em>TNDN:</em> ${esc(tc.cit.citTierLabel)} — chưa loại chi phí không được trừ & chưa tính ưu đãi.<br/>
           • <em>GTGT (NĐ 181/2025):</em> Cần chứng từ thanh toán không dùng tiền mặt cho hóa đơn mua vào ≥ 5.000.000đ (gồm VAT).<br/>
           • <em>Lưu ý:</em> Số liệu tạm tính để rà soát nội bộ; chuyên gia/kế toán trưởng cần chốt trước khi nộp tờ khai.</div>
+          <div class="ap-acc-card" style="margin-top:12px;">
+            <div class="ap-acc-section-head">
+              <h4 class="ap-acc-section-title" style="font-size:14px;">Thuế nhà thầu nước ngoài (FCT — TT 103/2014/TT-BTC)</h4>
+              <span class="ap-acc-tag info">Gross / Net</span>
+            </div>
+            <div class="ap-acc-grid-2">
+              <div class="ap-acc-field">
+                <label>Loại hợp đồng</label>
+                <select id="accFctCategory">
+                  ${Object.entries(FCT_RATES).map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)} (GTGT ${v.vatPct}% • TNDN ${v.citPct}%)</option>`).join('')}
+                </select>
+              </div>
+              <div class="ap-acc-field">
+                <label>Giá hợp đồng</label>
+                <select id="accFctMode">
+                  <option value="net">Net (chưa bao gồm thuế — gross-up)</option>
+                  <option value="gross">Gross (đã bao gồm thuế)</option>
+                </select>
+              </div>
+            </div>
+            <div class="ap-acc-field" style="margin-top:6px;">
+              <label>Giá trị hợp đồng (VNĐ)</label>
+              <input id="accFctAmount" inputmode="numeric" placeholder="Ví dụ: 100000000" value="100000000" />
+            </div>
+            <button type="button" class="btn-primary btn-sm" style="margin-top:8px;" data-acc-act="calc-fct">Tính thuế nhà thầu (FCT)</button>
+            <div id="accFctOut" style="margin-top:8px;"></div>
+          </div>
         </div>`;
     }
 
@@ -462,6 +489,8 @@
     }
 
     if (activeModule === 'reports') {
+      const cf = computeCashFlowStatement();
+      const b09 = computeFinancialNotes();
       return `
         <div class="ap-acc-section">
           <div class="ap-acc-section-head">
@@ -497,6 +526,41 @@
                 </tr>`).join('') || '<tr><td colspan="6">Chưa có số liệu phát sinh để lập BCTC.</td></tr>'}
               </tbody>
             </table>
+          </div>
+          <div class="ap-acc-card" style="margin-top:12px;">
+            <div class="ap-acc-section-head">
+              <h4 class="ap-acc-section-title" style="font-size:14px;">Báo cáo Lưu chuyển tiền tệ (B03 — Phương pháp trực tiếp)</h4>
+              <span class="ap-acc-tag ${cf.reconciled ? 'ok' : 'warn'}">${cf.reconciled ? 'KHỚP SỔ QUỸ' : 'LỆCH ' + fmt(cf.diff)}</span>
+            </div>
+            <div class="ap-acc-kpi-grid">
+              <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tiền đầu kỳ</div><div class="ap-acc-kpi-val">${fmt(cf.openingCash)}</div></div>
+              <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">HĐ kinh doanh (CFO)</div><div class="ap-acc-kpi-val">${fmt(cf.cfo)}</div></div>
+              <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">HĐ đầu tư (CFI)</div><div class="ap-acc-kpi-val">${fmt(cf.cfi)}</div></div>
+              <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">HĐ tài chính (CFF)</div><div class="ap-acc-kpi-val">${fmt(cf.cff)}</div></div>
+              <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tiền cuối kỳ</div><div class="ap-acc-kpi-val pos">${fmt(cf.closingCash)}</div></div>
+            </div>
+            <div class="ap-acc-table-wrap" style="margin-top:8px;">
+              <table class="ap-acc-table">
+                <thead><tr><th>Mã</th><th>Chỉ tiêu B03</th><th class="num">Số tiền</th></tr></thead>
+                <tbody>
+                  ${cf.items.filter((x) => x.amount !== 0).map((x) => `<tr><td>${esc(x.code)}</td><td>${esc(x.label)}</td><td class="num">${fmt(x.amount)}</td></tr>`).join('') || '<tr><td colspan="3">Chưa có phát sinh tiền (TK 111/112) trong kỳ.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="ap-acc-card" style="margin-top:12px;">
+            <div class="ap-acc-section-head">
+              <h4 class="ap-acc-section-title" style="font-size:14px;">Thuyết minh Báo cáo tài chính (B09 — Tự động)</h4>
+              <span class="ap-acc-tag info">${esc(b09.regime)}</span>
+            </div>
+            <div class="ap-acc-table-wrap">
+              <table class="ap-acc-table">
+                <thead><tr><th>Mục</th><th>Nội dung thuyết minh</th><th>Chi tiết từ sổ cái</th></tr></thead>
+                <tbody>
+                  ${b09.sections.map((sec) => `<tr><td><strong>${esc(sec.id)}</strong></td><td>${esc(sec.title)}</td><td>${esc(sec.details)}</td></tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>`;
     }

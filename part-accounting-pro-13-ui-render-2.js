@@ -664,6 +664,20 @@
       const res = postClosingEntries(state.periodEnd || lastDayOfMonth(state.periodLabel));
       notify(res.ok ? `Đã kết chuyển ${res.posted} bút toán (LN ròng ${fmt(res.netProfit)}).` : (res.error || (res.errors || []).join('; ')), res.ok ? 'success' : 'error');
       render();
+    } else if (act === 'calc-fct') {
+      const catEl = document.getElementById('accFctCategory');
+      const modeEl = document.getElementById('accFctMode');
+      const amtEl = document.getElementById('accFctAmount');
+      const outEl = document.getElementById('accFctOut');
+      const amtVal = parseMoneyVN(amtEl ? amtEl.value : '0');
+      const res = computeFct({ category: catEl ? catEl.value : 'service_saas', priceMode: modeEl ? modeEl.value : 'net', amount: amtVal });
+      if (outEl) {
+        outEl.innerHTML = `<div class="ap-acc-note info"><strong>${esc(res.categoryLabel)} (${res.priceMode.toUpperCase()})</strong><br/>`
+          + `GTGT nhà thầu (${res.vatPct}%): <strong>${fmt(res.vatTax)}</strong> (cơ sở ${fmt(res.vatBase)})<br/>`
+          + `TNDN nhà thầu (${res.citPct}%): <strong>${fmt(res.citTax)}</strong> (cơ sở ${fmt(res.citBase)})<br/>`
+          + `Tổng thuế FCT: <strong>${fmt(res.totalFct)}</strong> | Thực trả nhà thầu: <strong>${fmt(res.netToVendor)}</strong> | Tổng chi phí DN: <strong>${fmt(res.grossCost)}</strong><br/>`
+          + `<span style="opacity:.8">${esc(res.basis)}</span></div>`;
+      }
     } else if (act === 'save-opening-vat') {
       const raw = String((root.querySelector('#accOpeningVat') || {}).value || '').trim();
       const n = raw === '' ? 0 : parseMoneyVN(raw);
