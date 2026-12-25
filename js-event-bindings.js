@@ -333,6 +333,16 @@
     map["e329"] = ["click", function (event) { closeModal('confirmModal') }];
     map["e330"] = ["change", function (event) { onScanInputChange('any', this) }];
     map["e331"] = ["change", function (event) { const l=document.getElementById('r2FilePickLabel'); if(l) l.textContent = (this.files && this.files.length) ? (this.files.length + ' tệp đã chọn: ' + Array.from(this.files).map(f=>f.name).join(', ')) : 'Chưa chọn tệp nào'; }];
+    map["e332"] = ["click", function (event) {
+      if (window.AccountingPro && typeof window.AccountingPro.exportLiveSignableReport === 'function') {
+        const r = window.AccountingPro.exportLiveSignableReport();
+        if (typeof toast === 'function') {
+          toast(r && r.ok ? (r.mode === 'window' ? 'Đã mở báo cáo sống A4 ở tab mới (chọn In / Xuất / Ký live ngay).' : `Đã tải ${r.filename} — mở bằng Safari để dùng đủ nút.`) : 'Không xuất được báo cáo sống.', r && r.ok ? 'success' : 'error');
+        }
+      } else if (typeof toast === 'function') {
+        toast('Mô-đun Báo cáo sống chưa sẵn sàng.', 'error');
+      }
+    }];
     var els = document.querySelectorAll("[data-evid]");
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
@@ -345,4 +355,72 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bindAll);
   else bindAll();
+
+  document.addEventListener("click", function (ev) {
+    var stopEl = ev.target && ev.target.closest ? ev.target.closest("[data-ap-stop]") : null;
+    if (stopEl) ev.stopPropagation();
+    var prevEl = ev.target && ev.target.closest ? ev.target.closest("[data-ap-prev]") : null;
+    if (prevEl) ev.preventDefault();
+    var el = ev.target && ev.target.closest ? ev.target.closest("[data-ap-act]") : null;
+    if (!el) return;
+    var act = el.getAttribute("data-ap-act");
+    var a = el.getAttribute("data-ap-a");
+    var b = el.getAttribute("data-ap-b");
+    var c = el.getAttribute("data-ap-c");
+    switch (act) {
+      case "removePoolKey": if (typeof removePoolKey === "function") removePoolKey(a); break;
+      case "copyText": if (navigator.clipboard && a) navigator.clipboard.writeText(a).then(function () { if (typeof toast === "function") toast("Đã copy " + a, "success"); }); break;
+      case "adminResetUserPassword": if (typeof adminResetUserPassword === "function") adminResetUserPassword(a, b); break;
+      case "adminToggleUser": if (typeof adminToggleUser === "function") adminToggleUser(a, b === "true"); break;
+      case "createFindingFromAnalytics": if (typeof createFindingFromAnalytics === "function") createFindingFromAnalytics(Number(a)); break;
+      case "openRcmModal": if (typeof openRcmModal === "function") openRcmModal(a); break;
+      case "createProcedureFromRcm": if (typeof createProcedureFromRcm === "function") createProcedureFromRcm(a, b); break;
+      case "switchTab": if (typeof switchTab === "function") switchTab(a); break;
+      case "createFindingFromAnomalyIdx": if (typeof createFindingFromAnomalyIdx === "function") createFindingFromAnomalyIdx(Number(a)); break;
+      case "openAuditDetail": if (typeof openAuditDetail === "function") openAuditDetail(a); break;
+      case "openAuditAssistant":
+        if (typeof closeModal === "function") closeModal("auditDetailModal");
+        if (typeof switchTab === "function") switchTab("scan");
+        if (typeof switchScanTab === "function") switchScanTab("assistant");
+        var sel = document.getElementById("assistantAuditSelect");
+        if (sel) sel.value = a;
+        if (typeof renderAssistantChat === "function") renderAssistantChat();
+        break;
+      case "openNewFindingForAudit":
+        if (typeof closeModal === "function") closeModal("auditDetailModal");
+        if (typeof openFindingModal === "function") openFindingModal(null, a);
+        break;
+      case "exportExitMeetingMinutes": if (typeof exportExitMeetingMinutes === "function") exportExitMeetingMinutes(a); break;
+      case "openFindingModal": if (typeof openFindingModal === "function") openFindingModal(a); break;
+      case "toggleHmCell": if (typeof toggleHmCell === "function") toggleHmCell(Number(a), Number(b)); break;
+      case "openRiskModal": if (typeof openRiskModal === "function") openRiskModal(a); break;
+      case "createAuditFromPlan": if (typeof createAuditFromPlan === "function") createAuditFromPlan(a); break;
+      case "exportTraceMatrixExcel": if (typeof exportTraceMatrixExcel === "function") exportTraceMatrixExcel(a); break;
+      case "submitQuickProcedure": if (typeof submitQuickProcedure === "function") submitQuickProcedure(a); break;
+      case "confirmSuggestedLink": if (typeof confirmSuggestedLink === "function") confirmSuggestedLink(a, b, c); break;
+      case "createSampleFromProcedure": if (typeof createSampleFromProcedure === "function") createSampleFromProcedure(a); break;
+      case "createFindingFromSampleException": if (typeof createFindingFromSampleException === "function") createFindingFromSampleException(a); break;
+      case "scanDocForProcedure": if (typeof scanDocForProcedure === "function") scanDocForProcedure(a); break;
+      case "openDocDetail": if (typeof openDocDetail === "function") openDocDetail(a); break;
+      case "applyProgramTemplate": if (typeof applyProgramTemplate === "function") applyProgramTemplate(a); break;
+      case "openStaffModal": if (typeof openStaffModal === "function") openStaffModal(a); break;
+      case "openCaseModal": if (typeof openCaseModal === "function") openCaseModal(a); break;
+      case "openLibModal": if (typeof openLibModal === "function") openLibModal(a); break;
+      case "openReviewAction": if (typeof openReviewAction === "function") openReviewAction(a, b); break;
+      case "submitForReview": if (typeof submitForReview === "function") submitForReview(a); break;
+      case "selectScanPage": if (typeof selectScanPage === "function") selectScanPage(Number(a)); break;
+      case "removeScanPage": if (typeof removeScanPage === "function") removeScanPage(Number(a)); break;
+      case "runAiExtraction": if (typeof runAiExtraction === "function") runAiExtraction(); break;
+      case "runTesseractOcr": if (typeof runTesseractOcr === "function") runTesseractOcr(); break;
+      case "toggleCompactExtra": if (typeof toggleCompactExtra === "function") toggleCompactExtra(el); break;
+      case "toggleSsaExpand":
+        var card = el.closest(".ssa-card");
+        var box = card && card.querySelector(".ssa-canvas-box");
+        if (box) {
+          var ex = box.classList.toggle("ssa-expanded");
+          el.textContent = ex ? "⤡ Thu gọn" : "⤢ Phóng to";
+        }
+        break;
+    }
+  });
 })();

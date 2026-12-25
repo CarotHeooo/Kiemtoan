@@ -148,7 +148,7 @@ Lưu ý: số tiền là số nguyên VNĐ (không dấu phẩy, không chữ đ
         prog.textContent = 'Hoàn tất! Hãy kiểm tra các trường có cảnh báo màu vàng/đỏ trước khi lưu.';
         toast('AI đã nhận diện chứng từ thành công', 'success');
       } catch (err) {
-        errBox.innerHTML = `<strong>Lỗi AI:</strong> ${esc(err.message)} <br><button class="btn-secondary btn-sm mt-2" onclick="runAiExtraction()">Thử lại</button> <button class="btn-secondary btn-sm mt-2" onclick="runTesseractOcr()">Dùng OCR ngoại tuyến</button>`;
+        errBox.innerHTML = `<strong>Lỗi AI:</strong> ${esc(err.message)} <br><button class="btn-secondary btn-sm mt-2" data-ap-act="runAiExtraction">Thử lại</button> <button class="btn-secondary btn-sm mt-2" data-ap-act="runTesseractOcr">Dùng OCR ngoại tuyến</button>`;
         errBox.classList.remove('hidden');
         prog.textContent = 'Chuyển sang OCR ngoại tuyến nếu chưa có key hoặc mất mạng.';
       } finally {

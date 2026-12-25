@@ -284,7 +284,7 @@
             <strong class="text-sm"> ${esc(a.type)}</strong>
             <div class="text-sm text-muted">${esc(a.desc)}</div>
           </div>
-          <button class="btn-secondary btn-sm" onclick="createFindingFromAnalytics(${idx})">+ Phát hiện</button>
+          <button class="btn-secondary btn-sm" data-ap-act="createFindingFromAnalytics" data-ap-a="${idx}">+ Phát hiện</button>
         </div>`).join('') || '<div class="alert alert-success">Không phát hiện ngoại lệ theo các quy tắc hiện tại.</div>';
       addLog('Phân tích dữ liệu CSV', `Đã phân tích ${rows.length} dòng, phát hiện ${anomalies.length} ngoại lệ (cửa sổ ${winDays} ngày).`);
     }
@@ -318,13 +318,13 @@
       });
       document.getElementById('rcmList').innerHTML = list.map((r) => {
         const a = APP.audits.find((x) => x.id === r.audit_id);
-        return `<div class="item-card" onclick="openRcmModal('${escJs(r.id)}')">
+        return `<div class="item-card" data-ap-act="openRcmModal" data-ap-a="${esc(r.id)}">
           <div class="item-top">
             <div><span class="text-xs text-muted mono">${esc(r.code)} • ${esc(a?a.code:'—')}</span><h3 class="item-title">${esc(r.risk)}</h3></div>
             <span class="badge ${r.toe==='Hiệu quả'?'badge-thap':r.toe==='Không hiệu quả'?'badge-cao':'badge-tb'}">TOE: ${esc(r.toe)}</span>
           </div>
           <div class="text-sm text-muted">Kiểm soát: ${esc(r.control)}</div>
-          <div class="item-meta"><span>TOD: <strong>${esc(r.tod)}</strong></span>${r.ref?`<span>📎 ${esc(r.ref)}</span>`:''}${r.audit_id?`<button type="button" class="btn btn-sm btn-ghost" style="margin-left:auto;padding:3px 8px;font-size:11px" onclick="event.stopPropagation();createProcedureFromRcm('${escJs(r.audit_id)}','${escJs(r.id)}')">+ Thủ tục</button>`:''}</div>
+          <div class="item-meta"><span>TOD: <strong>${esc(r.tod)}</strong></span>${r.ref?`<span>📎 ${esc(r.ref)}</span>`:''}${r.audit_id?`<button type="button" class="btn btn-sm btn-ghost" style="margin-left:auto;padding:3px 8px;font-size:11px" data-ap-stop="1" data-ap-act="createProcedureFromRcm" data-ap-a="${esc(r.audit_id)}" data-ap-b="${esc(r.id)}">+ Thủ tục</button>`:''}</div>
         </div>`;
       }).join('') || '<div class="card empty">Chưa có dòng RCM nào. Bấm <strong>+ Thêm dòng RCM</strong> để tạo ma trận kiểm soát.</div>';
     }
@@ -498,7 +498,7 @@
       const days = last ? Math.floor((Date.now() - new Date(last).getTime()) / 86400000) : 999;
       if (days >= 7) {
         el.className = 'alert alert-warn';
-        el.innerHTML = `<strong>Nhắc sao lưu dữ liệu:</strong> ${last ? `Đã ${days} ngày bạn chưa xuất sao lưu.` : 'Bạn chưa từng xuất sao lưu.'} Dữ liệu lưu cục bộ trên máy — <a href="#" onclick="event.preventDefault(); switchTab('settings');" style="font-weight:700; color:inherit; text-decoration:underline;">Vào Cài đặt sao lưu ngay</a>.`;
+        el.innerHTML = `<strong>Nhắc sao lưu dữ liệu:</strong> ${last ? `Đã ${days} ngày bạn chưa xuất sao lưu.` : 'Bạn chưa từng xuất sao lưu.'} Dữ liệu lưu cục bộ trên máy — <a href="#" data-ap-prev="1" data-ap-act="switchTab" data-ap-a="settings" style="font-weight:700; color:inherit; text-decoration:underline;">Vào Cài đặt sao lưu ngay</a>.`;
       } else {
         el.className = 'hidden';
       }

@@ -21,7 +21,7 @@
           const tier = riskTier(score);
           const count = APP.risk_universe.filter((r) => Number(r.prob) === prob && Number(r.impact) === imp).length;
           const active = APP.hmFilter && APP.hmFilter.prob === prob && APP.hmFilter.impact === imp;
-          html += `<button type="button" class="hm-cell ${tier.cls} ${active?'active':''}" onclick="toggleHmCell(${prob},${imp})">${score}<small>${count ? count + ' mục' : ''}</small></button>`;
+          html += `<button type="button" class="hm-cell ${tier.cls} ${active?'active':''}" data-ap-act="toggleHmCell" data-ap-a="${prob}" data-ap-b="${imp}">${score}<small>${count ? count + ' mục' : ''}</small></button>`;
         }
       }
       grid.innerHTML = html;
@@ -54,7 +54,7 @@
       el.innerHTML = list.map((r, i) => {
         const tier = riskTier(r.score || (r.prob * r.impact));
         return `
-          <div class="item-card" onclick="openRiskModal('${escJs(r.id)}')">
+          <div class="item-card" data-ap-act="openRiskModal" data-ap-a="${esc(r.id)}">
             <div class="item-top">
               <div>
                 <div class="text-xs text-muted">#${i+1} • ${esc(r.type)} • ${esc(r.owner || '—')}</div>
@@ -147,8 +147,8 @@
                   </div>
                   <div class="mt-2">
                     ${p.audit_id
-                      ? `<button class="btn-ghost btn-sm" style="padding:0;" onclick="openAuditDetail('${escJs(p.audit_id)}')">Đã tạo cuộc KT →</button>`
-                      : `<button class="btn-secondary btn-sm" style="width:100%;" onclick="createAuditFromPlan('${escJs(p.id)}')">+ Tạo cuộc kiểm toán</button>`}
+                      ? `<button class="btn-ghost btn-sm" style="padding:0;" data-ap-act="openAuditDetail" data-ap-a="${esc(p.audit_id)}">Đã tạo cuộc KT →</button>`
+                      : `<button class="btn-secondary btn-sm" style="width:100%;" data-ap-act="createAuditFromPlan" data-ap-a="${esc(p.id)}">+ Tạo cuộc kiểm toán</button>`}
                   </div>
                 </div>`;
             }).join('') || '<div class="text-xs text-muted">Trống — kéo thẻ vào đây</div>'}

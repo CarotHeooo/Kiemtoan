@@ -705,7 +705,7 @@
         if (resEl) {
           resEl.style.display = '';
           resEl.className = 'alert alert-info text-xs mt-2';
-          resEl.innerHTML = `Gửi lệnh này vào bot <strong>AuditPro</strong> trên Telegram (hết hạn sau 10 phút): <code style="font-size:13px;font-weight:700;">${escCloud(cmd)}</code> <button type="button" class="btn-secondary btn-sm" onclick="navigator.clipboard && navigator.clipboard.writeText('${escCloud(cmd)}').then(()=>toast('Đã copy ${escCloud(cmd)}','success'))">Copy</button>`;
+          resEl.innerHTML = `Gửi lệnh này vào bot <strong>AuditPro</strong> trên Telegram (hết hạn sau 10 phút): <code style="font-size:13px;font-weight:700;">${escCloud(cmd)}</code> <button type="button" class="btn-secondary btn-sm" data-ap-act="copyText" data-ap-a="${escCloud(cmd)}">Copy</button>`;
         }
         toast('Đã tạo mã liên kết Telegram: ' + data.code, 'success');
       } catch (err) {
@@ -842,7 +842,7 @@
           const st = u.disabled ? '🔒 Đã khóa' : '🟢 Hoạt động';
           const actBtn = u.role === 'admin'
             ? ''
-            : ` <span style="display:inline-flex; gap:4px; flex-wrap:wrap;"><button type="button" class="btn-secondary btn-sm" onclick="adminResetUserPassword('${escCloud(u.id)}', '${escCloud(u.username)}')">Reset MK</button><button type="button" class="btn-secondary btn-sm" onclick="adminToggleUser('${escCloud(u.id)}', ${u.disabled ? 'false' : 'true'})">${u.disabled ? 'Mở khóa' : 'Khóa'}</button></span>`;
+            : ` <span style="display:inline-flex; gap:4px; flex-wrap:wrap;"><button type="button" class="btn-secondary btn-sm" data-ap-act="adminResetUserPassword" data-ap-a="${escCloud(u.id)}" data-ap-b="${escCloud(u.username)}">Reset MK</button><button type="button" class="btn-secondary btn-sm" data-ap-act="adminToggleUser" data-ap-a="${escCloud(u.id)}" data-ap-b="${u.disabled ? 'false' : 'true'}">${u.disabled ? 'Mở khóa' : 'Khóa'}</button></span>`;
           return `<div style="padding:5px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <span><strong>@${escCloud(u.username)}</strong> (${escCloud(u.display_name || u.username)}) • ${escCloud(u.role)} • ${st}</span>${actBtn}
           </div>`;

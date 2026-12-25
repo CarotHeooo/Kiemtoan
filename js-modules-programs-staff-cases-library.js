@@ -167,7 +167,7 @@
         <div class="item-card">
           <div class="item-top">
             <h3 class="item-title">${esc(t.code)} — ${esc(t.name)}</h3>
-            <button class="btn-primary btn-sm" onclick="applyProgramTemplate('${escJs(t.code)}')">+ Áp dụng</button>
+            <button class="btn-primary btn-sm" data-ap-act="applyProgramTemplate" data-ap-a="${esc(t.code)}">+ Áp dụng</button>
           </div>
           <ul class="text-xs text-muted" style="margin:6px 0 0; padding-left:18px;">
             ${t.procs.map((p) => `<li>${esc(p)}</li>`).join('')}
@@ -198,7 +198,7 @@
       document.getElementById('staffList').innerHTML = APP.employees.map((e) => {
         const loadAudits = APP.audits.filter((a) => (a.team || '').toLowerCase().includes((e.name || '').toLowerCase()) && a.status !== 'Hoàn thành').length;
         const loadTasks = APP.reviews.filter((t) => (t.assignee || '').toLowerCase().includes((e.name || '').toLowerCase()) && t.status !== 'Hoàn thành').length;
-        return `<div class="item-card" onclick="openStaffModal('${escJs(e.id)}')">
+        return `<div class="item-card" data-ap-act="openStaffModal" data-ap-a="${esc(e.id)}">
           <div class="item-top"><div><span class="text-xs text-muted mono">${esc(e.code)} • ${esc(e.role)}</span><h3 class="item-title">${esc(e.name)}</h3></div><span class="badge badge-navy">${loadAudits} cuộc • ${loadTasks} việc</span></div>
           <div class="text-xs text-muted">Chuyên môn: ${esc(e.spec || '—')} • KN: ${e.exp || 0} năm • Xung đột lợi ích: ${esc(e.coi || 'Không có')}</div>
         </div>`;
@@ -237,7 +237,7 @@
     // Module 13: Fraud Investigation Cases
     function renderCasesView() {
       document.getElementById('caseList').innerHTML = APP.cases.map((c) => `
-        <div class="item-card" onclick="openCaseModal('${escJs(c.id)}')">
+        <div class="item-card" data-ap-act="openCaseModal" data-ap-a="${esc(c.id)}">
           <div class="item-top"><div><span class="text-xs text-muted mono">${esc(c.code)} • ${esc(c.type)}</span><h3 class="item-title">${esc(c.title)}</h3></div><span class="badge ${c.status==='Đã đóng'?'badge-thap':'badge-cao'}">${esc(c.status)}</span></div>
           <div class="text-xs text-muted">Phụ trách: ${esc(c.owner||'—')} • ${esc((c.plan||'').slice(0,110))}</div>
         </div>`).join('') || '<div class="card empty">Chưa có hồ sơ vụ việc điều tra.</div>';
@@ -281,10 +281,10 @@
       const q = (document.getElementById('libSearch').value || '').toLowerCase().trim();
       const list = APP.library.filter((l) => !q || [l.title, l.code, l.issuer, l.notes].join(' ').toLowerCase().includes(q));
       document.getElementById('libraryList').innerHTML = list.map((l) => `
-        <div class="item-card" onclick="openLibModal('${escJs(l.id)}')">
+        <div class="item-card" data-ap-act="openLibModal" data-ap-a="${esc(l.id)}">
           <div class="item-top"><div><span class="text-xs text-muted mono">${esc(l.code)} • ${esc(l.issuer)}</span><h3 class="item-title">${esc(l.title)}</h3></div><span class="badge ${l.status==='Còn hiệu lực'?'badge-thap':'badge-tb'}">${esc(l.status)}</span></div>
           <div class="text-xs text-muted" style="margin-top:4px;">${l.effective ? `<strong>Hiệu lực:</strong> ${esc(l.effective)} • ` : ''}${esc(l.notes || '')}</div>
-          ${l.url ? `<div style="margin-top:6px;"><a href="${/^https:\/\//i.test(String(l.url||''))?esc(l.url):'#'}" target="_blank" rel="noopener" class="text-xs" style="color:var(--accent); font-weight:600;" onclick="event.stopPropagation()">Xem nguồn chính thức ↗</a></div>` : ''}
+          ${l.url ? `<div style="margin-top:6px;"><a href="${/^https:\/\//i.test(String(l.url||''))?esc(l.url):'#'}" target="_blank" rel="noopener" class="text-xs" style="color:var(--accent); font-weight:600;" data-ap-stop="1">Xem nguồn chính thức ↗</a></div>` : ''}
         </div>`).join('') || '<div class="card empty">Chưa có văn bản nào. Nhấn <strong>↺ Nạp 11 văn bản chuẩn</strong> để tải nhanh danh mục tham chiếu.</div>';
     }
     function openLibModal(id = null) {

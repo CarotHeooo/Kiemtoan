@@ -1,4 +1,4 @@
-/* AuditPro Expert System v9.92 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo/OpenRouter & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
+/* AuditPro Expert System v10.68 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo/OpenRouter & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
 (function(global){
 'use strict';
 var HISTORY_KEY='auditpro_expert_history_v1';
@@ -416,7 +416,7 @@ function exportReport(kind){
   download('AuditPro_BaoCaoChuyenGia.doc','<html><meta charset="utf-8"><body>'+docBody+'</body></html>','application/msword');
  }
  else if(kind==='xls')download('AuditPro_BaoCaoChuyenGia.xls','<html><meta charset="utf-8"><table><tr><td><pre>'+esc(lastReport)+'</pre></td></tr></table></html>','application/vnd.ms-excel');
- else if(kind==='pdf'){var pdfHtml='<!doctype html><html><head><meta charset="utf-8"><title>Báo cáo AuditPro</title><style>body{font-family:Arial,sans-serif;padding:16px;}pre{white-space:pre-wrap;font-family:inherit;line-height:1.45;}@media print{body{padding:0;}}</style></head><body><pre>'+esc(lastReport)+'</pre><script>window.addEventListener("load",function(){try{window.print();}catch(e){}});<\/script></body></html>';var pBlob=new Blob([pdfHtml],{type:'text/html;charset=utf-8'});var pUrl=URL.createObjectURL(pBlob);var w=global.open(pUrl,'_blank');if(!w){download('AuditPro_BaoCaoChuyenGia_InPDF.html',pdfHtml,'text/html;charset=utf-8');}setTimeout(function(){URL.revokeObjectURL(pUrl);},60000);}
+ else if(kind==='pdf'){var pScrBlob=new Blob(['window.addEventListener("load",function(){try{window.print();}catch(e){}});'],{type:'application/javascript;charset=utf-8'});var pScrUrl=URL.createObjectURL(pScrBlob);var pdfHtml='<!doctype html><html><head><meta charset="utf-8"><title>Báo cáo AuditPro</title><style>body{font-family:Arial,sans-serif;padding:16px;}pre{white-space:pre-wrap;font-family:inherit;line-height:1.45;}@media print{body{padding:0;}}</style></head><body><pre>'+esc(lastReport)+'</pre><script src="'+pScrUrl+'"><\/script></body></html>';setTimeout(function(){try{URL.revokeObjectURL(pScrUrl);}catch(e){}},60000);var pBlob=new Blob([pdfHtml],{type:'text/html;charset=utf-8'});var pUrl=URL.createObjectURL(pBlob);var w=global.open(pUrl,'_blank');if(!w){download('AuditPro_BaoCaoChuyenGia_InPDF.html',pdfHtml,'text/html;charset=utf-8');}setTimeout(function(){URL.revokeObjectURL(pUrl);},60000);}
  else download('AuditPro_BaoCaoChuyenGia.txt',lastReport);
 }
 

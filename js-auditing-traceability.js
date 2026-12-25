@@ -389,7 +389,7 @@
       let html = `
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
           <strong class="text-sm">Chuỗi truy vết dọc (tối ưu iPhone)</strong>
-          <button type="button" class="btn-secondary btn-sm" onclick="exportTraceMatrixExcel('${escJs(auditId)}')">📊 Xuất Trace_Matrix (.xlsx)</button>
+          <button type="button" class="btn-secondary btn-sm" data-ap-act="exportTraceMatrixExcel" data-ap-a="${esc(auditId)}">📊 Xuất Trace_Matrix (.xlsx)</button>
         </div>
 
         <details style="margin-bottom:10px; padding:9px; border-radius:10px; background:var(--surface-2); border:1px solid var(--border);">
@@ -416,7 +416,7 @@
               <select id="qpConclusion" style="min-height:36px;"><option>Chưa kết luận</option><option>Không phát hiện</option><option>Có phát hiện</option><option>Không áp dụng</option></select>
               <input type="text" id="qpNaReason" placeholder="Lý do N/A (nếu Không áp dụng)" style="min-height:36px;" />
             </div>
-            <button type="button" class="btn-primary btn-sm" onclick="submitQuickProcedure('${escJs(auditId)}')">Lưu thủ tục</button>
+            <button type="button" class="btn-primary btn-sm" data-ap-act="submitQuickProcedure" data-ap-a="${esc(auditId)}">Lưu thủ tục</button>
           </div>
         </details>`;
 
@@ -425,7 +425,7 @@
           <strong>Gợi ý liên kết cho dữ liệu cũ (chưa tự gắn — bấm để xác nhận):</strong>
           ${sugg.slice(0, 5).map((sg) => `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:5px;">
             <span>${sg.type === 'finding' ? 'Phát hiện' : 'Chứng từ'}: <strong>${esc(sg.itemLabel)}</strong> → ${esc(sg.procedureLabel)}</span>
-            <button type="button" class="btn-secondary btn-sm" style="padding:3px 8px; min-height:28px;" onclick="confirmSuggestedLink('${escJs(sg.type)}','${escJs(sg.itemId)}','${escJs(sg.procedureId)}')">Gắn</button>
+            <button type="button" class="btn-secondary btn-sm" style="padding:3px 8px; min-height:28px;" data-ap-act="confirmSuggestedLink" data-ap-a="${esc(sg.type)}" data-ap-b="${esc(sg.itemId)}" data-ap-c="${esc(sg.procedureId)}">Gắn</button>
           </div>`).join('')}
         </div>`;
       }
@@ -455,8 +455,8 @@
                 ${['Chưa kết luận','Không phát hiện','Có phát hiện','Không áp dụng'].map((cl) => `<option value="${cl}" ${p.conclusion===cl?'selected':''}>${cl}</option>`).join('')}
               </select>
             </div>
-            ${step('🎲', 'Mẫu', `${ch.samples.length} mẫu`, ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px;" onclick="createSampleFromProcedure('${escJs(p.id)}')">+ Mẫu</button>` + ch.samples.filter((sm) => Number(sm.exceptions) > 0 || sm.result === 'Không đạt').map((sm) => ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px; color:#9fa8da;" onclick="createFindingFromSampleException('${escJs(sm.id)}')">+ Phát hiện (${esc(sm.title || sm.id)})</button>`).join(''))}
-            ${step('📎', 'Bằng chứng', `${ch.docs.length} chứng từ`, ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px;" onclick="scanDocForProcedure('${escJs(p.id)}')">+ Quét</button>`)}
+            ${step('🎲', 'Mẫu', `${ch.samples.length} mẫu`, ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px;" data-ap-act="createSampleFromProcedure" data-ap-a="${esc(p.id)}">+ Mẫu</button>` + ch.samples.filter((sm) => Number(sm.exceptions) > 0 || sm.result === 'Không đạt').map((sm) => ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px; color:#9fa8da;" data-ap-act="createFindingFromSampleException" data-ap-a="${esc(sm.id)}">+ Phát hiện (${esc(sm.title || sm.id)})</button>`).join(''))}
+            ${step('📎', 'Bằng chứng', `${ch.docs.length} chứng từ`, ` <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px; min-height:24px;" data-ap-act="scanDocForProcedure" data-ap-a="${esc(p.id)}">+ Quét</button>`)}
             ${step('⚠️', 'Phát hiện', ch.findings.length ? esc(ch.findings.map((f) => f.title || f.id).join(', ')) : (p.conclusion === 'Không phát hiện' ? '<span style="color:var(--success);">Không phát hiện (đạt)</span>' : '<span class="text-muted">0</span>'))}
             ${step('✅', 'Khắc phục', ch.findings.length ? esc(ch.findings.map((f) => (f.status || 'Mở')).join(', ')) : '<span class="text-muted">—</span>')}
             ${ev.gaps.length ? `<div class="alert alert-warn text-xs mt-2 mb-0">${ev.gaps.map((g) => `<strong>${g.code}</strong>: ${esc(g.msg)}`).join('<br/>')}</div>` : ''}

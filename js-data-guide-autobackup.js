@@ -106,10 +106,10 @@
       box.innerHTML = `
         <div>${esc(backupText)}${r.backupAgeDays >= 7 ? ' • <strong>Đã quá 7 ngày, nên sao lưu ngay.</strong>' : ''}</div>
         <div class="self-review-grid">
-          <button type="button" class="self-review-item" onclick="switchTab('audits')"><strong>${r.draftAudits}</strong>Cuộc kiểm toán còn Nháp</button>
-          <button type="button" class="self-review-item" onclick="switchTab('findings')"><strong>${r.draftFindings}</strong>Phát hiện còn Nháp</button>
-          <button type="button" class="self-review-item" onclick="switchTab('findings')"><strong>${r.noEvidence}</strong>Phát hiện thiếu bằng chứng</button>
-          <button type="button" class="self-review-item" onclick="switchTab('findings')"><strong>${r.overdue}</strong>Kiến nghị quá hạn</button>
+          <button type="button" class="self-review-item" data-ap-act="switchTab" data-ap-a="audits"><strong>${r.draftAudits}</strong>Cuộc kiểm toán còn Nháp</button>
+          <button type="button" class="self-review-item" data-ap-act="switchTab" data-ap-a="findings"><strong>${r.draftFindings}</strong>Phát hiện còn Nháp</button>
+          <button type="button" class="self-review-item" data-ap-act="switchTab" data-ap-a="findings"><strong>${r.noEvidence}</strong>Phát hiện thiếu bằng chứng</button>
+          <button type="button" class="self-review-item" data-ap-act="switchTab" data-ap-a="findings"><strong>${r.overdue}</strong>Kiến nghị quá hạn</button>
         </div>`;
     }
     const _v916RefreshDashboard = refreshDashboard;

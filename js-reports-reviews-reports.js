@@ -22,13 +22,13 @@
             <span class="badge ${a.review_status==='Đã duyệt'?'badge-thap':a.review_status==='Trả lại'?'badge-cao':'badge-info'}">${a.locked ? '🔒 ' : ''}${esc(a.review_status)}</span>
           </div>
           <div class="flex-gap mt-2">
-            <button class="btn-secondary btn-sm" onclick="openAuditDetail('${escJs(a.id)}')">Mở hồ sơ</button>
+            <button class="btn-secondary btn-sm" data-ap-act="openAuditDetail" data-ap-a="${esc(a.id)}">Mở hồ sơ</button>
             ${!a.locked && APP.prefs.userRole === 'Người soát xét' ? `
-              <button class="btn-primary btn-sm" onclick="openReviewAction('${escJs(a.id)}','approve')">✓ Duyệt</button>
-              <button class="btn-danger-soft btn-sm" onclick="openReviewAction('${escJs(a.id)}','return')">↩ Trả lại</button>
+              <button class="btn-primary btn-sm" data-ap-act="openReviewAction" data-ap-a="${esc(a.id)}" data-ap-b="approve">✓ Duyệt</button>
+              <button class="btn-danger-soft btn-sm" data-ap-act="openReviewAction" data-ap-a="${esc(a.id)}" data-ap-b="return">↩ Trả lại</button>
             ` : ''}
-            ${a.locked ? `<button class="btn-secondary btn-sm" onclick="openReviewAction('${escJs(a.id)}','reopen')">Mở lại (ghi lý do)</button>` : ''}
-            ${!a.locked && APP.prefs.userRole !== 'Người soát xét' ? `<button class="btn-secondary btn-sm" onclick="submitForReview('${escJs(a.id)}')">Gửi soát xét</button>` : ''}
+            ${a.locked ? `<button class="btn-secondary btn-sm" data-ap-act="openReviewAction" data-ap-a="${esc(a.id)}" data-ap-b="reopen">Mở lại (ghi lý do)</button>` : ''}
+            ${!a.locked && APP.prefs.userRole !== 'Người soát xét' ? `<button class="btn-secondary btn-sm" data-ap-act="submitForReview" data-ap-a="${esc(a.id)}">Gửi soát xét</button>` : ''}
           </div>
         </div>
       `).join('') || '<div class="empty">Không có hồ sơ phù hợp bộ lọc.</div>';

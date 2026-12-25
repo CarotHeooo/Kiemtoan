@@ -85,7 +85,7 @@
   </style>
 </head>
 <body>
-  <div class="toolbar"><button onclick="window.print()">🖨 In / Lưu PDF (A4)</button></div>
+  <div class="toolbar"><button type="button" id="btnPrintMinutes">🖨 In / Lưu PDF (A4)</button></div>
   <div class="header">
     <div><strong>PHÒNG KIỂM TOÁN NỘI BỘ</strong></div>
     <h1>BIÊN BẢN HỌP KẾT THÚC &amp; XÁC NHẬN SỐ LIỆU KIỂM TOÁN</h1>
@@ -132,6 +132,7 @@
     <div class="sig-box"><strong>ĐẠI DIỆN ĐƠN VỊ ĐƯỢC KT</strong><br/><em style="font-size:11px;">(Ký, ghi rõ họ tên)</em></div>
     <div class="sig-box"><strong>TRƯỞNG PHÒNG KTNB / CAE</strong><br/><em style="font-size:11px;">(Phê duyệt phát hành)</em></div>
   </div>
+<script>document.getElementById("btnPrintMinutes")?.addEventListener("click",function(){window.print();});</script>
 </body>
 </html>`;
 

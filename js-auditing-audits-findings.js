@@ -26,7 +26,7 @@
         const fnCount = APP.findings.filter((f) => f.audit_id === a.id).length;
         const docCount = APP.documents.filter((d) => d.audit_id === a.id).length;
         return `
-          <div class="item-card" onclick="openAuditDetail('${escJs(a.id)}')">
+          <div class="item-card" data-ap-act="openAuditDetail" data-ap-a="${esc(a.id)}">
             <div class="item-top">
               <div>
                 <div class="text-xs text-muted mono">${esc(a.code || '—')}</div>
@@ -175,9 +175,9 @@
         </div>
 
         <div class="flex-gap mt-2">
-          <button class="btn-primary btn-sm" onclick="closeModal('auditDetailModal'); switchTab('scan'); switchScanTab('assistant'); document.getElementById('assistantAuditSelect').value='${escJs(a.id)}'; renderAssistantChat();">💬 Hỏi đáp AI hồ sơ này</button>
-          <button class="btn-secondary btn-sm" onclick="closeModal('auditDetailModal'); openFindingModal(null, '${escJs(a.id)}');">+ Thêm phát hiện</button>
-          <button class="btn-secondary btn-sm" onclick="exportExitMeetingMinutes('${escJs(a.id)}')">📝 Biên bản họp kết thúc</button>
+          <button class="btn-primary btn-sm" data-ap-act="openAuditAssistant" data-ap-a="${esc(a.id)}">💬 Hỏi đáp AI hồ sơ này</button>
+          <button class="btn-secondary btn-sm" data-ap-act="openNewFindingForAudit" data-ap-a="${esc(a.id)}">+ Thêm phát hiện</button>
+          <button class="btn-secondary btn-sm" data-ap-act="exportExitMeetingMinutes" data-ap-a="${esc(a.id)}">📝 Biên bản họp kết thúc</button>
         </div>
 
         <div class="mt-3">
@@ -239,7 +239,7 @@
         const od = isOverdue(f);
         const rClass = f.risk === 'Cao' ? 'badge-cao' : f.risk === 'Trung bình' ? 'badge-tb' : 'badge-thap';
         return `
-          <div class="item-card" onclick="openFindingModal('${escJs(f.id)}')">
+          <div class="item-card" data-ap-act="openFindingModal" data-ap-a="${esc(f.id)}">
             <div class="item-top">
               <h3 class="item-title">${esc(f.title)}</h3>
               <span class="badge ${rClass}">${esc(f.risk)}</span>

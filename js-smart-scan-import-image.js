@@ -276,9 +276,9 @@
       document.getElementById('pageCount').textContent = APP.scanQueue.length;
       const strip = document.getElementById('thumbStrip');
       strip.innerHTML = APP.scanQueue.map((p, idx) => `
-        <div class="thumb-item ${idx === APP.activePageIdx ? 'active' : ''}" onclick="selectScanPage(${idx})">
+        <div class="thumb-item ${idx === APP.activePageIdx ? 'active' : ''}" data-ap-act="selectScanPage" data-ap-a="${idx}">
           <img src="${p.curDataUrl}" alt="Trang ${idx + 1}" />
-          <button class="thumb-del" onclick="event.stopPropagation(); removeScanPage(${idx})">×</button>
+          <button class="thumb-del" data-ap-stop="1" data-ap-act="removeScanPage" data-ap-a="${idx}">×</button>
         </div>
       `).join('');
     }

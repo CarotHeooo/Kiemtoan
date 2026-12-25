@@ -272,7 +272,7 @@ async function runAiCrossCheck() {
             </div>
             <div class="text-sm text-muted">${esc(f.desc)}</div>
           </div>
-          <button class="btn-secondary btn-sm" onclick="createFindingFromAnomalyIdx(${idx})">+ Tạo phát hiện</button>
+          <button class="btn-secondary btn-sm" data-ap-act="createFindingFromAnomalyIdx" data-ap-a="${idx}">+ Tạo phát hiện</button>
         </div>
       `).join('');
     }

@@ -149,11 +149,11 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
       }
       const colorMap = { danger: '#9fa8da', warn: '#90b4d4', info: '#0284c7' };
       box.innerHTML = alerts.map((a, i) =>
-        `<div class="${i >= 2 ? 'compact-extra' : ''}" onclick="switchTab('${escJs(a.tab)}')" style="${i >= 2 ? 'display:none;' : ''}cursor:pointer; display:${i >= 2 ? 'none' : 'flex'}; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; margin-bottom:5px; border-radius:8px; border-left:3px solid ${colorMap[a.level] || '#0284c7'}; background:var(--surface-2);">
+        `<div class="${i >= 2 ? 'compact-extra' : ''}" data-ap-act="switchTab" data-ap-a="${esc(a.tab)}" style="${i >= 2 ? 'display:none;' : ''}cursor:pointer; display:${i >= 2 ? 'none' : 'flex'}; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; margin-bottom:5px; border-radius:8px; border-left:3px solid ${colorMap[a.level] || '#0284c7'}; background:var(--surface-2);">
           <span>${esc(a.text)}</span>
           <span style="color:var(--accent); font-weight:700; white-space:nowrap;">Xem →</span>
         </div>`
-      ).join('') + (alerts.length > 2 ? `<button type="button" class="btn-ghost btn-sm compact-more" onclick="toggleCompactExtra(this)">Xem thêm ${alerts.length - 2} cảnh báo</button>` : '');
+      ).join('') + (alerts.length > 2 ? `<button type="button" class="btn-ghost btn-sm compact-more" data-ap-act="toggleCompactExtra">Xem thêm ${alerts.length - 2} cảnh báo</button>` : '');
     }
 
     // ==================== ALWAYS-VISIBLE BOTTOM TAB BAR ====================

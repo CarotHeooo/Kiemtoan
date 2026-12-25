@@ -65,7 +65,7 @@
             <strong class="text-xs">#${idx+1} • ${esc(it.provider.toUpperCase())}</strong>
             <div class="text-xs text-muted mono" style="overflow:hidden; text-overflow:ellipsis;">${esc(it.model)} • ••••${esc(it.key.slice(-4))}</div>
           </div>
-          <button class="btn-danger-soft btn-sm" onclick="removePoolKey('${escJs(it.id)}')">Xóa</button>
+          <button class="btn-danger-soft btn-sm" data-ap-act="removePoolKey" data-ap-a="${esc(it.id)}">Xóa</button>
         </div>`).join('');
     }
 

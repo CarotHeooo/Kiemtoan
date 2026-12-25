@@ -33,7 +33,7 @@
       el.innerHTML = list.map((d) => {
         const aud = APP.audits.find((a) => a.id === d.audit_id);
         return `
-          <div class="item-card" onclick="openDocDetail('${escJs(d.id)}')">
+          <div class="item-card" data-ap-act="openDocDetail" data-ap-a="${esc(d.id)}">
             <div class="item-top">
               <div>
                 <div class="text-xs text-muted">${esc(d.doc_type)} • ${fmtDate(d.doc_date)}</div>

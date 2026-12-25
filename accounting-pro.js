@@ -3494,7 +3494,7 @@
     ];
     const allPassed = gates.every((g) => g.ok);
     return {
-      version: 'AuditPro Live Report v10.65',
+      version: 'AuditPro Live Report v10.68',
       generatedAt: new Date().toISOString(),
       meta: {
         companyName: String(state.companyName || ''),
@@ -3819,7 +3819,7 @@
 
 <script type="application/json" id="apReportData">${safeJson}</script>
 <script type="application/json" id="apSealData">null</script>
-<script>
+<script id="apLiveScript">
 (function () {
   var dataEl = document.getElementById('apReportData');
   var sealEl = document.getElementById('apSealData');
@@ -3983,13 +3983,28 @@
     }
   });
 
-  document.getElementById('btnDownloadSigned').addEventListener('click', function () {
+  document.getElementById('btnDownloadSigned').addEventListener('click', async function () {
     data.meta.companyName = (document.getElementById('metaCompany').value || '').trim();
     data.meta.taxCode = (document.getElementById('metaTax').value || '').trim();
     data.meta.address = (document.getElementById('metaAddr').value || '').trim();
     dataEl.textContent = JSON.stringify(data).replace(/</g, '\\\\u003c');
     sealEl.textContent = JSON.stringify(seal).replace(/</g, '\\\\u003c');
-    var html = '<!doctype html>\\n' + document.documentElement.outerHTML;
+    var clone = document.documentElement.cloneNode(true);
+    var clonedScript = clone.querySelector('#apLiveScript');
+    if (clonedScript && clonedScript.getAttribute('src')) {
+      var inlineCode = (typeof window.__AP_LIVE_REPORT_SCRIPT__ === 'string' && window.__AP_LIVE_REPORT_SCRIPT__) ? window.__AP_LIVE_REPORT_SCRIPT__ : '';
+      if (!inlineCode) {
+        try {
+          var resp = await fetch(clonedScript.getAttribute('src'));
+          if (resp.ok) inlineCode = await resp.text();
+        } catch (err) {}
+      }
+      if (inlineCode) {
+        clonedScript.removeAttribute('src');
+        clonedScript.textContent = inlineCode;
+      }
+    }
+    var html = '<!doctype html>\\n' + clone.outerHTML;
     var blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -4148,14 +4163,40 @@
     const periodTag = (state && (state.periodLabel || state.periodEnd)) || todayISO();
     const filename = `auditpro-bao-cao-song-${periodTag}.html`;
     let mode = 'memory';
-    // Ưu tiên mở trực tiếp trong tab trình duyệt thật để toàn bộ nút In/Xuất/Ký live chạy được trên iOS Safari (tránh Quick Look chặn JS)
+    // Ưu tiên mở trực tiếp trong tab trình duyệt thật.
+    // Để không bị CSP (script-src không có 'unsafe-inline') chặn inline script trong tab about:blank,
+    // tách script thực thi ra Blob URL (được phép bởi script-src ... blob:).
     if (typeof global.open === 'function') {
       try {
         const win = global.open('', '_blank');
         if (win && win.document && typeof win.document.write === 'function') {
+          let htmlForWin = html;
+          let scriptUrl = '';
+          let scriptCode = '';
+          const scriptMatch = html.match(/<script id="apLiveScript">([\s\S]*?)<\/script>/);
+          if (scriptMatch && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+            scriptCode = scriptMatch[1];
+            const scriptBlob = new Blob([scriptCode], { type: 'application/javascript;charset=utf-8' });
+            scriptUrl = URL.createObjectURL(scriptBlob);
+            htmlForWin = html.replace(
+              /<script id="apLiveScript">[\s\S]*?<\/script>/,
+              `<script id="apLiveScript" src="${scriptUrl}"><\/script>`
+            );
+          }
           win.document.open();
-          win.document.write(html);
+          win.document.write(htmlForWin);
+          if (scriptCode) {
+            try { win.__AP_LIVE_REPORT_SCRIPT__ = scriptCode; } catch (e) {}
+          }
           win.document.close();
+          if (scriptUrl) {
+            try {
+              win.addEventListener('beforeunload', () => {
+                try { URL.revokeObjectURL(scriptUrl); } catch (e) {}
+              });
+            } catch (e) {}
+            setTimeout(() => { try { URL.revokeObjectURL(scriptUrl); } catch (e) {} }, 10 * 60 * 1000);
+          }
           mode = 'window';
           return { ok: true, mode, filename, bytes: html.length, html };
         }
@@ -6362,7 +6403,7 @@
       notify(res.ok ? `Đã xuất Thư quản lý (A4): ${res.filename}` : 'Không xuất được Thư quản lý.', res.ok ? 'success' : 'error');
     } else if (act === 'export-live-report') {
       const res = exportLiveSignableReport();
-      notify(res.ok ? `Đã xuất báo cáo sống: ${res.filename} (mở file để kiểm tra, ký live và niêm phong SHA-256).` : 'Không xuất được báo cáo sống.', res.ok ? 'success' : 'error');
+      notify(res.ok ? (res.mode === 'window' ? 'Đã mở báo cáo sống A4 ở tab mới (chọn In / Xuất / Ký live ngay).' : `Đã tải ${res.filename} — mở bằng Safari để dùng đủ nút.`) : 'Không xuất được báo cáo sống.', res.ok ? 'success' : 'error');
     } else if (act === 'calc-fct') {
       const catEl = document.getElementById('accFctCategory');
       const modeEl = document.getElementById('accFctMode');
