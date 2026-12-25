@@ -13,9 +13,9 @@
       --text-muted: #475569;
       --text-soft: #64748b;
       --danger: #9fa8da;
-      --danger-soft: #fef2f2;
+      --danger-soft: #eef0f8;
       --warning: #90b4d4;
-      --warning-soft: #fffbeb;
+      --warning-soft: #eef4fa;
       --success: #059669;
       --success-soft: #ecfdf5;
       --info: #0284c7;
@@ -164,7 +164,7 @@
     .btn-danger-soft {
       background: var(--danger-soft);
       color: var(--danger);
-      border: 1px solid rgba(220, 38, 38, 0.25);
+      border: 1px solid rgba(159, 168, 218, 0.30);
     }
     .btn-ghost {
       background: transparent;
@@ -321,7 +321,7 @@
       flex-shrink: 0;
       margin-left: auto;
     }
-    .view-close-x:hover { background: rgba(239, 68, 68, 0.22); border-color: rgba(248, 113, 113, 0.5); }
+    .view-close-x:hover { background: rgba(159, 168, 218, 0.22); border-color: rgba(159, 168, 218, 0.45); }
     .section-head-with-close {
       display: flex;
       align-items: flex-start;
@@ -414,7 +414,7 @@
       border-radius: 50%;
       background: #22c55e;
     }
-    .dot.warn { background: #fbbf24; }
+    .dot.warn { background: #90b4d4; }
     .dot.off { background: #9fa8da; }
 
     /* Main Layout */
@@ -789,9 +789,9 @@
       border-color: rgba(134, 239, 172, 0.65);
     }
     .cam-status-pill.warn {
-      background: rgba(217, 119, 6, 0.92);
+      background: rgba(22, 38, 58, 0.94);
       color: #ffffff;
-      border-color: rgba(253, 224, 71, 0.65);
+      border-color: rgba(144, 180, 212, 0.55);
     }
     .cam-top-actions {
       position: absolute;
@@ -845,9 +845,9 @@
       border-color: rgba(134, 239, 172, 0.6);
     }
     .cam-q-chip.bad {
-      background: rgba(220, 38, 38, 0.82);
+      background: rgba(40, 53, 102, 0.92);
       color: #fff;
-      border-color: rgba(252, 165, 165, 0.6);
+      border-color: rgba(159, 168, 218, 0.55);
     }
     .cam-hold-bar {
       position: absolute;
@@ -1116,8 +1116,8 @@
       margin-bottom: 10px;
       border: 1px solid transparent;
     }
-    .alert-warn { background: var(--warning-soft); color: var(--warning); border-color: rgba(217,119,6,0.28); }
-    .alert-danger { background: var(--danger-soft); color: var(--danger); border-color: rgba(220,38,38,0.28); }
+    .alert-warn { background: var(--warning-soft); color: var(--warning); border-color: rgba(144,180,212,0.32); }
+    .alert-danger { background: var(--danger-soft); color: var(--danger); border-color: rgba(159,168,218,0.32); }
     .alert-success { background: var(--success-soft); color: var(--success); border-color: rgba(5,150,105,0.28); }
     .alert-info { background: var(--info-soft); color: var(--info); border-color: rgba(2,132,199,0.28); }
 
@@ -1571,9 +1571,9 @@
     .hm-cell:hover { transform: scale(1.03); box-shadow: 0 3px 10px rgba(0,0,0,0.18); }
     .hm-cell small { font-size: 10px; font-weight: 600; opacity: 0.82; }
     .hm-low { background: #bbf7d0; color: #064e3b; }
-    .hm-med { background: #fde68a; color: #78350f; }
-    .hm-high { background: #fdba74; color: #7c2d12; }
-    .hm-crit { background: #fca5a5; color: #7f1d1d; }
+    .hm-med { background: #dbeafe; color: #1e3a5f; }
+    .hm-high { background: #c7d2fe; color: #283593; }
+    .hm-crit { background: #a5b4fc; color: #1e1b4b; }
     .hm-cell.active { outline: 3px solid var(--navy-900); outline-offset: 1px; }
     :root[data-theme="dark"] .hm-cell.active { outline-color: #fff; }
 
@@ -1758,7 +1758,10 @@
       .app-header, .tab-bar, .tab-bar-handle, .no-print, .toast-wrap, .modal-backdrop, .pin-overlay { display: none !important; }
       .app-main { padding: 0 !important; max-width: none !important; margin: 0 !important; }
       .view { display: none !important; }
-      #view-reports { display: block !important; }
+      .view.active { display: block !important; }
+      .ap-acc-root, .ap-acc-section, .ap-acc-card { background: #fff !important; color: #000 !important; border-color: #cbd5e1 !important; box-shadow: none !important; }
+      .ap-acc-table thead, .report-sheet thead { display: table-header-group; }
+      .ap-acc-table tr, .report-sheet tr { break-inside: avoid; }
       .card { border: none !important; box-shadow: none !important; padding: 0 !important; }
       .report-sheet { border: none !important; padding: 0 !important; background: #fff !important; color: #000 !important; }
       .report-sheet h1, .report-sheet h2 { color: #0f1f3d !important; border-color: #0f1f3d !important; }

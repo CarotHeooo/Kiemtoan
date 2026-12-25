@@ -259,11 +259,7 @@ header {
 .user-chip,
 .hdr-user-btn,
 .topbar .user-btn,
-.topbar button[onclick*="Account"],
-.topbar button[onclick*="User"],
-.topbar button[onclick*="Cloud"],
-.topbar button[onclick*="Guide"],
-.topbar button[onclick*="Help"] {
+.topbar .topbar-action-btn {
   background: var(--surface-2) !important;
   border: 1px solid var(--border-strong) !important;
   color: var(--text) !important;
@@ -316,12 +312,12 @@ button[onclick*="GlobalSearch"] {
 .pill-status .dot.warn,
 #aiStatusPill .dot.warn {
   background: var(--warning) !important;
-  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.22) !important;
+  box-shadow: 0 0 0 2px rgba(144, 180, 212, 0.26) !important;
 }
 .pill-status .dot.off,
 #aiStatusPill .dot.off {
   background: var(--danger) !important;
-  box-shadow: 0 0 0 2px rgba(248, 113, 113, 0.22) !important;
+  box-shadow: 0 0 0 2px rgba(159, 168, 218, 0.26) !important;
 }
 
 /* Unified 8 AI Chuyên Gia button (single-line, calm indigo, never clips) */

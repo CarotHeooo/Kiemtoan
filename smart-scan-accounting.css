@@ -137,13 +137,13 @@
 }
 
 .ssa-badge.warn {
-  background: rgba(217, 119, 6, 0.14);
-  color: #b45309;
+  background: rgba(144, 180, 212, 0.14);
+  color: #6b8cae;
 }
 
 .ssa-badge.danger {
-  background: rgba(220, 38, 38, 0.14);
-  color: #b91c1c;
+  background: rgba(159, 168, 218, 0.16);
+  color: #5c6bc0;
 }
 
 .ssa-badge.ok {
@@ -247,9 +247,9 @@
 }
 
 .ssa-btn.danger {
-  background: rgba(220, 38, 38, 0.1);
-  color: #b91c1c;
-  border-color: rgba(220, 38, 38, 0.3);
+  background: rgba(159, 168, 218, 0.12);
+  color: #5c6bc0;
+  border-color: rgba(159, 168, 218, 0.35);
 }
 
 .ssa-btn:disabled {
@@ -340,7 +340,7 @@
 
 .ssa-field.low-conf {
   border-color: #90b4d4;
-  background: rgba(217, 119, 6, 0.08);
+  background: rgba(144, 180, 212, 0.10);
 }
 
 .ssa-field.selected {
@@ -400,13 +400,13 @@
 }
 
 .ssa-check-item.fail {
-  background: rgba(220, 38, 38, 0.08);
-  border-color: rgba(220, 38, 38, 0.28);
+  background: rgba(159, 168, 218, 0.10);
+  border-color: rgba(159, 168, 218, 0.32);
 }
 
 .ssa-check-item.warn {
-  background: rgba(217, 119, 6, 0.08);
-  border-color: rgba(217, 119, 6, 0.28);
+  background: rgba(144, 180, 212, 0.10);
+  border-color: rgba(144, 180, 212, 0.32);
 }
 
 .ssa-check-item.pass {
@@ -497,11 +497,11 @@
   color: var(--success, #059669);
 }
 .ssa-badge.warn {
-  background: var(--warning-soft, rgba(217, 119, 6, 0.14));
+  background: var(--warning-soft, rgba(144, 180, 212, 0.14));
   color: var(--warning, #90b4d4);
 }
 .ssa-badge.danger {
-  background: var(--danger-soft, rgba(220, 38, 38, 0.14));
+  background: var(--danger-soft, rgba(159, 168, 218, 0.16));
   color: var(--danger, #9fa8da);
 }
 .ssa-status {
@@ -512,7 +512,7 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .ssa-badge { color: #38bdf8; }
   :root:not([data-theme="light"]) .ssa-badge.ok { color: #34d399; }
-  :root:not([data-theme="light"]) .ssa-badge.warn { color: #fbbf24; }
+  :root:not([data-theme="light"]) .ssa-badge.warn { color: #90b4d4; }
   :root:not([data-theme="light"]) .ssa-badge.danger { color: #9fa8da; }
   :root:not([data-theme="light"]) .ssa-status { color: #60a5fa; }
   :root:not([data-theme="light"]) .ssa-action-tile:not(.primary) { background: var(--surface); }
@@ -525,7 +525,7 @@
 }
 :root[data-theme="dark"] .ssa-badge { color: #38bdf8; }
 :root[data-theme="dark"] .ssa-badge.ok { color: #34d399; }
-:root[data-theme="dark"] .ssa-badge.warn { color: #fbbf24; }
+:root[data-theme="dark"] .ssa-badge.warn { color: #90b4d4; }
 :root[data-theme="dark"] .ssa-badge.danger { color: #9fa8da; }
 :root[data-theme="dark"] .ssa-status { color: #60a5fa; }
 :root[data-theme="dark"] .ssa-field input,
