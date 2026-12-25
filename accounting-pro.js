@@ -1539,6 +1539,8 @@
     // bảng kê chính thức; bản trùng bị TẠM LOẠI khỏi VAT và liệt kê riêng.
     const _seenInv = new Set();
     const duplicateVouchers = [];
+    const expired8PctVouchers = [];
+    const unusualRateVouchers = [];
     let duplicateVatIn = 0, duplicateVatOut = 0;
     const byRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     const vatInByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
@@ -1551,6 +1553,8 @@
       if (state.periodStart && state.periodEnd && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) { outOfPeriodCount += 1; return; }
       if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra') { if (r > 0) ignoredTypeCount += 1; return; }
       const key = (r === 0 || r === 5 || r === 8 || r === 10) ? `${r}%` : 'Khác';
+      if (r === 8 && v.docDate >= '2027-01-01') { expired8PctVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate }); }
+      if (r !== 0 && r !== 5 && r !== 8 && r !== 10) { unusualRateVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate, vatRate: r }); }
       const hasExVat = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number.isFinite(Number(v.amountExVat));
       const hasVatAmt = v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number.isFinite(Number(v.vatAmount)) && Number(v.vatAmount) >= 0;
       const vatAmt = hasVatAmt
@@ -1574,8 +1578,9 @@
       if (v.type === 'Hóa đơn đầu vào') { vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt; }
       if (v.type === 'Hóa đơn đầu ra') { vatOut += vatAmt; byRate[key] += vatAmt; vatOutByRate[key] += vatAmt; }
     });
-    const balance = vatOut - vatIn;
-    return { vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut };
+    const openingVatCredit = Math.max(0, Math.round(Number(state.openingVatCredit !== undefined ? state.openingVatCredit : (state.taxPolicy && state.taxPolicy.openingVatCredit)) || 0));
+    const balance = vatOut - vatIn - openingVatCredit;
+    return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, unusualRateVouchers };
   }
 
   function computeTaxCompliance() {
@@ -1636,16 +1641,20 @@
     const rawPrevRev = state.taxPolicy ? state.taxPolicy.prevYearRevenue : undefined;
     const hasPrevRev = rawPrevRev !== undefined && rawPrevRev !== null && rawPrevRev !== '' && Number.isFinite(Number(rawPrevRev)) && Number(rawPrevRev) >= 0;
     const prevRev = hasPrevRev ? Math.round(Number(rawPrevRev)) : null;
+    const _periodYear = state.periodStart && isValidIsoDate(state.periodStart) ? Number(state.periodStart.slice(0, 4)) : 2026;
+    const _isCitExempt2026 = hasPrevRev && prevRev <= 1000000000 && _periodYear >= 2026;
     const defaultRate = hasPrevRev
-      ? (prevRev <= 3000000000 ? 15 : (prevRev <= 50000000000 ? 17 : 20))
+      ? (_isCitExempt2026 ? 0 : (prevRev <= 3000000000 ? 15 : (prevRev <= 50000000000 ? 17 : 20)))
       : 20;
     const policyRate = (state.taxPolicy && Number(state.taxPolicy.citRatePct) > 0 && Number(state.taxPolicy.citRatePct) <= 50)
       ? Number(state.taxPolicy.citRatePct) : 20;
     const citRatePct = (policyRate !== 20) ? policyRate : defaultRate;
-    const citTierLabel = !hasPrevRev && policyRate === 20
-      ? '20% (phổ thông — chưa nhập doanh thu kỳ tính thuế liền trước)'
-      : (citRatePct === 15 ? '15% ước tính (DT năm trước ≤ 3 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' :
-        (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`));
+    const citTierLabel = citRatePct === 0
+      ? '0% — Miễn thuế TNDN (DT năm trước ≤ 1 tỷ theo NĐ 141/2026/NĐ-CP; cần kiểm tra điều kiện loại trừ công ty con/liên kết)'
+      : (!hasPrevRev && policyRate === 20
+        ? '20% (phổ thông — chưa nhập doanh thu kỳ tính thuế liền trước)'
+        : (citRatePct === 15 ? '15% ước tính (DT năm trước > 1–3 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' :
+          (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`)));
     const estimatedCit = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
     const risks = [];
     if (!hasPrevRev && policyRate === 20) {
@@ -1676,6 +1685,27 @@
         sev: 'warn',
         code: 'VAT_DUPLICATE_EXCLUDED',
         msg: `${tax.duplicateCount} hóa đơn nghi trùng đã tạm loại khỏi bảng kê VAT (VAT loại trừ: ${fmt(dupVatExcluded)}).`
+      });
+    }
+    if (citRatePct === 0 && _isCitExempt2026) {
+      risks.push({
+        sev: 'info',
+        code: 'CIT_EXEMPT_EXCLUSION_CHECK',
+        msg: 'Đang áp miễn thuế TNDN 0% (DT năm trước ≤ 1 tỷ — NĐ 141/2026/NĐ-CP, hiệu lực 01/01/2026). Lưu ý loại trừ: không áp dụng nếu là công ty con hoặc có quan hệ liên kết với DN không đáp ứng điều kiện miễn thuế.'
+      });
+    }
+    if (Array.isArray(tax.expired8PctVouchers) && tax.expired8PctVouchers.length) {
+      risks.push({
+        sev: 'warn',
+        code: 'VAT_RATE_EXPIRED_8PCT',
+        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8% (giảm thuế GTGT 8% hết hạn 31/12/2026). Kiểm tra lại hoặc xác nhận trường hợp chuyển tiếp.`
+      });
+    }
+    if (Array.isArray(tax.unusualRateVouchers) && tax.unusualRateVouchers.length) {
+      risks.push({
+        sev: 'warn',
+        code: 'VAT_RATE_UNUSUAL',
+        msg: `${tax.unusualRateVouchers.length} hóa đơn có thuế suất khác chuẩn 0%/5%/8%/10% (ví dụ ${tax.unusualRateVouchers[0].vatRate}%).`
       });
     }
     if (tax.outOfPeriodCount > 0) {
@@ -3164,15 +3194,23 @@
     const fs = computeFinancialStatements();
     const bm = benchmarkType || 'revenue';
     let base = 0, baseLabel = 'Doanh thu kỳ', defaultPct = 1;
+    let warning = '';
     if (bm === 'assets') { base = Math.abs(Number(fs.assets) || 0); baseLabel = 'Tổng Tài sản'; defaultPct = 1; }
-    else if (bm === 'profit') { base = Math.abs(Number(fs.netProfit) || 0); baseLabel = 'Lợi nhuận kỳ (trị tuyệt đối)'; defaultPct = 5; }
+    else if (bm === 'profit') {
+      const _cit821 = (state.journalEntries || []).filter((e) => isPostedJE(e) && !(e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd))).reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
+      const pbt = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
+      base = Math.abs(pbt);
+      baseLabel = 'Lợi nhuận trước thuế (LNTT)';
+      defaultPct = 5;
+      if (pbt < 0) warning = 'Doanh nghiệp đang lỗ (LNTT < 0) — cân nhắc chọn cơ sở Doanh thu hoặc Tổng tài sản.';
+    }
     else { base = Math.abs(Number(fs.revenue) || 0); baseLabel = 'Doanh thu kỳ'; defaultPct = 1; }
     const pct = (Number(overallPct) > 0 && Number(overallPct) <= 20) ? Number(overallPct) : defaultPct;
     const pmRatio = (Number(pmPct) >= 30 && Number(pmPct) <= 90) ? Number(pmPct) : 75;
     const overall = Math.round(base * (pct / 100));
     const performance = Math.round(overall * (pmRatio / 100));
     const trivial = Math.round(overall * 0.05);
-    return { benchmark: bm, baseLabel, base, pct, pmRatio, overall, performance, trivial };
+    return { benchmark: bm, baseLabel, base, pct, pmRatio, overall, performance, trivial, warning };
   }
   /* ==================== END KẾT CHUYỂN & TRỌNG YẾU ==================== */
 
@@ -3559,9 +3597,24 @@
           '=== BỐI CẢNH DỮ LIỆU KẾ TOÁN THỰC TẾ ===',
           ctx
         ].join('\n');
-        const userPrompt = recentHist
+        const _maskPiiAcc = (t) => String(t || '')
+          .replace(/\b(0\d{9}(?:-\d{3})?)\b/g, '[MST_DA_CHE]')
+          .replace(/\b(\d{10,16})\b/g, '[STK_DA_CHE]');
+        const safeSystemPrompt = (typeof global.maskSensitiveText === 'function')
+          ? _maskPiiAcc(global.maskSensitiveText(systemPrompt))
+          : _maskPiiAcc(systemPrompt);
+        const safeUserPromptRaw = recentHist
           ? `Lịch sử gần đây:\n${recentHist}\n\nCâu hỏi mới: ${q}`
           : q;
+        const userPrompt = (typeof global.maskSensitiveText === 'function')
+          ? _maskPiiAcc(global.maskSensitiveText(safeUserPromptRaw))
+          : _maskPiiAcc(safeUserPromptRaw);
+        if ((hasCloud || providers.length) && typeof global.confirmAiDataSend === 'function') {
+          const okSend = await global.confirmAiDataSend(safeSystemPrompt + '\n\n' + userPrompt, hasCloud ? 'Cloudflare AI' : (providers[0] && providers[0].label) || 'AI', 0);
+          if (!okSend) {
+            return null;
+          }
+        }
 
         let lastErr = '';
         if (hasCloud) {
@@ -3572,7 +3625,7 @@
                 timeoutMs: 45000,
                 body: JSON.stringify({
                   provider: '',
-                  system: systemPrompt,
+                  system: safeSystemPrompt,
                   userText: userPrompt,
                   imagesBase64: []
                 })
@@ -3607,7 +3660,7 @@
                 provider: p.provider,
                 model: p.model,
                 apiKey: p.apiKey,
-                system: systemPrompt,
+                system: safeSystemPrompt,
                 userText: userPrompt,
                 imagesBase64: []
               }),

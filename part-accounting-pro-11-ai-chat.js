@@ -381,9 +381,24 @@
           '=== BỐI CẢNH DỮ LIỆU KẾ TOÁN THỰC TẾ ===',
           ctx
         ].join('\n');
-        const userPrompt = recentHist
+        const _maskPiiAcc = (t) => String(t || '')
+          .replace(/\b(0\d{9}(?:-\d{3})?)\b/g, '[MST_DA_CHE]')
+          .replace(/\b(\d{10,16})\b/g, '[STK_DA_CHE]');
+        const safeSystemPrompt = (typeof global.maskSensitiveText === 'function')
+          ? _maskPiiAcc(global.maskSensitiveText(systemPrompt))
+          : _maskPiiAcc(systemPrompt);
+        const safeUserPromptRaw = recentHist
           ? `Lịch sử gần đây:\n${recentHist}\n\nCâu hỏi mới: ${q}`
           : q;
+        const userPrompt = (typeof global.maskSensitiveText === 'function')
+          ? _maskPiiAcc(global.maskSensitiveText(safeUserPromptRaw))
+          : _maskPiiAcc(safeUserPromptRaw);
+        if ((hasCloud || providers.length) && typeof global.confirmAiDataSend === 'function') {
+          const okSend = await global.confirmAiDataSend(safeSystemPrompt + '\n\n' + userPrompt, hasCloud ? 'Cloudflare AI' : (providers[0] && providers[0].label) || 'AI', 0);
+          if (!okSend) {
+            return null;
+          }
+        }
 
         let lastErr = '';
         if (hasCloud) {
@@ -394,7 +409,7 @@
                 timeoutMs: 45000,
                 body: JSON.stringify({
                   provider: '',
-                  system: systemPrompt,
+                  system: safeSystemPrompt,
                   userText: userPrompt,
                   imagesBase64: []
                 })
@@ -429,7 +444,7 @@
                 provider: p.provider,
                 model: p.model,
                 apiKey: p.apiKey,
-                system: systemPrompt,
+                system: safeSystemPrompt,
                 userText: userPrompt,
                 imagesBase64: []
               }),

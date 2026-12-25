@@ -99,6 +99,8 @@
     // bảng kê chính thức; bản trùng bị TẠM LOẠI khỏi VAT và liệt kê riêng.
     const _seenInv = new Set();
     const duplicateVouchers = [];
+    const expired8PctVouchers = [];
+    const unusualRateVouchers = [];
     let duplicateVatIn = 0, duplicateVatOut = 0;
     const byRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     const vatInByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
@@ -111,6 +113,8 @@
       if (state.periodStart && state.periodEnd && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) { outOfPeriodCount += 1; return; }
       if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra') { if (r > 0) ignoredTypeCount += 1; return; }
       const key = (r === 0 || r === 5 || r === 8 || r === 10) ? `${r}%` : 'Khác';
+      if (r === 8 && v.docDate >= '2027-01-01') { expired8PctVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate }); }
+      if (r !== 0 && r !== 5 && r !== 8 && r !== 10) { unusualRateVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate, vatRate: r }); }
       const hasExVat = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number.isFinite(Number(v.amountExVat));
       const hasVatAmt = v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number.isFinite(Number(v.vatAmount)) && Number(v.vatAmount) >= 0;
       const vatAmt = hasVatAmt
@@ -134,8 +138,9 @@
       if (v.type === 'Hóa đơn đầu vào') { vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt; }
       if (v.type === 'Hóa đơn đầu ra') { vatOut += vatAmt; byRate[key] += vatAmt; vatOutByRate[key] += vatAmt; }
     });
-    const balance = vatOut - vatIn;
-    return { vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut };
+    const openingVatCredit = Math.max(0, Math.round(Number(state.openingVatCredit !== undefined ? state.openingVatCredit : (state.taxPolicy && state.taxPolicy.openingVatCredit)) || 0));
+    const balance = vatOut - vatIn - openingVatCredit;
+    return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, unusualRateVouchers };
   }
 
   function computeTaxCompliance() {
@@ -196,16 +201,20 @@
     const rawPrevRev = state.taxPolicy ? state.taxPolicy.prevYearRevenue : undefined;
     const hasPrevRev = rawPrevRev !== undefined && rawPrevRev !== null && rawPrevRev !== '' && Number.isFinite(Number(rawPrevRev)) && Number(rawPrevRev) >= 0;
     const prevRev = hasPrevRev ? Math.round(Number(rawPrevRev)) : null;
+    const _periodYear = state.periodStart && isValidIsoDate(state.periodStart) ? Number(state.periodStart.slice(0, 4)) : 2026;
+    const _isCitExempt2026 = hasPrevRev && prevRev <= 1000000000 && _periodYear >= 2026;
     const defaultRate = hasPrevRev
-      ? (prevRev <= 3000000000 ? 15 : (prevRev <= 50000000000 ? 17 : 20))
+      ? (_isCitExempt2026 ? 0 : (prevRev <= 3000000000 ? 15 : (prevRev <= 50000000000 ? 17 : 20)))
       : 20;
     const policyRate = (state.taxPolicy && Number(state.taxPolicy.citRatePct) > 0 && Number(state.taxPolicy.citRatePct) <= 50)
       ? Number(state.taxPolicy.citRatePct) : 20;
     const citRatePct = (policyRate !== 20) ? policyRate : defaultRate;
-    const citTierLabel = !hasPrevRev && policyRate === 20
-      ? '20% (phổ thông — chưa nhập doanh thu kỳ tính thuế liền trước)'
-      : (citRatePct === 15 ? '15% ước tính (DT năm trước ≤ 3 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' :
-        (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`));
+    const citTierLabel = citRatePct === 0
+      ? '0% — Miễn thuế TNDN (DT năm trước ≤ 1 tỷ theo NĐ 141/2026/NĐ-CP; cần kiểm tra điều kiện loại trừ công ty con/liên kết)'
+      : (!hasPrevRev && policyRate === 20
+        ? '20% (phổ thông — chưa nhập doanh thu kỳ tính thuế liền trước)'
+        : (citRatePct === 15 ? '15% ước tính (DT năm trước > 1–3 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' :
+          (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`)));
     const estimatedCit = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
     const risks = [];
     if (!hasPrevRev && policyRate === 20) {
@@ -236,6 +245,27 @@
         sev: 'warn',
         code: 'VAT_DUPLICATE_EXCLUDED',
         msg: `${tax.duplicateCount} hóa đơn nghi trùng đã tạm loại khỏi bảng kê VAT (VAT loại trừ: ${fmt(dupVatExcluded)}).`
+      });
+    }
+    if (citRatePct === 0 && _isCitExempt2026) {
+      risks.push({
+        sev: 'info',
+        code: 'CIT_EXEMPT_EXCLUSION_CHECK',
+        msg: 'Đang áp miễn thuế TNDN 0% (DT năm trước ≤ 1 tỷ — NĐ 141/2026/NĐ-CP, hiệu lực 01/01/2026). Lưu ý loại trừ: không áp dụng nếu là công ty con hoặc có quan hệ liên kết với DN không đáp ứng điều kiện miễn thuế.'
+      });
+    }
+    if (Array.isArray(tax.expired8PctVouchers) && tax.expired8PctVouchers.length) {
+      risks.push({
+        sev: 'warn',
+        code: 'VAT_RATE_EXPIRED_8PCT',
+        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8% (giảm thuế GTGT 8% hết hạn 31/12/2026). Kiểm tra lại hoặc xác nhận trường hợp chuyển tiếp.`
+      });
+    }
+    if (Array.isArray(tax.unusualRateVouchers) && tax.unusualRateVouchers.length) {
+      risks.push({
+        sev: 'warn',
+        code: 'VAT_RATE_UNUSUAL',
+        msg: `${tax.unusualRateVouchers.length} hóa đơn có thuế suất khác chuẩn 0%/5%/8%/10% (ví dụ ${tax.unusualRateVouchers[0].vatRate}%).`
       });
     }
     if (tax.outOfPeriodCount > 0) {

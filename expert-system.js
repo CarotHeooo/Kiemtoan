@@ -313,7 +313,13 @@ async function askAI(expert,question,analysis,prior,index,exhaustedMap){
  var hasCloud=cloudReady();
  if(!hasLocal&&!hasCloud)return null;
  var system='Bạn là '+expert.name+' trong AuditPro. Nhiệm vụ: '+expert.focus+'. BẮT BUỘC mở đầu bằng mục "KẾT LUẬN:" (2-3 gạch đầu dòng ngắn gọn, rõ ý chính). Sau đó trình bày: BẰNG CHỨNG / SỐ LIỆU, CĂN CỨ, BÚT TOÁN / THỦ TỤC ĐỀ XUẤT, RỦI RO, VIỆC CẦN BỔ SUNG. QUY TẮC TUYỆT ĐỐI CHỐNG BỊA SỐ LIỆU: (1) KHÔNG tự bịa bất kỳ con số, số tiền, ngày tháng, mã chứng từ, tỷ lệ % hay số hiệu điều khoản/thông tư nào không có trong dữ liệu đầu vào; (2) Mọi số liệu trích dẫn phải khớp chính xác 100% với mục "Dữ liệu cục bộ đã tính"; (3) Nếu dữ liệu chưa có hoặc bằng 0, ghi rõ "chưa có dữ liệu thực tế trong hệ thống" — KHÔNG ước lượng như số thật; (4) Không chắc căn cứ pháp lý thì ghi "cần đối chiếu văn bản hiện hành"; (5) Không kết luận gian lận khi chưa đủ bằng chứng; (6) Không dùng ký tự bảng markdown rườm rà.';
- var user='Tình huống: '+(question||'Phân tích toàn bộ dữ liệu hiện có')+'\n\nDữ liệu cục bộ đã tính:\n'+localReport(expert,question,analysis)+(prior?'\n\nTóm tắt các chuyên gia trước để phản biện:\n'+prior.slice(0,8000):'');
+ var _maskExp=function(t){return String(t||'').replace(/\b(0\d{9}(?:-\d{3})?)\b/g,'[MST_DA_CHE]').replace(/\b(\d{10,16})\b/g,'[STK_DA_CHE]');};
+ var rawUser='Tình huống: '+(question||'Phân tích toàn bộ dữ liệu hiện có')+'\n\nDữ liệu cục bộ đã tính:\n'+localReport(expert,question,analysis)+(prior?'\n\nTóm tắt các chuyên gia trước để phản biện:\n'+prior.slice(0,8000):'');
+ var user=(typeof global.maskSensitiveText==='function')?_maskExp(global.maskSensitiveText(rawUser)):_maskExp(rawUser);
+ if(typeof global.confirmAiDataSend==='function'){
+  var _okExp=await global.confirmAiDataSend(user,hasCloud?'Cloudflare AI':(providers[0]&&providers[0].provider||'AI'),0);
+  if(!_okExp)return null;
+ }
  var idx=Number.isInteger(index)?index:0;
  var channels=[];
  var first=CLOUD_ROTATION[idx%CLOUD_ROTATION.length];

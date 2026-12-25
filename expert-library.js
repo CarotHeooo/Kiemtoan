@@ -237,8 +237,10 @@ function calcVat(amountIncl, ratePercent) {
   var net = r === 0 ? a : a / (1 + r);
   return { net: Math.round(net), vat: Math.round(a - net), gross: a, rate: Number(ratePercent) || 0 };
 }
-function citRate(prevYearRevenue) {
+function citRate(prevYearRevenue, taxYear) {
   var rev = Number(prevYearRevenue) || 0;
+  var yr = taxYear === undefined || taxYear === null || taxYear === '' ? 2026 : Number(taxYear);
+  if (prevYearRevenue !== undefined && prevYearRevenue !== null && prevYearRevenue !== '' && rev >= 0 && rev <= 1000000000 && yr >= 2026) return 0;
   if (rev > 0 && rev <= 3000000000) return 15;
   if (rev > 3000000000 && rev <= 50000000000) return 17;
   return 20;

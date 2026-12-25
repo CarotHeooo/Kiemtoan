@@ -127,15 +127,23 @@
     const fs = computeFinancialStatements();
     const bm = benchmarkType || 'revenue';
     let base = 0, baseLabel = 'Doanh thu kỳ', defaultPct = 1;
+    let warning = '';
     if (bm === 'assets') { base = Math.abs(Number(fs.assets) || 0); baseLabel = 'Tổng Tài sản'; defaultPct = 1; }
-    else if (bm === 'profit') { base = Math.abs(Number(fs.netProfit) || 0); baseLabel = 'Lợi nhuận kỳ (trị tuyệt đối)'; defaultPct = 5; }
+    else if (bm === 'profit') {
+      const _cit821 = (state.journalEntries || []).filter((e) => isPostedJE(e) && !(e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd))).reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
+      const pbt = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
+      base = Math.abs(pbt);
+      baseLabel = 'Lợi nhuận trước thuế (LNTT)';
+      defaultPct = 5;
+      if (pbt < 0) warning = 'Doanh nghiệp đang lỗ (LNTT < 0) — cân nhắc chọn cơ sở Doanh thu hoặc Tổng tài sản.';
+    }
     else { base = Math.abs(Number(fs.revenue) || 0); baseLabel = 'Doanh thu kỳ'; defaultPct = 1; }
     const pct = (Number(overallPct) > 0 && Number(overallPct) <= 20) ? Number(overallPct) : defaultPct;
     const pmRatio = (Number(pmPct) >= 30 && Number(pmPct) <= 90) ? Number(pmPct) : 75;
     const overall = Math.round(base * (pct / 100));
     const performance = Math.round(overall * (pmRatio / 100));
     const trivial = Math.round(overall * 0.05);
-    return { benchmark: bm, baseLabel, base, pct, pmRatio, overall, performance, trivial };
+    return { benchmark: bm, baseLabel, base, pct, pmRatio, overall, performance, trivial, warning };
   }
   /* ==================== END KẾT CHUYỂN & TRỌNG YẾU ==================== */
 
