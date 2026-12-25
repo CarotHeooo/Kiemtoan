@@ -380,7 +380,7 @@
     ];
     const allPassed = gates.every((g) => g.ok);
     return {
-      version: 'AuditPro Live Report v10.56',
+      version: 'AuditPro Live Report v10.63',
       generatedAt: new Date().toISOString(),
       meta: {
         companyName: String(state.companyName || ''),
@@ -450,14 +450,14 @@
 <title>${escHtml(titleText)}</title>
 <style>
   :root {
-    --bg: #070d18;
-    --panel: #0f1b30;
-    --card: #16243d;
-    --border: rgba(147, 197, 253, 0.22);
-    --text: #e8f1fb;
-    --muted: #90b4d4;
-    --accent: #93c5fd;
-    --err: #9fa8da;
+    --bg: #e2e8f0;
+    --panel: #ffffff;
+    --card: #f8fafc;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #1e3a8a;
+    --err: #3730a3;
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
@@ -468,8 +468,8 @@
   h2 { margin: 0 0 10px; font-size: 16px; color: var(--accent); }
   .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
   .badge { display: inline-block; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--border); }
-  .badge.ok { background: rgba(147,197,253,0.16); color: var(--accent); border-color: rgba(147,197,253,0.45); }
-  .badge.warn { background: rgba(159,168,218,0.16); color: var(--err); border-color: rgba(159,168,218,0.45); }
+  .badge.ok { background: #eff6ff; color: #1e3a8a; border-color: #93c5fd; }
+  .badge.warn { background: #eef2ff; color: #3730a3; border-color: #a5b4fc; }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
   .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
   label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
@@ -486,17 +486,17 @@
   .gate.fail .st { color: var(--err); }
   .tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 7px 8px; border-bottom: 1px solid rgba(147,197,253,0.14); text-align: left; vertical-align: top; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
   th { color: var(--muted); font-weight: 600; background: var(--card); }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sig-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
   .sig-box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
   .sig-role { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
-  canvas.sig-pad { width: 100%; height: 110px; background: #070d18; border: 1px dashed rgba(147,197,253,0.45); border-radius: 8px; touch-action: none; display: block; cursor: crosshair; }
+  canvas.sig-pad { width: 100%; height: 110px; background: #ffffff; border: 1px dashed #94a3b8; border-radius: 8px; touch-action: none; display: block; cursor: crosshair; }
   .sig-actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--muted); }
   .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   button { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 10px; padding: 9px 14px; font-size: 14px; font-weight: 600; cursor: pointer; }
-  button.primary { background: rgba(147,197,253,0.2); border-color: rgba(147,197,253,0.55); color: #e8f1fb; }
+  button.primary { background: #1e3a8a; border-color: #1e3a8a; color: #ffffff; }
   button.sm { padding: 4px 10px; font-size: 12px; border-radius: 7px; }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
   .seal-box { background: var(--card); border: 1px solid rgba(147,197,253,0.45); border-radius: 10px; padding: 12px; margin-top: 12px; font-size: 12px; word-break: break-all; }
@@ -512,11 +512,20 @@
     .no-print { display: none !important; }
     canvas.sig-pad { background: #fff; border: 1px solid #94a3b8; }
     .wrap { max-width: 100%; padding: 0; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; }
+    body.blank-pen-sign canvas.sig-pad { visibility: hidden; }
+    body.blank-pen-sign .sig-box { min-height: 44mm; border: 1px solid #94a3b8; }
+    body.blank-pen-sign .sig-ts { visibility: hidden; }
   }
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div class="card no-print" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#f1f5f9;">
+    <strong style="font-size:13px;color:#0f172a;">Chọn nhanh: In A4 ký tay hoặc xuất định dạng khác (kéo xuống mục 7 để ký/xuất file)</strong>
+    <span style="font-size:12px;color:#475569;">A4 Trắng • In nét đen • Chữ ký tay</span>
+  </div>
   <div class="head">
     <div class="head-top">
       <div>
@@ -646,6 +655,7 @@
     </div>
     <div class="btn-row no-print" style="margin-top:8px;">
       <button type="button" id="btnPrint" class="primary">In / Lưu PDF A4</button>
+      <button type="button" id="btnPrintBlank">In bản ký tay trống (A4)</button>
       <button type="button" id="btnExportWord">Xuất Word (.doc)</button>
       <button type="button" id="btnExportExcel">Xuất Excel (.xls — 5 sheet)</button>
       <button type="button" id="btnExportCsv">Xuất CSV (UTF-8)</button>
@@ -696,7 +706,7 @@
     var tsEl = box.querySelector('.sig-ts');
     var clearBtn = box.querySelector('.sig-clear');
     var ctx = canvas.getContext('2d');
-    ctx.strokeStyle = '#93c5fd';
+    ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -871,7 +881,7 @@
       var label = { preparer: 'Người lập biểu', chief: 'Kế toán trưởng', auditor: 'Kiểm toán viên', director: 'Giám đốc' }[r];
       var s = seal && seal.signatures && seal.signatures[r];
       var nm = s ? s.name : (pads[r].nameInput.value || '').trim();
-      var img = s && s.image ? '<img src="' + s.image + '" style="width:160px;height:75px;border:1px solid #cbd5e1;background:#070d18;" />' : '<div style="height:65px;"></div>';
+      var img = s && s.image ? '<img src="' + s.image + '" style="width:160px;height:75px;border:1px solid #cbd5e1;background:#ffffff;" />' : '<div style="height:65px;"></div>';
       return '<td style="width:25%;text-align:center;vertical-align:top;padding:8px;border:1px solid #cbd5e1;"><strong>' + esc(label) + '</strong><br/>' + img + '<br/><span>' + esc(nm || '(Chưa ký)') + '</span>' + (s ? '<br/><small>' + esc(s.signedAt.slice(0,16).replace('T',' ')) + '</small>' : '') + '</td>';
     }).join('');
     var wordDoc = '<!doctype html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="vi"><head><meta charset="utf-8" />'
@@ -975,7 +985,8 @@
     triggerBlobDownload(JSON.stringify({ data: data, seal: seal }, null, 2), 'application/json;charset=utf-8', fileBase() + '.json');
   });
 
-  document.getElementById('btnPrint').addEventListener('click', function () { window.print(); });
+  document.getElementById('btnPrint').addEventListener('click', function () { document.body.classList.remove('blank-pen-sign'); window.print(); });
+  document.getElementById('btnPrintBlank').addEventListener('click', function () { document.body.classList.add('blank-pen-sign'); window.print(); setTimeout(function () { document.body.classList.remove('blank-pen-sign'); }, 500); });
 })();
 </script>
 </body>
@@ -996,5 +1007,234 @@
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     }
     return { ok: true, filename, bytes: html.length, html };
+  }
+
+  /* ==================== B03 GIÁN TIẾP / VSA 530 / THƯ QUẢN LÝ / REAL XLSX ==================== */
+  function computeCashFlowIndirect() {
+    if (!state) loadState();
+    const bal = computeAccountBalances();
+    const rows = Array.isArray(bal) ? bal : Object.values((bal && bal.map) || {});
+    const fs = computeFinancialStatements();
+    const cfDirect = computeCashFlowStatement();
+    const sumDelta = (prefix, mode) => rows
+      .filter((r) => String(r.code || '').startsWith(prefix))
+      .reduce((s, r) => {
+        const openN = mode === 'credit' ? ((Number(r.openC) || 0) - (Number(r.openD) || 0)) : ((Number(r.openD) || 0) - (Number(r.openC) || 0));
+        const closeN = mode === 'credit' ? ((Number(r.closeC) || 0) - (Number(r.closeD) || 0)) : ((Number(r.closeD) || 0) - (Number(r.closeC) || 0));
+        return s + (closeN - openN);
+      }, 0);
+    const _cit821 = (state.journalEntries || [])
+      .filter((e) => isPostedJE(e) && !(e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd)))
+      .reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
+    const profitBeforeTax = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
+    const depAdj = Math.round(sumDelta('214', 'credit')); // +Khấu hao
+    const dAr = Math.round(-sumDelta('131', 'debit')); // Tăng phải thu -> giảm tiền
+    const dInv = Math.round(-sumDelta('15', 'debit')); // Tăng HTK -> giảm tiền
+    const dPrepaid = Math.round(-sumDelta('242', 'debit')); // Tăng chi phí trả trước -> giảm tiền
+    const dAp = Math.round(sumDelta('331', 'credit')); // Tăng phải trả -> tăng tiền
+    const cfoIndirect = profitBeforeTax + depAdj + dAr + dInv + dPrepaid + dAp;
+    const diffVsDirect = cfoIndirect - cfDirect.cfo;
+    return {
+      method: 'indirect',
+      profitBeforeTax,
+      depAdj,
+      dAr,
+      dInv,
+      dPrepaid,
+      dAp,
+      cfoIndirect,
+      cfoDirect: cfDirect.cfo,
+      diffVsDirect,
+      reconciledWithDirect: Math.abs(diffVsDirect) <= 1,
+    };
+  }
+
+  function computeVsa530SampleSize(opts) {
+    const o = opts || {};
+    const pop = Math.max(0, Number(o.populationValue) || 0);
+    const tm = Math.max(0, Number(o.tolerableMisstatement) || 0);
+    const risk = String(o.riskLevel || 'medium').toLowerCase();
+    const confidenceFactor = risk === 'high' ? 3.0 : (risk === 'low' ? 1.0 : 1.6);
+    if (!pop || !tm) {
+      return { ok: false, error: 'Cần nhập giá trị tổng thể và sai sót có thể bỏ qua (PM/TM > 0).', sampleSize: 0, samplingInterval: 0, confidenceFactor, risk };
+    }
+    const rawSize = (pop / tm) * confidenceFactor;
+    const sampleSize = Math.max(1, Math.ceil(rawSize));
+    const samplingInterval = Math.round(pop / sampleSize);
+    return {
+      ok: true,
+      standard: 'VSA 530 (MUS — Lấy mẫu theo đơn vị tiền tệ)',
+      risk,
+      confidenceFactor,
+      populationValue: Math.round(pop),
+      tolerableMisstatement: Math.round(tm),
+      sampleSize,
+      samplingInterval,
+      note: 'Hệ số tin cậy tham khảo: Rủi ro cao 3.0 (~95%), Trung bình 1.6 (~80%), Thấp 1.0 (~63%). KTV điều chỉnh theo xét đoán chuyên môn.',
+    };
+  }
+
+  function buildManagementLetterHtml(customMeta) {
+    if (!state) loadState();
+    const data = buildLiveSignableReportData();
+    const diags = typeof diagnoseData === 'function' ? (diagnoseData() || []) : [];
+    const company = (customMeta && customMeta.companyName) || data.meta.companyName || '……………………………………';
+    const taxCode = (customMeta && customMeta.taxCode) || data.meta.taxCode || '…………………………';
+    const escH = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const rows = diags.length
+      ? diags.map((d, i) => `<tr><td style="text-align:center;">${i + 1}</td><td>${escH(d.sev === 'err' ? 'Cao' : (d.sev === 'warn' ? 'Trung bình' : 'Gợi ý'))}</td><td>${escH(d.msg || '')}</td><td>Rà soát, đối chiếu chứng từ gốc và điều chỉnh trước khi khóa sổ / phát hành BCTC.</td></tr>`).join('')
+      : '<tr><td colspan="4">Không có cảnh báo tự động trong kỳ; KTV bổ sung các phát hiện kiểm toán thủ công tại đây.</td></tr>';
+    return `<!doctype html><html lang="vi"><head><meta charset="utf-8" /><title>Thư quản lý — ${escH(company)}</title>
+<style>
+  @page { size: A4 portrait; margin: 18mm 16mm; }
+  body { font-family: Arial, sans-serif; font-size: 11pt; color: #111; line-height: 1.45; margin: 0; padding: 18px; }
+  h1 { font-size: 16pt; margin: 0 0 6px; color: #0f1f3d; text-align: center; }
+  h2 { font-size: 12pt; margin: 14px 0 6px; color: #0f1f3d; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; }
+  th, td { border: 1px solid #94a3b8; padding: 6px 8px; font-size: 10pt; vertical-align: top; }
+  th { background: #f1f5f9; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  .sig td { width: 50%; text-align: center; height: 110px; vertical-align: top; }
+</style></head><body>
+  <h1>THƯ QUẢN LÝ (MANAGEMENT LETTER)</h1>
+  <p style="text-align:center;margin:0 0 12px;">Kỳ kiểm toán / kế toán: <strong>${escH(data.meta.periodStart)} → ${escH(data.meta.periodEnd)}</strong> • Chế độ: <strong>${escH(data.meta.regime)}</strong></p>
+  <p><strong>Kính gửi Ban Giám đốc:</strong> ${escH(company)} (MST: ${escH(taxCode)})</p>
+  <p>Trong quá trình kiểm tra, soát xét số liệu và hệ thống kiểm soát nội bộ kỳ báo cáo nêu trên, chúng tôi tổng hợp các điểm cần lưu ý và khuyến nghị như sau:</p>
+  <h2>1. Tổng hợp phát hiện &amp; kiến nghị</h2>
+  <table><thead><tr><th style="width:8%;">STT</th><th style="width:14%;">Mức độ</th><th>Nội dung phát hiện</th><th>Khuyến nghị xử lý</th></tr></thead><tbody>${rows}</tbody></table>
+  <h2>2. Xác nhận tiếp nhận (Ký sống trên bản in A4)</h2>
+  <table class="sig"><tr>
+    <td><strong>ĐẠI DIỆN ĐƠN VỊ KIỂM TOÁN / SOÁT XÉT</strong><br/><small>(Ký, ghi rõ họ tên)</small></td>
+    <td><strong>ĐẠI DIỆN BAN GIÁM ĐỐC ĐƠN VỊ</strong><br/><small>(Ký, ghi rõ họ tên và đóng dấu nếu cần)</small></td>
+  </tr></table>
+</body></html>`;
+  }
+
+  function exportManagementLetter(customMeta) {
+    const html = buildManagementLetterHtml(customMeta);
+    const filename = `auditpro-thu-quan-ly-${(state && (state.periodLabel || state.periodEnd)) || todayISO()}.html`;
+    if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+    return { ok: true, filename, bytes: html.length };
+  }
+
+  function exportLiveReportXlsx(customMeta) {
+    const XLSX = global.XLSX;
+    if (!XLSX || !XLSX.utils || !XLSX.writeFile) {
+      return { ok: false, error: 'SheetJS (.xlsx) chưa sẵn sàng (cần kết nối mạng khi tải lần đầu). Bạn vẫn có thể xuất .xls offline từ file Báo cáo sống.' };
+    }
+    const data = buildLiveSignableReportData();
+    if (customMeta && typeof customMeta === 'object') {
+      if (customMeta.companyName !== undefined) data.meta.companyName = String(customMeta.companyName || '');
+      if (customMeta.taxCode !== undefined) data.meta.taxCode = String(customMeta.taxCode || '');
+    }
+    const wb = XLSX.utils.book_new();
+    const s1 = [
+      ['Chỉ tiêu', 'Giá trị', 'Ghi chú'],
+      ['Đơn vị', data.meta.companyName || '', ''],
+      ['Mã số thuế', data.meta.taxCode || '', ''],
+      ['Chế độ kế toán', data.meta.regime, ''],
+      ['Kỳ báo cáo', `${data.meta.periodStart} -> ${data.meta.periodEnd}`, ''],
+      ['Tổng Tài sản', data.summary.assets, 'VND'],
+      ['Nợ phải trả', data.summary.liabilities, 'VND'],
+      ['Vốn CSH', data.summary.equity, 'VND'],
+      ['Doanh thu', data.summary.revenue, 'VND'],
+      ['Chi phí', data.summary.expenses, 'VND'],
+      ['Lợi nhuận sau thuế', data.summary.netProfit, 'VND'],
+      [],
+      ['Cổng kiểm soát', 'Kết quả', 'Chi tiết'],
+      ...data.gates.map((g) => [g.label, g.ok ? 'DAT' : 'LECH', g.detail]),
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s1), 'TongHop_Gates');
+    const s2 = [
+      ['TK', 'Tên tài khoản', 'ĐK Nợ', 'ĐK Có', 'PS Nợ', 'PS Có', 'CK Nợ', 'CK Có'],
+      ...data.tb.map((r) => [r.code, r.name, r.openD, r.openC, r.perD, r.perC, r.closeD, r.closeC]),
+      ['TONG', 'Tổng cộng', '', '', data.summary.totalPerD, data.summary.totalPerC, data.summary.totalCloseD, data.summary.totalCloseC],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s2), 'CDPS');
+    const s3 = [
+      ['Mã', 'Chỉ tiêu B03', 'Số tiền'],
+      ['00', 'Tiền đầu kỳ', data.b03.openingCash],
+      ...(data.b03.items || []).filter((x) => x.amount !== 0).map((x) => [x.code, x.label, x.amount]),
+      ['20', 'LCTT thuần HĐKD (CFO)', data.b03.cfo],
+      ['30', 'LCTT thuần HĐĐT (CFI)', data.b03.cfi],
+      ['40', 'LCTT thuần HĐTC (CFF)', data.b03.cff],
+      ['70', 'Tiền cuối kỳ', data.b03.closingCash],
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s3), 'B03_LCTT');
+    const s4 = [['Mục', 'Nội dung', 'Chi tiết'], ...(data.b09.sections || []).map((s) => [s.id, s.title, s.details])];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s4), 'B09_ThuyetMinh');
+    const s5 = [['Ngày', 'Mã BT', 'Diễn giải', 'TK', 'Nợ', 'Có']];
+    (data.postedEntries || []).forEach((e) => (e.lines || []).forEach((ln) => s5.push([e.date, e.code, e.desc, ln.account, ln.debit, ln.credit])));
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s5), 'ButToan_TruyVet');
+    const filename = `auditpro-bao-cao-${data.meta.periodLabel || data.meta.periodEnd || todayISO()}.xlsx`;
+    XLSX.writeFile(wb, filename);
+    return { ok: true, filename, sheets: 5 };
+  }
+
+  function exportLiveReportPdf(customMeta) {
+    const pm = global.pdfMake;
+    if (!pm || typeof pm.createPdf !== 'function') {
+      return { ok: false, error: 'Thư viện PDF UTF-8 (pdfmake) chưa tải xong hoặc đang offline. Hãy dùng nút In / Lưu PDF A4.' };
+    }
+    const data = buildLiveSignableReportData();
+    if (customMeta && typeof customMeta === 'object') {
+      if (customMeta.companyName !== undefined) data.meta.companyName = String(customMeta.companyName || '');
+      if (customMeta.taxCode !== undefined) data.meta.taxCode = String(customMeta.taxCode || '');
+      if (customMeta.address !== undefined) data.meta.address = String(customMeta.address || '');
+    }
+    const f = (n) => Math.round(Number(n) || 0).toLocaleString('vi-VN');
+    const docDef = {
+      pageSize: 'A4',
+      pageMargins: [34, 38, 34, 38],
+      defaultStyle: { font: 'Roboto', fontSize: 9.5, color: '#111827' },
+      footer: (cur, total) => ({ text: `AuditPro — Trang ${cur} / ${total}`, alignment: 'right', fontSize: 8.5, color: '#475569', margin: [34, 10, 34, 0] }),
+      content: [
+        { text: 'BÁO CÁO TÀI CHÍNH — AUDITPRO', fontSize: 15, bold: true, color: '#0f1f3d', margin: [0, 0, 0, 4] },
+        { text: `Đơn vị: ${data.meta.companyName || '—'} | MST: ${data.meta.taxCode || '—'} | Chế độ: ${data.meta.regime} | Kỳ: ${data.meta.periodStart} → ${data.meta.periodEnd}`, fontSize: 9, color: '#334155', margin: [0, 0, 0, 10] },
+        { text: '1. Cổng kiểm soát độ chính xác', bold: true, fontSize: 11, color: '#0f1f3d', margin: [0, 4, 0, 4] },
+        { table: { headerRows: 1, widths: ['*', 'auto', 55], body: [
+          [{ text: 'Tiêu chí', bold: true }, { text: 'Chi tiết', bold: true }, { text: 'Kết quả', bold: true, alignment: 'center' }],
+          ...data.gates.map((g) => [g.label, g.detail, { text: g.ok ? 'ĐẠT' : 'LỆCH', bold: true, alignment: 'center' }])
+        ]}},
+        { text: '2. Bảng cân đối phát sinh (CĐPS)', bold: true, fontSize: 11, color: '#0f1f3d', margin: [0, 10, 0, 4] },
+        { table: { headerRows: 1, widths: [38, '*', 62, 62, 62, 62], body: [
+          [{ text: 'TK', bold: true }, { text: 'Tên tài khoản', bold: true }, { text: 'PS Nợ', bold: true, alignment: 'right' }, { text: 'PS Có', bold: true, alignment: 'right' }, { text: 'CK Nợ', bold: true, alignment: 'right' }, { text: 'CK Có', bold: true, alignment: 'right' }],
+          ...data.tb.map((r) => [r.code, r.name, { text: f(r.perD), alignment: 'right' }, { text: f(r.perC), alignment: 'right' }, { text: f(r.closeD), alignment: 'right' }, { text: f(r.closeC), alignment: 'right' }]),
+          [{ text: 'TỔNG', bold: true, colSpan: 2 }, {}, { text: f(data.summary.totalPerD), bold: true, alignment: 'right' }, { text: f(data.summary.totalPerC), bold: true, alignment: 'right' }, { text: f(data.summary.totalCloseD), bold: true, alignment: 'right' }, { text: f(data.summary.totalCloseC), bold: true, alignment: 'right' }]
+        ]}},
+        { text: '3. Lưu chuyển tiền tệ (B03 — Trực tiếp)', bold: true, fontSize: 11, color: '#0f1f3d', margin: [0, 10, 0, 4] },
+        { table: { headerRows: 1, widths: [34, '*', 78], body: [
+          [{ text: 'Mã', bold: true }, { text: 'Chỉ tiêu B03', bold: true }, { text: 'Số tiền', bold: true, alignment: 'right' }],
+          ['00', 'Tiền đầu kỳ', { text: f(data.b03.openingCash), alignment: 'right' }],
+          ...(data.b03.items || []).filter((x) => x.amount !== 0).map((x) => [x.code, x.label, { text: f(x.amount), alignment: 'right' }]),
+          ['20', 'LCTT thuần HĐKD (CFO)', { text: f(data.b03.cfo), bold: true, alignment: 'right' }],
+          ['30', 'LCTT thuần HĐĐT (CFI)', { text: f(data.b03.cfi), bold: true, alignment: 'right' }],
+          ['40', 'LCTT thuần HĐTC (CFF)', { text: f(data.b03.cff), bold: true, alignment: 'right' }],
+          ['70', 'Tiền cuối kỳ', { text: f(data.b03.closingCash), bold: true, alignment: 'right' }]
+        ]}},
+        { text: '4. Thuyết minh BCTC (B09)', bold: true, fontSize: 11, color: '#0f1f3d', margin: [0, 10, 0, 4] },
+        { table: { headerRows: 1, widths: [28, 150, '*'], body: [
+          [{ text: 'Mục', bold: true }, { text: 'Nội dung', bold: true }, { text: 'Chi tiết', bold: true }],
+          ...(data.b09.sections || []).map((s) => [s.id, s.title, s.details])
+        ]}},
+        { text: '5. Khu vực ký xác nhận (In A4 ký sống)', bold: true, fontSize: 11, color: '#0f1f3d', margin: [0, 14, 0, 6] },
+        { table: { widths: ['25%', '25%', '25%', '25%'], heights: [24, 62], body: [
+          [{ text: 'Người lập biểu', bold: true, alignment: 'center' }, { text: 'Kế toán trưởng', bold: true, alignment: 'center' }, { text: 'Kiểm toán viên', bold: true, alignment: 'center' }, { text: 'Giám đốc', bold: true, alignment: 'center' }],
+          ['', '', '', '']
+        ]}}
+      ]
+    };
+    const filename = `auditpro-bao-cao-${data.meta.periodLabel || data.meta.periodEnd || todayISO()}.pdf`;
+    pm.createPdf(docDef).download(filename);
+    return { ok: true, filename };
   }
 

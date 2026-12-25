@@ -25,7 +25,7 @@
             <details class="ap-acc-drawer">
               <summary>Xuất báo cáo &amp; Ký live ▾</summary>
               <div class="ap-acc-actions-2col">
-                <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">Xuất Báo cáo sống &amp; Ký live</button>
+                <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">In A4 ký tay &amp; Chọn định dạng</button>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-xlsx">Xuất Excel (.xlsx)</button>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-pdf">Xuất PDF (.pdf)</button>
               </div>

@@ -3494,7 +3494,7 @@
     ];
     const allPassed = gates.every((g) => g.ok);
     return {
-      version: 'AuditPro Live Report v10.58',
+      version: 'AuditPro Live Report v10.63',
       generatedAt: new Date().toISOString(),
       meta: {
         companyName: String(state.companyName || ''),
@@ -3564,14 +3564,14 @@
 <title>${escHtml(titleText)}</title>
 <style>
   :root {
-    --bg: #070d18;
-    --panel: #0f1b30;
-    --card: #16243d;
-    --border: rgba(147, 197, 253, 0.22);
-    --text: #e8f1fb;
-    --muted: #90b4d4;
-    --accent: #93c5fd;
-    --err: #9fa8da;
+    --bg: #e2e8f0;
+    --panel: #ffffff;
+    --card: #f8fafc;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #1e3a8a;
+    --err: #3730a3;
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
@@ -3582,8 +3582,8 @@
   h2 { margin: 0 0 10px; font-size: 16px; color: var(--accent); }
   .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
   .badge { display: inline-block; padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; border: 1px solid var(--border); }
-  .badge.ok { background: rgba(147,197,253,0.16); color: var(--accent); border-color: rgba(147,197,253,0.45); }
-  .badge.warn { background: rgba(159,168,218,0.16); color: var(--err); border-color: rgba(159,168,218,0.45); }
+  .badge.ok { background: #eff6ff; color: #1e3a8a; border-color: #93c5fd; }
+  .badge.warn { background: #eef2ff; color: #3730a3; border-color: #a5b4fc; }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
   .meta-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 12px; }
   label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
@@ -3600,17 +3600,17 @@
   .gate.fail .st { color: var(--err); }
   .tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 7px 8px; border-bottom: 1px solid rgba(147,197,253,0.14); text-align: left; vertical-align: top; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; text-align: left; vertical-align: top; }
   th { color: var(--muted); font-weight: 600; background: var(--card); }
   .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .sig-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
   .sig-box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
   .sig-role { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
-  canvas.sig-pad { width: 100%; height: 110px; background: #070d18; border: 1px dashed rgba(147,197,253,0.45); border-radius: 8px; touch-action: none; display: block; cursor: crosshair; }
+  canvas.sig-pad { width: 100%; height: 110px; background: #ffffff; border: 1px dashed #94a3b8; border-radius: 8px; touch-action: none; display: block; cursor: crosshair; }
   .sig-actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--muted); }
   .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   button { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 10px; padding: 9px 14px; font-size: 14px; font-weight: 600; cursor: pointer; }
-  button.primary { background: rgba(147,197,253,0.2); border-color: rgba(147,197,253,0.55); color: #e8f1fb; }
+  button.primary { background: #1e3a8a; border-color: #1e3a8a; color: #ffffff; }
   button.sm { padding: 4px 10px; font-size: 12px; border-radius: 7px; }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
   .seal-box { background: var(--card); border: 1px solid rgba(147,197,253,0.45); border-radius: 10px; padding: 12px; margin-top: 12px; font-size: 12px; word-break: break-all; }
@@ -3636,6 +3636,10 @@
 </head>
 <body>
 <div class="wrap">
+  <div class="card no-print" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;background:#f1f5f9;">
+    <strong style="font-size:13px;color:#0f172a;">Chọn nhanh: In A4 ký tay hoặc xuất định dạng khác (kéo xuống mục 7 để ký/xuất file)</strong>
+    <span style="font-size:12px;color:#475569;">A4 Trắng • In nét đen • Chữ ký tay</span>
+  </div>
   <div class="head">
     <div class="head-top">
       <div>
@@ -3816,7 +3820,7 @@
     var tsEl = box.querySelector('.sig-ts');
     var clearBtn = box.querySelector('.sig-clear');
     var ctx = canvas.getContext('2d');
-    ctx.strokeStyle = '#93c5fd';
+    ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -3991,7 +3995,7 @@
       var label = { preparer: 'Người lập biểu', chief: 'Kế toán trưởng', auditor: 'Kiểm toán viên', director: 'Giám đốc' }[r];
       var s = seal && seal.signatures && seal.signatures[r];
       var nm = s ? s.name : (pads[r].nameInput.value || '').trim();
-      var img = s && s.image ? '<img src="' + s.image + '" style="width:160px;height:75px;border:1px solid #cbd5e1;background:#070d18;" />' : '<div style="height:65px;"></div>';
+      var img = s && s.image ? '<img src="' + s.image + '" style="width:160px;height:75px;border:1px solid #cbd5e1;background:#ffffff;" />' : '<div style="height:65px;"></div>';
       return '<td style="width:25%;text-align:center;vertical-align:top;padding:8px;border:1px solid #cbd5e1;"><strong>' + esc(label) + '</strong><br/>' + img + '<br/><span>' + esc(nm || '(Chưa ký)') + '</span>' + (s ? '<br/><small>' + esc(s.signedAt.slice(0,16).replace('T',' ')) + '</small>' : '') + '</td>';
     }).join('');
     var wordDoc = '<!doctype html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="vi"><head><meta charset="utf-8" />'
@@ -4934,7 +4938,7 @@
             <details class="ap-acc-drawer">
               <summary>Xuất báo cáo &amp; Ký live ▾</summary>
               <div class="ap-acc-actions-2col">
-                <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">Xuất Báo cáo sống &amp; Ký live</button>
+                <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">In A4 ký tay &amp; Chọn định dạng</button>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-xlsx">Xuất Excel (.xlsx)</button>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-pdf">Xuất PDF (.pdf)</button>
               </div>
