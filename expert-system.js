@@ -1,4 +1,4 @@
-/* AuditPro Expert System v10.71 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo/OpenRouter & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
+/* AuditPro Expert System v10.72 — 8 vai tro chuyen gia: rule cuc bo + AI cloud Gemini/Groq/Kilo/OpenRouter & key may thay phien theo vai tro (khong phai 8 mo hinh rieng) */
 (function(global){
 'use strict';
 var HISTORY_KEY='auditpro_expert_history_v1';
@@ -773,7 +773,7 @@ function buildUI(){
  sheet.innerHTML='<div class="expert-head"><div><b>🧠 Hội Đồng 8 AI Chuyên Gia</b><div class="expert-sub">8 vai trò: Kế toán • Thuế • Kiểm toán • Gian lận • Tài chính • Kiểm soát • Giá thành • Phản biện — rule cục bộ + AI cloud Gemini/Groq/Kilo/OpenRouter & key máy thay phiên theo vai trò (không phải 8 mô hình riêng)</div></div><button class="expert-close" aria-label="Đóng">✕</button></div>'
  +'<div class="expert-body">'
  +'<label class="expert-label" for="expertQuestion">Tình huống / câu hỏi nghiệp vụ</label><textarea id="expertQuestion" rows="7" placeholder="Ví dụ: Hóa đơn đầu vào 55 triệu trả tiền mặt, xử lý thuế và định khoản thế nào? Hoặc để trống để phân tích toàn bộ dữ liệu hiện có."></textarea>'
- +'<div class="expert-actions expert-run-actions"><button id="expertRun" class="expert-primary">▶ Phân tích thông minh (1 lượt)</button><button id="expertRunAll">Họp đủ 8 người</button><button id="expertLocal">Phân tích nhanh (Rule + Thư viện)</button></div>'
+ +'<div class="expert-actions expert-run-actions"><button id="expertRun" class="expert-primary">▶ Phân tích</button><button id="expertLocal">Phân tích nhanh</button></div>'
  +'<div id="expertProgress" class="expert-progress"></div><div id="expertResult" class="expert-result"></div>'
  +'<div class="expert-actions"><button data-exp="doc">Xuất Word</button><button data-exp="xls">Xuất Excel</button><button data-exp="pdf">In / PDF</button><button id="expertCopy">Sao chép</button></div>'
  +'<h3>📚 Thư viện tình huống thực hành</h3><div class="expert-cases">'+CASES.map(function(c,i){return '<button class="expert-case" data-case="'+i+'"><b>'+esc(c[0])+'</b> — '+esc(c[1])+'</button>';}).join('')+'</div>'
@@ -800,7 +800,7 @@ function buildUI(){
   btn.disabled=false;renderHistory();
  }
  document.getElementById('expertRun').onclick=function(){_execCouncil(this,false);};
- var _bAll=document.getElementById('expertRunAll');if(_bAll)_bAll.onclick=function(){_execCouncil(this,true);};
+
 }
 if(typeof document!=='undefined'){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',buildUI);else buildUI();}
 global.AuditProExperts={EXPERTS:EXPERTS,CASES:CASES,analyzeLocal:analyzeLocal,selectRelevantExperts:selectRelevantExperts,buildLibraryContext:buildLibraryContext,askCouncilBatched:askCouncilBatched,runCouncil:runCouncil,exportReport:exportReport,askAI:askAI,cloudReady:cloudReady,CLOUD_ROTATION:CLOUD_ROTATION,extractConclusion:extractConclusion,extractActionGuide:extractActionGuide,classifyRiskLevel:classifyRiskLevel,buildExecutiveSummary:buildExecutiveSummary,renderCouncilHtml:renderCouncilHtml};
