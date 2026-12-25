@@ -65,6 +65,9 @@
 .expert-run-actions .expert-primary{font-size:15.5px}
 @media (max-width:389px){
  #expertQuestion{min-height:178px;font-size:16px;padding:13px}
- .expert-run-actions button{min-height:56px;font-size:14px}
+ .expert-run-actions button{height:52px;min-height:52px;font-size:14px}
  .expert-run-actions .expert-primary{font-size:14.5px}
 }
+
+#expertSheet .expert-run-actions{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;gap:10px}
+#expertRun,#expertLocal{height:52px!important;min-height:52px!important;max-height:52px!important;margin:0!important;padding:0 10px!important;box-sizing:border-box!important;display:flex!important;align-items:center!important;justify-content:center!important;align-self:stretch!important;white-space:nowrap!important}
