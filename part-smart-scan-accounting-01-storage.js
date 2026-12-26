@@ -20,7 +20,7 @@
     catch(_){return false;}
   }
   function loadStore() {
-    scanSnapshot=undefined;
+    archiveMessage='';scanSnapshot=undefined;
     let raw = null;
     try { raw = global.localStorage.getItem(STORAGE_KEY); scanSnapshot=raw??null; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', e && e.message ? e.message : e); }
     if (raw) {
@@ -74,6 +74,128 @@
     saveStore();
     return mst;
   }
+  // Keep original bytes separate from OCR previews. Bind each request to the signed-in account.
+  let archiveJob=null,archiveMessage='',archiveTimer,archiveAttempts=0;
+  const archiveSession=()=>{
+    const s=global.getCloudSession?.(),c=global.getCloudSyncConfig?.();
+    if(!s?.user?.id||!s.token||!c?.url||c.token!==s.token||!/^https:\/\//i.test(c.url)||
+       global.localStorage.getItem('auditpro_active_cloud_user_v1')!==String(s.user.id))return null;
+    return {id:String(s.user.id),url:c.url,token:s.token,queue:store};
+  };
+  function sameArchive(session){
+    const now=archiveSession();
+    return !!now&&!!session&&now.queue===session.queue&&now.id===session.id&&now.url===session.url&&now.token===session.token&&scanIsCurrent();
+  }
+  function receipt(r,session){
+    const a=r.originalR2;
+    return a&&session&&a.owner===session.id&&a.url===session.url&&a.sha===r.fileHash&&
+      typeof a.key==='string'&&a.key.startsWith('evidence/'+session.id+'/')?a:null;
+  }
+  async function fetchOriginal(session,key,sha){
+    if(!sameArchive(session)||!key.startsWith('evidence/'+session.id+'/'))throw Error('Sai phiên Cloud.');
+    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),30000);
+    try{
+      const res=await global.fetch(session.url+'/api/files/'+encodeURIComponent(key),{
+        headers:{Authorization:'Bearer '+session.token},cache:'no-store',redirect:'error',signal:ctrl.signal});
+      if(!res.ok)throw Error('R2 HTTP '+res.status);
+      const blob=await res.blob();
+      if(await sha256Hex(new Uint8Array(await blob.arrayBuffer()))!==sha||!sameArchive(session))
+        throw Error('Bản gốc R2 không khớp hoặc phiên đã đổi.');
+      return blob;
+    }finally{clearTimeout(timer);}
+  }
+  async function originalBlob(r){
+    const key='case:'+r.id,local=await idbGetPageBlob(key);
+    if(local?.originalDataUrl)return local;
+    const session=archiveSession(),a=receipt(r,session);
+    if(!a||global.navigator?.onLine===false)return null;
+    const blob=await fetchOriginal(session,a.key,a.sha);
+    const data=await new Promise((resolve,reject)=>{
+      const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);
+    });
+    if(!sameArchive(session)||r.fileHash!==a.sha)return null;
+    const row={id:key,key,originalDataUrl:data};
+    if(!await idbPutPageBlob(row))throw Error('Không đủ chỗ lưu bản gốc.');
+    return row;
+  }
+  function archiveStatus(text){
+    archiveMessage=text;
+    const el=hostEl?.querySelector?.('#originalState');
+    if(el)el.textContent=text;
+  }
+  function queueArchive(delay=900){
+    if(!global.setTimeout||!store?.records?.some(r=>r.batchSource)||!archiveSession())return;
+    clearTimeout(archiveTimer);
+    archiveTimer=setTimeout(()=>syncOriginals(false),delay);
+  }
+  async function syncOriginals(manual=true){
+    if(archiveJob)return archiveJob;
+    const session=archiveSession();
+    if(!session||global.navigator?.onLine===false){archiveStatus('Chờ đăng nhập và kết nối Cloud.');return false;}
+    const marker='auditpro_pending_originals_'+session.id;
+    const rows=store.records.filter(r=>r.batchSource);
+    if(!rows.length)return false;
+    if(!manual&&rows.every(r=>receipt(r,session))&&!global.localStorage.getItem(marker))return true;
+    archiveJob=(async()=>{
+      let failed=0,changed=0,reason='';
+      const known=new Map(),fresh=new Set();
+      for(const r of rows)if(receipt(r,session))known.set(r.fileHash,r.originalR2);
+      const checkpoint=()=>{
+        if(!sameArchive(session))throw Error('Phiên hoặc dữ liệu thay đổi.');
+        global.localStorage.setItem(marker,'1');
+        if(!saveStore())throw Error('Chưa lưu được liên kết bản gốc.');
+      };
+      for(const [i,r] of rows.entries()){
+        if(!sameArchive(session))throw Error('Tải lại đúng tài khoản và dữ liệu.');
+        if(receipt(r,session)&&(!manual||fresh.has(r.fileHash)))continue;
+        archiveStatus('Đối chiếu bản gốc R2 · '+(i+1)+'/'+rows.length);
+        try{
+          const sha=r.fileHash;
+          if(!r.sourceSaved||!/^[a-f0-9]{64}$/.test(sha))throw Error('Thiếu bản gốc hoặc SHA-256.');
+          if(known.has(sha)&&manual&&!fresh.has(sha)){
+            await fetchOriginal(session,known.get(sha).key,sha);
+            fresh.add(sha);
+            if(receipt(r,session))continue;
+          }
+          if(!known.has(sha)){
+            const data=(await idbGetPageBlob('case:'+r.id))?.originalDataUrl;
+            const base64=data?.split(',')[1];
+            if(!base64||base64.length>13981016)throw Error('Thiếu tệp hoặc vượt 10 MB.');
+            if(await sha256Hex(base64ToUint8(base64))!==sha)throw Error('Sai mã toàn vẹn trên máy.');
+            if(!sameArchive(session))throw Error('Phiên đã thay đổi.');
+            const ext=String(r.title||'').match(/\.([a-z0-9]{2,5})$/i)?.[1]||(/^data:image\/jpeg/.test(data)?'jpg':'');
+            if(!ext)throw Error('Chưa rõ định dạng.');
+            const res=await global.cloudApiFetch('/api/files/upload',{method:'POST',timeoutMs:45000,
+              body:JSON.stringify({name:'original_'+sha.slice(0,16)+'.'+ext,contentType:'application/octet-stream',base64,sha256:sha})});
+            if(!res?.ok||res.sha256!==sha||!res.key)throw Error('Chưa xác nhận lưu R2.');
+            await fetchOriginal(session,res.key,sha);
+            fresh.add(sha);known.set(sha,{key:res.key,sha,owner:session.id,url:session.url});
+          }
+          if(!sameArchive(session)||r.fileHash!==sha||!store.records.includes(r))throw Error('Hồ sơ đã đổi.');
+          r.originalR2=known.get(sha);r.updatedAt=new Date().toISOString();changed++;
+        }catch(e){failed++;reason=String(r.title||r.id)+' · '+e.message;}
+        if(changed&&changed%25===0)checkpoint();
+        if(global.navigator?.onLine===false||/401|403|429|507|95%|quota|failed to fetch/i.test(reason))break;
+      }
+      if(changed||global.localStorage.getItem(marker)){
+        checkpoint();
+        const result=await global.AuditProCloudSyncPush?.();
+        if(!sameArchive(session)||!result?.ok||result.conflicts?.length)throw Error('Chưa xác nhận đồng bộ danh sách D1. Kiểm tra xung đột Cloud.');
+        global.localStorage.removeItem(marker);
+
+      }
+      const count=rows.filter(r=>receipt(r,session)&&(!manual||fresh.has(r.fileHash))).length;
+      archiveStatus('Bản gốc đã đối chiếu R2 '+count+'/'+rows.length+(failed?' · CẦN XÁC NHẬN · '+reason:''));
+      return !failed&&count===rows.length;
+    })().catch(e=>{if(store===session.queue)archiveStatus('CẦN XÁC NHẬN · '+e.message);return false;});
+    try{
+      const ok=await archiveJob;
+      if(ok){archiveAttempts=0;if(store===session.queue&&store.records.filter(r=>r.batchSource).length>rows.length)queueArchive();}
+      else if(sameArchive(session)&&archiveAttempts<3)queueArchive(15000*2**archiveAttempts++);
+      return ok;
+    }finally{archiveJob=null;}
+  }
+
   async function cloudUploadDataUrl(name, dataUrl) {
     if (!dataUrl || typeof global.AuditProCloudUploadBase64 !== 'function') return null;
     const m = String(dataUrl).match(/^data:([^;]+);base64,(.*)$/);
@@ -98,7 +220,7 @@
           if (up && up.key) { at.cloudKey = up.key; delete at.dataUrl; }
         }
       }
-      rec.cloudPending = (rec.pages || []).some((p) => !p.cloudKey);
+      rec.cloudPending = (rec.pages || []).some((p) => !p.cloudKey)||(rec.attachments||[]).some(a=>a.keepOriginal&&!a.cloudKey);
       rec.cloudSyncedAt = rec.cloudPending ? (rec.cloudSyncedAt || '') : new Date().toISOString();
       saveStore();
       if (!rec.cloudPending && typeof global.AuditProCloudSyncPush === 'function') {
@@ -143,6 +265,7 @@
   if (typeof global.addEventListener === 'function') {
     global.addEventListener('online', () => {
       if (!store) loadStore();
+      archiveAttempts=0;queueArchive();
       (store.records || []).filter((r) => r.cloudPending).forEach((r) => autoCloudRecord(r));
     });
   }
@@ -224,7 +347,7 @@
     async function collect(key,record) {
       if (!key || keys.has(key)) throw Error('Trùng hoặc thiếu mã trang quét.');
       keys.add(key);
-      const local=await idbGetPageBlob(key);
+      const local=!restoring&&record?await originalBlob(record):await idbGetPageBlob(key);
       const blob=files.get(key)||local;
       files.delete(key);
       if (!blob || !(blob.originalDataUrl||blob.processedDataUrl))

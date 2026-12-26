@@ -2887,6 +2887,68 @@ await runTest('T194', 'v9.71: Chu Chuyen Gia to hon 8 AI, hai dong can doi dong 
   return 'typography OK';
 });
 
+// Regression fixtures use no network, no business data and no real API tokens.
+function assistantFixture(){
+  const state={vouchers:[],journalEntries:[]},kv=new Map();
+  const c={console,setTimeout,clearTimeout,localStorage:{getItem:k=>kv.get(k)??null,setItem:(k,v)=>kv.set(k,v)},
+    AccountingPro:{getState:()=>state},navigator:{onLine:false}};
+  c.window=c;
+  for(const file of ['smart-scan-accounting.js','expert-system.js'])
+    vm.runInNewContext(fs.readFileSync(path.join(dir,file),'utf8'),c);
+  const e=c.AuditProExperts;
+  return {c,state,e,scan:c.SmartScanAccounting,ask:q=>e.quickSummaryReport(q,e.analyzeLocal(q))};
+}
+await runTest('T195','VAT trước và sau thuế, thiếu dữ kiện, ngày sai',()=>{
+ const {ask}=assistantFixture();
+ assert.match(ask('Tính VAT 10% đã gồm thuế 1.100.000 đồng'),/100\.000 đ/);
+ assert.match(ask('Tính VAT 8% trước thuế 1 triệu'),/80\.000 đ/);
+ for(const q of ['Tính VAT 8% 1 triệu','Tính VAT 8% trước thuế -1 triệu','VAT 8% ngày 31/02/2026'])assert.match(ask(q),/CẦN XÁC NHẬN/);
+});
+await runTest('T196','TNCN phân biệt năm và kỳ lương, TNDN không tự áp ưu đãi',()=>{
+ const {ask}=assistantFixture();
+ assert.match(ask('TNCN lương năm 2026 30 triệu mỗi tháng'),/Thu nhập tháng 30\.000\.000/);
+ assert.match(ask('TNCN lương 360 triệu/năm'),/Thu nhập tháng 30\.000\.000/);
+ assert.match(ask('TNDN doanh thu 2 tỷ lợi nhuận 100 triệu'),/Chưa đủ căn cứ/);
+ assert.match(ask('TNDN thu nhập tính thuế 200 triệu thuế suất 20%'),/40\.000\.000/);
+});
+await runTest('T197','Đối chiếu chứng từ, VAT, bút toán cân nhưng sai tiền và số trùng',()=>{
+ const {state,ask,e}=assistantFixture(),q='Kiểm tra hóa đơn 007';
+ const v={type:'Hóa đơn đầu vào',id:'a',docNo:'007',docDate:'2026-03-03',amount:1100000,vatAmount:100000};
+ state.vouchers.push(v);
+ state.journalEntries.push({voucherId:'a',id:'J',date:v.docDate,lines:[{account:'156',debit:1000000},{account:'1331',debit:100000},{account:'331',credit:1100000}]});
+ assert.match(ask(q),/Khớp tổng/);
+ v.amount++;v.vatAmount++;
+ const a=e.analyzeLocal(q);
+ for(const id of ['VAT03','GL06'])assert(a.findings.some(f=>f.title.startsWith(id)&&f.detail.includes('Chênh 1đ')));
+ assert.match(ask(q),/Lệch tổng 1đ/);
+ state.vouchers.push({...v,id:'b',docNo:'7'});
+ assert.match(ask(q),/2 chứng từ cùng số/);
+});
+await runTest('T198','XML không chọn tùy tiện MST hoặc ngày sai',()=>{
+ const {scan}=assistantFixture();
+ const xml='<HDon><DLHDon><TTChung><SHDon>012</SHDon><KHHDon>AA26</KHHDon><NLap>2026-12-15</NLap><DVTTe>VND</DVTTe></TTChung><NDHDon><NBan><Ten>A</Ten><MST>0301442379</MST></NBan><NMua><Ten>B</Ten><MST>0100109106</MST></NMua><TToan><TSuat>10%</TSuat><TgTCThue>1000000</TgTCThue><TgTThue>100000</TgTThue><TgTTTBSo>1100000</TgTTTBSo></TToan></NDHDon></DLHDon></HDon>';
+ const check=x=>scan.parseVietnamEInvoiceXml(x).unsafeInvoice;
+ assert(!check(xml));assert(check(xml.replace('</NBan>','<MST>1234567890</MST></NBan>')));
+ assert(check(xml.replace('2026-12-15','2026-02-31')));
+});
+await runTest('T199','Chặn hai tổng thanh toán khác nhau trên cùng bản OCR',()=>{
+ const {scan}=assistantFixture();scan.loadStore().settings.companyMst='0100109106';
+ const r=scan.newScanRecord('test');
+ scan.runAnalysisPipeline(r,'HÓA ĐƠN GIÁ TRỊ GIA TĂNG\nSố hóa đơn: 0000123\nKý hiệu: AA26\nNgày 15/12/2026\nNgười bán: Bên A\nMST: 0301442379\nNgười mua: Bên B\nMST: 0100109106\nCộng tiền hàng: 1.000.000\nThuế suất GTGT: 10%\nTiền thuế GTGT: 100.000\nTổng tiền thanh toán: 1.100.000\nTổng tiền thanh toán: 1.120.000');
+ assert(r.quality.checks.some(x=>x.status==='fail'&&x.msg.includes('1.120.000')));
+});
+await runTest('T200','Không xuất số tiền AI tự đưa vào hoặc mã bằng chứng không tồn tại',async()=>{
+ const {c,e,state}=assistantFixture();
+ state.vouchers.push({type:'Phiếu chi',id:'P',docDate:'2026-01-01',amount:1000000});
+ Object.assign(c,{navigator:{onLine:true},getCloudSession:()=>({token:'fixture',user:{id:'A'}}),getCloudSyncConfig:()=>({url:'local'}),confirmAiDataSend:async()=>true,
+   cloudApiFetch:async(path,opts)=>{
+     const {pending}=JSON.parse(JSON.parse(opts.body).userText.split('\n').at(-1));
+     return {text:JSON.stringify(Object.fromEntries(pending.map(x=>[x.id,{conclusion:'Chênh 37,5 triệu đồng',detail:'E9999',action:'Điều chỉnh',risk:'cao'}])))};
+   }});
+ const r=await e.runCouncil('Kiểm tra thanh toán',null,{runAll:false});
+ assert(r.outputs.some(x=>x.ai));assert(!r.report.includes('37,5 triệu'));assert.match(r.report,/ẩn đề xuất/);
+});
+
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);
 if (passed !== results.length) process.exit(1);

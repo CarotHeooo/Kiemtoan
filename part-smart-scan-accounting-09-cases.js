@@ -156,7 +156,7 @@
   }
   async function checkSource(r){
     try{
-      const b=await idbGetPageBlob('case:'+r.id);
+      const b=await originalBlob(r);
       if(!b?.originalDataUrl || !/^[a-f0-9]{64}$/i.test(r.fileHash))return false;
       return await sha256Hex(base64ToUint8(b.originalDataUrl.split(',')[1]))===r.fileHash;
     }catch(e){return false;}
@@ -710,7 +710,7 @@
     hostEl.querySelectorAll('[data-original]').forEach(b=>b.onclick=async()=>{
       const r=caseRecords().find(x=>x.id===b.dataset.original);
       if(!r||!await checkSource(r)){statusMessage='CẦN XÁC NHẬN · Không tìm thấy bản gốc khớp.';render();return;}
-      const data=await idbGetPageBlob('case:'+r.id);
+      const data=await originalBlob(r);
       const a=document.createElement('a');a.download=r.title;a.href=URL.createObjectURL(new Blob([base64ToUint8(data.originalDataUrl.split(',')[1])],{type:'application/octet-stream'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
     });
     hostEl.querySelectorAll('[data-replace]').forEach(b=>b.onclick=async()=>{

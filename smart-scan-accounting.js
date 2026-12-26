@@ -136,7 +136,7 @@
     catch(_){return false;}
   }
   function loadStore() {
-    scanSnapshot=undefined;
+    archiveMessage='';scanSnapshot=undefined;
     let raw = null;
     try { raw = global.localStorage.getItem(STORAGE_KEY); scanSnapshot=raw??null; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', e && e.message ? e.message : e); }
     if (raw) {
@@ -190,6 +190,128 @@
     saveStore();
     return mst;
   }
+  // Keep original bytes separate from OCR previews. Bind each request to the signed-in account.
+  let archiveJob=null,archiveMessage='',archiveTimer,archiveAttempts=0;
+  const archiveSession=()=>{
+    const s=global.getCloudSession?.(),c=global.getCloudSyncConfig?.();
+    if(!s?.user?.id||!s.token||!c?.url||c.token!==s.token||!/^https:\/\//i.test(c.url)||
+       global.localStorage.getItem('auditpro_active_cloud_user_v1')!==String(s.user.id))return null;
+    return {id:String(s.user.id),url:c.url,token:s.token,queue:store};
+  };
+  function sameArchive(session){
+    const now=archiveSession();
+    return !!now&&!!session&&now.queue===session.queue&&now.id===session.id&&now.url===session.url&&now.token===session.token&&scanIsCurrent();
+  }
+  function receipt(r,session){
+    const a=r.originalR2;
+    return a&&session&&a.owner===session.id&&a.url===session.url&&a.sha===r.fileHash&&
+      typeof a.key==='string'&&a.key.startsWith('evidence/'+session.id+'/')?a:null;
+  }
+  async function fetchOriginal(session,key,sha){
+    if(!sameArchive(session)||!key.startsWith('evidence/'+session.id+'/'))throw Error('Sai phiên Cloud.');
+    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),30000);
+    try{
+      const res=await global.fetch(session.url+'/api/files/'+encodeURIComponent(key),{
+        headers:{Authorization:'Bearer '+session.token},cache:'no-store',redirect:'error',signal:ctrl.signal});
+      if(!res.ok)throw Error('R2 HTTP '+res.status);
+      const blob=await res.blob();
+      if(await sha256Hex(new Uint8Array(await blob.arrayBuffer()))!==sha||!sameArchive(session))
+        throw Error('Bản gốc R2 không khớp hoặc phiên đã đổi.');
+      return blob;
+    }finally{clearTimeout(timer);}
+  }
+  async function originalBlob(r){
+    const key='case:'+r.id,local=await idbGetPageBlob(key);
+    if(local?.originalDataUrl)return local;
+    const session=archiveSession(),a=receipt(r,session);
+    if(!a||global.navigator?.onLine===false)return null;
+    const blob=await fetchOriginal(session,a.key,a.sha);
+    const data=await new Promise((resolve,reject)=>{
+      const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(blob);
+    });
+    if(!sameArchive(session)||r.fileHash!==a.sha)return null;
+    const row={id:key,key,originalDataUrl:data};
+    if(!await idbPutPageBlob(row))throw Error('Không đủ chỗ lưu bản gốc.');
+    return row;
+  }
+  function archiveStatus(text){
+    archiveMessage=text;
+    const el=hostEl?.querySelector?.('#originalState');
+    if(el)el.textContent=text;
+  }
+  function queueArchive(delay=900){
+    if(!global.setTimeout||!store?.records?.some(r=>r.batchSource)||!archiveSession())return;
+    clearTimeout(archiveTimer);
+    archiveTimer=setTimeout(()=>syncOriginals(false),delay);
+  }
+  async function syncOriginals(manual=true){
+    if(archiveJob)return archiveJob;
+    const session=archiveSession();
+    if(!session||global.navigator?.onLine===false){archiveStatus('Chờ đăng nhập và kết nối Cloud.');return false;}
+    const marker='auditpro_pending_originals_'+session.id;
+    const rows=store.records.filter(r=>r.batchSource);
+    if(!rows.length)return false;
+    if(!manual&&rows.every(r=>receipt(r,session))&&!global.localStorage.getItem(marker))return true;
+    archiveJob=(async()=>{
+      let failed=0,changed=0,reason='';
+      const known=new Map(),fresh=new Set();
+      for(const r of rows)if(receipt(r,session))known.set(r.fileHash,r.originalR2);
+      const checkpoint=()=>{
+        if(!sameArchive(session))throw Error('Phiên hoặc dữ liệu thay đổi.');
+        global.localStorage.setItem(marker,'1');
+        if(!saveStore())throw Error('Chưa lưu được liên kết bản gốc.');
+      };
+      for(const [i,r] of rows.entries()){
+        if(!sameArchive(session))throw Error('Tải lại đúng tài khoản và dữ liệu.');
+        if(receipt(r,session)&&(!manual||fresh.has(r.fileHash)))continue;
+        archiveStatus('Đối chiếu bản gốc R2 · '+(i+1)+'/'+rows.length);
+        try{
+          const sha=r.fileHash;
+          if(!r.sourceSaved||!/^[a-f0-9]{64}$/.test(sha))throw Error('Thiếu bản gốc hoặc SHA-256.');
+          if(known.has(sha)&&manual&&!fresh.has(sha)){
+            await fetchOriginal(session,known.get(sha).key,sha);
+            fresh.add(sha);
+            if(receipt(r,session))continue;
+          }
+          if(!known.has(sha)){
+            const data=(await idbGetPageBlob('case:'+r.id))?.originalDataUrl;
+            const base64=data?.split(',')[1];
+            if(!base64||base64.length>13981016)throw Error('Thiếu tệp hoặc vượt 10 MB.');
+            if(await sha256Hex(base64ToUint8(base64))!==sha)throw Error('Sai mã toàn vẹn trên máy.');
+            if(!sameArchive(session))throw Error('Phiên đã thay đổi.');
+            const ext=String(r.title||'').match(/\.([a-z0-9]{2,5})$/i)?.[1]||(/^data:image\/jpeg/.test(data)?'jpg':'');
+            if(!ext)throw Error('Chưa rõ định dạng.');
+            const res=await global.cloudApiFetch('/api/files/upload',{method:'POST',timeoutMs:45000,
+              body:JSON.stringify({name:'original_'+sha.slice(0,16)+'.'+ext,contentType:'application/octet-stream',base64,sha256:sha})});
+            if(!res?.ok||res.sha256!==sha||!res.key)throw Error('Chưa xác nhận lưu R2.');
+            await fetchOriginal(session,res.key,sha);
+            fresh.add(sha);known.set(sha,{key:res.key,sha,owner:session.id,url:session.url});
+          }
+          if(!sameArchive(session)||r.fileHash!==sha||!store.records.includes(r))throw Error('Hồ sơ đã đổi.');
+          r.originalR2=known.get(sha);r.updatedAt=new Date().toISOString();changed++;
+        }catch(e){failed++;reason=String(r.title||r.id)+' · '+e.message;}
+        if(changed&&changed%25===0)checkpoint();
+        if(global.navigator?.onLine===false||/401|403|429|507|95%|quota|failed to fetch/i.test(reason))break;
+      }
+      if(changed||global.localStorage.getItem(marker)){
+        checkpoint();
+        const result=await global.AuditProCloudSyncPush?.();
+        if(!sameArchive(session)||!result?.ok||result.conflicts?.length)throw Error('Chưa xác nhận đồng bộ danh sách D1. Kiểm tra xung đột Cloud.');
+        global.localStorage.removeItem(marker);
+
+      }
+      const count=rows.filter(r=>receipt(r,session)&&(!manual||fresh.has(r.fileHash))).length;
+      archiveStatus('Bản gốc đã đối chiếu R2 '+count+'/'+rows.length+(failed?' · CẦN XÁC NHẬN · '+reason:''));
+      return !failed&&count===rows.length;
+    })().catch(e=>{if(store===session.queue)archiveStatus('CẦN XÁC NHẬN · '+e.message);return false;});
+    try{
+      const ok=await archiveJob;
+      if(ok){archiveAttempts=0;if(store===session.queue&&store.records.filter(r=>r.batchSource).length>rows.length)queueArchive();}
+      else if(sameArchive(session)&&archiveAttempts<3)queueArchive(15000*2**archiveAttempts++);
+      return ok;
+    }finally{archiveJob=null;}
+  }
+
   async function cloudUploadDataUrl(name, dataUrl) {
     if (!dataUrl || typeof global.AuditProCloudUploadBase64 !== 'function') return null;
     const m = String(dataUrl).match(/^data:([^;]+);base64,(.*)$/);
@@ -214,7 +336,7 @@
           if (up && up.key) { at.cloudKey = up.key; delete at.dataUrl; }
         }
       }
-      rec.cloudPending = (rec.pages || []).some((p) => !p.cloudKey);
+      rec.cloudPending = (rec.pages || []).some((p) => !p.cloudKey)||(rec.attachments||[]).some(a=>a.keepOriginal&&!a.cloudKey);
       rec.cloudSyncedAt = rec.cloudPending ? (rec.cloudSyncedAt || '') : new Date().toISOString();
       saveStore();
       if (!rec.cloudPending && typeof global.AuditProCloudSyncPush === 'function') {
@@ -259,6 +381,7 @@
   if (typeof global.addEventListener === 'function') {
     global.addEventListener('online', () => {
       if (!store) loadStore();
+      archiveAttempts=0;queueArchive();
       (store.records || []).filter((r) => r.cloudPending).forEach((r) => autoCloudRecord(r));
     });
   }
@@ -340,7 +463,7 @@
     async function collect(key,record) {
       if (!key || keys.has(key)) throw Error('Trùng hoặc thiếu mã trang quét.');
       keys.add(key);
-      const local=await idbGetPageBlob(key);
+      const local=!restoring&&record?await originalBlob(record):await idbGetPageBlob(key);
       const blob=files.get(key)||local;
       files.delete(key);
       if (!blob || !(blob.originalDataUrl||blob.processedDataUrl))
@@ -1525,6 +1648,19 @@
         const value=caseMoney(rec,k);
         if(value===null||value!==parseNumberVN(cf(rec,k))||k==='vatRate'&&![0,5,8,10].includes(value))issues.push(label);
       }
+      if(!rec.xmlData){
+        const labels=[
+          ['total','tổng thanh toán',/(?:tổng cộng tiền thanh toán|tổng tiền thanh toán|tổng thanh toán)\s*[:=]?\s*([−-]?[\d., ]+)/giu],
+          ['subtotal','tiền hàng',/(?:cộng tiền hàng|thành tiền chưa thuế)\s*[:=]?\s*([−-]?[\d., ]+)/giu],
+          ['vatAmount','tiền thuế',/tiền thuế(?: gtgt)?\s*[:=]?\s*([−-]?[\d., ]+)/giu],
+          ['vatRate','thuế suất',/(?:thuế suất(?: gtgt)?|vat)\s*[:=]?\s*([\d.,]+)\s*%/giu]
+        ];
+        for(const [key,label,re] of labels){
+          const vals=[...String(rec.rawText||'').matchAll(re)].map(m=>m[1].trim()).filter(Boolean);
+          const bad=vals.some(v=>!/^\d+$|^\d{1,3}(?:[., ]\d{3})+$/.test(v)||Number(v.replace(/[., ]/g,''))!==caseMoney(rec,key));
+          if(bad&&!rec.fields?.[key]?.verified)issues.push(label+' khác nguồn · '+[...new Set(vals)].slice(0,4).join(' / '));
+        }
+      }
       if(rec.xmlData?.unsafeInvoice)issues.push('cấu trúc hoặc số liệu XML');
       for(const [i,x] of items.entries()){
         if(!(x.qty>0&&x.unitPrice>=0&&Number.isSafeInteger(x.amount))||Math.round(x.qty*x.unitPrice)!==x.amount)
@@ -1791,7 +1927,8 @@
     for (const [k, label] of keys) {
       const lv = localFields && localFields[k] ? String(localFields[k].value || '').trim() : '';
       const av = aiFields && aiFields[k] ? String(aiFields[k].value || '').trim() : '';
-      if (lv && av && lv.replace(/[\s.,]/g, '') !== av.replace(/[\s.,]/g, '')) {
+      const key=v=>['subtotal','vatAmount','total'].includes(k)&&/^\d{1,3}(?:[., ]\d{3})+$/.test(v)?v.replace(/\D/g,''):v;
+      if (lv && av && key(lv)!==key(av)) {
         diffs.push({ key: k, label, localVal: lv, aiVal: av });
       }
     }
@@ -1826,7 +1963,7 @@
       const hasManual = (prevF.userValue !== null && prevF.userValue !== undefined && String(prevF.userValue) !== '') || prevF.verified === true;
       _mergedFields[k] = Object.assign({}, nextF, {
         userValue: prevF.userValue !== undefined ? prevF.userValue : (nextF.userValue !== undefined ? nextF.userValue : null),
-        verified: prevF.verified === true ? true : Boolean(nextF.verified),
+        verified: prevF.verified === true ? String(prevF.value??'')===String(nextF.value??'') : Boolean(nextF.verified),
         history: Array.isArray(prevF.history) ? prevF.history : (Array.isArray(nextF.history) ? nextF.history : []),
         value: hasManual ? (nextF.value !== undefined && nextF.value !== '' ? nextF.value : prevF.value) : (nextF.value !== undefined ? nextF.value : prevF.value)
       });
@@ -1961,7 +2098,8 @@
       const money=k=>caseMoney({fields:f},k);
       const net=money('subtotal'),tax=money('vatAmount'),total=money('total');
       const invoice=/hóa đơn|hoá đơn|hoa don|invoice|gtgt/iu.test(first.text);
-      if(!invoice||net!==null&&tax!==null&&total>0&&net+tax===total)return mapBoxes(first);
+      const rate=money('vatRate');
+      if(!invoice||net>0&&tax!==null&&total>0&&net+tax===total&&[0,5,8,10].includes(rate)&&Math.round(net*rate/100)===tax)return mapBoxes(first);
     }
     if(!pg.originalDataUrl||primary===pg.originalDataUrl||!global.Tesseract)return mapBoxes(first);
     const second=await runLocalTesseract(pg.originalDataUrl);
@@ -2662,6 +2800,7 @@
         <input type="file" id="ssaInputCamera" accept="image/*" capture="environment" style="display:none" />
         <input type="file" id="ssaInputMulti" accept="image/*,.heic,.heif,.pdf,.xlsx,.xls,.csv,.tsv,.txt,.json,.xml,.doc,.docx,.odt,.ods,.rtf,.zip" multiple style="display:none" />
 
+        ${caseRecords().length&&global.getCloudSession?.()?.user?.id?'<div class="ssa-status"><button class="ssa-btn" type="button" id="syncOriginals">Đồng bộ bản gốc</button> <span id="originalState" role="status">'+esc(archiveMessage||'Khôi phục từ R2 khi kiểm tra hoặc mở tệp.')+'</span></div>':''}
         ${renderCases()}
         ${uiView === 'home' ? renderHome() : ''}
         ${uiView === 'scan' ? renderScanWorkspace() : ''}
@@ -2672,6 +2811,11 @@
     `;
 
     bindEvents();
+    const archiveBtn=hostEl.querySelector('#syncOriginals');
+    if(archiveBtn){
+      archiveBtn.onclick=async()=>{archiveBtn.disabled=true;try{await syncOriginals();}finally{archiveBtn.disabled=false;}};
+      if(!archiveJob&&archiveAttempts<3)queueArchive();
+    }
     if (uiView === 'scan') {
       drawActiveCanvas();
       bindCanvasDrag();
@@ -3208,7 +3352,7 @@
           if(imported.length){
             await reviewBatch(true);
             logAudit('batch',rec.id,'Tệp: '+imported.length);
-            if(pendingSync && global.navigator?.onLine!==false && typeof global.AuditProCloudSyncPush==='function')
+            if(pendingSync && !archiveSession() && global.navigator?.onLine!==false && typeof global.AuditProCloudSyncPush==='function')
               Promise.resolve(global.AuditProCloudSyncPush()).catch(()=>{statusMessage='Chờ đồng bộ hồ sơ.';});
           }
           uiView='home';
@@ -3638,7 +3782,7 @@
   }
   async function checkSource(r){
     try{
-      const b=await idbGetPageBlob('case:'+r.id);
+      const b=await originalBlob(r);
       if(!b?.originalDataUrl || !/^[a-f0-9]{64}$/i.test(r.fileHash))return false;
       return await sha256Hex(base64ToUint8(b.originalDataUrl.split(',')[1]))===r.fileHash;
     }catch(e){return false;}
@@ -4192,7 +4336,7 @@
     hostEl.querySelectorAll('[data-original]').forEach(b=>b.onclick=async()=>{
       const r=caseRecords().find(x=>x.id===b.dataset.original);
       if(!r||!await checkSource(r)){statusMessage='CẦN XÁC NHẬN · Không tìm thấy bản gốc khớp.';render();return;}
-      const data=await idbGetPageBlob('case:'+r.id);
+      const data=await originalBlob(r);
       const a=document.createElement('a');a.download=r.title;a.href=URL.createObjectURL(new Blob([base64ToUint8(data.originalDataUrl.split(',')[1])],{type:'application/octet-stream'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
     });
     hostEl.querySelectorAll('[data-replace]').forEach(b=>b.onclick=async()=>{
@@ -4315,6 +4459,11 @@
     const items=[];
     let unsafeInvoice=hasMixedRates || !/^\d+%$/.test(vatRateRaw) ||
       !['TgTCThue','TgTThue','TgTTTBSo'].every(k=>/^\d+(?:\.0+)?$/.test(_xmlTag(ttoan,k))&&Number.isSafeInteger(Number(_xmlTag(ttoan,k))));
+    const repeated=(block,keys)=>keys.some(tag=>(block.match(new RegExp('<(?:[\\w-]+:)?'+tag+'(?=[\\s/>])','gi'))||[]).length>1);
+    if(repeated(raw,['DLHDon','TTChung','NBan','NMua','TToan','KHHDon','DVTTe','KHMSHDon'])||
+       [nban,nmua].some(b=>repeated(b,['Ten','MST']))||!_xmlTag(ttChung,'DVTTe')||
+       !/^\d{4}-\d\d-\d\d$/.test(_xmlTag(ttChung,'NLap'))||!Number.isFinite(Date.parse(docDate))||
+       new Date(docDate).toISOString().slice(0,10)!==docDate)unsafeInvoice=true;
     const decimal=(block,key)=>{
       const t=_xmlTag(block,key);
       return /^\d+(?:\.\d+)?$/.test(t)&&Number.isFinite(+t)?+t:null;
@@ -4323,7 +4472,7 @@
       const b=match[1],name=_xmlTag(b,'THHDVu'),unit=_xmlTag(b,'DVTinh');
       const qty=decimal(b,'SLuong'),unitPrice=decimal(b,'DGia'),amount=decimal(b,'ThTien');
       const rate=_xmlTag(b,'TSuat');
-      if(!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||amount!==Math.round(qty*unitPrice)||
+      if(repeated(b,['SLuong','DGia','ThTien','TSuat','THHDVu','DVTinh','TChat','STCKhau'])||!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||amount!==Math.round(qty*unitPrice)||
          rate&&rate!==vatRateRaw||Number(_xmlTag(b,'STCKhau'))||!['','1'].includes(_xmlTag(b,'TChat')))unsafeInvoice=true;
       items.push({name,unit,qty,unitPrice,amount});
     }

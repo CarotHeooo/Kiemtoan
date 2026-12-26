@@ -45,7 +45,8 @@
     for (const [k, label] of keys) {
       const lv = localFields && localFields[k] ? String(localFields[k].value || '').trim() : '';
       const av = aiFields && aiFields[k] ? String(aiFields[k].value || '').trim() : '';
-      if (lv && av && lv.replace(/[\s.,]/g, '') !== av.replace(/[\s.,]/g, '')) {
+      const key=v=>['subtotal','vatAmount','total'].includes(k)&&/^\d{1,3}(?:[., ]\d{3})+$/.test(v)?v.replace(/\D/g,''):v;
+      if (lv && av && key(lv)!==key(av)) {
         diffs.push({ key: k, label, localVal: lv, aiVal: av });
       }
     }
@@ -80,7 +81,7 @@
       const hasManual = (prevF.userValue !== null && prevF.userValue !== undefined && String(prevF.userValue) !== '') || prevF.verified === true;
       _mergedFields[k] = Object.assign({}, nextF, {
         userValue: prevF.userValue !== undefined ? prevF.userValue : (nextF.userValue !== undefined ? nextF.userValue : null),
-        verified: prevF.verified === true ? true : Boolean(nextF.verified),
+        verified: prevF.verified === true ? String(prevF.value??'')===String(nextF.value??'') : Boolean(nextF.verified),
         history: Array.isArray(prevF.history) ? prevF.history : (Array.isArray(nextF.history) ? nextF.history : []),
         value: hasManual ? (nextF.value !== undefined && nextF.value !== '' ? nextF.value : prevF.value) : (nextF.value !== undefined ? nextF.value : prevF.value)
       });
@@ -215,7 +216,8 @@
       const money=k=>caseMoney({fields:f},k);
       const net=money('subtotal'),tax=money('vatAmount'),total=money('total');
       const invoice=/hóa đơn|hoá đơn|hoa don|invoice|gtgt/iu.test(first.text);
-      if(!invoice||net!==null&&tax!==null&&total>0&&net+tax===total)return mapBoxes(first);
+      const rate=money('vatRate');
+      if(!invoice||net>0&&tax!==null&&total>0&&net+tax===total&&[0,5,8,10].includes(rate)&&Math.round(net*rate/100)===tax)return mapBoxes(first);
     }
     if(!pg.originalDataUrl||primary===pg.originalDataUrl||!global.Tesseract)return mapBoxes(first);
     const second=await runLocalTesseract(pg.originalDataUrl);

@@ -96,6 +96,11 @@
     const items=[];
     let unsafeInvoice=hasMixedRates || !/^\d+%$/.test(vatRateRaw) ||
       !['TgTCThue','TgTThue','TgTTTBSo'].every(k=>/^\d+(?:\.0+)?$/.test(_xmlTag(ttoan,k))&&Number.isSafeInteger(Number(_xmlTag(ttoan,k))));
+    const repeated=(block,keys)=>keys.some(tag=>(block.match(new RegExp('<(?:[\\w-]+:)?'+tag+'(?=[\\s/>])','gi'))||[]).length>1);
+    if(repeated(raw,['DLHDon','TTChung','NBan','NMua','TToan','KHHDon','DVTTe','KHMSHDon'])||
+       [nban,nmua].some(b=>repeated(b,['Ten','MST']))||!_xmlTag(ttChung,'DVTTe')||
+       !/^\d{4}-\d\d-\d\d$/.test(_xmlTag(ttChung,'NLap'))||!Number.isFinite(Date.parse(docDate))||
+       new Date(docDate).toISOString().slice(0,10)!==docDate)unsafeInvoice=true;
     const decimal=(block,key)=>{
       const t=_xmlTag(block,key);
       return /^\d+(?:\.\d+)?$/.test(t)&&Number.isFinite(+t)?+t:null;
@@ -104,7 +109,7 @@
       const b=match[1],name=_xmlTag(b,'THHDVu'),unit=_xmlTag(b,'DVTinh');
       const qty=decimal(b,'SLuong'),unitPrice=decimal(b,'DGia'),amount=decimal(b,'ThTien');
       const rate=_xmlTag(b,'TSuat');
-      if(!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||amount!==Math.round(qty*unitPrice)||
+      if(repeated(b,['SLuong','DGia','ThTien','TSuat','THHDVu','DVTinh','TChat','STCKhau'])||!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||amount!==Math.round(qty*unitPrice)||
          rate&&rate!==vatRateRaw||Number(_xmlTag(b,'STCKhau'))||!['','1'].includes(_xmlTag(b,'TChat')))unsafeInvoice=true;
       items.push({name,unit,qty,unitPrice,amount});
     }

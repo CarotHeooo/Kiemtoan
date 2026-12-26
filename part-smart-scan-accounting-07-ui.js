@@ -377,6 +377,7 @@
         <input type="file" id="ssaInputCamera" accept="image/*" capture="environment" style="display:none" />
         <input type="file" id="ssaInputMulti" accept="image/*,.heic,.heif,.pdf,.xlsx,.xls,.csv,.tsv,.txt,.json,.xml,.doc,.docx,.odt,.ods,.rtf,.zip" multiple style="display:none" />
 
+        ${caseRecords().length&&global.getCloudSession?.()?.user?.id?'<div class="ssa-status"><button class="ssa-btn" type="button" id="syncOriginals">Đồng bộ bản gốc</button> <span id="originalState" role="status">'+esc(archiveMessage||'Khôi phục từ R2 khi kiểm tra hoặc mở tệp.')+'</span></div>':''}
         ${renderCases()}
         ${uiView === 'home' ? renderHome() : ''}
         ${uiView === 'scan' ? renderScanWorkspace() : ''}
@@ -387,6 +388,11 @@
     `;
 
     bindEvents();
+    const archiveBtn=hostEl.querySelector('#syncOriginals');
+    if(archiveBtn){
+      archiveBtn.onclick=async()=>{archiveBtn.disabled=true;try{await syncOriginals();}finally{archiveBtn.disabled=false;}};
+      if(!archiveJob&&archiveAttempts<3)queueArchive();
+    }
     if (uiView === 'scan') {
       drawActiveCanvas();
       bindCanvasDrag();
@@ -923,7 +929,7 @@
           if(imported.length){
             await reviewBatch(true);
             logAudit('batch',rec.id,'Tệp: '+imported.length);
-            if(pendingSync && global.navigator?.onLine!==false && typeof global.AuditProCloudSyncPush==='function')
+            if(pendingSync && !archiveSession() && global.navigator?.onLine!==false && typeof global.AuditProCloudSyncPush==='function')
               Promise.resolve(global.AuditProCloudSyncPush()).catch(()=>{statusMessage='Chờ đồng bộ hồ sơ.';});
           }
           uiView='home';

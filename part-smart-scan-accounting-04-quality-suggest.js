@@ -189,6 +189,19 @@
         const value=caseMoney(rec,k);
         if(value===null||value!==parseNumberVN(cf(rec,k))||k==='vatRate'&&![0,5,8,10].includes(value))issues.push(label);
       }
+      if(!rec.xmlData){
+        const labels=[
+          ['total','tổng thanh toán',/(?:tổng cộng tiền thanh toán|tổng tiền thanh toán|tổng thanh toán)\s*[:=]?\s*([−-]?[\d., ]+)/giu],
+          ['subtotal','tiền hàng',/(?:cộng tiền hàng|thành tiền chưa thuế)\s*[:=]?\s*([−-]?[\d., ]+)/giu],
+          ['vatAmount','tiền thuế',/tiền thuế(?: gtgt)?\s*[:=]?\s*([−-]?[\d., ]+)/giu],
+          ['vatRate','thuế suất',/(?:thuế suất(?: gtgt)?|vat)\s*[:=]?\s*([\d.,]+)\s*%/giu]
+        ];
+        for(const [key,label,re] of labels){
+          const vals=[...String(rec.rawText||'').matchAll(re)].map(m=>m[1].trim()).filter(Boolean);
+          const bad=vals.some(v=>!/^\d+$|^\d{1,3}(?:[., ]\d{3})+$/.test(v)||Number(v.replace(/[., ]/g,''))!==caseMoney(rec,key));
+          if(bad&&!rec.fields?.[key]?.verified)issues.push(label+' khác nguồn · '+[...new Set(vals)].slice(0,4).join(' / '));
+        }
+      }
       if(rec.xmlData?.unsafeInvoice)issues.push('cấu trúc hoặc số liệu XML');
       for(const [i,x] of items.entries()){
         if(!(x.qty>0&&x.unitPrice>=0&&Number.isSafeInteger(x.amount))||Math.round(x.qty*x.unitPrice)!==x.amount)
