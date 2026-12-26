@@ -846,7 +846,7 @@ html body .ssa-step.active,html body .ssa-step.active *{color:#01273f!important;
 html body button.ssa-step.active,html body button.ssa-step.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
 html body .ap-acc-pill.active,html body .ap-acc-pill.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
 
-/* v1127 CHOT 2 MAU + bo cuc + header */
+/* v1128 CHOT 2 MAU + bo cuc + header */
 html,body{background:#01273f!important;color:#c2d3dc!important}
 html body *:not(#ap-x):not(#ap-y):not(#ap-z),html body *:not(#ap-x):not(#ap-y):not(#ap-z)::before,html body *:not(#ap-x):not(#ap-y):not(#ap-z)::after{
  background-color:#01273f!important;background-image:none!important;
@@ -864,3 +864,9 @@ html body li{overflow-wrap:anywhere!important;word-break:break-word!important}
 html body li button{margin:4px 4px 4px 0!important;vertical-align:middle!important}
 html body header.app-header,html body .app-header{z-index:9999!important;background-color:#01273f!important}
 html body .tab-bar,html body #bottomBarAudit,html body #bottomBarAccounting{z-index:9998!important;background-color:#01273f!important}
+
+/* v1129: khong cat khuc tren */
+@media (max-width:1023px){
+ html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 150px)!important}
+ html body main.app-main{padding-top:calc(env(safe-area-inset-top,0px) + 150px)!important}
+}
