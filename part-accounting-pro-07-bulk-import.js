@@ -10,12 +10,7 @@
   }
 
   function _parseVnMoney(raw) {
-    let s = String(raw || '').trim().replace(/[đ₫\s]/gi, '');
-    if (!s) return 0;
-    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
-    else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
-    const n = Number(s);
-    return Number.isFinite(n) ? Math.round(n) : 0;
+    return parseMoneyVN(String(raw ?? '').replace(/₫/g,''));
   }
 
   function _splitDelimitedLine(line, delim) {
@@ -43,7 +38,7 @@
     const headLine = lines[0];
     const delim = headLine.includes('\t') ? '\t' : ((headLine.split(';').length > headLine.split(',').length) ? ';' : ',');
     const headers = _splitDelimitedLine(headLine, delim).map((h) => h.toLowerCase().trim());
-    const findIdx = (keys) => headers.findIndex((h) => keys.some((k) => h === k || h.includes(k)));
+    const findIdx = (keys) => headers.findIndex((h) => keys.some((k) => h === k));
     const idxCode = findIdx(['code', 'số hđ', 'so hd', 'số hóa đơn', 'so hoa don', 'mã ct', 'ma ct', 'invoice']);
     const idxDate = findIdx(['docdate', 'date', 'ngày', 'ngay']);
     const idxType = findIdx(['type', 'loại', 'loai']);
@@ -59,19 +54,25 @@
     const stamp = Date.now();
     for (let i = startRow; i < lines.length; i++) {
       const cols = _splitDelimitedLine(lines[i], delim);
-      const get = (idx, fallback) => (idx >= 0 ? cols[idx] : cols[fallback]) || '';
+      if (cols.length !== headers.length || (lines[i].match(/"/g)||[]).length % 2) { skipped++; continue; }
+      const get = (idx, fallback) => (idx >= 0 ? cols[idx] : startRow ? '' : cols[fallback]) || '';
       const code = String(get(idxCode, 0)).trim();
       const docDate = _normalizeImportDate(get(idxDate, 1));
       const rawType = String(get(idxType, 2)).trim().toLowerCase();
       const partner = String(get(idxPartner, 3)).trim();
       const amount = _parseVnMoney(get(idxAmt, 4));
       if (!code && !amount) { skipped++; continue; }
-      let type = 'Hóa đơn đầu vào';
-      if (rawType.includes('ra') || rawType.includes('out') || rawType.includes('bán') || rawType.includes('ban')) type = 'Hóa đơn đầu ra';
-      else if (rawType.includes('chi')) type = 'Phiếu chi';
-      else if (rawType.includes('thu')) type = 'Phiếu thu';
-      const vatRaw = String(get(idxVat, 5)).replace('%', '').trim();
-      const vatRate = vatRaw === '' ? 10 : (Number.isFinite(Number(vatRaw)) ? Number(vatRaw) : 10);
+      const types = new Map([
+        ['Hóa đơn đầu vào',['hoa don dau vao','dau vao','vao','in','input','mua','mua hang','purchase']],
+        ['Hóa đơn đầu ra',['hoa don dau ra','dau ra','ra','out','output','ban','ban hang','sale']],
+        ['Phiếu chi',['phieu chi','chi']],['Phiếu thu',['phieu thu','thu']]
+      ]);
+      const type = [...types].find(([,names])=>names.some(n=>_normHeader(n)===_normHeader(rawType)))?.[0];
+      const vatRaw = String(get(idxVat,5)).trim().replace(/%$/, '').trim().replace(',', '.');
+      if (!type || !code || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(amount) ||
+          (type.startsWith('Hóa đơn') && (!partner || !vatRaw)) ||
+          (vatRaw && (!/^\d+(\.\d{1,2})?$/.test(vatRaw) || Number(vatRaw)>100))) { skipped++; continue; }
+      const vatRate = vatRaw ? Number(vatRaw) : null;
       const paymentMethod = String(get(idxPay, 6)).trim(); // trống = chưa rõ, không tự coi là chuyển khoản
       const desc = String(get(idxDesc, 7)).trim() || `${type} ${code}`.trim();
       vouchers.push({
@@ -101,36 +102,64 @@
     if (!Array.isArray(state.vouchers)) state.vouchers = [];
     const rejected = [];
     const accepted = [];
+    const key = v => JSON.stringify([v.type, v.code || v.docNo, v.partner, v.docDate].map(x=>String(x||'').trim().toLowerCase()));
+    const seen = new Set(state.vouchers.filter(v=>!v.voided).map(key));
     parsed.vouchers.forEach((v) => {
       let why = '';
       if (!isValidIsoDate(v.docDate)) why = 'ngày không hợp lệ';
       else if (!(Number(v.amount) > 0)) why = 'số tiền không hợp lệ';
       else if (isPeriodLocked(v.docDate)) why = 'kỳ đã khóa';
+      else if (seen.has(key(v))) why = 'trùng số, loại, đối tác và ngày · CẦN XÁC NHẬN';
+      if (!why) seen.add(key(v));
       if (why) rejected.push(`${v.code}: ${why}`); else accepted.push(v);
     });
     if (!accepted.length) {
       notify(`Không nhập được dòng nào. ${rejected.slice(0, 5).join('; ')}`, 'warn');
       return { added: 0, skipped: parsed.skipped + rejected.length, rejected, pipeline: null };
     }
-    accepted.forEach((v) => state.vouchers.push(v));
-    if (typeof saveState === 'function') saveState();
+    const previous = state.vouchers;
+    state.vouchers = previous.concat(accepted);
+    if (!saveState()) {
+      state.vouchers = previous;
+      return {added:0, skipped:parsed.skipped+parsed.vouchers.length, pipeline:null, error:'Chưa lưu'};
+    }
     const pipeline = runProactiveAuditPipeline();
     if (typeof render === 'function') render();
-    notify(`Đã nhập ${accepted.length} chứng từ${rejected.length ? `, TỪ CHỐI ${rejected.length}: ${rejected.slice(0, 5).join('; ')}` : ''}.`, rejected.length ? 'warn' : 'success');
+    notify(`Đã nhập ${accepted.length} chứng từ. Bỏ qua ${parsed.skipped} dòng thiếu hoặc sai dữ liệu.${rejected.length ? `, TỪ CHỐI ${rejected.length}: ${rejected.slice(0, 5).join('; ')}` : ''}.`, rejected.length || parsed.skipped ? 'warn' : 'success');
     return { added: accepted.length, skipped: parsed.skipped + rejected.length, rejected, pipeline };
   }
 
-  function importBulkInvoicesFile(inputEl) {
-    const file = inputEl && inputEl.files && inputEl.files[0];
+  function readAccountingCsv(input, apply, label) {
+    const file = input?.files?.[0];
     if (!file) return;
+    const owner = () => { const u=global.getCloudSession?.()?.user; return JSON.stringify([getActiveWorkspaceId(),state?.periodLabel,u?.id,u?.username,u?.role]); };
+    const before=owner(), ledger=state;
     const reader = new FileReader();
     reader.onload = () => {
-      try { importBulkInvoicesCsv(String(reader.result || '')); }
-      finally { inputEl.value = ''; }
+      if (state!==ledger || before!==owner() || !ledgerIsCurrent() || state.recoveryNotice ||
+          ['viewer','readonly','read_only'].includes(global.getCloudSession?.()?.user?.role))
+        return notify('Chưa nhập. Kiểm tra quyền, công ty, kỳ và phiên bản sổ.', 'error');
+      const text=String(reader.result||'');
+      if (!text.trim() || text.includes('�')) return notify('Tệp trống hoặc sai mã UTF-8.', 'warn');
+      const id=getActiveWorkspaceId();
+      const company=listWorkspaces().find(w=>w.id===id)?.name || id;
+      let summary='';
+      if (apply===importBulkJournalCsv) {
+        const parsed=parseBulkJournalCsv(text);
+        if (!parsed.entries.length || parsed.skipped) return notify('Không ghi GL. Kiểm tra mã, cột và dòng trùng hoặc sai ('+parsed.skipped+').', 'warn');
+        const total=side=>parsed.entries.reduce((n,e)=>n+e.lines.reduce((sum,l)=>sum+toMinor(l[side]),0),0);
+        const dr=total('debit'),cr=total('credit');
+        if (dr!==cr || !Number.isSafeInteger(dr)) return notify('Không ghi GL. Tổng Nợ/Có lệch hoặc vượt ngưỡng an toàn.', 'error');
+        summary='\n'+parsed.entries.length+' bút toán · Nợ = Có = '+fromMinor(dr).toLocaleString('vi-VN')+' đ';
+      }
+      if (global.confirm(label+' · '+file.name+' · '+company+' · '+state.periodLabel+summary+'?')) apply(text);
     };
-    reader.onerror = () => { notify('Không đọc được file đã chọn.', 'error'); inputEl.value = ''; };
-    reader.readAsText(file, 'utf-8');
+    reader.onerror = () => notify('Không đọc được file đã chọn.', 'error');
+    input.value='';
+    reader.readAsText(file,'utf-8');
   }
+
+  function importBulkInvoicesFile(input) { readAccountingCsv(input,importBulkInvoicesCsv,'Nhập chứng từ hợp lệ'); }
 
   function exportExceptionsCsv() {
     const p = runProactiveAuditPipeline();
@@ -143,9 +172,8 @@
     const rows = [header];
     if (p.flaggedItems && p.flaggedItems.length) {
       p.flaggedItems.forEach((it) => {
-        const action = it.sev === 'P0' ? 'Kiểm tra chứng từ gốc & loại trùng/sai lệch ngay' : (it.sev === 'P1' ? 'Bổ sung hồ sơ/ủy nhiệm chi/hạch toán đầy đủ' : 'Chọn mẫu xác minh thực tế giao dịch');
-        const _factual = (it.reasons || []).some((r) => /Trùng|trùng|lệch/i.test(r));
-        rows.push([it.sev, _factual ? 'Sai sot chac chan (factual)' : 'Nghi van can xac minh (judgmental)', it.code, it.docDate, it.partner, it.amount, it.flagCount, (it.reasons || []).join('; '), action]);
+        const action = it.sev === 'P0' ? 'Kiểm tra chứng từ gốc trước khi điều chỉnh' : (it.sev === 'P1' ? 'Bổ sung hồ sơ/ủy nhiệm chi/hạch toán đầy đủ' : 'Chọn mẫu xác minh thực tế giao dịch');
+        rows.push([it.sev, 'CẦN XÁC NHẬN', it.code, it.docDate, it.partner, it.amount, it.flagCount, (it.reasons || []).join('; '), action]);
       });
     } else {
       p.exceptions.forEach((e) => {

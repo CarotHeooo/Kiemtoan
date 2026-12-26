@@ -1432,22 +1432,34 @@
     const exact = [], partial = [], ambiguous = [], bankOnly = [], dupBank = [], invalidRows = [];
     const seenBank = new Set();
     const normRef = (x) => String(x || '').trim().toLowerCase();
-    (statementRows || []).forEach((st) => {
+    // Reserve exact matches before looking for transactions on nearby dates.
+    const exactKeys=new Set(ledger.map(l=>l.date+'|'+toMinor(l.amount)));
+    const bankKeys=new Map();
+    for (const st of statementRows || []) {
+      if (!st) continue;
+      const k=st.date+'|'+toMinor(st.amount);
+      if(!bankKeys.has(k)) bankKeys.set(k,new Set());
+      bankKeys.get(k).add(JSON.stringify([normRef(st.ref),normRef(st.desc)]));
+    }
+    const priority=st=>st && exactKeys.has(st.date+'|'+toMinor(st.amount)) ? 0 : 1;
+    [...(statementRows || [])].sort((a,b)=>priority(a)-priority(b)).forEach((st) => {
       if (!st || !isValidIsoDate(st.date) || !Number.isFinite(Number(st.amount)) || Number(st.amount) === 0) { invalidRows.push(st); return; }
       const sig = `${st.date}|${Math.round(st.amount)}|${String(st.desc || '').toLowerCase()}`;
-      if (seenBank.has(sig)) dupBank.push(st);
-      else seenBank.add(sig);
+      if (seenBank.has(sig+'|'+normRef(st.ref))) { dupBank.push(st); bankOnly.push(st); return; }
+      else seenBank.add(sig+'|'+normRef(st.ref));
 
       const stRef = normRef(st.ref);
       const exactCands = [];
       for (let i = 0; i < ledger.length; i++) {
         if (usedL.has(i)) continue;
-        if (ledger[i].date === st.date && Math.round(ledger[i].amount) === Math.round(st.amount)) {
+        if (ledger[i].date === st.date && toMinor(ledger[i].amount) === toMinor(st.amount)) {
           exactCands.push(i);
         }
       }
       let hit = -1, kind = '', isAmbiguous = false, candIndices = [];
-      if (exactCands.length === 1) {
+      if (exactCands.length && bankKeys.get(st.date+'|'+toMinor(st.amount)).size>1) {
+        isAmbiguous=true; candIndices=exactCands;
+      } else if (exactCands.length === 1) {
         hit = exactCands[0]; kind = 'exact';
       } else if (exactCands.length > 1) {
         const refHits = stRef ? exactCands.filter((i) => normRef(ledger[i].code) === stRef || normRef(ledger[i].desc).includes(stRef)) : [];
@@ -1458,7 +1470,7 @@
         for (let i = 0; i < ledger.length; i++) {
           if (usedL.has(i)) continue;
           const dayDiff = Math.abs((new Date(ledger[i].date + 'T00:00:00') - new Date(st.date + 'T00:00:00')) / 86400000);
-          if (Math.round(ledger[i].amount) === Math.round(st.amount) && dayDiff <= 3) {
+          if (toMinor(ledger[i].amount) === toMinor(st.amount) && dayDiff <= 3) {
             partialCands.push(i);
           }
         }
@@ -2435,27 +2447,21 @@
     });
 
     // Bước 2: Đối chiếu hóa đơn với sổ kế toán (bút toán đã ghi sổ)
-    const jeByVoucherId = new Set();
-    const jeByCode = new Set();
-    const jeByDateAmt = new Set();
-    postedJEs.forEach((j) => {
-      if (j.voucherId) jeByVoucherId.add(String(j.voucherId));
-      const d = String(j.desc || '').toLowerCase();
-      if (j.code) jeByCode.add(String(j.code).trim().toLowerCase());
-      const totD = (j.lines || []).reduce((s, l) => s + Math.round(Number(l.debit) || 0), 0);
-      if (isValidIsoDate(j.date) && totD > 0) jeByDateAmt.add(`${j.date}|${totD}`);
-      const m = d.match(/(hd|hđ|pt|pc|ct)[-_\s]?[a-z0-9]+/g);
-      if (m) m.forEach((tok) => jeByCode.add(tok.replace(/\s+/g, '')));
-    });
-    const unpostedInvoices = inPeriod.filter((v) => {
-      if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra') return false;
-      const vid = String(v.id || '');
-      const vc = String(v.code || '').trim().toLowerCase();
-      const amt = Math.round(Number(v.amount) || 0);
-      if (jeByVoucherId.has(vid)) return false;
-      if (vc && jeByCode.has(vc)) return false;
-      if (jeByDateAmt.has(`${v.docDate}|${amt}`)) return false;
-      return true;
+    // A matching date or memo alone cannot establish a posting.
+    const byVoucher = new Map();
+    for (const j of postedJEs) {
+      if (!j.voucherId || j.reversedById || j.reversesId || j.isClosing) continue;
+      const id = String(j.voucherId);
+      if (!byVoucher.has(id)) byVoucher.set(id, []);
+      byVoucher.get(id).push(j);
+    }
+    const unpostedInvoices = inPeriod.filter(v => {
+      if (!['Hóa đơn đầu vào','Hóa đơn đầu ra'].includes(v.type)) return false;
+      const linked = byVoucher.get(String(v.id || '')) || [];
+      if (linked.length !== 1) return true;
+      const j = linked[0];
+      const total = side => (j.lines || []).reduce((n,l) => n + toMinor(l[side] || 0), 0);
+      return j.date !== v.docDate || total('debit') !== toMinor(v.amount) || total('credit') !== toMinor(v.amount);
     });
 
     // Bước 3: Tìm hóa đơn trùng & giao dịch bất thường
@@ -2515,7 +2521,7 @@
           outliers.push({ id: v.id, code: v.code || v.id, amount: amt, docDate: v.docDate });
           addFlag(v.id, 'Giá trị cao bất thường (≥ 3× TB)');
         }
-        const dow = new Date(v.docDate + 'T00:00:00').getDay();
+        const dow = new Date(v.docDate + 'T00:00:00Z').getUTCDay();
         if ((dow === 0 || dow === 6) && amt >= 5000000) {
           weekendLarge.push({ id: v.id, code: v.code || v.id, amount: amt, docDate: v.docDate });
           addFlag(v.id, 'Hóa đơn lớn cuối tuần (T7/CN)');
@@ -2593,7 +2599,7 @@
       exceptions.push({
         sev: 'P1', code: 'INV_UNPOSTED', amount: amtUn,
         title: `${unpostedInvoices.length} hóa đơn chưa khớp bút toán ghi sổ`,
-        why: 'Không tìm thấy bút toán đã ghi sổ trùng mã chứng từ hoặc ngày + số tiền.',
+        why: 'CẦN XÁC NHẬN · Chưa có đúng một bút toán liên kết còn hiệu lực khớp ngày và số tiền hai bên.',
         action: 'Kiểm tra lại xem hóa đơn đã định khoản vào NKC chưa để tránh bỏ sót doanh thu/chi phí.'
       });
     }
@@ -2641,7 +2647,7 @@
       });
     }
     exceptions.forEach((e) => {
-      e.misstatementType = /^(TB_UNBALANCED|JE_UNBALANCED|INV_DUPLICATE|SUB_)/.test(e.code) ? 'factual' : 'judgmental';
+      e.misstatementType = /^(TB_UNBALANCED|JE_UNBALANCED|SUB_)/.test(e.code) ? 'factual' : 'judgmental';
       e.misstatementLabel = e.misstatementType === 'factual' ? 'Sai sót chắc chắn (factual)' : 'Nghi vấn cần xác minh (judgmental)';
     });
     const sevOrder = { P0: 0, P1: 1, P2: 2 };
@@ -2659,7 +2665,7 @@
       stages: [
         { step: 1, name: 'AI 1 — Đọc & phân loại', status: 'DONE', summary: `${inPeriod.length} CT trong kỳ (${counts.inInv} mua vào, ${counts.outInv} bán ra, ${counts.other} khác), ${invalidVouchers.length} lỗi, ${outOfPeriod.length} ngoài kỳ.` },
         { step: 2, name: 'AI 2 — Đối chiếu chứng từ ↔ sổ', status: unpostedInvoices.length ? 'WARN' : 'DONE', summary: `${postedJEs.length} bút toán đã ghi sổ • ${unpostedInvoices.length} hóa đơn chưa khớp sổ.` },
-        { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr tiền mặt • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
+        { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr chưa rõ thanh toán qua NH • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
         { step: 4, name: 'AI 4 — Bản chất & căn cứ KT', status: (!fs.balancedTB || (xchk.mismatches && xchk.mismatches.length)) ? 'ERR' : (sensitiveCit.length ? 'WARN' : 'DONE'), summary: `CĐPS ${fs.balancedTB ? 'cân' : 'LỆCH'} • ${(xchk.mismatches || []).length} lệch sổ chi tiết ↔ sổ cái • ${sensitiveCit.length} CP nhạy cảm TNDN.` },
         { step: 5, name: 'AI 5 — Kiểm tra chéo', status: multiFlagCount ? 'WARN' : 'DONE', summary: `${multiFlagCount} chứng từ dính từ 2 cờ rủi ro trở lên (đã ưu tiên rà soát).` },
         { step: 6, name: 'AI 6 — Tổng hợp & kết luận', status: exceptions.some((e) => e.sev === 'P0') ? 'ERR' : (exceptions.length ? 'WARN' : 'DONE'), summary: `${exceptions.filter((e) => e.sev === 'P0').length} P0 • ${exceptions.filter((e) => e.sev === 'P1').length} P1 • ${exceptions.filter((e) => e.sev === 'P2').length} P2 (${durationMs}ms, 0 token).` }
@@ -2698,12 +2704,7 @@
   }
 
   function _parseVnMoney(raw) {
-    let s = String(raw || '').trim().replace(/[đ₫\s]/gi, '');
-    if (!s) return 0;
-    if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
-    else if (/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
-    const n = Number(s);
-    return Number.isFinite(n) ? Math.round(n) : 0;
+    return parseMoneyVN(String(raw ?? '').replace(/₫/g,''));
   }
 
   function _splitDelimitedLine(line, delim) {
@@ -2731,7 +2732,7 @@
     const headLine = lines[0];
     const delim = headLine.includes('\t') ? '\t' : ((headLine.split(';').length > headLine.split(',').length) ? ';' : ',');
     const headers = _splitDelimitedLine(headLine, delim).map((h) => h.toLowerCase().trim());
-    const findIdx = (keys) => headers.findIndex((h) => keys.some((k) => h === k || h.includes(k)));
+    const findIdx = (keys) => headers.findIndex((h) => keys.some((k) => h === k));
     const idxCode = findIdx(['code', 'số hđ', 'so hd', 'số hóa đơn', 'so hoa don', 'mã ct', 'ma ct', 'invoice']);
     const idxDate = findIdx(['docdate', 'date', 'ngày', 'ngay']);
     const idxType = findIdx(['type', 'loại', 'loai']);
@@ -2747,19 +2748,25 @@
     const stamp = Date.now();
     for (let i = startRow; i < lines.length; i++) {
       const cols = _splitDelimitedLine(lines[i], delim);
-      const get = (idx, fallback) => (idx >= 0 ? cols[idx] : cols[fallback]) || '';
+      if (cols.length !== headers.length || (lines[i].match(/"/g)||[]).length % 2) { skipped++; continue; }
+      const get = (idx, fallback) => (idx >= 0 ? cols[idx] : startRow ? '' : cols[fallback]) || '';
       const code = String(get(idxCode, 0)).trim();
       const docDate = _normalizeImportDate(get(idxDate, 1));
       const rawType = String(get(idxType, 2)).trim().toLowerCase();
       const partner = String(get(idxPartner, 3)).trim();
       const amount = _parseVnMoney(get(idxAmt, 4));
       if (!code && !amount) { skipped++; continue; }
-      let type = 'Hóa đơn đầu vào';
-      if (rawType.includes('ra') || rawType.includes('out') || rawType.includes('bán') || rawType.includes('ban')) type = 'Hóa đơn đầu ra';
-      else if (rawType.includes('chi')) type = 'Phiếu chi';
-      else if (rawType.includes('thu')) type = 'Phiếu thu';
-      const vatRaw = String(get(idxVat, 5)).replace('%', '').trim();
-      const vatRate = vatRaw === '' ? 10 : (Number.isFinite(Number(vatRaw)) ? Number(vatRaw) : 10);
+      const types = new Map([
+        ['Hóa đơn đầu vào',['hoa don dau vao','dau vao','vao','in','input','mua','mua hang','purchase']],
+        ['Hóa đơn đầu ra',['hoa don dau ra','dau ra','ra','out','output','ban','ban hang','sale']],
+        ['Phiếu chi',['phieu chi','chi']],['Phiếu thu',['phieu thu','thu']]
+      ]);
+      const type = [...types].find(([,names])=>names.some(n=>_normHeader(n)===_normHeader(rawType)))?.[0];
+      const vatRaw = String(get(idxVat,5)).trim().replace(/%$/, '').trim().replace(',', '.');
+      if (!type || !code || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(amount) ||
+          (type.startsWith('Hóa đơn') && (!partner || !vatRaw)) ||
+          (vatRaw && (!/^\d+(\.\d{1,2})?$/.test(vatRaw) || Number(vatRaw)>100))) { skipped++; continue; }
+      const vatRate = vatRaw ? Number(vatRaw) : null;
       const paymentMethod = String(get(idxPay, 6)).trim(); // trống = chưa rõ, không tự coi là chuyển khoản
       const desc = String(get(idxDesc, 7)).trim() || `${type} ${code}`.trim();
       vouchers.push({
@@ -2789,36 +2796,64 @@
     if (!Array.isArray(state.vouchers)) state.vouchers = [];
     const rejected = [];
     const accepted = [];
+    const key = v => JSON.stringify([v.type, v.code || v.docNo, v.partner, v.docDate].map(x=>String(x||'').trim().toLowerCase()));
+    const seen = new Set(state.vouchers.filter(v=>!v.voided).map(key));
     parsed.vouchers.forEach((v) => {
       let why = '';
       if (!isValidIsoDate(v.docDate)) why = 'ngày không hợp lệ';
       else if (!(Number(v.amount) > 0)) why = 'số tiền không hợp lệ';
       else if (isPeriodLocked(v.docDate)) why = 'kỳ đã khóa';
+      else if (seen.has(key(v))) why = 'trùng số, loại, đối tác và ngày · CẦN XÁC NHẬN';
+      if (!why) seen.add(key(v));
       if (why) rejected.push(`${v.code}: ${why}`); else accepted.push(v);
     });
     if (!accepted.length) {
       notify(`Không nhập được dòng nào. ${rejected.slice(0, 5).join('; ')}`, 'warn');
       return { added: 0, skipped: parsed.skipped + rejected.length, rejected, pipeline: null };
     }
-    accepted.forEach((v) => state.vouchers.push(v));
-    if (typeof saveState === 'function') saveState();
+    const previous = state.vouchers;
+    state.vouchers = previous.concat(accepted);
+    if (!saveState()) {
+      state.vouchers = previous;
+      return {added:0, skipped:parsed.skipped+parsed.vouchers.length, pipeline:null, error:'Chưa lưu'};
+    }
     const pipeline = runProactiveAuditPipeline();
     if (typeof render === 'function') render();
-    notify(`Đã nhập ${accepted.length} chứng từ${rejected.length ? `, TỪ CHỐI ${rejected.length}: ${rejected.slice(0, 5).join('; ')}` : ''}.`, rejected.length ? 'warn' : 'success');
+    notify(`Đã nhập ${accepted.length} chứng từ. Bỏ qua ${parsed.skipped} dòng thiếu hoặc sai dữ liệu.${rejected.length ? `, TỪ CHỐI ${rejected.length}: ${rejected.slice(0, 5).join('; ')}` : ''}.`, rejected.length || parsed.skipped ? 'warn' : 'success');
     return { added: accepted.length, skipped: parsed.skipped + rejected.length, rejected, pipeline };
   }
 
-  function importBulkInvoicesFile(inputEl) {
-    const file = inputEl && inputEl.files && inputEl.files[0];
+  function readAccountingCsv(input, apply, label) {
+    const file = input?.files?.[0];
     if (!file) return;
+    const owner = () => { const u=global.getCloudSession?.()?.user; return JSON.stringify([getActiveWorkspaceId(),state?.periodLabel,u?.id,u?.username,u?.role]); };
+    const before=owner(), ledger=state;
     const reader = new FileReader();
     reader.onload = () => {
-      try { importBulkInvoicesCsv(String(reader.result || '')); }
-      finally { inputEl.value = ''; }
+      if (state!==ledger || before!==owner() || !ledgerIsCurrent() || state.recoveryNotice ||
+          ['viewer','readonly','read_only'].includes(global.getCloudSession?.()?.user?.role))
+        return notify('Chưa nhập. Kiểm tra quyền, công ty, kỳ và phiên bản sổ.', 'error');
+      const text=String(reader.result||'');
+      if (!text.trim() || text.includes('�')) return notify('Tệp trống hoặc sai mã UTF-8.', 'warn');
+      const id=getActiveWorkspaceId();
+      const company=listWorkspaces().find(w=>w.id===id)?.name || id;
+      let summary='';
+      if (apply===importBulkJournalCsv) {
+        const parsed=parseBulkJournalCsv(text);
+        if (!parsed.entries.length || parsed.skipped) return notify('Không ghi GL. Kiểm tra mã, cột và dòng trùng hoặc sai ('+parsed.skipped+').', 'warn');
+        const total=side=>parsed.entries.reduce((n,e)=>n+e.lines.reduce((sum,l)=>sum+toMinor(l[side]),0),0);
+        const dr=total('debit'),cr=total('credit');
+        if (dr!==cr || !Number.isSafeInteger(dr)) return notify('Không ghi GL. Tổng Nợ/Có lệch hoặc vượt ngưỡng an toàn.', 'error');
+        summary='\n'+parsed.entries.length+' bút toán · Nợ = Có = '+fromMinor(dr).toLocaleString('vi-VN')+' đ';
+      }
+      if (global.confirm(label+' · '+file.name+' · '+company+' · '+state.periodLabel+summary+'?')) apply(text);
     };
-    reader.onerror = () => { notify('Không đọc được file đã chọn.', 'error'); inputEl.value = ''; };
-    reader.readAsText(file, 'utf-8');
+    reader.onerror = () => notify('Không đọc được file đã chọn.', 'error');
+    input.value='';
+    reader.readAsText(file,'utf-8');
   }
+
+  function importBulkInvoicesFile(input) { readAccountingCsv(input,importBulkInvoicesCsv,'Nhập chứng từ hợp lệ'); }
 
   function exportExceptionsCsv() {
     const p = runProactiveAuditPipeline();
@@ -2831,9 +2866,8 @@
     const rows = [header];
     if (p.flaggedItems && p.flaggedItems.length) {
       p.flaggedItems.forEach((it) => {
-        const action = it.sev === 'P0' ? 'Kiểm tra chứng từ gốc & loại trùng/sai lệch ngay' : (it.sev === 'P1' ? 'Bổ sung hồ sơ/ủy nhiệm chi/hạch toán đầy đủ' : 'Chọn mẫu xác minh thực tế giao dịch');
-        const _factual = (it.reasons || []).some((r) => /Trùng|trùng|lệch/i.test(r));
-        rows.push([it.sev, _factual ? 'Sai sot chac chan (factual)' : 'Nghi van can xac minh (judgmental)', it.code, it.docDate, it.partner, it.amount, it.flagCount, (it.reasons || []).join('; '), action]);
+        const action = it.sev === 'P0' ? 'Kiểm tra chứng từ gốc trước khi điều chỉnh' : (it.sev === 'P1' ? 'Bổ sung hồ sơ/ủy nhiệm chi/hạch toán đầy đủ' : 'Chọn mẫu xác minh thực tế giao dịch');
+        rows.push([it.sev, 'CẦN XÁC NHẬN', it.code, it.docDate, it.partner, it.amount, it.flagCount, (it.reasons || []).join('; '), action]);
       });
     } else {
       p.exceptions.forEach((e) => {
@@ -6488,6 +6522,11 @@
   }
 
   function bindEvents(root) {
+    const readers = {apImportBank:importBankStatementFile, apImportInv:importBulkInvoicesFile, apImportJe:importBulkJournalFile};
+    root.querySelectorAll('input[type=file][data-ap-chg]').forEach(input => {
+      const read = readers[input.dataset.apChg];
+      if (read) input.onchange = () => read(input);
+    });
     const regSel = root.querySelector('#accRegimeSelect');
     if (regSel) {
       regSel.onchange = function () {
@@ -6989,7 +7028,7 @@
       const res = reconcileBank(rows);
       const box = root.querySelector('#accBankResult');
       if (box) {
-        box.innerHTML = `<div class="ap-acc-note info">Khớp hoàn toàn: <strong>${res.exact.length}</strong> • Khớp một phần (≤3 ngày): <strong>${res.partial.length}</strong> • NH chưa ghi sổ: <strong>${res.bankOnly.length}</strong> • Sổ chưa có sao kê: <strong>${res.ledgerOnly.length}</strong> • Nghi trùng: <strong>${res.dupBank.length}</strong> • Dòng sao kê không hợp lệ: <strong>${(res.invalidRows || []).length}</strong>.</div>`;
+        box.innerHTML = `<div class="ap-acc-note info">Khớp hoàn toàn: <strong>${res.exact.length}</strong> • Cần xác nhận (≤3 ngày): <strong>${res.partial.length}</strong> • Nhiều ứng viên: <strong>${res.ambiguous.length}</strong> • NH chưa khớp: <strong>${res.bankOnly.length-res.ambiguous.length}</strong> • Sổ chưa có sao kê: <strong>${res.ledgerOnly.length}</strong> • Nghi trùng: <strong>${res.dupBank.length}</strong> • Dòng sao kê không hợp lệ: <strong>${(res.invalidRows || []).length}</strong>.</div>`;
       }
     } else if (act === 'add-arap') {
       const party = val('accArParty').trim();
@@ -7419,12 +7458,12 @@
     const head = lines[0];
     const delim = head.includes('\t') ? '\t' : ((head.split(';').length > head.split(',').length) ? ';' : ',');
     const headers = _splitDelimitedLine(head, delim).map(_normHeader);
-    const rows = lines.slice(1).map((l) => _splitDelimitedLine(l, delim));
+    const rows = lines.slice(1).map(l => (l.match(/"/g)||[]).length%2 ? [] : _splitDelimitedLine(l,delim));
     return { headers, rows };
   }
   function _colIdx(headers, keys) {
     for (const k of keys) { const i = headers.indexOf(k); if (i >= 0) return i; }
-    return headers.findIndex((h) => keys.some((k) => h.includes(k)));
+    return -1;
   }
 
   function parseBulkJournalCsv(text) {
@@ -7440,15 +7479,22 @@
     const iCredit = _colIdx(headers, ['co', 'credit', 'psco', 'phatsinhco']);
     const isSingleLineFormat = (iDebitAcc >= 0 && iCreditAcc >= 0 && iAmount >= 0);
     const groups = new Map();
+    const seen = new Set();
     let skipped = 0;
-    rows.forEach((r, idx) => {
-      const code = (iCode >= 0 ? String(r[iCode] || '').trim() : '') || (isSingleLineFormat ? `GL-CSV-${idx + 1}` : '');
+    rows.forEach((r) => {
+      const signature = JSON.stringify(r);
+      if (seen.has(signature) || r.length!==headers.length || iCode<0 || !String(r[iCode]||'').trim()) { skipped++; return; }
+      seen.add(signature);
+      const code = String(r[iCode]).trim();
       const date = _normalizeImportDate(iDate >= 0 ? r[iDate] : '');
       if (isSingleLineFormat) {
         const dAcc = String(r[iDebitAcc] || '').trim();
         const cAcc = String(r[iCreditAcc] || '').trim();
         const amt = parseMoneyVN(r[iAmount]);
         if (!code || !isValidIsoDate(date) || !dAcc || !cAcc || dAcc === cAcc || !Number.isFinite(amt) || amt <= 0) { skipped++; return; }
+        const pair=JSON.stringify([code,date,dAcc,cAcc,amt]);
+        if (seen.has(pair)) { skipped++; return; }
+        seen.add(pair);
         const key = code + '|' + date;
         if (!groups.has(key)) groups.set(key, { code, date, desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', lines: [] });
         const g = groups.get(key);
@@ -7477,25 +7523,33 @@
   function importBulkJournalCsv(text) {
     if (!state) loadState();
     const parsed = parseBulkJournalCsv(text);
-    let added = 0;
-    const errors = [];
-    parsed.entries.forEach((e) => {
-      const res = postJournalEntry({ code: e.code, date: e.date, desc: e.desc || ('Nhập GL ' + e.code), lines: e.lines });
-      if (res.ok) added++;
-      else errors.push({ code: e.code, errors: res.errors || [res.error || 'Lỗi ghi sổ'] });
-    });
-    if (added) { saveState(); render(); }
-    notify(`Nhập GL: ghi sổ ${added} bút toán, lỗi ${errors.length}, bỏ qua ${parsed.skipped} dòng.`, errors.length ? 'warn' : 'success');
-    return { added, failed: errors.length, skipped: parsed.skipped, errors };
+    const reject = (msg) => {
+      notify('Không ghi lô GL · '+msg, 'warn');
+      return {added:0, failed:parsed.entries.length, skipped:parsed.skipped, errors:[{errors:[msg]}]};
+    };
+    if (!parsed.entries.length || parsed.skipped) return reject('Kiểm tra mã, cột, dòng trùng hoặc không hợp lệ ('+parsed.skipped+').');
+    if (stagingScan || !ledgerIsCurrent()) return reject('Sổ đã thay đổi.');
+    const previous = state;
+    let committed=false;
+    try {
+      state={...state, journalEntries:state.journalEntries.slice(), logs:(state.logs||[]).slice()};
+      stagingScan=true;
+      for (const e of parsed.entries) {
+        const res=postJournalEntry({...e,desc:e.desc || ('Nhập GL '+e.code)});
+        if (!res.ok) return reject(e.code+' · '+res.errors.join(' '));
+      }
+      stagingScan=false;
+      if (!saveState()) return reject('Không lưu được. Đã hoàn tác toàn bộ lô.');
+      committed=true;
+    } finally {
+      stagingScan=false;
+      if (!committed) state=previous;
+    }
+    render();
+    notify('Đã ghi sổ '+parsed.entries.length+' bút toán.', 'success');
+    return {added:parsed.entries.length,failed:0,skipped:0,errors:[]};
   }
-  function importBulkJournalFile(inputEl) {
-    const file = inputEl && inputEl.files && inputEl.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => { try { importBulkJournalCsv(String(reader.result || '')); } finally { inputEl.value = ''; } };
-    reader.onerror = () => { notify('Không đọc được file đã chọn.', 'error'); inputEl.value = ''; };
-    reader.readAsText(file, 'utf-8');
-  }
+  function importBulkJournalFile(input) { readAccountingCsv(input,importBulkJournalCsv,'Ghi sổ toàn bộ lô GL'); }
 
   const CSV_TEMPLATES = {
     invoices: 'code,docDate,type,partner,amount,vatRate,paymentMethod,desc\nHD-001,2026-12-01,Hóa đơn đầu vào,Công ty ABC,110000000,10,Chuyển khoản,Mua hàng hóa\nHD-002,2026-12-02,Hóa đơn đầu ra,Khách hàng XYZ,220000000,10,Chuyển khoản,Bán hàng hóa\n',
@@ -7531,9 +7585,11 @@
       let amount = NaN;
       const d = iDebit >= 0 ? parseMoneyVN(r[iDebit]) : NaN;
       const c = iCredit >= 0 ? parseMoneyVN(r[iCredit]) : NaN;
+      if (r.length!==headers.length || (iDebit>=0 && r[iDebit] && !Number.isFinite(d)) ||
+          (iCredit>=0 && r[iCredit] && !Number.isFinite(c)) || (d && c) || d<0 || c<0) { skipped++; return; }
       if (Number.isFinite(d) || Number.isFinite(c)) amount = (Number.isFinite(c) ? Math.abs(c) : 0) - (Number.isFinite(d) ? Math.abs(d) : 0);
       else if (iAmt >= 0) amount = parseMoneyVN(r[iAmt]);
-      if (!isValidIsoDate(date) || !Number.isFinite(amount) || amount === 0) { skipped++; return; }
+      if (!isValidIsoDate(date) || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(Math.abs(amount)) || amount === 0) { skipped++; return; }
       out.push({ date, amount: Math.round(amount), desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', ref: iRef >= 0 ? String(r[iRef] || '').trim() : '' });
     });
     return { rows: out, skipped };
@@ -7543,40 +7599,45 @@
     if (!state) loadState();
     const parsed = parseBankStatementCsv(text);
     if (!Array.isArray(state.bankStatements)) state.bankStatements = [];
+    const previous=state.bankStatements, priorRecon=state.lastBankRecon;
+    state.bankStatements=previous.map(row=>({...row}));
     const seen = new Set(state.bankStatements.map((x) => `${x.date}|${Math.round(x.amount)}|${String(x.desc || '').toLowerCase()}|${x.ref || ''}`));
     let added = 0, dupSkipped = 0;
     parsed.rows.forEach((r) => {
+      if(isPeriodLocked(r.date)){parsed.skipped++;return;}
       const sig = `${r.date}|${Math.round(r.amount)}|${String(r.desc || '').toLowerCase()}|${r.ref || ''}`;
       if (seen.has(sig)) { dupSkipped++; return; }
       seen.add(sig);
       state.bankStatements.push({ id: uid('bank'), date: r.date, amount: r.amount, desc: r.desc, ref: r.ref, matched: false, reconciled: false, matchedJeCode: '', matchKind: '' });
       added++;
     });
+    if (!added) {
+      state.bankStatements=previous;
+      notify('Không thêm sao kê. Kiểm tra định dạng, kỳ khóa hoặc dòng trùng ('+(parsed.skipped+dupSkipped)+').', 'warn');
+      return {added,dupSkipped,skipped:parsed.skipped,total:previous.length};
+    }
     const res = reconcileBank(state.bankStatements);
     const hitByBank = new Map();
     res.exact.forEach((x) => hitByBank.set(x.bank, { kind: 'exact', code: x.ledger.code }));
     res.partial.forEach((x) => hitByBank.set(x.bank, { kind: 'partial', code: x.ledger.code }));
     state.bankStatements.forEach((row) => {
+      if(isPeriodLocked(row.date))return;
       const hit = hitByBank.get(row);
-      row.matched = !!hit;
-      row.reconciled = !!hit;
+      row.matched = row.reconciled = hit?.kind === 'exact';
       row.matchKind = hit ? hit.kind : '';
-      row.matchedJeCode = hit ? hit.code : '';
+      row.matchedJeCode = row.matched ? hit.code : '';
     });
-    saveState();
+    if (!saveState()) {
+      state.bankStatements=previous;
+      state.lastBankRecon=priorRecon;
+      return {added:0,error:'Chưa lưu'};
+    }
     render();
     const summary = { added, dupSkipped, skipped: parsed.skipped, exact: res.exact.length, partial: res.partial.length, bankOnly: res.bankOnly.length, ledgerOnly: res.ledgerOnly.length, total: state.bankStatements.length };
-    notify(`Sao kê: nhập ${added} dòng mới • khớp ${summary.exact + summary.partial} • NH chưa ghi sổ ${summary.bankOnly} • sổ chưa có sao kê ${summary.ledgerOnly}.`, summary.bankOnly ? 'warn' : 'success');
+    notify(`Sao kê: nhập ${added} dòng mới • bỏ qua ${parsed.skipped+dupSkipped} • khớp ${summary.exact} • cần xác nhận ${summary.partial+res.ambiguous.length} • NH chưa khớp ${summary.bankOnly-res.ambiguous.length} • sổ chưa có sao kê ${summary.ledgerOnly}.`, summary.bankOnly || parsed.skipped || dupSkipped || summary.partial || res.ambiguous.length ? 'warn' : 'success');
     return summary;
   }
-  function importBankStatementFile(inputEl) {
-    const file = inputEl && inputEl.files && inputEl.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => { try { importBankStatementCsv(String(reader.result || '')); } finally { inputEl.value = ''; } };
-    reader.onerror = () => { notify('Không đọc được file đã chọn.', 'error'); inputEl.value = ''; };
-    reader.readAsText(file, 'utf-8');
-  }
+  function importBankStatementFile(input) { readAccountingCsv(input,importBankStatementCsv,'Nhập sao kê và đối chiếu'); }
 
   const AUDIT_AREAS = [
     { id: 'cash', name: 'Tiền & ngân hàng', accounts: ['111', '112'], assertions: ['Hiện hữu (Existence)', 'Đầy đủ (Completeness)', 'Quyền (Rights)', 'Trình bày (Presentation)'] },

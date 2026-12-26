@@ -697,22 +697,34 @@
     const exact = [], partial = [], ambiguous = [], bankOnly = [], dupBank = [], invalidRows = [];
     const seenBank = new Set();
     const normRef = (x) => String(x || '').trim().toLowerCase();
-    (statementRows || []).forEach((st) => {
+    // Reserve exact matches before looking for transactions on nearby dates.
+    const exactKeys=new Set(ledger.map(l=>l.date+'|'+toMinor(l.amount)));
+    const bankKeys=new Map();
+    for (const st of statementRows || []) {
+      if (!st) continue;
+      const k=st.date+'|'+toMinor(st.amount);
+      if(!bankKeys.has(k)) bankKeys.set(k,new Set());
+      bankKeys.get(k).add(JSON.stringify([normRef(st.ref),normRef(st.desc)]));
+    }
+    const priority=st=>st && exactKeys.has(st.date+'|'+toMinor(st.amount)) ? 0 : 1;
+    [...(statementRows || [])].sort((a,b)=>priority(a)-priority(b)).forEach((st) => {
       if (!st || !isValidIsoDate(st.date) || !Number.isFinite(Number(st.amount)) || Number(st.amount) === 0) { invalidRows.push(st); return; }
       const sig = `${st.date}|${Math.round(st.amount)}|${String(st.desc || '').toLowerCase()}`;
-      if (seenBank.has(sig)) dupBank.push(st);
-      else seenBank.add(sig);
+      if (seenBank.has(sig+'|'+normRef(st.ref))) { dupBank.push(st); bankOnly.push(st); return; }
+      else seenBank.add(sig+'|'+normRef(st.ref));
 
       const stRef = normRef(st.ref);
       const exactCands = [];
       for (let i = 0; i < ledger.length; i++) {
         if (usedL.has(i)) continue;
-        if (ledger[i].date === st.date && Math.round(ledger[i].amount) === Math.round(st.amount)) {
+        if (ledger[i].date === st.date && toMinor(ledger[i].amount) === toMinor(st.amount)) {
           exactCands.push(i);
         }
       }
       let hit = -1, kind = '', isAmbiguous = false, candIndices = [];
-      if (exactCands.length === 1) {
+      if (exactCands.length && bankKeys.get(st.date+'|'+toMinor(st.amount)).size>1) {
+        isAmbiguous=true; candIndices=exactCands;
+      } else if (exactCands.length === 1) {
         hit = exactCands[0]; kind = 'exact';
       } else if (exactCands.length > 1) {
         const refHits = stRef ? exactCands.filter((i) => normRef(ledger[i].code) === stRef || normRef(ledger[i].desc).includes(stRef)) : [];
@@ -723,7 +735,7 @@
         for (let i = 0; i < ledger.length; i++) {
           if (usedL.has(i)) continue;
           const dayDiff = Math.abs((new Date(ledger[i].date + 'T00:00:00') - new Date(st.date + 'T00:00:00')) / 86400000);
-          if (Math.round(ledger[i].amount) === Math.round(st.amount) && dayDiff <= 3) {
+          if (toMinor(ledger[i].amount) === toMinor(st.amount) && dayDiff <= 3) {
             partialCands.push(i);
           }
         }

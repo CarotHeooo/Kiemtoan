@@ -28,27 +28,21 @@
     });
 
     // Bước 2: Đối chiếu hóa đơn với sổ kế toán (bút toán đã ghi sổ)
-    const jeByVoucherId = new Set();
-    const jeByCode = new Set();
-    const jeByDateAmt = new Set();
-    postedJEs.forEach((j) => {
-      if (j.voucherId) jeByVoucherId.add(String(j.voucherId));
-      const d = String(j.desc || '').toLowerCase();
-      if (j.code) jeByCode.add(String(j.code).trim().toLowerCase());
-      const totD = (j.lines || []).reduce((s, l) => s + Math.round(Number(l.debit) || 0), 0);
-      if (isValidIsoDate(j.date) && totD > 0) jeByDateAmt.add(`${j.date}|${totD}`);
-      const m = d.match(/(hd|hđ|pt|pc|ct)[-_\s]?[a-z0-9]+/g);
-      if (m) m.forEach((tok) => jeByCode.add(tok.replace(/\s+/g, '')));
-    });
-    const unpostedInvoices = inPeriod.filter((v) => {
-      if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra') return false;
-      const vid = String(v.id || '');
-      const vc = String(v.code || '').trim().toLowerCase();
-      const amt = Math.round(Number(v.amount) || 0);
-      if (jeByVoucherId.has(vid)) return false;
-      if (vc && jeByCode.has(vc)) return false;
-      if (jeByDateAmt.has(`${v.docDate}|${amt}`)) return false;
-      return true;
+    // A matching date or memo alone cannot establish a posting.
+    const byVoucher = new Map();
+    for (const j of postedJEs) {
+      if (!j.voucherId || j.reversedById || j.reversesId || j.isClosing) continue;
+      const id = String(j.voucherId);
+      if (!byVoucher.has(id)) byVoucher.set(id, []);
+      byVoucher.get(id).push(j);
+    }
+    const unpostedInvoices = inPeriod.filter(v => {
+      if (!['Hóa đơn đầu vào','Hóa đơn đầu ra'].includes(v.type)) return false;
+      const linked = byVoucher.get(String(v.id || '')) || [];
+      if (linked.length !== 1) return true;
+      const j = linked[0];
+      const total = side => (j.lines || []).reduce((n,l) => n + toMinor(l[side] || 0), 0);
+      return j.date !== v.docDate || total('debit') !== toMinor(v.amount) || total('credit') !== toMinor(v.amount);
     });
 
     // Bước 3: Tìm hóa đơn trùng & giao dịch bất thường
@@ -108,7 +102,7 @@
           outliers.push({ id: v.id, code: v.code || v.id, amount: amt, docDate: v.docDate });
           addFlag(v.id, 'Giá trị cao bất thường (≥ 3× TB)');
         }
-        const dow = new Date(v.docDate + 'T00:00:00').getDay();
+        const dow = new Date(v.docDate + 'T00:00:00Z').getUTCDay();
         if ((dow === 0 || dow === 6) && amt >= 5000000) {
           weekendLarge.push({ id: v.id, code: v.code || v.id, amount: amt, docDate: v.docDate });
           addFlag(v.id, 'Hóa đơn lớn cuối tuần (T7/CN)');
@@ -186,7 +180,7 @@
       exceptions.push({
         sev: 'P1', code: 'INV_UNPOSTED', amount: amtUn,
         title: `${unpostedInvoices.length} hóa đơn chưa khớp bút toán ghi sổ`,
-        why: 'Không tìm thấy bút toán đã ghi sổ trùng mã chứng từ hoặc ngày + số tiền.',
+        why: 'CẦN XÁC NHẬN · Chưa có đúng một bút toán liên kết còn hiệu lực khớp ngày và số tiền hai bên.',
         action: 'Kiểm tra lại xem hóa đơn đã định khoản vào NKC chưa để tránh bỏ sót doanh thu/chi phí.'
       });
     }
@@ -234,7 +228,7 @@
       });
     }
     exceptions.forEach((e) => {
-      e.misstatementType = /^(TB_UNBALANCED|JE_UNBALANCED|INV_DUPLICATE|SUB_)/.test(e.code) ? 'factual' : 'judgmental';
+      e.misstatementType = /^(TB_UNBALANCED|JE_UNBALANCED|SUB_)/.test(e.code) ? 'factual' : 'judgmental';
       e.misstatementLabel = e.misstatementType === 'factual' ? 'Sai sót chắc chắn (factual)' : 'Nghi vấn cần xác minh (judgmental)';
     });
     const sevOrder = { P0: 0, P1: 1, P2: 2 };
@@ -252,7 +246,7 @@
       stages: [
         { step: 1, name: 'AI 1 — Đọc & phân loại', status: 'DONE', summary: `${inPeriod.length} CT trong kỳ (${counts.inInv} mua vào, ${counts.outInv} bán ra, ${counts.other} khác), ${invalidVouchers.length} lỗi, ${outOfPeriod.length} ngoài kỳ.` },
         { step: 2, name: 'AI 2 — Đối chiếu chứng từ ↔ sổ', status: unpostedInvoices.length ? 'WARN' : 'DONE', summary: `${postedJEs.length} bút toán đã ghi sổ • ${unpostedInvoices.length} hóa đơn chưa khớp sổ.` },
-        { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr tiền mặt • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
+        { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr chưa rõ thanh toán qua NH • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
         { step: 4, name: 'AI 4 — Bản chất & căn cứ KT', status: (!fs.balancedTB || (xchk.mismatches && xchk.mismatches.length)) ? 'ERR' : (sensitiveCit.length ? 'WARN' : 'DONE'), summary: `CĐPS ${fs.balancedTB ? 'cân' : 'LỆCH'} • ${(xchk.mismatches || []).length} lệch sổ chi tiết ↔ sổ cái • ${sensitiveCit.length} CP nhạy cảm TNDN.` },
         { step: 5, name: 'AI 5 — Kiểm tra chéo', status: multiFlagCount ? 'WARN' : 'DONE', summary: `${multiFlagCount} chứng từ dính từ 2 cờ rủi ro trở lên (đã ưu tiên rà soát).` },
         { step: 6, name: 'AI 6 — Tổng hợp & kết luận', status: exceptions.some((e) => e.sev === 'P0') ? 'ERR' : (exceptions.length ? 'WARN' : 'DONE'), summary: `${exceptions.filter((e) => e.sev === 'P0').length} P0 • ${exceptions.filter((e) => e.sev === 'P1').length} P1 • ${exceptions.filter((e) => e.sev === 'P2').length} P2 (${durationMs}ms, 0 token).` }

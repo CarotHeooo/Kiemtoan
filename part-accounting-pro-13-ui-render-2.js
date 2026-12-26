@@ -65,6 +65,11 @@
   }
 
   function bindEvents(root) {
+    const readers = {apImportBank:importBankStatementFile, apImportInv:importBulkInvoicesFile, apImportJe:importBulkJournalFile};
+    root.querySelectorAll('input[type=file][data-ap-chg]').forEach(input => {
+      const read = readers[input.dataset.apChg];
+      if (read) input.onchange = () => read(input);
+    });
     const regSel = root.querySelector('#accRegimeSelect');
     if (regSel) {
       regSel.onchange = function () {
@@ -566,7 +571,7 @@
       const res = reconcileBank(rows);
       const box = root.querySelector('#accBankResult');
       if (box) {
-        box.innerHTML = `<div class="ap-acc-note info">Khớp hoàn toàn: <strong>${res.exact.length}</strong> • Khớp một phần (≤3 ngày): <strong>${res.partial.length}</strong> • NH chưa ghi sổ: <strong>${res.bankOnly.length}</strong> • Sổ chưa có sao kê: <strong>${res.ledgerOnly.length}</strong> • Nghi trùng: <strong>${res.dupBank.length}</strong> • Dòng sao kê không hợp lệ: <strong>${(res.invalidRows || []).length}</strong>.</div>`;
+        box.innerHTML = `<div class="ap-acc-note info">Khớp hoàn toàn: <strong>${res.exact.length}</strong> • Cần xác nhận (≤3 ngày): <strong>${res.partial.length}</strong> • Nhiều ứng viên: <strong>${res.ambiguous.length}</strong> • NH chưa khớp: <strong>${res.bankOnly.length-res.ambiguous.length}</strong> • Sổ chưa có sao kê: <strong>${res.ledgerOnly.length}</strong> • Nghi trùng: <strong>${res.dupBank.length}</strong> • Dòng sao kê không hợp lệ: <strong>${(res.invalidRows || []).length}</strong>.</div>`;
       }
     } else if (act === 'add-arap') {
       const party = val('accArParty').trim();
