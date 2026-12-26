@@ -152,9 +152,14 @@
     const invSel = root.querySelector('#accInvMethod');
     if (invSel) {
       invSel.onchange = function () {
+        if(state.invMethodLocked||state.inventoryTxns.some(x=>x.dir==='OUT'&&!x.reversedById)){
+          this.value=state.invMethod;
+          return notify('Đã có phiếu xuất hoặc phương pháp đã khóa. Giữ nguyên cách tính giá vốn.','warn');
+        }
+        const previous=state.invMethod,logs=state.logs.slice();
         state.invMethod = this.value;
         addAccLog('Đổi phương pháp tồn kho', this.value);
-        saveState();
+        if(!saveState()){state.invMethod=previous;state.logs=logs;}
         render();
       };
     }
@@ -403,7 +408,22 @@
       return;
     }
     if (act === 'inv-txn') {
-      const r = recordInventoryTxn({ itemCode: val('accTxCode'), kind: val('accTxDir'), qty: Number(val('accTxQty')), unitCost: Number(val('accTxCost')), date: val('accTxDate') });
+      const scanVoucherId=val('accTxScan'),kind=val('accTxDir'),date=val('accTxDate');
+      const qty=Number(val('accTxQty')),unitCost=Number(val('accTxCost')),itemCode=val('accTxCode').trim();
+      const pending=pendingStockLinks().filter(x=>x.kind===kind&&x.j.date===date);
+      if(!scanVoucherId&&pending.some(x=>kind==='OUT'||x.v.amountExVat===Math.round(qty*unitCost))&&
+         !global.confirm('Có hóa đơn Smart Scan cùng ngày chưa ghép kho. Ghi phiếu độc lập sẽ tạo bút toán mới. Xác nhận đây là giao dịch khác?'))return;
+      let account;
+      if(scanVoucherId){
+        const match=pending.find(x=>x.v.id===scanVoucherId);
+        if(!match)return notify('Ngày hoặc chiều nhập/xuất khác hóa đơn.','error');
+        if(kind==='OUT'){
+          account=global.prompt('Nhập TK kho xuất đối ứng 632 theo sổ chi tiết (152, 153 hoặc 156).');
+          if(!account)return;
+        }
+        if(!global.confirm('Xác nhận đã kiểm tra toàn bộ phiếu kho cho HĐ '+match.v.docNo+' · '+match.v.party+' · '+date+' · '+itemCode+' × '+qty+'? '+(kind==='IN'?'Chỉ cập nhật kho, không ghi trùng bút toán mua.':'Ghi giá vốn theo sổ kho, không dùng giá bán.')))return;
+      }
+      const r=recordInventoryTxn({itemCode,kind,qty,unitCost,date,scanVoucherId,account});
       notify(r.ok ? `Đã ghi ${r.txn.dir} ${r.txn.qty} ${r.txn.itemCode}` : r.error, r.ok ? 'success' : 'error');
       if (r.ok) render();
       return;
@@ -445,11 +465,7 @@
       if (agg && !hasBreakdown) { delete agg.empInsBreakdown; delete agg.orgInsBreakdown; }
       const totalDed = agg && agg.deductions ? agg.deductions.reduce((s, x) => s + (Number(x.amount) || 0), 0) : uiDed;
       const directAgg = { deductions: uiDed > 0 ? [{ account: val('accPrDeductionAcc') || '3388', amount: uiDed }] : [], expenseAcc: val('accPrExpenseAcc') || (state.regime === 'TT133_2016' ? '6422' : '6421') };
-      const r = postPayrollEntry(state.periodEnd || lastDayOfMonth(state.periodLabel), gross, dep, bonus, totalDed, agg && agg.totalIncome > 0 ? agg : directAgg);
-      if (r.ok && rows.length) {
-        rows.forEach((x) => { x.periodLabel = state.periodLabel; x.postedAt = new Date().toISOString(); x.postedJournalId = r.entry && r.entry.id; });
-        saveState();
-      }
+      const r = postPayrollEntry(state.periodEnd || lastDayOfMonth(state.periodLabel), gross, dep, bonus, totalDed, agg && agg.totalIncome > 0 ? agg : directAgg, rows);
       notify(r.ok ? `Đã ghi bút toán lương & BH (${r.entry.code})` : (r.error || (r.errors || []).join(' | ')), r.ok ? 'success' : 'error');
       if (r.ok) render();
       return;

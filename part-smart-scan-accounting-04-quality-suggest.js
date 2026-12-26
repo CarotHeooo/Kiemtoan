@@ -61,8 +61,8 @@
       checks.push({
         id: 4,
         name: 'Tổng các dòng hàng vs tiền hàng',
-        status: diff <= 1 ? 'pass' : (diff <= 1000 ? 'warn' : 'fail'),
-        msg: diff <= 1000 ? `Khớp (${fmt(sumItems)}).` : `Lệch ${fmt(diff)}: tổng dòng ${fmt(sumItems)} ≠ tiền hàng ${fmt(subtotal)}.`
+        status: diff === 0 ? 'pass' : 'fail',
+        msg: diff === 0 ? `Khớp (${fmt(sumItems)}).` : `Lệch ${fmt(diff)}: tổng dòng ${fmt(sumItems)} ≠ tiền hàng ${fmt(subtotal)}.`
       });
     } else {
       checks.push({ id: 4, name: 'Tổng các dòng hàng vs tiền hàng', status: 'info', msg: hasOcr ? 'Chưa trích xuất bảng chi tiết.' : 'Chưa có dữ liệu OCR để đối chiếu.' });
@@ -76,8 +76,8 @@
       else checks.push({
         id: 5,
         name: 'Thuế GTGT theo thuế suất',
-        status: diffVat <= 1 ? 'pass' : (diffVat <= 1000 ? 'warn' : 'fail'),
-        msg: diffVat <= 1000 ? `Khớp (${fmt(vatAmount)}).` : `Lệch ${fmt(diffVat)}: ${fmt(subtotal)} × ${vatRate}% = ${fmt(expectedVat)} ≠ ${fmt(vatAmount)}.`
+        status: diffVat === 0 ? 'pass' : 'fail',
+        msg: diffVat === 0 ? `Khớp (${fmt(vatAmount)}).` : `Lệch ${fmt(diffVat)}: ${fmt(subtotal)} × ${vatRate}% = ${fmt(expectedVat)} ≠ ${fmt(vatAmount)}.`
       });
     } else {
       checks.push({ id: 5, name: 'Thuế GTGT theo thuế suất', status: 'info', msg: hasOcr ? 'Không phát sinh đối chiếu thuế.' : 'Chưa có dữ liệu OCR để đối chiếu thuế.' });
@@ -90,8 +90,8 @@
       checks.push({
         id: 6,
         name: 'Tổng thanh toán = Tiền hàng + Thuế',
-        status: diffT <= 1 ? 'pass' : (diffT <= 1000 ? 'warn' : 'fail'),
-        msg: diffT <= 1000 ? `Khớp (${fmt(total)}).` : `Lệch ${fmt(diffT)}: ${fmt(expectedTotal)} ≠ ${fmt(total)}.`
+        status: diffT === 0 ? 'pass' : 'fail',
+        msg: diffT === 0 ? `Khớp (${fmt(total)}).` : `Lệch ${fmt(diffT)}: ${fmt(expectedTotal)} ≠ ${fmt(total)}.`
       });
     } else {
       checks.push({ id: 6, name: 'Tổng thanh toán = Tiền hàng + Thuế', status: total > 0 ? 'pass' : 'warn', msg: total > 0 ? `Tổng: ${fmt(total)}.` : 'Chưa có tổng thanh toán.' });
@@ -106,8 +106,8 @@
         checks.push({
           id: 7,
           name: 'Số tiền bằng chữ vs bằng số',
-          status: diffW <= 1 ? 'pass' : (diffW <= 1000 ? 'warn' : 'fail'),
-          msg: diffW <= 1000 ? `Khớp (${fmt(parsedWords)}).` : `Lệch! Bằng chữ=${fmt(parsedWords)} ≠ Bằng số=${fmt(total)}.`
+          status: diffW === 0 ? 'pass' : 'fail',
+          msg: diffW === 0 ? `Khớp (${fmt(parsedWords)}).` : `Lệch! Bằng chữ=${fmt(parsedWords)} ≠ Bằng số=${fmt(total)}.`
         });
       }
     } else {
@@ -183,6 +183,23 @@
       checks.push({ id: 14, name: 'Nhận diện & phân loại tài liệu', status: 'pass', msg: `Đã nhận diện: ${rec.docTypeName || 'Chứng từ'} (${docKeywordHits} dấu hiệu khớp).` });
     }
 
+    if(caseRole(rec)==='invoice'){
+      const issues=[];
+      for(const [k,label] of Object.entries({subtotal:'tiền hàng',total:'tổng thanh toán',vatRate:'thuế suất',vatAmount:'tiền thuế'})){
+        const value=caseMoney(rec,k);
+        if(value===null||value!==parseNumberVN(cf(rec,k))||k==='vatRate'&&![0,5,8,10].includes(value))issues.push(label);
+      }
+      if(rec.xmlData?.unsafeInvoice)issues.push('cấu trúc hoặc số liệu XML');
+      for(const [i,x] of items.entries()){
+        if(!(x.qty>0&&x.unitPrice>=0&&Number.isSafeInteger(x.amount))||Math.round(x.qty*x.unitPrice)!==x.amount)
+          issues.push('dòng '+(i+1)+' · '+x.name+' · '+x.qty+' × '+x.unitPrice+' ≠ '+x.amount);
+      }
+      if(issues.length)checks.push({id:15,name:'Xác minh dữ liệu hóa đơn',status:'fail',msg:'CẦN XÁC NHẬN · '+issues.join(' · ')});
+      if(!cf(rec,'vatRate')||!cf(rec,'vatAmount')){
+        const check=checks.find(x=>x.id===5);
+        check.status='fail';check.msg='Thiếu thuế suất hoặc tiền thuế. Không mặc định 0%.';
+      }
+    }
     const fails = checks.filter((c) => c.status === 'fail').length;
     const warns = checks.filter((c) => c.status === 'warn').length;
     const infos = checks.filter((c) => c.status === 'info').length;
@@ -211,7 +228,9 @@
     const total = parseNumberVN(getFieldVal(candidate, 'total'));
 
     for (const r of list) {
-      if (r.id === candidate.id) continue;
+      if (r.id === candidate.id || r.replacedBy || (r.profileId && candidate.profileId && r.profileId!==candidate.profileId)) continue;
+      if (candidate.batchSource && r.batchSource && caseRole(candidate)!==caseRole(r)) continue;
+      if (candidate.batchSource && candidate.fileHash && candidate.fileHash===r.fileHash && candidate.createdAt<=r.createdAt && !r.linkedJournalId) continue;
       const reasons = [];
       if (candidate.fileHash && r.fileHash && candidate.fileHash === r.fileHash) reasons.push('Trùng SHA-256 tệp (file giống hệt)');
       if (candidate.dHash && r.dHash && hammingDistanceHex(candidate.dHash, r.dHash) <= 10) reasons.push(`Trùng perceptual dHash (khoảng cách ${hammingDistanceHex(candidate.dHash, r.dHash)})`);

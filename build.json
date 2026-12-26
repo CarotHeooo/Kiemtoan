@@ -26,6 +26,7 @@
   "part-smart-scan-accounting-05-pipeline.js",
   "part-smart-scan-accounting-06-canvas.js",
   "part-smart-scan-accounting-07-ui.js",
+  "part-smart-scan-accounting-09-cases.js",
   "part-smart-scan-accounting-08-xml-invoice.js"
  ],
  "js-app-init.js": [

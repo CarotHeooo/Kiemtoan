@@ -178,10 +178,10 @@
     return postLinkedEntry(entry, null);
   }
 
-  function postLinkedEntry(entry, inventoryRow) {
+  function postLinkedEntry(entry, inventoryRow, link) {
     if (!state) loadState();
     if (entry && entry.idempotencyKey) {
-      const existing = state.journalEntries.find((j) => j.idempotencyKey === entry.idempotencyKey && !j.voided);
+      const existing = state.journalEntries.find((j) => j.idempotencyKey === entry.idempotencyKey && !j.voided && (!j.reversedById || !/^(payroll|dep):/.test(entry.idempotencyKey)));
       if (existing) return { ok: true, entry: existing, duplicate: true, warnings: ['Bút toán đã ghi trước đó (chặn ghi trùng).'] };
     }
     if (entry && entry.code && state.journalEntries.some((j) => j.code === entry.code && !j.voided)) {
@@ -211,10 +211,29 @@
       createdAt: new Date().toISOString()
     };
     const prevLogs = Array.isArray(state.logs) ? state.logs.slice() : [];
+    // Link subledgers before the one durable write. Roll back metadata on failure.
+    const revert=[];
+    if(link?.payroll){
+      for(const row of link.payroll){
+        const before={...row};
+        revert.push(()=>{delete row.periodLabel;delete row.postedAt;delete row.postedJournalId;Object.assign(row,before);});
+        Object.assign(row,{periodLabel:state.periodLabel,postedAt:je.createdAt,postedJournalId:je.id});
+      }
+    }
+    if(link?.payment)je.payment=link.payment;
+    if(link?.asset){
+      const a=link.asset;
+      je.disposalRef={id:a.id||a.code,status:a.status};
+      const before={...a};
+      revert.push(()=>{delete a.status;delete a.disposedAt;delete a.disposal;Object.assign(a,before);});
+      Object.assign(a,{status:'disposed',disposedAt:je.createdAt,disposal:{...link.disposal,journalId:je.id}});
+      addAccLog('Thanh lý TSCĐ',je.desc+' · '+je.code);
+    }
     if (inventoryRow) inventoryRow.journalId = je.id;
     state.journalEntries.unshift(je);
     addAccLog('Ghi sổ bút toán', `${je.code}: ${je.desc} (${fmt(je.totalDebit)})`);
     if (!saveState()) {
+      revert.forEach(undo=>undo());
       state.journalEntries = state.journalEntries.filter((j) => j.id !== je.id);
       state.logs = prevLogs;
       return { ok: false, errors: ['Không lưu được vào bộ nhớ (đầy). Bút toán đã hoàn tác, chưa ghi sổ.'], warnings: v.warnings };
@@ -265,6 +284,53 @@
       actor: String(actor || 'Người dùng').trim(),
       createdAt: new Date().toISOString()
     };
+    // Reverse only a uniquely linked, unchanged subledger item. Later movements
+    // can change FIFO/average cost or payment balances and require separate review.
+    const stock=state.inventoryTxns.filter(x=>x.journalId===orig.id&&!x.reversedById);
+    const pay=orig.payment;
+    const payItem=pay&&state.arApItems.find(x=>x.id===pay.id);
+    const asset=orig.disposalRef&&state.fixedAssets.find(x=>(x.id||x.code)===orig.disposalRef.id);
+    const payroll=state.payrollRows.filter(x=>x.postedJournalId===orig.id);
+    const linkedError=error=>({ok:false,error:'CẦN XÁC NHẬN · '+error});
+    if((stock.length||orig.disposalRef||orig.depPlan?.length||payroll.length||pay)&&
+       (isPeriodLocked(orig.date)||dt.slice(0,7)!==orig.date.slice(0,7)))
+      return linkedError('Bút toán có sổ chi tiết khác kỳ hoặc kỳ đã khóa. Lập điều chỉnh riêng.');
+    if(stock.length>1||(!stock.length&&orig.idempotencyKey?.startsWith('inv:')))
+      return linkedError('Không xác định được duy nhất giao dịch kho.');
+    if(orig.voucherId&&state.inventoryTxns.some(x=>!x.reversedById&&x.scanVoucherId===orig.voucherId&&x.journalId!==orig.id))
+      return linkedError('Đảo giao dịch giá vốn liên quan trước khi đảo doanh thu.');
+    const movement=stock[0];
+    if(movement){
+      const active=state.inventoryTxns.filter(x=>x.itemId===movement.itemId&&!x.reversedById);
+      if(active.at(-1)!==movement||active.some(x=>x.date>movement.date)||!orig.lines.some(l=>/^15[236]/.test(l.account)&&(movement.dir==='IN'?l.debit:l.credit)===movement.amount))
+        return linkedError('Kiểm tra các giao dịch kho phát sinh sau và giá vốn trước khi đảo.');
+    }
+    if(pay){
+      const latest=state.journalEntries.find(j=>isPostedJE(j)&&!j.reversedById&&j.payment?.id===pay.id);
+      if(!payItem||latest!==orig||Number(payItem.paid)!==pay.after||Math.abs(pay.after-pay.before)!==orig.totalDebit)
+        return linkedError('Công nợ đã thay đổi hoặc có lần thanh toán sau.');
+    }else if(orig.idempotencyKey?.startsWith('arap:'))return linkedError('Bút toán cũ thiếu dữ liệu đối ứng công nợ.');
+    if(orig.disposalRef&&(!asset||asset.disposal?.journalId!==orig.id||asset.status!=='disposed'))
+      return linkedError('Hồ sơ tài sản không còn khớp giao dịch thanh lý.');
+    if(!orig.disposalRef&&/^Thanh lý TSCĐ /.test(orig.desc))return linkedError('Thiếu liên kết thanh lý tài sản cũ.');
+    if(orig.depPlan?.some(dp=>{
+      const a=state.fixedAssets.find(x=>x.id===dp.id);
+      return !a||a.lastDepMonth!==orig.date.slice(0,7)||a.status==='disposed'||Number(a.accumulated??a.accumDep)<dp.charge;
+    }))return linkedError('Kiểm tra kỳ khấu hao mới nhất và tình trạng tài sản.');
+    const restore=[];
+    if(movement){movement.reversedById=rev.id;restore.push(()=>{delete movement.reversedById;});}
+    if(payItem){payItem.paid=pay.before;restore.push(()=>{payItem.paid=pay.after;});}
+    if(asset){
+      const before={...asset};
+      restore.push(()=>Object.assign(asset,before));
+      rev.reversedDisposal=asset.disposal;
+      delete asset.disposedAt;delete asset.disposal;
+      if(orig.disposalRef.status===undefined)delete asset.status;else asset.status=orig.disposalRef.status;
+    }
+    for(const row of payroll){
+      const before={...row};restore.push(()=>Object.assign(row,before));
+      delete row.postedAt;delete row.postedJournalId;
+    }
     const _faSnaps = [];
     if (Array.isArray(orig.depPlan) && orig.depPlan.length && Array.isArray(state.fixedAssets)) {
       orig.depPlan.forEach((dp) => {
@@ -284,12 +350,63 @@
     addAccLog('Đảo bút toán (Storno)', `${rev.code} đảo ${orig.code} bởi ${rev.actor} • Lý do: ${cleanReason}`);
     if (!saveState()) {
       state.journalEntries = state.journalEntries.filter((j) => j.id !== rev.id);
+      restore.forEach(undo=>undo());
       delete orig.reversedById; delete orig.reversalReason;
       _faSnaps.forEach((sn) => { sn.a.accumulated = sn.accumulated; sn.a.accumDep = sn.accumDep; sn.a.lastDepMonth = sn.lastDepMonth; });
       state.logs = prevLogs;
       return { ok: false, error: 'Không lưu được vào bộ nhớ (đầy). Đảo bút toán đã hoàn tác.' };
     }
     return { ok: true, reversal: rev, original: orig };
+  }
+
+  // Stage only the collections touched by voucher + journal. No async callbacks during staging.
+  function postScanVoucher(input, entry) {
+    if(!state)loadState();
+    const fail=msg=>({ok:false,errors:[msg]});
+    if(!ledgerIsCurrent()||state.recoveryNotice)return fail('Sổ đã thay đổi hoặc lỗi. Tải lại đúng công ty.');
+    if(!/^smartscan:.+/.test(input.sourceRef)||!entry.idempotencyKey||entry.date!==input.postDate)
+      return fail('Thiếu tham chiếu hoặc sai ngày ghi sổ.');
+    const prior=state;
+    const old=prior.vouchers.filter(x=>!x.voided&&x.sourceRef===input.sourceRef);
+    if(old.length>1)return fail('Nhiều chứng từ cùng nguồn. CẦN XÁC NHẬN.');
+    const v=old[0];
+    const linked=v?prior.journalEntries.filter(j=>j.voucherId===v.id&&!j.voided):[];
+    const clash=prior.journalEntries.find(j=>!j.voided&&j.idempotencyKey===entry.idempotencyKey);
+    if(clash||linked.length){
+      const j=linked[0];
+      const signature=lines=>JSON.stringify(lines.map(l=>[l.account,l.debit,l.credit]).sort());
+      const keys=['docNo','docDate','postDate','type','amount','vatRate','sellerMst','buyerMst','series','party','paymentMethod','debitAcc','creditAcc','amountExVat','vatAmount'];
+      if(linked.length!==1||clash!==j||!isPostedJE(j)||j.reversedById||j.date!==entry.date||
+        signature(j.lines)!==signature(entry.lines)||keys.some(k=>String(v[k]??'')!==String(input[k]??'')))
+        return fail('Đã có bút toán khác dữ liệu hoặc khác nguồn. Giữ nguyên chứng từ, kiểm tra trước khi điều chỉnh.');
+      return {ok:true,duplicate:true,voucher:v,entry:j};
+    }
+    const check=validateJournalEntry(entry);
+    if(!check.ok)return check;
+    if(check.totalDebit!==input.amount)return fail('Tổng Nợ khác tổng chứng từ. Kiểm tra lại định khoản.');
+    if(input.amountExVat!=null&&input.vatAmount!=null&&input.amountExVat+input.vatAmount!==input.amount)
+      return fail('Tiền hàng cộng VAT khác tổng thanh toán.');
+    const draft={...prior,logs:prior.logs.slice(),journalEntries:prior.journalEntries.slice(),
+      vouchers:prior.vouchers.map(x=>x===v?{...x,history:(x.history||[]).slice()}:x)};
+    let vr,jr;
+    state=draft;
+    stagingScan=true;
+    try {
+      vr=v?updateVoucher(v.id,input,{action:'Cập nhật từ Smart Scan'}):addVoucher(input);
+      if(!vr.ok)return vr;
+      jr=postJournalEntry({...entry,voucherId:vr.voucher.id});
+      if(!jr.ok)return jr;
+    } finally {
+      stagingScan=false;
+      state=prior;
+    }
+    const previous={vouchers:prior.vouchers,journalEntries:prior.journalEntries,logs:prior.logs};
+    Object.assign(prior,{vouchers:draft.vouchers,journalEntries:draft.journalEntries,logs:draft.logs});
+    if(!saveState()){
+      Object.assign(prior,previous);
+      return fail('Chưa lưu chứng từ và bút toán. Kiểm tra dung lượng và tải lại sổ.');
+    }
+    return {...jr,voucher:vr.voucher};
   }
 
   function addVoucher(v) {
@@ -320,7 +437,7 @@
     else if (!Number.isInteger(amt)) errors.push('Số tiền chứng từ (VNĐ) phải là số nguyên đồng — không tự làm tròn.');
     const vatR = (v.vatRate === '' || v.vatRate === null || v.vatRate === undefined) ? 0 : Number(v.vatRate);
     if (!Number.isFinite(vatR) || vatR < 0 || vatR > 100) errors.push(`Thuế suất GTGT (${v.vatRate}) không hợp lệ — phải từ 0% đến 100%.`);
-    // L03: Theo Công văn 20931/BTC-CST (22/12/2026), giảm thuế GTGT 2% (8%) hết hạn 31/12/2026, không gia hạn 2027.
+    // Outside the configured period, the rate needs documentary verification.
     const _isAdj2026 = Boolean(
       v.isAdjustmentFor2026 ||
       Number(v.adjustForYear) === 2026 ||
@@ -331,9 +448,9 @@
       if (_isAdj2026) {
         warnings.push('Hóa đơn ngày từ 01/01/2027 áp dụng 8% theo diện điều chỉnh/thay thế cho giao dịch năm 2026 — lưu hồ sơ gốc kèm theo.');
       } else if (v.confirmExpired8Pct === true) {
-        warnings.push('Đã xác nhận ngoại lệ lưu thuế suất 8% cho ngày từ 01/01/2027 (chính sách giảm 2% đã hết hạn 31/12/2026 theo CV 20931/BTC-CST).');
+        warnings.push('Đã xác nhận ngoại lệ 8%. Cần lưu căn cứ áp dụng theo ngày chứng từ.');
       } else {
-        errors.push(`Thuế suất GTGT 8% đã hết hạn sau 31/12/2026 (CV 20931/BTC-CST ngày 22/12/2026). Ngày ${v.docDate} phải áp dụng 10% (trừ hóa đơn điều chỉnh của hàng bán năm 2026 — đánh dấu isAdjustmentFor2026 hoặc confirmExpired8Pct).`);
+        errors.push(`CẦN XÁC NHẬN · Thuế suất GTGT 8% ngày ${v.docDate} ngoài kỳ đã cấu hình. Kiểm tra văn bản áp dụng trước khi ghi.`);
       }
     }
     if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
@@ -355,12 +472,12 @@
     const _amountExVat = _moneyField(v.amountExVat, 'Tiền chưa VAT');
     const _vatAmount = _moneyField(v.vatAmount, 'Tiền thuế GTGT');
     const _vatReason = String(v.vatMismatchReason || '').trim();
-    if (_amountExVat !== undefined && _vatAmount !== undefined && Math.abs((_amountExVat + _vatAmount) - amt) > 1000) {
-      const msg = `Tiền chưa VAT + tiền VAT lệch tổng chứng từ ${fmt(Math.abs((_amountExVat + _vatAmount) - amt))} — kiểm tra chiết khấu/phí/OCR.`;
+    if (_amountExVat !== undefined && _vatAmount !== undefined && (_amountExVat + (v.vatIncluded===false||v.amountIncludesVat===false?0:_vatAmount)) !== amt) {
+      const msg = `Tiền chưa VAT + tiền VAT lệch tổng chứng từ ${fmt(Math.abs((_amountExVat + (v.vatIncluded===false||v.amountIncludesVat===false?0:_vatAmount)) - amt))} — kiểm tra chiết khấu/phí/OCR.`;
       if (_vatReason) warnings.push(msg + ` (Lý do ngoại lệ: ${_vatReason})`);
       else errors.push(msg + ' (AP-23: nhập vatMismatchReason nếu có chiết khấu/phí hợp lệ.)');
     }
-    if (_amountExVat !== undefined && _vatAmount !== undefined && vatR >= 0 && Math.abs(Math.round((_amountExVat * vatR) / 100) - _vatAmount) > 1000) {
+    if (_amountExVat !== undefined && _vatAmount !== undefined && vatR >= 0 && Math.abs(Math.round((_amountExVat * vatR) / 100) - _vatAmount) > 0) {
       const msg2 = 'Tiền VAT không khớp tiền chưa VAT × thuế suất — kiểm tra thuế suất/giá trị chịu thuế.';
       if (_vatReason) warnings.push(msg2 + ` (Lý do ngoại lệ: ${_vatReason})`);
       else errors.push(msg2 + ' (AP-23: nhập vatMismatchReason nếu có ngoại lệ.)');
@@ -397,6 +514,7 @@
       ...(typeof v.vatIncluded === 'boolean' ? { vatIncluded: v.vatIncluded } : {}),
       ...(typeof v.amountIncludesVat === 'boolean' ? { amountIncludesVat: v.amountIncludesVat } : {}),
       sourceRef: String(v.sourceRef || ''),
+      ...(v.stockRequired?{stockRequired:true,stockLines:v.stockLines||[]}:{}),
       debitAcc: String(v.debitAcc || '').trim(),
       creditAcc: String(v.creditAcc || '').trim(),
       desc: String(v.desc || '').trim(),
@@ -405,6 +523,7 @@
       buyerMst: _buyerMst,
       series: String(v.series || v.docSerial || '').trim(),
       paymentMethod: String(v.paymentMethod || '').trim(),
+      ...(_vatReason?{vatMismatchReason:_vatReason}:{}),
       amountExVat: _amountExVat,
       vatAmount: _vatAmount,
       enteredBy: String(v.enteredBy || 'Kế toán viên'),
@@ -430,11 +549,11 @@
     if (v.voided) return { ok: false, errors: ['Chứng từ đã hủy — không thể chỉnh sửa.'] };
     const p = patch && typeof patch === 'object' ? patch : {};
     const _linkedPosted = (state.journalEntries || []).find((j) => isPostedJE(j) && !j.reversedById && j.voucherId === v.id);
-    if (_linkedPosted && !(opts && opts.metaOnly) && ['amount', 'docDate', 'postDate', 'debitAcc', 'creditAcc', 'vatRate', 'type'].some((k) => p[k] !== undefined)) {
+    if (_linkedPosted && ['party','sellerMst','buyerMst','series','paymentMethod','amountExVat','vatAmount','docNo','amount', 'docDate', 'postDate', 'debitAcc', 'creditAcc', 'vatRate', 'type'].some((k) => p[k] !== undefined && String(p[k])!==String(v[k]??''))) {
       return { ok: false, errors: [`Chứng từ đã ghi sổ (${_linkedPosted.code || _linkedPosted.id}) — hãy đảo bút toán trước khi sửa số tiền, ngày, thuế suất hoặc tài khoản.`] };
     }
     const _curEffDate = String(v.postDate || v.docDate || '').trim();
-    if (!(opts && opts.metaOnly) && _curEffDate && isPeriodLocked(_curEffDate)) {
+    if (_curEffDate && isPeriodLocked(_curEffDate)) {
       return { ok: false, errors: [`Kỳ kế toán ${_curEffDate.slice(0, 7)} ĐÃ KHÓA — không thể sửa chứng từ.`] };
     }
     const errors = [];
@@ -464,7 +583,8 @@
     if (p.vatAmount !== undefined) next.vatAmount = _chkMoney(p.vatAmount, 'Tiền thuế GTGT');
     // BUG-VAT-STALE (v10.34): khi sửa amount hoặc vatRate mà không truyền vatAmount/amountExVat mới,
     // phải xóa giá trị cũ đã cache để computeTaxSummary() tính lại đúng theo số tiền/thuế suất mới.
-    if (!o.metaOnly && (p.amount !== undefined || p.vatRate !== undefined)) {
+    const changedMoney = !o.metaOnly && (p.amount !== undefined && Number(p.amount)!==Number(v.amount) || p.vatRate !== undefined && Number(p.vatRate)!==Number(v.vatRate));
+    if (changedMoney) {
       if (p.vatAmount === undefined) delete next.vatAmount;
       if (p.amountExVat === undefined) delete next.amountExVat;
     }
@@ -512,11 +632,18 @@
         }
       });
     }
+    if(o.metaOnly && ['vatAmount','amountExVat'].some(k=>p[k]!==undefined&&String(p[k])!==String(v[k]??'')))
+      errors.push('Không thay đổi số tiền bằng cập nhật thông tin phụ.');
+    if(!o.metaOnly&&next.vatRate===8&&next.docDate>='2027-01-01'&&(next.docDate!==v.docDate||next.vatRate!==v.vatRate)&&p.confirmExpired8Pct!==true)
+      errors.push('CẦN XÁC NHẬN · Kiểm tra căn cứ áp dụng 8% theo ngày chứng từ.');
+    if(!o.metaOnly&&next.amountExVat!=null&&next.vatAmount!=null&&next.vatRate!=null&&
+      Math.round(next.amountExVat*next.vatRate/100)!==next.vatAmount&&!String(p.vatMismatchReason||'').trim())
+      errors.push('Tiền thuế không khớp. Đối chiếu từng dòng và căn cứ điều chỉnh.');
     if (!o.metaOnly && next.vatAmount !== undefined && next.amount !== undefined && next.vatAmount > next.amount) {
       errors.push('Tiền thuế GTGT không được lớn hơn tổng số tiền chứng từ.');
     }
     if (!o.metaOnly && next.amountExVat !== undefined && next.vatAmount !== undefined && next.amount !== undefined) {
-      if (Math.abs((next.amountExVat + next.vatAmount) - next.amount) > 10) {
+      if (next.amountExVat + (next.vatIncluded===false||next.amountIncludesVat===false?0:next.vatAmount)!==next.amount) {
         errors.push(`Tiền chưa VAT (${fmt(next.amountExVat)}) + thuế GTGT (${fmt(next.vatAmount)}) không khớp tổng tiền (${fmt(next.amount)}).`);
       }
     }
@@ -527,15 +654,17 @@
     const _dkU = (x) => [String(x.type || ''), _normPtyU(x.sellerMst || x.taxCode || x.party || ''), _normSerU(x.series || x.docSerial || ''), _normDocNoU(x.docNo || x.code || ''), String(x.docDate || '').slice(0, 4)].join('|');
     const _dupOther = (state.vouchers || []).find((x) => x && !x.voided && x.id !== v.id && _dkU(x) === _dkU(next));
     if (_dupOther) warnings.push(`Cảnh báo trùng số chứng từ với ${_dupOther.docNo || _dupOther.code} (${_dupOther.docDate}).`);
+    if(!o.metaOnly&&p.vatMismatchReason!==undefined)next.vatMismatchReason=String(p.vatMismatchReason).trim();
     const snap = Object.assign({}, v);
     Object.assign(v, next, { id: snap.id, createdAt: snap.createdAt, updatedAt: new Date().toISOString() });
-    if (!o.metaOnly && (p.amount !== undefined || p.vatRate !== undefined)) {
+    if (changedMoney) {
       if (p.vatAmount === undefined) delete v.vatAmount;
       if (p.amountExVat === undefined) delete v.amountExVat;
     }
-    if (!Array.isArray(v.history)) v.history = [];
+    v.history=Array.isArray(snap.history)?snap.history.slice():[];
     v.history.push({ at: new Date().toISOString(), action: o.action || 'Cập nhật chứng từ', note: o.note || (warnings.length ? warnings.join(' | ') : 'Đã kiểm tra hợp lệ') });
     if (!saveState()) {
+      for(const key of Object.keys(v))if(!Object.hasOwn(snap,key))delete v[key];
       Object.assign(v, snap);
       return { ok: false, errors: ['Không lưu được thay đổi chứng từ vào bộ nhớ.'], warnings };
     }
@@ -696,7 +825,7 @@
     if (!state) loadState();
     const activeMethod = methodOverride || state.invMethod;
     return state.inventoryItems.map((it) =>
-      valueInventory(it, state.inventoryTxns.filter((t) => t.itemId === it.id), activeMethod));
+      valueInventory(it, state.inventoryTxns.filter((t) => t.itemId === it.id && !t.reversedById), activeMethod));
   }
 
   // The ledger and stock report must consume the same ordered stock layers.

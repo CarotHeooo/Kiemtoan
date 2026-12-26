@@ -118,7 +118,7 @@
     return summarizeVat(state.vouchers, computeVatCarryForward(), state.periodStart, state.periodEnd);
   }
 
-  function summarizeVat(vouchers, openingVatCredit, start, end) {
+  function summarizeVat(vouchers, openingVatCredit, start, end, schedule) {
     let vatIn = 0, vatOut = 0, invalidCount = 0, ignoredTypeCount = 0, outOfPeriodCount = 0;
     // BUG-TAX-01 (v9.73): khử trùng hóa đơn theo (loại + đối tác + số HĐ) khi tính
     // bảng kê chính thức; bản trùng bị TẠM LOẠI khỏi VAT và liệt kê riêng.
@@ -143,8 +143,8 @@
       const isBuyAdj = (v.type === 'Hàng mua trả lại' || v.type === 'Hàng mua bị trả lại' || v.type === 'Giảm giá hàng mua');
       if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra' && !isSaleAdj && !isBuyAdj) { if (r > 0) ignoredTypeCount += 1; return; }
       const key = (r === 0 || r === 5 || r === 8 || r === 10) ? `${r}%` : 'Khác';
-      if (r === 8 && v.docDate >= '2027-01-01') { expired8PctVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate }); }
-      if (r !== 0 && r !== 5 && r !== 8 && r !== 10) { unusualRateVouchers.push({ id: v.id, code: v.code || v.docNo || '', docDate: v.docDate, vatRate: r }); }
+      if (r === 8 && v.docDate >= '2027-01-01') { expired8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
+      if (r !== 0 && r !== 5 && r !== 8 && r !== 10) { unusualRateVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, vatRate: r }); }
       const hasExVat = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number.isFinite(Number(v.amountExVat));
       const hasVatAmt = v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number.isFinite(Number(v.vatAmount)) && Number(v.vatAmount) >= 0;
       const vatAmt = hasVatAmt
@@ -154,13 +154,20 @@
           : (v.vatIncluded === false || v.amountIncludesVat === false)
             ? Math.round((amt * r) / 100)
             : Math.round((amt * r) / (100 + r));
-      const _invCodeRaw = String(v.code || v.docNo || '').trim().toLowerCase().replace(/\s+/g, '');
+      const _invCodeRaw = String(v.docNo || v.code || '').trim().toLowerCase().replace(/\s+/g, '');
       const _invCode = /^\d+$/.test(_invCodeRaw) ? _invCodeRaw.replace(/^0+(?=\d)/, '') : _invCodeRaw;
       const _invSerial = String(v.series || v.docSerial || '').trim().toLowerCase().replace(/[\s-]/g, '').replace(/^[12](?=[a-z]\d{2}[a-z])/i, '');
       const _invParty = String(v.sellerMst || v.taxCode || v.party || v.partner || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
       const _invKey = _invCode ? (v.type + '|' + _invParty + '|' + _invSerial + '|' + _invCode + '|' + String(v.docDate || '').slice(0, 4)) : '';
+      const isAdjustment=isBuyAdj||isSaleAdj;
+      const sign=isAdjustment?-1:1;
+      const net=hasExVat?Math.round(Number(v.amountExVat)):(v.vatIncluded===false||v.amountIncludesVat===false)?amt:amt-vatAmt;
+      const row=schedule&&{v,out:isSaleAdj||v.type==='Hóa đơn đầu ra',rate:r,net:sign*net,gross:sign*(net+vatAmt),original:sign*vatAmt,
+        included:sign*vatAmt,note:'',status:isAdjustment?'Đã trừ điều chỉnh':'Đã tính vào tổng VAT'};
+      if(row)schedule.push(row);
       if (_invKey && _seenInv.has(_invKey)) {
-        duplicateVouchers.push({ id: v.id, code: v.code || v.docNo || '', type: v.type, docDate: v.docDate, amount: Math.round(amt), vatAmt });
+        if(row)Object.assign(row,{included:0,status:'NGHI TRÙNG — ĐÃ TẠM LOẠI khỏi tổng VAT'});
+        duplicateVouchers.push({ id: v.id, code: v.docNo || v.code || '', type: v.type, docDate: v.docDate, amount: Math.round(amt), vatAmt });
         if (v.type === 'Hóa đơn đầu vào') duplicateVatIn += vatAmt; else duplicateVatOut += vatAmt;
         return;
       }
@@ -180,6 +187,7 @@
       if (v.type === 'Hóa đơn đầu vào') {
         // BUG-NV-002: Không cộng thuế suất bất hợp lệ (ngoài 0/5/8/10%) vào thuế GTGT đầu vào khấu trừ
         if (r !== 0 && r !== 5 && r !== 8 && r !== 10) {
+          if(row)Object.assign(row,{included:0,status:'CẦN XÁC NHẬN · Thuế suất chưa được tính'});
           return;
         }
         const pmRaw = String(v.paymentMethod || v.payMethod || '').trim();
@@ -191,14 +199,17 @@
         const day = isCash && _invParty ? _invParty + '|' + v.docDate : '';
         const gross = (v.vatIncluded === false || v.amountIncludesVat === false) ? amt + vatAmt : amt;
         if (day) cashByDay.set(day, (cashByDay.get(day) || 0) + gross);
-        inputs.push({ v, day, gross, amt, vatAmt, key, isCash, isBank, pmRaw });
+        inputs.push({ v, day, gross, amt, vatAmt, key, isCash, isBank, pmRaw, row });
       }
       if (v.type === 'Hóa đơn đầu ra') { vatOut += vatAmt; byRate[key] += vatAmt; vatOutByRate[key] += vatAmt; }
     });
     // Aggregate only unique cash invoices with a known supplier on the same day.
-    for (const { v, day, gross, amt, vatAmt, key, isCash, isBank, pmRaw } of inputs) {
+    for (const { v, day, gross, amt, vatAmt, key, isCash, isBank, pmRaw, row } of inputs) {
       if (!isBank && (gross >= 5000000 || (day && cashByDay.get(day) >= 5000000))) {
-        const detail = { id: v.id, code: v.code || v.docNo || '', docDate: v.docDate, amount: Math.round(amt), vatAmt, paymentMethod: pmRaw };
+        if(row)Object.assign(row,{included:0,
+          status:isCash?'Đã loại khỏi VAT khấu trừ':'Chờ xác nhận thanh toán, chưa tính khấu trừ',
+          note:day&&gross<5000000?'Cộng tiền mặt cùng ngày và nhà cung cấp từ 5tr':'HĐ >= 5tr trả tiền mặt/chưa rõ CK'});
+        const detail = { id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, amount: Math.round(amt), vatAmt, paymentMethod: pmRaw };
         if (isCash) {
           nonDeductibleCashVatIn += vatAmt;
           nonDeductibleCashVouchers.push(detail);
@@ -329,7 +340,7 @@
       risks.push({
         sev: 'warn',
         code: 'VAT_RATE_EXPIRED_8PCT',
-        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8% (giảm thuế GTGT 8% hết hạn 31/12/2026). Kiểm tra lại hoặc xác nhận trường hợp chuyển tiếp.`
+        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8%. CẦN KIỂM CHỨNG căn cứ áp dụng theo ngày chứng từ.`
       });
     }
     if (Array.isArray(tax.unusualRateVouchers) && tax.unusualRateVouchers.length) {
@@ -357,28 +368,15 @@
 
   function buildVatScheduleRows(kind) {
     if (!state) loadState();
-    const targetType = kind === 'OUT' ? 'Hóa đơn đầu ra' : 'Hóa đơn đầu vào';
-    const tc = computeTaxCompliance();
-    const riskIds = new Set(tc.cashRiskVouchers.map((x) => x.id));
-    const header = ['Loại CT', 'Ký hiệu', 'Số CT', 'Ngày CT', 'MST người bán', 'MST người mua', 'Diễn giải', 'Đối tượng', 'Hình thức TT', 'Tiền gồm VAT', 'Thuế suất (%)', 'Tiền chưa VAT', 'Thuế GTGT', 'Cảnh báo NĐ 181/2025', 'Trạng thái kê khai'];
-    const _dupIds = new Set(((computeTaxSummary().duplicateVouchers) || []).map((x) => x.id));
-    const rows = [header];
-    (state.vouchers || []).filter((v) => v && !v.voided && v.type === targetType).forEach((v) => {
-      if (state.periodStart && state.periodEnd && isValidIsoDate(v.docDate) && (v.docDate < state.periodStart || v.docDate > state.periodEnd)) return;
-      const amt = Math.round(Number(v.amount) || 0);
-      const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
-      if (!Number.isFinite(r) || r < 0 || r > 100 || !(amt > 0) || !isValidIsoDate(v.docDate)) return;
-      const hasVatAmt = v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number(v.vatAmount) >= 0;
-      const hasExVat = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number(v.amountExVat) >= 0;
-      const _isExcl = (v.vatIncluded === false || v.amountIncludesVat === false);
-      const vatAmt = hasVatAmt ? Math.round(Number(v.vatAmount)) : (hasExVat ? Math.round((Number(v.amountExVat) * r) / 100) : (_isExcl ? Math.round((amt * r) / 100) : Math.round((amt * r) / (100 + r))));
-      const netAmt = hasExVat ? Math.round(Number(v.amountExVat)) : (_isExcl ? amt : amt - vatAmt);
-      const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
-      const riskNote = riskIds.has(v.id) ? 'HĐ >= 5tr trả tiền mặt/chưa rõ CK' : '';
-      const isDup = _dupIds.has(v.id);
-      rows.push([v.type, v.series || v.docSerial || '', v.docNo || v.code || v.id, v.docDate, v.sellerMst || v.taxCode || '', v.buyerMst || '', v.desc || '', v.party || v.partner || '', pay, amt, r, netAmt, isDup ? 0 : vatAmt, riskNote,
-        isDup ? ('NGHI TRÙNG — ĐÃ TẠM LOẠI khỏi tổng VAT (VAT gốc ' + vatAmt + 'đ)') : 'Đã tính vào tổng VAT']);
-    });
+    const schedule=[];
+    summarizeVat(state.vouchers,0,state.periodStart,state.periodEnd,schedule);
+    const rows=[['Loại CT','Ký hiệu','Số CT','Ngày CT','MST người bán','MST người mua','Diễn giải','Đối tượng','Hình thức TT','Tiền gồm VAT','Thuế suất (%)','Tiền chưa VAT','Thuế GTGT tính vào tổng','Cảnh báo thanh toán','Trạng thái kê khai','Thuế GTGT trên chứng từ']];
+    for(const row of schedule){
+      if(row.out!==(kind==='OUT'))continue;
+      const v=row.v;
+      rows.push([v.type,v.series||v.docSerial||'',v.docNo||v.code||v.id,v.docDate,v.sellerMst||v.taxCode||'',v.buyerMst||'',v.desc||'',v.party||v.partner||'',v.paymentMethod||v.payMethod||v.paymentType||'',
+        row.gross,row.rate,row.net,row.included,row.note,row.status,row.original]);
+    }
     return rows;
   }
 

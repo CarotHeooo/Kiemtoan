@@ -69,9 +69,9 @@
         </div>`).join('');
     }
 
-    async function callSingleProvider({ provider, model, apiKey, system, userText, imagesBase64 = [] }) {
+    async function callSingleProvider({ provider, model, apiKey, system, userText, imagesBase64 = [], timeoutMs = 40000 }) {
       const ctrl = new AbortController();
-      const tid = setTimeout(() => ctrl.abort(), 40000);
+      const tid = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
         if (provider === 'anthropic') {
           const content = [];
@@ -126,7 +126,7 @@
         if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi ${provider} (${res.status})`); e.status = res.status; throw e; }
         const _txt2=data.choices && data.choices[0] ? data.choices[0].message.content : ''; if(!String(_txt2||'').trim()) throw new Error('AI trả về rỗng'); return _txt2;
       } catch (err) {
-        if (err.name === 'AbortError') { const e = new Error(`Quá thời gian chờ (${provider}, 40s).`); e.status = 504; throw e; }
+        if (err.name === 'AbortError') { const e = new Error(`Quá thời gian chờ (${provider}, ${Math.ceil(timeoutMs/1000)}s).`); e.status = 504; throw e; }
         throw err;
       } finally { clearTimeout(tid); }
     }
@@ -134,7 +134,9 @@
     if (typeof window !== 'undefined') window.callSingleProvider = callSingleProvider;
 
     function confirmAiDataSend(userText, providerName, imageCount) {
-      const consentKey = 'auditpro_ai_consent_' + String(providerName || 'default').toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+      const consentUser=typeof getCloudSession==='function'?getCloudSession()?.user:null;
+      const consentScope=JSON.stringify([consentUser?.id||consentUser?.username||'local',window.AccountingPro?.getActiveWorkspaceId?.()||'default']);
+      const consentKey = 'auditpro_ai_consent_' + consentScope + '_' + String(providerName || 'default').toLowerCase().replace(/[^a-z0-9_-]/g, '_');
       return new Promise((resolve) => {
         try {
           if (sessionStorage.getItem(consentKey) === '1') return resolve(true);

@@ -1,7 +1,9 @@
   // ==================== RECORD PIPELINE ====================
+  const draftQueues=new WeakMap();
   function newScanRecord(title) {
-    return {
-      id: uid('ssa'),
+    if(!store)loadStore();
+    const record={
+      id: uid('ssa'), profileId: currentProfileId(),
       title: title || 'Chứng từ quét mới',
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -26,13 +28,15 @@
       linkedVoucherId: '',
       linkedJournalId: ''
     };
+    draftQueues.set(record,store);
+    return record;
   }
 
   function reconcileHybridFields(localFields, aiFields) {
     const keys = [
       ['docNo', 'Số chứng từ'],
       ['docDate', 'Ngày chứng từ'],
-      ['sellerMst', 'MST người bán'],
+      ['sellerMst', 'MST người bán'], ['buyerMst','MST người mua'], ['series','Ký hiệu'], ['vatRate','Thuế suất'],
       ['subtotal', 'Tiền hàng'],
       ['vatAmount', 'Tiền thuế GTGT'],
       ['total', 'Tổng thanh toán']
@@ -49,6 +53,7 @@
   }
 
   function runAnalysisPipeline(rec, rawText, wordBoxes, engineName) {
+    if(rec.batchSource && rec.linkedJournalId)return rec;
     const eng = engineName || rec.ocrEngine || 'manual';
     const textStr = String(rawText || '');
     if (eng === 'local-tesseract') rec.localOcrText = textStr;
@@ -81,7 +86,7 @@
       });
     }
     rec.fields = _mergedFields;
-    rec.lineItems = ext.lineItems;
+    rec.lineItems = rec.xmlData?.items?.length ? rec.xmlData.items : ext.lineItems;
     rec.bankTxs = ext.bankTxs;
 
     // Đối chiếu OCR cục bộ ↔ AI Vision, KHÔNG âm thầm ghi đè số liệu gốc
@@ -93,12 +98,13 @@
       rec.hybridDiff = [];
     }
 
+    prepareCase(rec);
     rec.step = 4;
-    rec.duplicates = detectDuplicates(rec, store ? store.records : []);
+    rec.duplicates = deferScanSave ? [] : detectDuplicates(rec, store ? store.records : []);
     rec.step = 5;
     rec.quality = validateOcrQuality(rec);
     rec.step = 6;
-    rec.suggestion = suggestAccountingEntry(rec);
+    rec.suggestion = caseSuggestion(rec,suggestAccountingEntry(rec));
     rec.status = 'pending';
     rec.updatedAt = new Date().toISOString();
     rec.versions.push({ ts: rec.updatedAt, note: `Phân tích OCR (${rec.ocrEngine}) — ${rec.docTypeName}` });
@@ -176,9 +182,10 @@
     if (!global.Tesseract || typeof global.Tesseract.recognize !== 'function') {
       return { ok: false, error: 'Chưa nạp Tesseract.js trên thiết bị. Bạn có thể dán văn bản OCR hoặc bấm ✨ AI Vision.' };
     }
+    let timer;
     try {
       const timeoutPromise = new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('OCR cục bộ quá thời gian (60s) — thử chụp rõ hơn hoặc dùng ✨ AI Vision.')), 60000)
+        timer=setTimeout(() => reject(new Error('OCR cục bộ quá thời gian (60s) — thử chụp rõ hơn hoặc dùng ✨ AI Vision.')), 60000)
       );
       const res = await Promise.race([global.Tesseract.recognize(dataUrl, 'vie+eng'), timeoutPromise]);
       const text = (res && res.data && res.data.text) || '';
@@ -195,12 +202,36 @@
       return { ok: true, text, wordBoxes, confidence: avgConf, rotateHint, engine: 'local-tesseract' };
     } catch (e) {
       return { ok: false, error: (e && e.message) ? e.message : 'Lỗi chạy OCR cục bộ.' };
-    }
+    } finally {clearTimeout(timer);}
+  }
+
+  async function readScanPage(pg,pi) {
+    const primary=pg.processedDataUrl||pg.originalDataUrl;
+    const first=await runLocalTesseract(primary);
+    const mapBoxes=result=>({...result,wordBoxes:(result.wordBoxes||[]).map(w=>({...w,pageIndex:pi}))});
+    if(first.ok&&first.text?.trim()&&first.confidence>=60)return mapBoxes(first);
+    if(!pg.originalDataUrl||primary===pg.originalDataUrl||!global.Tesseract||!first.ok)return mapBoxes(first);
+    const second=await runLocalTesseract(pg.originalDataUrl);
+    if(!second.ok||!second.text?.trim())return mapBoxes(first);
+    // Never project original coordinates onto a dewarped image.
+    const numbers=text=>String(text||'').match(/[0-9]+/g)?.join('|')||'';
+    const conflict=!!numbers(first.text)&&numbers(first.text)!==numbers(second.text);
+    const chosen=second.confidence>first.confidence?{...second,wordBoxes:[]}:mapBoxes(first);
+    return {...chosen,conflict};
   }
 
   function confirmAndPostToAccounting(rec, opts) {
     if (!rec) return { ok: false, error: 'Không có bản ghi scan.' };
-    if (rec.status === 'posted' && rec.linkedJournalId) {
+    if(['viewer','readonly','read_only'].includes(global.getCloudSession?.()?.user?.role))
+      return {ok:false,error:'Tài khoản chỉ có quyền xem.'};
+    if(store&&!store.records.includes(rec)&&draftQueues.get(rec)!==store)return {ok:false,error:'Phiên Smart Scan đã thay đổi. Mở lại hồ sơ.'};
+    if (rec.batchSource && opts!==canPostCase) return {ok:false,error:'CẦN XÁC NHẬN · Đối chiếu hồ sơ trước khi ghi sổ.'};
+    if (rec.profileId && rec.profileId!==currentProfileId())return {ok:false,error:'Khác công ty.'};
+    if (uncertainFields(rec).length)return {ok:false,error:'CẦN XÁC NHẬN · Kiểm tra các trường OCR có độ tin cậy thấp.'};
+    if (rec.ocrUncertain)return {ok:false,error:'CẦN XÁC NHẬN · OCR thiếu trang, độ tin cậy thấp hoặc các lần đọc khác số. Quét lại bản rõ.'};
+    if((rec.hybridDiff||[]).some(d=>!rec.fields?.[d.key]?.verified))
+      return {ok:false,error:'CẦN XÁC NHẬN · OCR và AI đọc khác nhau. Xác minh từng trường trên bản gốc.'};
+    if (rec.linkedJournalId) {
       return { ok: false, error: 'Chứng từ này đã được ghi sổ rồi — chặn ghi trùng.' };
     }
     const accApi = global.AccountingPro;
@@ -235,7 +266,7 @@
       return { ok: false, error: 'Chưa ghi sổ — thiếu số chứng từ hoặc ngày chứng từ, app không tự điền thay.' };
     }
     // Luôn tính lại gợi ý theo trường người dùng đã sửa (không dùng gợi ý cũ)
-    rec.suggestion = suggestAccountingEntry(rec);
+    rec.suggestion = caseSuggestion(rec,suggestAccountingEntry(rec));
     const total = parseNumberVN(getFieldVal(rec, 'total')) || rec.suggestion.totalAmount || 0;
     if (!Number.isFinite(total) || total <= 0) {
       return { ok: false, error: 'Chưa ghi sổ — tổng tiền phải lớn hơn 0.' };
@@ -265,7 +296,9 @@
       }
     }
 
-    const vRes = accApi.addVoucher({
+    if(!scanIsCurrent()||store?.recoveryNotice||!accApi.postScanVoucher)
+      return {ok:false,error:'Tải lại Smart Scan và kiểm tra dữ liệu trước khi ghi.'};
+    const input={
       type: dt.voucherType,
       docNo,
       docDate,
@@ -279,100 +312,29 @@
       sellerMst: getFieldVal(rec, 'sellerMst') || '', buyerMst: getFieldVal(rec, 'buyerMst') || '',
       series: getFieldVal(rec, 'series') || '', paymentMethod: getFieldVal(rec, 'paymentMethod') || '',
       amountExVat: parseNumberVN(getFieldVal(rec, 'subtotal')) || undefined,
-      vatAmount: parseNumberVN(getFieldVal(rec, 'vatAmount')) || undefined,
-      enteredBy: 'Smart Scan Accounting',
+      vatAmount: cf(rec,'vatAmount')!=='' ? parseNumberVN(getFieldVal(rec,'vatAmount')) : undefined,
+      enteredBy: global.getCloudSession?.()?.user?.username || 'Smart Scan Accounting',
       sourceRef: 'smartscan:' + rec.id,
+      stockRequired:!!rec.batchSource,
+      stockLines:rec.batchSource?(rec.lineItems||[]).map(x=>({name:x.name,qty:x.qty,unit:x.unit})):[],
       attachment: (rec.pages || []).length ? `${rec.pages.length} trang scan (bản gốc bảo toàn)` : ''
-    });
-    if (!vRes || !vRes.ok) {
-      return { ok: false, error: (vRes && ((vRes.errors || []).join(' ') || vRes.error)) || 'Không lưu được vào kho chứng từ.' };
-    }
-    // Ghi sổ lại sau khi người dùng sửa trường: cập nhật TOÀN BỘ trường chứng từ cũ
-    // (kể cả MST/ký hiệu/thanh toán/chưa VAT/VAT), không tạo bản sao và không ghi
-    // bút toán thứ hai nếu chứng từ đã có bút toán liên kết.
-    let existingJournal = null;
-    if (vRes.duplicate && vRes.voucher) {
-      const v = vRes.voucher;
-      const nextVoucher = {
-        type: dt.voucherType, docNo, docDate, postDate: docDate,
-        party: rec.suggestion.party || v.party, amount: total, vatRate,
-        debitAcc: rec.suggestion.debitAccount, creditAcc: rec.suggestion.creditAccount,
-        desc: rec.suggestion.description,
-        sellerMst: getFieldVal(rec, 'sellerMst') || '', buyerMst: getFieldVal(rec, 'buyerMst') || '',
-        series: getFieldVal(rec, 'series') || '', paymentMethod: getFieldVal(rec, 'paymentMethod') || '',
-        amountExVat: parseNumberVN(getFieldVal(rec, 'subtotal')) || undefined,
-        vatAmount: parseNumberVN(getFieldVal(rec, 'vatAmount')) || undefined
-      };
-      const accState = accApi.getState ? accApi.getState() : null;
-      existingJournal = accState && Array.isArray(accState.journalEntries)
-        ? accState.journalEntries.find((j) => j && !j.voided && j.status !== 'void' && j.voucherId === v.id)
-        : null;
-      const normLines = (lines) => (lines || []).map((ln) => [String(ln.account || ''), Math.round(Number(ln.debit) || 0), Math.round(Number(ln.credit) || 0)].join(':')).sort().join('|');
-      const sameJournal = existingJournal && existingJournal.date === docDate && normLines(existingJournal.lines) === normLines(jeLines);
-      const metaKeys = ['party', 'desc', 'sellerMst', 'buyerMst', 'series', 'paymentMethod', 'amountExVat', 'vatAmount'];
-      const changedKeys = Object.keys(nextVoucher).filter((k) => String(v[k] === undefined ? '' : v[k]) !== String(nextVoucher[k] === undefined ? '' : nextVoucher[k]));
-      if (existingJournal && !sameJournal) {
-        const metaPatch = {};
-        metaKeys.forEach((k) => { metaPatch[k] = nextVoucher[k]; });
-        if (typeof accApi.updateVoucher === 'function') {
-          const uRes = accApi.updateVoucher(v.id, metaPatch, { metaOnly: true, action: 'Cập nhật siêu dữ liệu từ Smart Scan', note: 'Đã cập nhật MST/ký hiệu/thanh toán; thay đổi số tiền/TK/ngày bị chặn vì đã có bút toán' });
-          if (!uRes.ok) return { ok: false, error: (uRes.errors || []).join(' ') || 'Dữ liệu siêu dữ liệu cập nhật không hợp lệ.' };
-        } else {
-          metaKeys.forEach((k) => { v[k] = nextVoucher[k]; });
-          if (!Array.isArray(v.history)) v.history = [];
-          v.history.push({ at: new Date().toISOString(), action: 'Cập nhật siêu dữ liệu từ Smart Scan', note: 'Đã cập nhật MST/ký hiệu/thanh toán; thay đổi số tiền/TK/ngày bị chặn vì đã có bút toán' });
-          if (accApi.saveState) accApi.saveState();
-        }
-        return { ok: false, error: 'Chứng từ đã có bút toán liên kết và số tiền/TK/ngày đã thay đổi — đã cập nhật MST/ký hiệu/thanh toán nhưng KHÔNG ghi bút toán thứ hai. Hãy hủy/điều chỉnh bút toán cũ theo quy trình kế toán.' };
-      }
-      if (changedKeys.length) {
-        if (typeof accApi.updateVoucher === 'function') {
-          const uRes = accApi.updateVoucher(v.id, nextVoucher, { action: 'Cập nhật từ Smart Scan', note: 'Người dùng sửa trường OCR: ' + changedKeys.join(', ') });
-          if (!uRes.ok) return { ok: false, error: (uRes.errors || []).join(' ') || 'Dữ liệu cập nhật từ Smart Scan không hợp lệ.' };
-        } else {
-          Object.assign(v, nextVoucher);
-          if (!Array.isArray(v.history)) v.history = [];
-          v.history.push({ at: new Date().toISOString(), action: 'Cập nhật từ Smart Scan', note: 'Người dùng sửa trường OCR: ' + changedKeys.join(', ') });
-          if (accApi.saveState) accApi.saveState();
-        }
-      }
-    }
-    rec.linkedVoucherId = (vRes.voucher && vRes.voucher.id) || 'linked';
-    rec.step = 8;
-
-    const jRes = existingJournal
-      ? { ok: true, entry: existingJournal, duplicate: true }
-      : periodOnlyBlock
-      ? { ok: false, errors: ['Kỳ kế toán chưa mở/đã khóa cho ngày ' + docDate + ' — chứng từ đã lưu kho, chưa ghi sổ.'] }
-      : accApi.postJournalEntry({
-          date: docDate,
-          voucherId: rec.linkedVoucherId,
+    };
+    const jRes=periodOnlyBlock ? accApi.addVoucher(input) : accApi.postScanVoucher(input,{
+      date:docDate,desc:rec.suggestion.description,lines:jeLines,
           idempotencyKey: 'smartscan:' + ([getFieldVal(rec,'sellerMst'), getFieldVal(rec,'series'), docNo, docDate, total].map((x)=>String(x||'').trim().toLowerCase()).filter(Boolean).join('|') || rec.id),
-          desc: rec.suggestion.description,
-          lines: jeLines
-        });
-
-    if (jRes && jRes.ok) {
-      rec.linkedJournalId = (jRes.entry && jRes.entry.id) || 'posted';
-      rec.step = 10;
-      rec.status = 'posted';
-    } else {
-      rec.step = 9;
-      rec.status = 'confirmed';
-      if (!periodOnlyBlock && vRes.voucher && !vRes.duplicate) {
-        vRes.voucher.voided = true;
-        vRes.voucher.voidReason = 'Ghi sổ lỗi — tự hủy để tránh chứng từ mồ côi: ' + ((jRes && (jRes.error || (jRes.errors || []).join('; '))) || '');
-        if (accApi.saveState) accApi.saveState();
-      }
-    }
+    });
+    if(!jRes.ok)return {ok:false,error:(jRes.errors||[]).join(' ')||'Không lưu được chứng từ.'};
+    rec.linkedVoucherId=jRes.voucher.id;
+    rec.linkedJournalId=jRes.entry?.id||'';
+    rec.step=periodOnlyBlock?9:10;
+    rec.status=periodOnlyBlock?'confirmed':'posted';
     rec.updatedAt = new Date().toISOString();
     if (!Array.isArray(rec.versions)) rec.versions = [];
-    const journalError = jRes && (jRes.error || (jRes.errors || []).join('; '));
+    const journalError = periodOnlyBlock?'Ngày ngoài kỳ, chưa ghi sổ.':'';
     rec.versions.push({ ts: rec.updatedAt, note: rec.status === 'posted' ? 'Đã xác nhận, lưu kho chứng từ & ghi sổ' : `Đã lưu kho chứng từ (chưa ghi sổ: ${journalError || 'kiểm tra kỳ/TK'})` });
     if (!store) loadStore();
-    const saved = saveStore();
-    logAudit('confirm_post', rec.id, `voucher=${rec.linkedVoucherId} journal=${rec.linkedJournalId || ''}`);
-    return { ok: true, status: rec.status, journalOk: !!(jRes && jRes.ok), journalError: journalError || '', storeSaved: saved };
+    const saved = logAudit('confirm_post', rec.id, `voucher=${rec.linkedVoucherId} journal=${rec.linkedJournalId || ''}`);
+    return { ok: true, status: rec.status, journalOk: !!jRes.entry, journalError: journalError || '', storeSaved: saved };
   }
 
   // ==================== AUDITPRO SCANNER BRIDGE ====================
@@ -392,23 +354,14 @@
       return;
     }
     const rec = ensureActiveRecord();
-    for (const dataUrl of q) {
-      const page = await processImageFileToPage(dataUrl);
-      rec.pages.push(page);
-    }
-    rec.fileHash = rec.pages[0].fileHash;
-    rec.dHash = rec.pages[0].dHash;
-    rec.activePageIdx = rec.pages.length - 1;
-    saveStore();
-    logAudit('import_auditpro_queue', rec.id, `Nhập ${q.length} trang từ camera AuditPro`);
-    statusMessage = `Đã nhập ${q.length} trang từ camera AuditPro (bản gốc được bảo toàn).`;
-    uiView = 'scan';
-    render();
+    const pages=[];
+    for(const dataUrl of q) pages.push(await processImageFileToPage(dataUrl));
+    await ingestPhotos(pages,rec);
   }
 
   function ensureActiveRecord() {
     if (!store) loadStore();
-    let rec = store.records.find((r) => r.id === activeRecordId);
+    let rec = store.records.find((r) => r.id === activeRecordId && (!r.profileId || r.profileId===currentProfileId()));
     if (!rec) {
       rec = newScanRecord('Chứng từ #' + (store.records.length + 1));
       store.records.unshift(rec);

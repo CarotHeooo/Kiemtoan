@@ -81,22 +81,60 @@
       return out;
     }
 
-    function applyAppStateItemFromCloud(it, forceOverwrite) {
-      if (!it || it.store !== 'app_state' || !it.data || typeof it.data !== 'object') return { applied: 0, skippedOlder: 0 };
-      if (String(it.id || '').startsWith('accounting_state_ws_') && it.data && it.data.state && typeof it.data.state === 'object') {
-        const wsIdRaw = String(it.data.workspaceId || String(it.id).slice('accounting_state_ws_'.length));
-        const safeId = /^[a-zA-Z0-9_-]{1,48}$/.test(wsIdRaw) ? wsIdRaw : 'default';
-        if (['__proto__','constructor','prototype'].includes(safeId)) return { applied: 0, skippedOlder: 0 };
-        const key = safeId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${safeId}`;
-        const localRaw = localStorage.getItem(key);
-        let localTs = '';
-        if (localRaw) {
-          try { const p = JSON.parse(localRaw); localTs = String((p && (p.updatedAt || p.lastAutoBackupAt)) || ''); } catch (e) {}
+    function validCloudWorkspace(id) {
+      return typeof id==='string' && /^[a-zA-Z0-9_-]{1,48}$/.test(id) && !['__proto__','constructor','prototype'].includes(id);
+    }
+
+    function applyCloudLedger(id, incoming, stamp, forceOverwrite) {
+      if(!validCloudWorkspace(id)||!incoming||!['accounts','journalEntries','vouchers'].every(k=>Array.isArray(incoming[k])))
+        throw Error('Hồ sơ kế toán Cloud không hợp lệ. Giữ nguyên sổ trên máy.');
+      const validation=window.AccountingPro?.importJsonBackup?.({data:incoming},{validateOnly:true,allowMissingChecksum:true});
+      if(!validation?.ok)throw Error(validation?.error||'Chưa kiểm tra được sổ Cloud.');
+      const key=id==='default'?'auditpro_accounting_v1':'auditpro_accounting_v1_ws_'+id;
+      const existingRaw=localStorage.getItem(key),next=JSON.stringify(incoming);
+      if(existingRaw===next)return {applied:0,skippedOlder:0};
+      const local=existingRaw&&!forceOverwrite?JSON.parse(existingRaw):null;
+      const localTs=Date.parse(local?.updatedAt||local?.lastAutoBackupAt);
+      const remoteTs=Date.parse(incoming.updatedAt||stamp);
+      if (!forceOverwrite && existingRaw && localTs && remoteTs && remoteTs < localTs)
+        return {applied:0,skippedOlder:1};
+      if(existingRaw&&!forceOverwrite){
+        if(!localTs||!remoteTs||remoteTs===localTs)return {applied:0,skippedOlder:1};
+        // A later clock alone cannot authorize loss of a local posting or a locked period.
+        for(const k of ['journalEntries','vouchers','inventoryTxns','arApItems','fixedAssets','payrollRows','lockedPeriods','inventoryItems','bankStatements','bankAccounts','accounts']){
+          const idKey=k==='lockedPeriods'?'period':k==='accounts'?'code':'id';
+          const oldRows=local[k]||[],newRows=incoming[k]||[];
+          const conflict=()=>{throw Error('Xung đột sổ '+id+' ('+k+'). Đã giữ bản trên máy. Sao lưu và đối chiếu trước khi ghi đè.');};
+          if(!Array.isArray(oldRows)||!Array.isArray(newRows))conflict();
+          if(JSON.stringify(oldRows)===JSON.stringify(newRows))continue;
+          const rows=new Map();
+          for(const row of newRows){
+            if(!row?.[idKey]||rows.has(row[idKey]))conflict();
+            rows.set(row[idKey],row);
+          }
+          for(const old of oldRows){
+            if(!old?.[idKey]||JSON.stringify(rows.get(old[idKey]))!==JSON.stringify(old))conflict();
+          }
+          if(k==='lockedPeriods')continue;
+          for(const row of newRows){
+            const date=String(row.date||row.postDate||row.docDate||row.periodLabel||'');
+            if(date&&(local.lockedPeriods||[]).some(lock=>lock.period===date.slice(0,7))&&!oldRows.some(x=>x[idKey]===row[idKey]))conflict();
+          }
         }
-        const remoteTs = String(it.data.updated_at || it.updated_at || '');
-        if (!forceOverwrite && localTs && remoteTs && remoteTs < localTs) return { applied: 0, skippedOlder: 1 };
-        try { localStorage.setItem(key, JSON.stringify(it.data.state)); } catch (e) {}
-        return { applied: 1, skippedOlder: 0 };
+        if(local.taxCode&&local.taxCode!==incoming.taxCode)throw Error('Khác mã số thuế. Đã giữ bản trên máy.');
+      }
+      localStorage.setItem(key,next);
+      const api=window.AccountingPro;
+      if(api?.getActiveWorkspaceId?.()===id){api.loadState();api.render?.();}
+      return {applied:1,skippedOlder:0};
+    }
+
+    function applyAppStateItemFromCloud(it, forceOverwrite, dedicated=new Set()) {
+      if (!it || it.store !== 'app_state' || !it.data || typeof it.data !== 'object') return { applied: 0, skippedOlder: 0 };
+      if(String(it.id||'').startsWith('accounting_state_ws_')){
+        const id=it.id.slice('accounting_state_ws_'.length);
+        if(it.data.workspaceId!==undefined&&it.data.workspaceId!==id)throw Error('Mã công ty Cloud không khớp.');
+        return applyCloudLedger(id,it.data.state,it.data.updated_at||it.updated_at,forceOverwrite);
       }
       if (it.id === 'accounting_state_v1') {
         const d = it.data;
@@ -104,38 +142,24 @@
         let skippedOlder = 0;
         if (d.states && typeof d.states === 'object') {
           Object.keys(d.states).forEach((wsId) => {
-            if (!/^[a-zA-Z0-9_-]{1,48}$/.test(wsId) || ['__proto__','constructor','prototype'].includes(wsId)) return;
-            const key = wsId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${wsId}`;
-            const remoteState = d.states[wsId];
-            if (!remoteState || typeof remoteState !== 'object') return;
-            const remoteTs = String((d.stateUpdatedAt && d.stateUpdatedAt[wsId]) || remoteState.updatedAt || it.updated_at || '');
-            let localTs = '';
-            const existingRaw = localStorage.getItem(key);
-            if (existingRaw) {
-              try {
-                const existing = JSON.parse(existingRaw);
-                localTs = String((existing && (existing.updatedAt || existing.lastAutoBackupAt)) || '');
-              } catch (e) {}
-            }
-            if (!forceOverwrite && existingRaw && localTs && remoteTs && remoteTs < localTs) {
-              skippedOlder++;
-              return;
-            }
-            localStorage.setItem(key, JSON.stringify(remoteState));
-            appliedCount++;
+            if(dedicated.has(wsId))return;
+            const result=applyCloudLedger(wsId,d.states[wsId],d.stateUpdatedAt?.[wsId]||it.updated_at,forceOverwrite);
+            skippedOlder+=result.skippedOlder;
+            appliedCount+=result.applied;
           });
         }
         if (Array.isArray(d.workspaces) && d.workspaces.length) {
           let curWs = [];
           try { curWs = JSON.parse(localStorage.getItem('auditpro_acc_workspaces_v1') || '[]') || []; } catch (e) {}
           const mergedMap = new Map();
-          curWs.concat(d.workspaces).forEach((w) => { if (w && w.id) mergedMap.set(w.id, w); });
+          curWs.concat(d.workspaces).forEach((w) => { if (w && validCloudWorkspace(w.id)) mergedMap.set(w.id, w); });
           localStorage.setItem('auditpro_acc_workspaces_v1', JSON.stringify(Array.from(mergedMap.values())));
         }
         const curActive = localStorage.getItem('auditpro_acc_active_ws_v1');
-        if (!curActive) {
+        if (!curActive && validCloudWorkspace(d.activeWorkspaceId)) {
           const actId = (typeof d.activeWorkspaceId === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(d.activeWorkspaceId)) ? d.activeWorkspaceId : 'default';
           localStorage.setItem('auditpro_acc_active_ws_v1', actId);
+          window.AccountingPro?.loadState?.();
         }
         if (appliedCount > 0 && window.AccountingPro) {
           if (typeof window.AccountingPro.loadState === 'function') window.AccountingPro.loadState();
@@ -144,9 +168,9 @@
         return { applied: appliedCount, skippedOlder };
       }
       if (it.id === 'smart_scan_queue_v1' && it.data.queue !== undefined) {
-        const incomingTs = String(it.updated_at || (it.data && it.data.updatedAt) || '');
+        const incomingTs = String(it.data.queue?.updated_at || it.data.updated_at || it.updated_at || '');
         const localTs = String(localStorage.getItem('auditpro_smart_scan_updated_at') || '');
-        if (incomingTs && localTs && incomingTs < localTs) {
+        if (!forceOverwrite && localTs && (!incomingTs || incomingTs < localTs)) {
           return { applied: 0, skippedOlder: 1 };
         }
         const curRaw = localStorage.getItem('auditpro_smart_scan_v1');
@@ -155,8 +179,10 @@
         }
         let incomingObj = it.data.queue;
         if (typeof incomingObj === 'string') { try { incomingObj = JSON.parse(incomingObj); } catch (_) { incomingObj = null; } }
+        if(!Array.isArray(incomingObj?.records)||incomingObj.records.some(r=>!r?.id))
+          throw Error('Hàng đợi Smart Scan trên Cloud không hợp lệ.');
         let localObj = null;
-        if (curRaw) { try { localObj = JSON.parse(curRaw); } catch (_) { localObj = null; } }
+        if(curRaw&&!forceOverwrite)localObj=JSON.parse(curRaw);
         let finalVal = '';
         if (incomingObj && Array.isArray(incomingObj.records) && localObj && Array.isArray(localObj.records)) {
           const mapById = new Map();
@@ -164,7 +190,9 @@
           incomingObj.records.forEach((r) => {
             if (!r || !r.id) return;
             const prev = mapById.get(r.id);
-            if (!prev || String(r.updatedAt || '') >= String(prev.updatedAt || '')) mapById.set(r.id, r);
+            if(prev&&((prev.profileId||'default')!==(r.profileId||'default')||
+              (prev.linkedJournalId&&prev.linkedJournalId!==r.linkedJournalId)))throw Error('Xung đột liên kết Smart Scan. Giữ bản trên máy.');
+            if (!prev || String(r.updatedAt || '') > String(prev.updatedAt || '')) mapById.set(r.id, r);
           });
           finalVal = JSON.stringify(Object.assign({}, localObj, incomingObj, { records: Array.from(mapById.values()) }));
         } else {
@@ -242,6 +270,7 @@
         }
       } catch (e) {}
       try {
+        window.SmartScanAccounting?.resetAccountView?.();
         const cfg = getCloudSyncConfig();
         cfg.lastPullAt = '';
         cfg.lastSyncAt = '';
@@ -288,7 +317,13 @@
       try { localStorage.setItem(LS_CLOUD_BASE_TS, JSON.stringify(map || {})); } catch (e) {}
     }
 
+    function guardCloudOwner(){
+      const owner=()=>{const u=typeof getCloudSession==='function'?getCloudSession()?.user:null;return u?.id||u?.username||'';};
+      const start=owner();
+      return ()=>{if(owner()!==start)throw Error('Tài khoản đã đổi. Dừng đồng bộ.');};
+    }
     async function cloudSyncPush(fullPush) {
+      const guard=guardCloudOwner();
       setCloudSyncStatus('Đang chuẩn bị dữ liệu đẩy lên D1...', 'info');
       try {
         const items = [];
@@ -366,11 +401,15 @@
         const conflictKeySet = new Set();
         for (let i = 0; i < items.length; i += CLOUD_SYNC_BATCH_SIZE) {
           const batch = items.slice(i, i + CLOUD_SYNC_BATCH_SIZE);
+          guard();
           const res = await cloudApiFetch('/api/sync/push', {
             method: 'POST',
             body: JSON.stringify({ items: batch })
           });
-          const batchConflicts = Array.isArray(res && res.conflicts) ? res.conflicts : [];
+          guard();
+          if(!res?.ok||!Array.isArray(res.conflicts)||!res.server_time||!Number.isInteger(res.upserted)||res.upserted+res.conflicts.length!==batch.length)
+            throw Error('Cloud chưa xác nhận đủ bản ghi.');
+          const batchConflicts=res.conflicts;
           batchConflicts.forEach((c) => {
             allConflicts.push(c);
             conflictKeySet.add(c.store + ':' + String(c.id));
@@ -383,7 +422,8 @@
             baseTsMap[k] = srvTime;
             if (pendingHashes[k]) baseHashMap[k] = pendingHashes[k];
           });
-          total += Number(res && res.upserted) || Math.max(0, batch.length - batchConflicts.length);
+          total+=res.upserted;
+          saveCloudBaseTsMap(baseTsMap);
         }
         sentTombKeys.forEach((k) => { if (!conflictKeySet.has(k)) delete tombstones[k]; });
         saveCloudTombstones(tombstones);
@@ -404,6 +444,7 @@
     }
 
     async function cloudSyncPull(forceFull, opts) {
+      const guard=guardCloudOwner();
       const forceOverwrite = Boolean(opts && opts.forceOverwrite);
       setCloudSyncStatus('Đang kéo thay đổi mới từ Cloud...', 'info');
       try {
@@ -412,10 +453,16 @@
         const items = [];
         let res = null;
         for (let page = 0; page < 200; page++) {
+          guard();
           res = await cloudApiFetch('/api/sync/pull?since=' + encodeURIComponent(since) + '&limit=500', { method: 'GET' });
-          const batch = Array.isArray(res && res.items) ? res.items : [];
+          guard();
+          if(!Array.isArray(res?.items))throw Error('Phản hồi Cloud không hợp lệ.');
+          const batch=res.items;
           items.push(...batch);
-          if (!res || !res.has_more || !res.next_since || res.next_since === since || batch.length === 0) break;
+          if (!res.has_more || !res.next_since || res.next_since === since || !batch.length || page===199) {
+            if(res.has_more)throw Error('Chưa tải đủ các trang Cloud. Giữ mốc đồng bộ cũ.');
+            break;
+          }
           since = String(res.next_since);
         }
         let applied = 0;
@@ -424,12 +471,14 @@
         const localCache = {};
         const baseTsMap = getCloudBaseTsMap();
         const tombstones = getCloudTombstones();
+        const dedicated=new Set(items.filter(x=>x?.store==='app_state'&&!x.deleted&&String(x.id).startsWith('accounting_state_ws_')).map(x=>x.id.slice('accounting_state_ws_'.length)));
         let appStateApplied = 0;
         for (const it of items) {
+          guard();
           if (it && it.store === 'app_state' && !it.deleted) {
-            const resState = applyAppStateItemFromCloud(it, forceOverwrite);
+            const resState = applyAppStateItemFromCloud(it, forceOverwrite,dedicated);
             const kApp = 'app_state:' + String(it.id);
-            if (it.updated_at) baseTsMap[kApp] = String(it.updated_at);
+            if (it.updated_at&&!resState.skippedOlder) baseTsMap[kApp] = String(it.updated_at);
             if (resState && typeof resState === 'object') {
               if (resState.applied > 0) appStateApplied += resState.applied;
               if (resState.skippedOlder > 0) skippedOlder += resState.skippedOlder;
@@ -442,6 +491,7 @@
           const kRec = it.store + ':' + String(it.id);
           if (!localCache[it.store]) {
             const arr = await dbGetAll(it.store);
+          guard();
             localCache[it.store] = new Map(arr.map((r) => [String(r.id), r]));
           }
           const existing = localCache[it.store].get(String(it.id));
@@ -480,6 +530,7 @@
             applied++;
           }
         }
+        guard();
         saveCloudBaseTsMap(baseTsMap);
         saveCloudTombstones(tombstones);
         if (applied > 0 || deletedApplied > 0) await refreshAppFromIndexedDB();

@@ -138,6 +138,7 @@
     }
 
     function refreshDashboard() {
+      window.AuditProExperts?.renderBrief?.();
       const totalAudits = APP.audits.length;
       const inProgress = APP.audits.filter((a) => ['Thực địa', 'Soát xét', 'Báo cáo'].includes(a.status)).length;
       const completed = APP.audits.filter((a) => a.status === 'Hoàn thành').length;

@@ -14,9 +14,15 @@
     };
   }
 
+  let scanSnapshot;
+  function scanIsCurrent(){
+    try{return scanSnapshot===(global.localStorage.getItem(STORAGE_KEY)??null);}
+    catch(_){return false;}
+  }
   function loadStore() {
+    scanSnapshot=undefined;
     let raw = null;
-    try { raw = global.localStorage && global.localStorage.getItem(STORAGE_KEY); } catch (e) {}
+    try { raw = global.localStorage.getItem(STORAGE_KEY); scanSnapshot=raw??null; } catch (e) {}
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
@@ -24,6 +30,13 @@
         store = Object.assign(defaultStore(), parsed);
         store.settings = Object.assign(defaultStore().settings, parsed.settings || {});
         if (!Array.isArray(store.auditLog)) store.auditLog = [];
+        for(const r of store.records)if(r?.compactScan===1){
+          for(const [key,f] of Object.entries(r.fields||{}))r.fields[key]={...makeField('',0),...f};
+          if(r.sameOcrText)r.ocrText=r.rawText;
+          if(r.quality?.recheck)r.quality=validateOcrQuality(r);
+          delete r.sameOcrText;
+          delete r.compactScan;
+        }
         return store;
       } catch (e) {
         let key = '';
@@ -50,7 +63,7 @@
   function currentCompanyMst() {
     if (!store) loadStore();
     const by = (store.settings && store.settings.mstByProfile) || {};
-    return String(by[currentProfileId()] || (store.settings && store.settings.companyMst) || '');
+    return String(by[currentProfileId()] || (!Object.keys(by).length && store.settings && store.settings.companyMst) || '');
   }
   function saveCompanyMst(v) {
     if (!store) loadStore();
@@ -97,13 +110,16 @@
     if (!rec) return;
     saveStore(); // 2a tu luu ngay
     try {
-      const texts = []; const boxes = [];
+      const texts = []; const boxes = []; let uncertain=false;
       for (let pi = 0; pi < (rec.pages || []).length; pi++) {
         const pg = rec.pages[pi];
         if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) {} }
-        const r1 = await runLocalTesseract(pg.processedDataUrl || pg.originalDataUrl);
+        const r1 = await readScanPage(pg,pi);
+        if(!r1.ok||!r1.text?.trim()||r1.confidence<60||r1.conflict)uncertain=true;
+
         if (r1.ok && r1.text) { texts.push(`[Trang ${pi + 1}]\n` + r1.text); boxes.push(...(r1.wordBoxes || [])); }
       }
+      if(rec.pages?.length)rec.ocrUncertain=uncertain;
       const allText = [texts.join('\n\n'), rec.ocrText || ''].filter(Boolean).join('\n\n');
       if (allText.trim()) runAnalysisPipeline(rec, allText, boxes, texts.length ? 'local-tesseract' : 'file-text'); // 4a+5a tu doc, tu dien
     } catch (e) {}
@@ -115,7 +131,7 @@
     if (tempCleanupAsked || !store) return;
     tempCleanupAsked = true;
     const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
-    const old = (store.records || []).filter((r) => (r.status === 'draft' || r.status === 'pending') && Date.parse(r.createdAt || '') < cutoff);
+    const old = (store.records || []).filter((r) => !r.batchSource && (r.status === 'draft' || r.status === 'pending') && Date.parse(r.createdAt || '') < cutoff);
     if (!old.length || typeof global.confirm !== 'function') return;
     if (global.confirm(`Có ${old.length} bản quét tạm quá 7 ngày chưa xác nhận. Xóa các bản này?`)) {
       const ids = new Set(old.map((r) => r.id));
@@ -148,7 +164,11 @@
             db.createObjectStore(BLOB_STORE, { keyPath: 'key' });
           }
         };
-        req.onsuccess = function (ev) { resolve(ev.target.result); };
+        req.onsuccess = function (ev) {
+          const db=ev.target.result;
+          db.onversionchange=()=>{db.close();blobDbPromise=null;};
+          resolve(db);
+        };
         req.onerror = function () { resolve(null); };
       } catch (e) {
         resolve(null);
@@ -170,7 +190,7 @@
           processedDataUrl: page.processedDataUrl || ''
         });
         tx.oncomplete = () => resolve(true);
-        tx.onerror = () => resolve(false);
+        tx.onabort = tx.onerror = () => resolve(false);
       } catch (e) {
         resolve(false);
       }
@@ -186,11 +206,59 @@
         const tx = db.transaction(BLOB_STORE, 'readonly');
         const req = tx.objectStore(BLOB_STORE).get(pageId);
         req.onsuccess = () => resolve(req.result || null);
-        req.onerror = () => resolve(null);
+        tx.onabort = req.onerror = () => resolve(null);
       } catch (e) {
         resolve(null);
       }
     });
+  }
+
+  // Export the same IndexedDB keys that the viewer and case verifier read.
+  async function scanEvidence(records, incoming) {
+    const restoring = incoming !== undefined;
+    const result = [], pending = [], keys = new Set(), files = new Map();
+    if (restoring) for (const b of incoming) {
+      if (!b?.key || files.has(b.key)) throw Error('Khóa ảnh thiếu hoặc trùng.');
+      files.set(b.key,b);
+    }
+    async function collect(key,record) {
+      if (!key || keys.has(key)) throw Error('Trùng hoặc thiếu mã trang quét.');
+      keys.add(key);
+      const local=await idbGetPageBlob(key);
+      const blob=files.get(key)||local;
+      files.delete(key);
+      if (!blob || !(blob.originalDataUrl||blob.processedDataUrl))
+        throw Error('Thiếu bản gốc Smart Scan '+key+'. CẦN XÁC NHẬN.');
+      const row={key,originalDataUrl:blob.originalDataUrl||'',processedDataUrl:blob.processedDataUrl||''};
+      if(record && (!row.originalDataUrl || !/^[a-f0-9]{64}$/i.test(record.fileHash) ||
+          await sha256Hex(base64ToUint8(row.originalDataUrl.split(',')[1]))!==record.fileHash))
+        throw Error('Bản gốc không khớp hồ sơ '+record.id);
+      if(restoring && local && (local.originalDataUrl!==row.originalDataUrl || local.processedDataUrl!==row.processedDataUrl))
+        throw Error('Xung đột tệp gốc '+key+'. Đã giữ bản trên máy.');
+      if(!local)pending.push(row);
+      result.push(row);
+    }
+    for(const r of records){
+      if(r.batchSource || r.sourceSaved)await collect('case:'+r.id,r);
+      for(const pg of r.pages||[])if(pg.blobStored)await collect(pg.id);
+    }
+    if(files.size)throw Error('Bản sao có tệp không khớp hồ sơ.');
+    if(!restoring)return result;
+    const write=async(remove)=>{
+      if(!pending.length)return;
+      const db=await openBlobDb();
+      if(!db)throw Error('Không mở được kho ảnh.');
+      await new Promise((resolve,reject)=>{
+        const tx=db.transaction(BLOB_STORE,'readwrite'),os=tx.objectStore(BLOB_STORE);
+        tx.oncomplete=()=>resolve();
+        tx.onabort=()=>reject(Error('Không thể cập nhật kho ảnh.'));
+        try{for(const row of pending)remove?os.delete(row.key):os.add(row);}
+        catch(e){tx.abort();reject(e);}
+      });
+    };
+    await write(false);
+    verifiedSources.clear();
+    return ()=>write(true);
   }
 
   async function hydrateRecordImages(rec) {
@@ -214,6 +282,8 @@
     if (!canOffload) return rawStore;
     const clone = Object.assign({}, rawStore, {
       records: (rawStore.records || []).map((r) => Object.assign({}, r, {
+        // Similarity hints can be regenerated. Hard hits remain available for inspection.
+        duplicates: r.batchSource ? (r.duplicates||[]).filter(x=>x.severity!=='soft') : r.duplicates,
         attachments: (r.attachments || []).map((a) => {
           if (!a) return a;
           const c = Object.assign({}, a);
@@ -237,7 +307,7 @@
                 idbPutPageBlob(payload).then((ok) => {
                   pg._blobSaving = false;
                   if (ok) {
-                    pg.blobStored = true;
+                    pg.blobStored = payload.processedDataUrl===pg.processedDataUrl && payload.originalDataUrl===pg.originalDataUrl;
                     try { saveStore(); } catch (_) {}
                   } else {
                     statusMessage = 'Cảnh báo: không lưu được ảnh gốc vào IndexedDB — giữ tạm trong bộ nhớ cục bộ.';
@@ -253,16 +323,39 @@
         })
       }))
     });
+    // Preserve originals, user edits, history and all non-default field metadata.
+    for(const r of clone.records){
+      if(!r.batchSource||!r.rawText)continue;
+      r.compactScan=1;
+      if(r.ocrText===r.rawText){delete r.ocrText;r.sameOcrText=true;}
+      const defaults=makeField('',0);
+      r.fields=Object.fromEntries(Object.entries(r.fields||{}).map(([key,f])=>{
+        const entry={...f};
+        for(const k of Object.keys(defaults))if(entry[k]===defaults[k])delete entry[k];
+        if(Array.isArray(entry.history)&&!entry.history.length)delete entry.history;
+        return [key,entry];
+      }));
+      if(r.quality?.checks)r.quality={...r.quality,recheck:true,checks:r.quality.checks.filter(x=>x.status==='fail')};
+    }
     return clone;
   }
 
+  let deferScanSave=false;
   function saveStore() {
+    if(deferScanSave)return true;
     if (!store) return false;
     try {
       if (!global.localStorage) return false;
-      global.localStorage.setItem(STORAGE_KEY, JSON.stringify(stripHeavyBlobsForLocalStorage(store)));
+      store.updated_at=new Date().toISOString();
+      const payload=JSON.stringify(stripHeavyBlobsForLocalStorage(store));
+      if(!scanIsCurrent()||store.recoveryNotice){
+        statusMessage='Chưa lưu Smart Scan. Tải lại dữ liệu và kiểm tra bản sao lưu.';
+        return false;
+      }
+      global.localStorage.setItem(STORAGE_KEY,payload);
+      scanSnapshot=payload;
       // L11: Cập nhật mốc thời gian mỗi lần lưu để Cloud sync không ghi đè bản mới bằng bản cũ
-      try { global.localStorage.setItem('auditpro_smart_scan_updated_at', new Date().toISOString()); } catch (_) {}
+      try { global.localStorage.setItem('auditpro_smart_scan_updated_at',store.updated_at); } catch (_) {}
       return true;
     } catch (e) {
       statusMessage = 'Cảnh báo: bộ nhớ cục bộ gần đầy, hãy xuất sao lưu JSON hoặc xóa bản tạm.';
@@ -280,6 +373,6 @@
       detail: String(detail || '')
     });
     if (store.auditLog.length > 300) store.auditLog = store.auditLog.slice(0, 300);
-    saveStore();
+    return saveStore();
   }
 

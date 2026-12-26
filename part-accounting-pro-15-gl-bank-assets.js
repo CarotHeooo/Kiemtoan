@@ -319,15 +319,18 @@
 
   function adjustFixedAssetCost(assetId, deltaCost, reason, dateStr) {
     if (!state) loadState();
+    if(dateStr&&!isValidIsoDate(dateStr))return {ok:false,error:'Ngày điều chỉnh không hợp lệ.'};
     const _adjDt = isValidIsoDate(dateStr) ? dateStr : (state.periodEnd || todayISO());
     if (isPeriodLocked(_adjDt)) return { ok: false, error: `Kỳ ${_adjDt.slice(0, 7)} ĐÃ KHÓA — không thể điều chỉnh nguyên giá TSCĐ.` };
     const a = (state.fixedAssets || []).find((x) => x && (x.id === assetId || x.code === assetId));
     if (!a) return { ok: false, error: 'Không tìm thấy TSCĐ.' };
-    const delta = Math.round(Number(deltaCost) || 0);
+    if(['disposed','liquidated','sold','thanh lý','đã thanh lý'].includes(String(a.status||'').toLowerCase()))return {ok:false,error:'TSCĐ đã thanh lý.'};
+    if(!Number.isSafeInteger(Number(deltaCost)))return {ok:false,error:'Điều chỉnh phải là số nguyên đồng.'};
+    const delta = Number(deltaCost);
     if (!delta) return { ok: false, error: 'Số điều chỉnh nguyên giá phải khác 0.' };
     if (!String(reason || '').trim()) return { ok: false, error: 'Bắt buộc ghi lý do điều chỉnh nguyên giá (nâng cấp/tháo dỡ bộ phận...).' };
     const oldCost = Math.round(Number(a.cost) || 0);
-    const accum = Math.round(Number(a.accumulated || a.accumDep) || 0);
+    const accum = Math.round(Number(a.accumulated ?? a.accumDep) || 0);
     const newCost = oldCost + delta;
     if (newCost <= 0) return { ok: false, error: 'Nguyên giá sau điều chỉnh phải > 0.' };
     if (newCost < accum) return { ok: false, error: `Nguyên giá mới ${fmt(newCost)} thấp hơn hao mòn lũy kế ${fmt(accum)} — không hợp lệ.` };
@@ -354,13 +357,18 @@
     const st = String(a.status || '').toLowerCase();
     if (['disposed', 'liquidated', 'sold', 'thanh lý', 'đã thanh lý'].includes(st)) return { ok: false, error: 'TSCĐ đã thanh lý trước đó.' };
     const o = opts || {};
+    if(o.date&&!isValidIsoDate(o.date))return {ok:false,error:'Ngày thanh lý không hợp lệ.'};
+    if([a.cost,a.accumulated??a.accumDep??0,o.proceeds??0,o.disposalCost??0,o.vatAmount??0].some(n=>!Number.isSafeInteger(Number(n))||Number(n)<0)||
+       !(Number(a.cost)>0)||Number(a.accumulated??a.accumDep??0)>Number(a.cost)||
+       !Number.isFinite(Number(o.vatRate??0))||Number(o.vatRate)<0||Number(o.vatRate)>100)
+      return {ok:false,error:'Kiểm tra nguyên giá, hao mòn, thuế và số tiền thanh lý.'};
     const _dispDt = isValidIsoDate(o.date) ? o.date : todayISO();
     if (isPeriodLocked(_dispDt)) return { ok: false, error: `Kỳ ${_dispDt.slice(0, 7)} ĐÃ KHÓA — không thể thanh lý TSCĐ.` };
     const proceeds = Math.round(Number(o.proceeds) || 0);
     const disposalCost = Math.round(Number(o.disposalCost) || 0);
     if (proceeds < 0 || disposalCost < 0) return { ok: false, error: 'Thu thanh lý/chi phí thanh lý không được âm.' };
     const cost = Math.round(Number(a.cost) || 0);
-    const accum = Math.round(Number(a.accumulated || a.accumDep) || 0);
+    const accum = Math.round(Number(a.accumulated ?? a.accumDep) || 0);
     const nbv = cost - accum;
     const vatRate = Math.max(0, Math.min(100, Number(o.vatRate) || 0));
     const vatAmount = (o.vatAmount !== undefined && o.vatAmount !== null && o.vatAmount !== '')
@@ -386,36 +394,19 @@
       lines.push({ account: acc811, debit: disposalCost, credit: 0, note: 'Chi phí thanh lý TSCĐ' });
       lines.push({ account: acc111, debit: 0, credit: disposalCost, note: 'Chi tiền chi phí thanh lý' });
     }
-    let journal = null;
-    if (o.post !== false) {
-      const dt = isValidIsoDate(o.date) ? o.date : todayISO();
-      const jr = postJournalEntry({ date: dt, desc: `Thanh lý TSCĐ ${a.code || a.id} ${a.name || ''}`.trim(), lines });
-      if (!jr.ok) return { ok: false, error: 'Chưa thanh lý vì bút toán lỗi: ' + (jr.errors || []).join(' '), lines, nbv, gainLoss };
-      journal = jr.entry;
-    }
-    const _hadStatus = Object.prototype.hasOwnProperty.call(a, 'status');
-    const _prevStatus = a.status;
-    const _hadDisposedAt = Object.prototype.hasOwnProperty.call(a, 'disposedAt');
-    const _prevDisposedAt = a.disposedAt;
-    const _hadDisposal = Object.prototype.hasOwnProperty.call(a, 'disposal');
-    const _prevDisposal = a.disposal;
-    const _prevLogs = Array.isArray(state.logs) ? state.logs.slice() : null;
-    a.status = 'disposed';
-    a.disposedAt = new Date().toISOString();
-    a.disposal = { proceeds, disposalCost, nbv, gainLoss };
-    addAccLog('Thanh lý TSCĐ', `${a.code || a.id}: NBV ${fmt(nbv)}, lãi/lỗ ${fmt(gainLoss)}`);
-    if (!saveState()) {
-      if (_hadStatus) a.status = _prevStatus; else delete a.status;
-      if (_hadDisposedAt) a.disposedAt = _prevDisposedAt; else delete a.disposedAt;
-      if (_hadDisposal) a.disposal = _prevDisposal; else delete a.disposal;
-      if (journal && Array.isArray(state.journalEntries)) {
-        const jIdx = state.journalEntries.findIndex((j) => j && j.id === journal.id);
-        if (jIdx !== -1) state.journalEntries.splice(jIdx, 1);
-      }
-      if (_prevLogs) state.logs = _prevLogs;
-      return { ok: false, error: 'Không thể lưu thanh lý TSCĐ (bộ nhớ đầy). Đã hoàn tác.' };
-    }
-    return { ok: true, asset: a, cost, accum, nbv, proceeds, disposalCost, gainLoss, lines, journal };
+    if((a.startDate&&_dispDt<a.startDate)||(a.lastDepMonth&&_dispDt.slice(0,7)<a.lastDepMonth))
+      return {ok:false,error:'Ngày thanh lý trước kỳ sử dụng hoặc kỳ khấu hao đã ghi.'};
+    if(o.vatRate!=null&&o.vatRate!==''&&vatAmount!==Math.round(proceeds*vatRate/100))
+      return {ok:false,error:'Thuế GTGT không khớp tiền thanh lý và thuế suất.'};
+    const data={asset:a,cost,accum,nbv,proceeds,disposalCost,gainLoss,lines};
+    if(o.post===false)return {ok:true,...data,preview:true,journal:null};
+    const desc=`Thanh lý TSCĐ ${a.code || a.id} ${a.name || ''}`.trim();
+    if(state.journalEntries.some(j=>isPostedJE(j)&&!j.reversedById&&!j.reversesId&&
+      (j.disposalRef?.id===(a.id||a.code)||j.desc===desc)))
+      return {ok:false,error:'Đã có bút toán thanh lý. Đối chiếu sổ trước khi ghi thêm.'};
+    const jr=postLinkedEntry({date:_dispDt,desc,lines},null,{asset:a,disposal:{proceeds,disposalCost,nbv,gainLoss,vatAmount,date:_dispDt}});
+    if(!jr.ok)return {ok:false,error:(jr.errors||[]).join(' '),lines,nbv,gainLoss};
+    return {ok:true,...data,journal:jr.entry};
   }
 
   function allocatePrepaid242(amount, months, startYm) {
@@ -496,12 +487,14 @@
     loadState,
     saveState,
     getState: function () { return state || loadState(); },
-    resetState: function (regimeId) { if (state) createAutoBackup('Trước khi đặt lại dữ liệu kế toán'); state = defaultState(); if (regimeId && REGIMES[regimeId]) { state.regime = regimeId; state.accounts = seedAccountsForRegime(regimeId); } saveState(); return state; },
+    resetState: function (regimeId) { const original=state||loadState(); if (state) createAutoBackup('Trước khi đặt lại dữ liệu kế toán'); state = defaultState(); if (regimeId && REGIMES[regimeId]) { state.regime = regimeId; state.accounts = seedAccountsForRegime(regimeId); } if(!saveState())state=original; return state; },
     seedAccountsForRegime,
     computeAccountBalances,
     validateJournalEntry,
     postJournalEntry,
     addVoucher,
+    postScanVoucher,
+    ledgerIsCurrent,
     updateVoucher,
     reconcileBank,
     parseMoneyVN,

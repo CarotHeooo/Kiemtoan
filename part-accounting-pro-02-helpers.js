@@ -96,9 +96,13 @@
     return st;
   }
 
+  // Compare the exact serialized snapshot, including writes from cloud restore/another tab.
+  let ledgerKey, ledgerSnapshot, stagingScan=false;
   function loadState() {
+    ledgerKey=storageKeyForWorkspace(getActiveWorkspaceId());
+    ledgerSnapshot=undefined;
     let raw = null;
-    try { const ls = getStorage(); raw = ls && ls.getItem(storageKeyForWorkspace(getActiveWorkspaceId())); } catch (e) {}
+    try { const ls = getStorage(); raw = ls.getItem(ledgerKey); ledgerSnapshot=raw??null; } catch (e) {}
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
@@ -118,14 +122,30 @@
     return state;
   }
 
+  function ledgerIsCurrent() {
+    try {
+      return ledgerKey===storageKeyForWorkspace(getActiveWorkspaceId()) &&
+        ledgerSnapshot===(getStorage().getItem(ledgerKey)??null);
+    } catch (_) { return false; }
+  }
+
   function saveState() {
+    if(stagingScan)return true;
+    if(!ledgerIsCurrent() || state?.recoveryNotice){
+      notify('Chưa lưu. Dữ liệu bị lỗi hoặc đã đổi ở cửa sổ khác. Tải lại đúng công ty và kiểm tra bản sao lưu.', 'error');
+      return false;
+    }
+    const previous=state?.updatedAt;
     try {
       const ls = getStorage();
       if (!ls) { notify('Trình duyệt không hỗ trợ lưu trữ cục bộ — không thể lưu bền vững.', 'error'); return false; }
       if (state && typeof state === 'object') state.updatedAt = new Date().toISOString();
-      ls.setItem(storageKeyForWorkspace(getActiveWorkspaceId()), JSON.stringify(state));
+      const data=JSON.stringify(state);
+      ls.setItem(ledgerKey,data);
+      ledgerSnapshot=data;
       return true;
     } catch (e) {
+      if(state)state.updatedAt=previous;
       notify('Không thể lưu dữ liệu kế toán (bộ nhớ đầy). Thao tác đã được hoàn tác.', 'error');
       return false;
     }

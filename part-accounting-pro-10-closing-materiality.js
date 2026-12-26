@@ -345,6 +345,108 @@
   }
 
   /* ==================== LIVE SIGNABLE REPORT (HTML + SHA-256 + CANVAS) ==================== */
+  // Compare period movements, never historical opening balances to current-period VAT.
+  function invoiceVatMovements(fs){
+    // Remove only unambiguous settlements from net VAT movements.
+    const totals={vatIn:0,vatOut:0};
+    for(const x of fs.tb){
+      if(x.code.startsWith('133'))totals.vatIn+=x.perD-x.perC;
+      if(x.code.startsWith('3331'))totals.vatOut+=x.perC-x.perD;
+    }
+    const journals=new Map(state.journalEntries.map(j=>[j.id,j]));
+    for(const j of journals.values()){
+      if(!isPostedJE(j)||j.date<state.periodStart||j.date>state.periodEnd)continue;
+      const src=j.reversesId?journals.get(j.reversesId):j;
+      if(!src||src.voucherId||src.lines.length!==2)continue;
+      const debit=src.lines.find(l=>l.debit>0&&/^3331/.test(l.account));
+      const credit=src.lines.find(l=>l.credit>0&&/^(133|111|112)/.test(l.account));
+      if(!debit||!credit||debit.debit!==credit.credit)continue;
+      const delta=j.reversesId?-debit.debit:debit.debit;
+      totals.vatOut+=delta;
+      if(credit.account.startsWith('133'))totals.vatIn+=delta;
+    }
+    return totals;
+  }
+
+  function ledgerGaps(fs,tax,movements=invoiceVatMovements(fs)){
+    const gaps=[];
+    const period=d=>d>=state.periodStart&&d<=state.periodEnd;
+    const compare=(label,left,right)=>{
+      if(left!==right)gaps.push(label+' · '+fmt(left)+' / '+fmt(right)+' · lệch '+fmt(Math.abs(left-right)));
+    };
+    compare('TK 133 / VAT đầu vào',movements.vatIn,tax.vatIn);
+    compare('TK 3331 / VAT đầu ra',movements.vatOut,tax.vatOut);
+    if(tax.invalidCount||tax.duplicateCount||tax.pendingPaymentCount)
+      gaps.push('Kiểm tra hóa đơn sai, trùng hoặc chờ xác nhận thanh toán.');
+    const stock=(state.inventoryTxns||[]).filter(x=>!x.reversedById&&period(x.date));
+    const byId=new Map(state.journalEntries.map(j=>[j.id,j]));
+    const byVoucher=new Map(),byStock=new Map();
+    for(const j of state.journalEntries){
+      if(!isPostedJE(j)||j.reversedById||j.reversesId||!j.voucherId||!period(j.date))continue;
+      byVoucher.set(j.voucherId,j);
+    }
+    const items=new Map(state.inventoryItems.map(i=>[i.id,i]));
+    // Replay each SKU up to the report date, including opening balances and prior periods.
+    const history=new Map(),balances=new Map();
+    for(const x of state.inventoryTxns){
+      if(x.reversedById)continue;
+      if(!isValidIsoDate(x.date)||!items.has(x.itemId)){
+        gaps.push('Kho · kiểm tra ngày và mã hàng '+x.itemCode);continue;
+      }
+      if(x.date>state.periodEnd)continue;
+      if(!history.has(x.itemId))history.set(x.itemId,[]);
+      history.get(x.itemId).push(x);
+    }
+    for(const item of items.values()){
+      const rows=history.get(item.id)||[];
+      const account=item.account||rows.find(x=>x.account)?.account||'152';
+      const summary=valueInventory(item,rows,state.invMethod,(x,qty,value,delta)=>{
+        if(qty<0||value< -0.5||(!qty&&Math.round(value)!==0)||x.account&&x.account!==account)
+          gaps.push('Kho '+item.code+' · '+x.date+' · kiểm tra tồn và tài khoản');
+        compare('Kho '+item.code+' · '+x.date+' · giá trị phiếu',Math.abs(delta),x.amount);
+      });
+      if(summary.invalidOpening||summary.invalidTxns)gaps.push('Kho '+item.code+' · kiểm tra số đầu kỳ và phiếu');
+      balances.set(account,(balances.get(account)||0)+summary.value);
+    }
+    for(const row of fs.tb){
+      if(!/^15[2356]/.test(row.code)&&!balances.has(row.code))continue;
+      compare('Kho / TK '+row.code,balances.get(row.code)||0,row.closeD-row.closeC);
+      balances.delete(row.code);
+    }
+    for(const [code,val] of balances)if(val)gaps.push('Kho · thiếu TK '+code+' · '+fmt(val));
+    const linked=new Set();
+    for(const x of stock){
+      const j=byId.get(x.journalId);
+      if(!j||j.reversedById||!isPostedJE(j)||x.date!==j.date){
+        gaps.push('Kho '+x.itemCode+' · '+x.date+' · thiếu liên kết sổ '+fmt(x.amount));continue;
+      }
+      const item=items.get(x.itemId);
+      if(!item||item.code!==x.itemCode||!(x.qty>0)||!['IN','OUT'].includes(x.dir)||linked.has(j.id)||
+         !j.lines.some(l=>/^15[2356]/.test(l.account)&&(!x.account||x.account===l.account)&&
+            (x.dir==='IN'?l.debit:l.credit)===x.amount&&x.amount>0))
+        gaps.push('Kho '+x.itemCode+' · '+j.code+' · kiểm tra mã hàng, tài khoản và giá trị '+fmt(x.amount));
+      linked.add(j.id);
+      const key=x.scanVoucherId||j.voucherId;
+      if(key)byStock.set(key,x);
+    }
+    for(const v of state.vouchers||[]){
+      if(v.voided||!period(v.postDate||v.docDate)||!v.sourceRef?.startsWith('smartscan:'))continue;
+      const j=byVoucher.get(v.id);
+      if(!j){gaps.push('Chứng từ '+v.docNo+' · thiếu bút toán hiệu lực');continue;}
+      const purchase=j.lines.some(l=>/^15[236]/.test(l.account)&&l.debit>0);
+      const sale=j.lines.some(l=>/^511/.test(l.account)&&l.credit>0)&&v.stockRequired;
+      if(!purchase&&!sale)continue;
+      const row=byStock.get(v.id);
+      const cost=byId.get(row?.journalId);
+      if(!row||row.date!==j.date||row.dir!==(purchase?'IN':'OUT')||!(row.amount>0)||
+          (purchase&&(row.journalId!==j.id||row.amount!==v.amountExVat))||
+          (sale&&!cost?.lines.some(l=>l.account.startsWith('632')&&l.debit===row.amount)))
+        gaps.push('HĐ '+v.docNo+' · '+j.code+(purchase?' · thiếu chi tiết nhập kho '+fmt(v.amountExVat):' · thiếu xuất kho hoặc giá vốn TK 632'));
+    }
+    if(!ledgerIsCurrent()||state.recoveryNotice)gaps.push('Tải lại đúng sổ và công ty.');
+    return gaps;
+  }
+
   function buildLiveSignableReportData() {
     if (!state) loadState();
     const fs = computeFinancialStatements();
@@ -390,9 +492,13 @@
       Object.assign({ id: 'je', label: 'Không còn bút toán lệch Nợ/Có', ok: hasData && unbalanced.length === 0, detail: unbalanced.length ? `${unbalanced.length} bút toán lệch: ${unbalanced.map((x) => x.code).join(', ')}` : '0 bút toán lệch' }, _gateState('je', unbalanced.length === 0)),
       Object.assign({ id: 'data', label: 'Có dữ liệu phát sinh hoặc số dư kỳ báo cáo', ok: hasData, detail: `${tbActive.length} tài khoản có số dư • ${postedEntries.length} BT ghi sổ • ${draftCount} BT nháp` }, _gateState('data', hasData)),
     ];
+    const movements=invoiceVatMovements(fs);
+    const gaps=ledgerGaps(fs,tc.tax,movements);
+    gates.push({id:'detail',label:'Đối chiếu sổ chi tiết và thuế',ok:hasData&&!gaps.length,
+      detail:gaps.length?gaps.join(' · '):'Chưa phát hiện lệch trong phạm vi kiểm tra',..._gateState('detail',!gaps.length)});
     const allPassed = gates.every((g) => g.ok);
     return {
-      version: 'AuditPro Live Report v10.70',
+      version: 'AuditPro Live Report v10.86', movements,
       generatedAt: new Date().toISOString(),
       meta: {
         companyName: String(state.companyName || ''),
@@ -428,10 +534,10 @@
       b03: cf,
       b09,
       tax: {
-        vatOutput: Math.round(Number(tc.vat && tc.vat.output) || 0),
-        vatInput: Math.round(Number(tc.vat && tc.vat.input) || 0),
-        vatPayable: Math.round(Number(tc.vat && tc.vat.payable) || 0),
-        citRatePct: Number(tc.cit && tc.cit.citRatePct) || 20,
+        vatOutput: Math.round(Number(tc.tax && tc.tax.vatOut) || 0),
+        vatInput: Math.round(Number(tc.tax && tc.tax.vatIn) || 0),
+        vatPayable: Math.round(Number(tc.tax && tc.tax.vatPayable) || 0),
+        citRatePct: tc.cit?.citRatePct ?? null,
         citPayable: Math.round(Number(tc.cit && tc.cit.estimatedCit) || 0),
         pitPayable: Math.round(Number(tc.pit && tc.pit.totalPit) || 0),
       },
@@ -454,7 +560,7 @@
     const nowVn = new Date();
     const signDateLine = `Ngày ${String(nowVn.getDate()).padStart(2,'0')} tháng ${String(nowVn.getMonth()+1).padStart(2,'0')} năm ${nowVn.getFullYear()}`;
     const statusBadge = data.allPassed
-      ? '<span class="badge ok">ĐỦ ĐIỀU KIỆN KÝ NỘP (5/5 CỔNG ĐẠT)</span>'
+      ? '<span class="badge ok">ĐỦ ĐIỀU KIỆN KÝ NỘP (6/6 CỔNG ĐẠT)</span>'
       : '<span class="badge warn">BẢN NHÁP — CHƯA ĐỦ ĐIỀU KIỆN KÝ NỘP</span>';
 
     return `<!doctype html>
@@ -604,7 +710,7 @@
     <div class="gates">
       ${data.gates.map((g) => `<div class="gate ${g.status || (g.ok ? 'ok' : 'fail')}"><div><strong>${escHtml(g.label)}</strong><div class="sub">${escHtml(g.detail)}</div></div><div class="st">${escHtml(g.statusLabel || (g.statusLabel || (g.ok ? 'ĐẠT' : 'LỆCH')))}</div></div>`).join('')}
     </div>
-    <div class="note">${data.allPassed ? 'Tất cả 5/5 cổng đều đạt. Có thể in ký tay hoặc ký live và niêm phong SHA-256.' : 'Còn cổng chưa đạt (thường do kỳ chưa có phát sinh). Nút niêm phong đang khóa để tránh ký nhầm báo cáo rỗng.'}</div>
+    <div class="note">${data.allPassed ? 'Tất cả 6/6 cổng đều đạt. Có thể in ký tay hoặc ký live và niêm phong SHA-256.' : 'Còn cổng chưa đạt (thường do kỳ chưa có phát sinh). Nút niêm phong đang khóa để tránh ký nhầm báo cáo rỗng.'}</div>
   </div>
 
   <div class="head">

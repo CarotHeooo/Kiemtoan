@@ -197,17 +197,21 @@
       if (_chk.getUTCFullYear() !== _p[0] || _chk.getUTCMonth() !== _p[1] - 1 || _chk.getUTCDate() !== _p[2]) isoDate = '';
     }
 
-    const findBox = (val) => {
+    const findBox = (val,field) => {
       if (!val || !Array.isArray(wordBoxes) || !wordBoxes.length) return null;
-      const needle = normText(val).slice(0, 18);
-      if (!needle) return null;
-      const hit = wordBoxes.find((b) => normText(b.text).includes(needle) || needle.includes(normText(b.text)));
-      return hit ? hit.bbox : null;
+      const key=x=>['total','subtotal','vatAmount'].includes(field)&&/^\d{1,3}(?:[., ]\d{3})+$/.test(String(x))?String(x).replace(/[., ]/g,''):normText(String(x||'')).replace(/^(\d{1,2})[/-](\d{1,2})[/-](20\d\d)$/,(_,d,m,y)=>y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'));
+      const needle=key(val);
+      if(!needle)return null;
+      const hits=wordBoxes.filter(b=>b?.bbox&&key(b.text)===needle);
+      if(hits.length!==1)return null;
+      const b=hits[0];
+      return {...b.bbox,pageIndex:b.pageIndex??0,confidence:b.confidence};
     };
 
     const fields = {};
     const addF = (k, val, conf) => {
-      fields[k] = makeField(val, val ? conf : 0, findBox(val), 'ocr');
+      const box=findBox(val,k);
+      fields[k] = makeField(val, val ? Math.min(conf,box?.confidence??100) : 0, box, 'ocr');
     };
 
     let sellerName = matchLine(text, [/(?:tên người bán|đơn vị bán hàng)\s*[:\-]\s*(.+)/i, /(?<!mst\s)(?:người bán)\s*[:\-]\s*(.+)/i], 78);

@@ -170,7 +170,9 @@
         if (!obj.data || typeof obj.data !== 'object') {
           throw new Error('Cấu trúc file sao lưu không hợp lệ (thiếu khối data).');
         }
-        const computed = await computeSha256Hex(JSON.stringify(obj.data));
+        const target=obj.backup_type==='all_in_one'?obj.bundle:obj.data;
+        if(!target||!window.crypto?.subtle)throw Error('Không thể kiểm tra SHA-256.');
+        const computed = await computeSha256Hex(JSON.stringify(target));
         if (!obj.checksum_sha256) {
           if (box) {
             box.classList.remove('alert-info');
@@ -184,7 +186,7 @@
           box.classList.remove('alert-info');
           box.classList.add(ok ? 'alert-success' : 'alert-danger');
           box.innerHTML = ok
-            ? `<strong>Toàn vẹn 100% (Khớp SHA-256).</strong> File <em>${esc(file.name)}</em> chưa bị chỉnh sửa • Mã: <code>${computed.slice(0, 20)}...</code>`
+            ? `<strong>Khớp SHA-256 của khối dữ liệu.</strong> File <em>${esc(file.name)}</em> • Mã: <code>${computed.slice(0, 20)}...</code>`
             : `<strong>Cảnh báo: Mã SHA-256 KHÔNG khớp!</strong> File <em>${esc(file.name)}</em> có thể đã bị chỉnh sửa hoặc lỗi truyền tải. Không nên khôi phục đè dữ liệu hiện tại.`;
         }
         toast(ok ? 'Xác minh SHA-256 hợp lệ' : 'Cảnh báo: Checksum không khớp!', ok ? 'success' : 'error');
@@ -299,17 +301,106 @@
       });
     }
 
+    // Stage the local records first. Roll them back if the audit transaction aborts.
+    async function prepareCombinedRestore(bundle, aioRestoredParts) {
+      const changes=new Map(), applied=[];
+      const stage=(k,v)=>changes.set(k,{before:localStorage.getItem(k),after:v});
+      const acc=bundle.accounting, scanKey='auditpro_smart_scan_v1';
+      const validId=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,48}$/.test(id)&&!['__proto__','constructor','prototype'].includes(id);
+      if(acc!=null){
+        const id=acc.activeWorkspaceId??'default';
+        let states, restoredWsCount=0;
+        if (acc.states && typeof acc.states === 'object') {
+          states=acc.states;
+        }else if(acc.states==null){
+          states={[id]:acc.state};
+        }else throw Error('Danh sách sổ không hợp lệ.');
+        if(!validId(id)||!Object.hasOwn(states,id)||Array.isArray(states))throw Error('Thiếu sổ công ty đang mở.');
+        const tombKey='auditpro_acc_ws_tombstones_v1';
+        const tombs=JSON.parse(localStorage.getItem(tombKey)||'{}');
+        for(const k of Object.keys(states))delete tombs[k];
+        stage(tombKey,JSON.stringify(tombs));
+        const key='auditpro_acc_workspaces_v1';
+        const local=JSON.parse(localStorage.getItem(key)||'[]');
+        const ws=new Map(local.map(w=>[w.id,w]));
+        for(const w of acc.workspaces||[]){
+          if(!validId(w?.id))throw Error('Mã công ty không hợp lệ.');
+          if(Object.hasOwn(states,w.id))ws.set(w.id,w);
+        }
+        for(const [k,st] of Object.entries(states)){
+          if(!validId(k)||!st||!Array.isArray(st.accounts)||!Array.isArray(st.journalEntries))throw Error('Sổ không hợp lệ.');
+          const check=window.AccountingPro.importJsonBackup({data:st},{allowMissingChecksum:true,validateOnly:true});
+          if(!check.ok)throw Error(check.error);
+          const ledger='auditpro_accounting_v1'+(k==='default'?'':'_ws_'+k);
+          const previous=localStorage.getItem(ledger);
+          if(previous&&previous!==JSON.stringify(st)){
+            const old=JSON.parse(previous);
+            if(old.taxCode&&old.taxCode!==st.taxCode)throw Error('Khác MST công ty '+k);
+            stage(ledger+'_pre_import_backup',previous);
+          }
+          stage(ledger,JSON.stringify(st));
+          restoredWsCount++;
+          if(!ws.has(k))ws.set(k,{id:k,name:k});
+        }
+        stage(key,JSON.stringify([...ws.values()]));
+        stage('auditpro_acc_active_ws_v1',id);
+        aioRestoredParts.push(`Kế toán (${restoredWsCount} hồ sơ)`);
+      }
+      let undoFiles;
+      if(bundle.smart_scan==null&&bundle.smart_scan_evidence?.length)throw Error('Có ảnh nhưng thiếu hồ sơ Smart Scan.');
+      if(bundle.smart_scan!=null){
+        const inc=typeof bundle.smart_scan==='string'?JSON.parse(bundle.smart_scan):bundle.smart_scan;
+        const cur=JSON.parse(localStorage.getItem(scanKey)||'{"records":[]}');
+        if(!Array.isArray(inc.records)||!Array.isArray(cur.records))throw Error('Sai định dạng Smart Scan.');
+        const map=new Map(cur.records.map(r=>[r.id,r])), seen=new Set();
+        for(const r of inc.records){
+          if(!r?.id||seen.has(r.id)||r.pages&&!Array.isArray(r.pages))throw Error('Hồ sơ quét thiếu mã hoặc trùng.');
+          const old=map.get(r.id);
+          if(old && (old.fileHash!==r.fileHash||old.profileId!==r.profileId||old.linkedJournalId&&!r.linkedJournalId))
+            throw Error('Xung đột hồ sơ '+r.id);
+          seen.add(r.id);map.set(r.id,r);
+        }
+        const now=new Date().toISOString();
+        const logs=new Map([...(inc.auditLog||[]),...(cur.auditLog||[])].map(l=>[l.id,l]));
+        const settings={...inc.settings,...cur.settings,allowExternalAI:cur.settings?.allowExternalAI===true};
+        stage(scanKey,JSON.stringify({...cur,...inc,settings,records:[...map.values()],auditLog:[...logs.values()],updated_at:now}));
+        stage('auditpro_smart_scan_updated_at',now);
+        undoFiles=await window.SmartScanAccounting.scanEvidence(inc.records,bundle.smart_scan_evidence??[]);
+        aioRestoredParts.push('Smart Scan ('+seen.size+' hồ sơ)');
+      }
+      async function rollback(){
+        let failed=false;
+        for(const k of applied.reverse()){
+          const {before,after}=changes.get(k);
+          try{
+            if(localStorage.getItem(k)!==after){failed=true;continue;}
+            if(before===null)localStorage.removeItem(k);else localStorage.setItem(k,before);
+          }catch(e){failed=true;}
+        }
+        if(!failed&&undoFiles)await undoFiles();
+        if(failed)throw Error('Hoàn tác chưa đủ. CẦN XÁC NHẬN.');
+      }
+      try{
+        for(const [k,{before,after}] of changes){
+          if(localStorage.getItem(k)!==before)throw Error('Dữ liệu thay đổi trong lúc khôi phục.');
+          if(before===after)continue;
+          localStorage.setItem(k,after);applied.push(k);
+        }
+      }catch(e){await rollback();throw e;}
+      return rollback;
+    }
+
 importBackupJson = async function(file) {
       if (!file) return;
       if (file.size > 25 * 1024 * 1024) {
         return toast('File sao lưu vượt quá giới hạn an toàn 25MB.', 'error');
       }
-      let raw;
+      let raw,hasDangerousKey;
       try {
         const text = await file.text();
         raw = JSON.parse(text);
         if (!raw || typeof raw !== 'object') throw new Error('Nội dung JSON không hợp lệ.');
-        const hasDangerousKey = (root) => {
+        hasDangerousKey = (root) => {
           const stack = [root];
           const seen = new WeakSet();
           while (stack.length) {
@@ -338,6 +429,7 @@ importBackupJson = async function(file) {
         try {
           const plain = await decryptBackupPayload(raw, pwd);
           raw = JSON.parse(plain);
+          if(!raw||hasDangerousKey(raw))throw Error('Sai định dạng.');
         } catch (err) {
           return toast('Sai mật khẩu hoặc file mã hóa bị hỏng.', 'error');
         }
@@ -345,6 +437,8 @@ importBackupJson = async function(file) {
 
       // Hỗ trợ cả cấu trúc All-in-One (v9.30+), cấu trúc lồng raw.data (v5.0/v8.7) và cấu trúc phẳng cũ (v1-v3)
       const isAllInOne = raw.backup_type === 'all_in_one' && raw.bundle && typeof raw.bundle === 'object' && !Array.isArray(raw.bundle);
+      if(raw.backup_type==='all_in_one'&&(!isAllInOne||!raw.bundle.audit||!raw.checksum_sha256||!window.crypto?.subtle))
+        return toast('Thiếu dữ liệu hoặc không xác minh được gói All-in-One.','error');
       const isNested = raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data);
       const src = isAllInOne
         ? ((raw.bundle.audit && typeof raw.bundle.audit === 'object') ? raw.bundle.audit : (isNested ? raw.data : raw))
@@ -390,7 +484,7 @@ importBackupJson = async function(file) {
               .map((x) => String(x.id))
           );
           validByStore[store] = src[store].filter((rec) => {
-            if (!rec || typeof rec !== 'object' || typeof rec.id !== 'string' || !rec.id.trim()) return false;
+            if (!rec || typeof rec !== 'object' || typeof rec.id !== 'string' || !rec.id.trim()){ skippedInvalidCount++;return false; }
             if (!validateBackupRecordShape(store, rec)) {
               skippedInvalidCount++;
               return false;
@@ -411,7 +505,12 @@ importBackupJson = async function(file) {
             });
           });
         };
+        let rollback,committed=false;
+        const aioRestoredParts=[];
         try {
+          if(isAllInOne&&skippedInvalidCount)throw Error('Có bản ghi kiểm toán sai cấu trúc. Chưa nhập.');
+          if(isAllInOne&&(!APP.db||APP.memMode))throw Error('Kho kiểm toán chưa sẵn sàng để lưu lâu dài.');
+          if(isAllInOne)rollback=await prepareCombinedRestore(raw.bundle,aioRestoredParts);
           // Single atomic multi-store IndexedDB transaction (rollback cả đĩa & bộ nhớ nếu bất kỳ bản ghi nào lỗi)
           if (APP.db && !APP.memMode && presentStores.length) {
             await new Promise((resolve, reject) => {
@@ -419,91 +518,38 @@ importBackupJson = async function(file) {
               tx.oncomplete = () => resolve();
               tx.onerror = () => reject(tx.error || new Error('Lỗi transaction IndexedDB khi khôi phục.'));
               tx.onabort = () => reject(tx.error || new Error('Giao dịch khôi phục bị hủy (đã rollback toàn bộ).'));
-              presentStores.forEach((store) => {
+              try { presentStores.forEach((store) => {
                 const os = tx.objectStore(store);
                 validByStore[store].forEach((rec) => os.put(rec));
-              });
+              }); }catch(e){tx.abort();reject(e);}
             });
           }
+          committed=true;
           applyMergedToMem();
-          let aioRestoredParts = [];
-          if (isAllInOne) {
-            try {
-              const acc = raw.bundle.accounting;
-              if (acc && typeof acc === 'object' && ((acc.states && typeof acc.states === 'object') || (acc.state && typeof acc.state === 'object'))) {
-                const wsIdRaw = typeof acc.activeWorkspaceId === 'string' && acc.activeWorkspaceId.trim() ? acc.activeWorkspaceId.trim() : 'default';
-                const wsId = /^[a-zA-Z0-9_-]{1,48}$/.test(wsIdRaw) && !['__proto__','constructor','prototype'].includes(wsIdRaw) ? wsIdRaw : 'default';
-                if (Array.isArray(acc.workspaces) && acc.workspaces.length > 0) {
-                  localStorage.setItem('auditpro_acc_workspaces_v1', JSON.stringify(acc.workspaces));
-                }
-                let restoredWsCount = 0;
-                if (acc.states && typeof acc.states === 'object') {
-                  Object.keys(acc.states).forEach((k) => {
-                    if (!/^[a-zA-Z0-9_-]{1,48}$/.test(k) || ['__proto__','constructor','prototype'].includes(k)) return;
-                    const st = acc.states[k];
-                    if (!st || typeof st !== 'object') return;
-                    const kKey = k === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${k}`;
-                    const _prevAcc = localStorage.getItem(kKey);
-                    if (_prevAcc) { try { localStorage.setItem(kKey + '_pre_import_backup', _prevAcc); } catch (_) {} }
-                    localStorage.setItem(kKey, JSON.stringify(st));
-                    restoredWsCount++;
-                  });
-                } else if (acc.state && typeof acc.state === 'object') {
-                  const wsKey = wsId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${wsId}`;
-                  localStorage.setItem(wsKey, JSON.stringify(acc.state));
-                  restoredWsCount = 1;
-                }
-                localStorage.setItem('auditpro_acc_active_ws_v1', wsId);
-                if (window.AccountingPro) {
-                  if (typeof window.AccountingPro.loadState === 'function') window.AccountingPro.loadState();
-                  if (typeof window.AccountingPro.render === 'function') window.AccountingPro.render();
-                }
-                aioRestoredParts.push(`Kế toán (${restoredWsCount} hồ sơ)`);
-              }
-              if (raw.bundle.smart_scan !== null && raw.bundle.smart_scan !== undefined) {
-                const curSsa = localStorage.getItem('auditpro_smart_scan_v1');
-                if (curSsa) {
-                  try { localStorage.setItem('auditpro_smart_scan_pre_import_backup', curSsa); } catch (_) {}
-                }
-                let incObj = raw.bundle.smart_scan;
-                if (typeof incObj === 'string') { try { incObj = JSON.parse(incObj); } catch (_) { incObj = null; } }
-                let locObj = null;
-                if (curSsa) { try { locObj = JSON.parse(curSsa); } catch (_) { locObj = null; } }
-                let mergedVal = '';
-                if (incObj && Array.isArray(incObj.records) && locObj && Array.isArray(locObj.records)) {
-                  const recMap = new Map();
-                  locObj.records.forEach((r) => { if (r && r.id) recMap.set(r.id, r); });
-                  incObj.records.forEach((r) => { if (r && r.id) recMap.set(r.id, r); });
-                  mergedVal = JSON.stringify(Object.assign({}, locObj, incObj, { records: Array.from(recMap.values()) }));
-                } else {
-                  mergedVal = typeof raw.bundle.smart_scan === 'string' ? raw.bundle.smart_scan : JSON.stringify(raw.bundle.smart_scan);
-                }
-                localStorage.setItem('auditpro_smart_scan_v1', mergedVal);
-                try { localStorage.setItem('auditpro_smart_scan_updated_at', new Date().toISOString()); } catch (_) {}
-                if (window.__reloadSmartScan) window.__reloadSmartScan();
-                aioRestoredParts.push('Smart Scan (đã sao lưu & gộp theo ID)');
-              }
-            } catch (aioErr) {
-              checksumWarn += ' • Lưu ý: lỗi khôi phục Kế toán/Smart Scan';
-            }
+          if(isAllInOne){
+            if(raw.bundle.accounting)window.AccountingPro.loadState();
+            if(raw.bundle.smart_scan)window.SmartScanAccounting.loadStore();
+            window.AccountingPro?.render?.();
           }
           const aioSuffix = aioRestoredParts.length ? ` + ${aioRestoredParts.join(' + ')}` : '';
           if (typeof migrateDataDefaults === 'function') migrateDataDefaults();
           await addLog(isAllInOne ? 'Khôi phục All-in-One v9.73' : 'Khôi phục/Gộp sao lưu v8.20', `Đã gộp nguyên tử ${presentStores.length}/13 store${aioSuffix} từ schema v${fromVer}${skippedLockedCount ? ` (bỏ qua ${skippedLockedCount} bản ghi đang khóa locked)` : ''}${skippedInvalidCount ? ` (loại ${skippedInvalidCount} bản ghi sai cấu trúc)` : ''}${checksumWarn}.`);
           renderAll();
-          toast(`Đã khôi phục an toàn ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
+          toast(`Đã nhập ${presentStores.length}/13 store${aioSuffix}${checksumWarn}`, checksumWarn ? 'warn' : 'success');
         } catch (err) {
-          renderAll();
-          toast('Khôi phục thất bại — đã rollback toàn bộ dữ liệu trên đĩa & bộ nhớ: ' + (err && err.message ? err.message : err), 'error');
+          if(committed)return toast('Đã ghi dữ liệu. Tải lại để kiểm tra. '+err.message,'warn');
+          try{if(rollback)await rollback();}
+          catch(e){return toast('CẦN XÁC NHẬN · '+e.message,'error');}
+          toast('Khôi phục thất bại · '+err.message,'error');
         }
       };
 
       const aioConfirmHint = isAllInOne
-        ? ` • Kèm ${raw.bundle.accounting && raw.bundle.accounting.state ? 'dữ liệu Kế toán' : 'không có Kế toán'} & ${raw.bundle.smart_scan ? 'hàng đợi Smart Scan' : 'không có Smart Scan'}`
+        ? ` • Kèm ${raw.bundle.accounting ? 'thay thế sổ Kế toán trùng mã công ty, lưu bản trước khi nhập' : 'không có Kế toán'} & ${raw.bundle.smart_scan ? 'hàng đợi Smart Scan' : 'không có Smart Scan'}`
         : '';
       openConfirm(
         isAllInOne ? 'Khôi phục sao lưu All-in-One (Kiểm toán + Kế toán + Smart Scan)' : 'Khôi phục sao lưu (Chế độ gộp đủ 13 store)',
-        `Tìm thấy ${src.audits.length} cuộc KT, ${src.findings.length} phát hiện, ${(src.procedures || []).length} thủ tục, ${(src.rcm || []).length} RCM (${presentStores.length}/13 store)${aioConfirmHint}${checksumWarn}. Hệ thống sẽ GỘP theo ID mà không xóa dữ liệu hiện có. Tiếp tục?`,
+        `Tìm thấy ${src.audits.length} cuộc KT, ${src.findings.length} phát hiện, ${(src.procedures || []).length} thủ tục, ${(src.rcm || []).length} RCM (${presentStores.length}/13 store)${aioConfirmHint}${checksumWarn}. Kiểm toán và Smart Scan gộp theo ID, bản nhập thay thế bản trùng. Tiếp tục?`,
         mergeImport
       );
     };

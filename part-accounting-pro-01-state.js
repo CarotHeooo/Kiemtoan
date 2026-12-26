@@ -235,12 +235,13 @@
     const start = p + '-01';
     const end = lastDayOfMonth(p);
     if (!isValidIsoDate(start) || !isValidIsoDate(end)) return { ok: false, error: 'Kỳ kế toán không hợp lệ: ' + p };
+    const before={periodLabel:state.periodLabel,periodStart:state.periodStart,periodEnd:state.periodEnd,logs:state.logs.slice()};
     const prev = state.periodLabel;
     state.periodLabel = p;
     state.periodStart = start;
     state.periodEnd = end;
     addAccLog('Đổi kỳ kế toán', `${prev || '—'} → ${p} (${start} đến ${end})`);
-    if (!saveState()) return { ok: false, error: 'Không lưu được kỳ kế toán mới (bộ nhớ đầy).' };
+    if (!saveState()) { Object.assign(state,before); return {ok:false,error:'Chưa đổi kỳ. Kiểm tra dung lượng và tải lại dữ liệu.'}; }
     return { ok: true, period: p, periodStart: start, periodEnd: end };
   }
 

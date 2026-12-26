@@ -263,6 +263,7 @@
     }
 
     if (activeModule === 'inventory') {
+      const links=pendingStockLinks();
       const inv = computeInventorySummary();
       return `
         <div class="ap-acc-section">
@@ -282,6 +283,8 @@
           </div>
           <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-inv">+ Thêm mã hàng</button></div>
           <div class="ap-acc-form-grid cols-3" style="margin-top:8px;">
+            ${links.length?`<div class="ap-acc-field"><label>Hóa đơn Smart Scan đã ghi sổ</label>
+              <select id="accTxScan"><option value="">Phiếu độc lập</option>${links.map(({v,j,kind})=>`<option value="${esc(v.id)}">${kind==='IN'?'Nhập':'Xuất'} · ${esc(v.docNo)} · ${esc(v.party)} · ${esc(j.date)} · ${fmt(v.amountExVat)} · ${esc(j.code)}</option>`).join('')}</select></div>`:''}
             <div class="ap-acc-field"><label>Mã VT (nhập/xuất)</label><input id="accTxCode" placeholder="SP01" /></div>
             <div class="ap-acc-field"><label>Loại phiếu</label><select id="accTxDir"><option value="IN">Nhập kho (IN)</option><option value="OUT">Xuất kho (OUT)</option></select></div>
             <div class="ap-acc-field"><label>Số lượng</label><input id="accTxQty" type="number" min="0" placeholder="10" /></div>

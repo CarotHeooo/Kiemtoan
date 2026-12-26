@@ -42,7 +42,7 @@
   <link rel="stylesheet" href="./expert-system.css?v=1080" />
   <link rel="stylesheet" href="./expert-library.css?v=1069" />
 <link rel="stylesheet" href="./css-findings-compact.css?v=1069" />
-  <link rel="stylesheet" href="./design-system.css?v=1069" />
+  <link rel="stylesheet" href="./design-system.css?v=1088" />
   <script defer src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.15/build/pdfmake.min.js" integrity="sha384-7Gkh7b7HLFwOMIz4IcxsLLlBl26Xip86HOSrJFNN1TdBtPvmuUxQyEhchll9jYpl" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.15/build/vfs_fonts.js" integrity="sha384-XVR3gHYz6FEUgHjf/cwpc7D8vspX/UeLi4U9tEAXKA+4cI9XqCxai33WL9TctdbG" crossorigin="anonymous"></script>
 </head>
@@ -116,7 +116,7 @@
       <div class="header-status">
         <span id="headerRolePill" class="role-pill" style="display:none;">Thực hiện</span>
         <div class="header-user-wrap" id="headerUserWrap">
-          <button type="button" id="headerUserPill" class="header-user-pill" aria-haspopup="true" aria-expanded="false" title="Xem thông tin tài khoản" data-evid="e8">
+          <button type="button" id="headerUserPill" aria-label="Tài khoản" class="header-user-pill" aria-haspopup="true" aria-expanded="false" title="Xem thông tin tài khoản" data-evid="e8">
             <img class="hdr-avatar" src="data:image/jpeg;base64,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" alt="Avatar" />
             <span id="headerUserName">Chưa đăng nhập</span>
             <span class="hdr-caret">▼</span>
@@ -148,47 +148,47 @@
     <section id="view-dashboard" class="view active">
       <div class="card no-print" id="smartAlertsCard" style="margin-bottom:14px;">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px;">
-          <div class="card-title" style="margin:0;">Cảnh báo kiểm toán thông minh</div>
+          <div class="card-title" style="margin:0;">Cảnh báo</div>
           <span class="text-xs text-muted" id="smartAlertsBadge">0 cảnh báo</span>
         </div>
         <div id="smartAlertsBox" class="text-xs"></div>
       </div>
-      <div class="section-head" style="flex-wrap:wrap; gap:8px;">
-        <div style="flex:1; min-width:155px;">
-          <h1 class="section-title">Tổng quan kiểm toán</h1>
-          <p class="section-desc">Kế hoạch năm 2026 • AuditPro v10.68 • Đa tài khoản, đồng bộ Cloudflare</p>
-        </div>
-        <div class="dash-head-tools">
-          <button type="button" class="icon-btn" title="Tìm kiếm toàn cục" aria-label="Tìm kiếm toàn cục" data-evid="e12">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          </button>
-          <span id="aiStatusPill" class="pill-status"><span class="dot warn"></span>Chưa có key</span>
-          <button type="button" id="btnRefreshDash" class="btn-secondary btn-sm" data-evid="e13">Làm mới</button>
-          <span class="expert-slot expert-slot-audit" aria-label="Vị trí nút 8 AI Chuyên Gia"></span>
-        </div>
+      <div class="section-head home-head">
+        <div class="home-title"><h1 class="section-title">Trang chủ</h1><div id="bookContext"></div></div>
+        <button type="button" class="icon-btn" aria-label="Tìm kiếm" data-evid="e12">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        </button>
+        <button type="button" id="btnRefreshDash" class="icon-btn" aria-label="Làm mới" title="Làm mới" data-evid="e13">Làm mới</button>
       </div>
-
-      <div class="quick-actions" style="display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px;">
-        <button type="button" class="btn-primary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" data-evid="e14">+ Kiểm toán</button>
-        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" data-evid="e15">🧠 Intelligence</button>
-        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" data-evid="e16">🎯 Rủi ro &amp; KH</button>
-        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" data-evid="e17">📑 Báo cáo</button>
-        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" data-evid="e18"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Soát xét</button>
-        <button type="button" class="btn-secondary" style="justify-content:center; min-height:44px; padding:0 8px; font-size:13px; white-space:nowrap;" data-evid="e19">📋 Chương trình</button>
+      <div id="auditDaily" class="card"></div>
+      <div class="home-actions">
+        <button type="button" class="btn-primary" data-evid="e14">＋ Tạo kiểm toán</button>
+        <details id="auditTools">
+          <summary>Công cụ</summary>
+          <div class="tool-list">
+            <button type="button" data-evid="e246">Phát hiện</button>
+            <button type="button" data-evid="e17">Báo cáo</button>
+            <button type="button" data-evid="e16">Rủi ro và kế hoạch</button>
+            <button type="button" data-evid="e18">Soát xét</button>
+            <button type="button" data-evid="e15">Phân tích</button>
+            <button type="button" data-evid="e19">Chương trình</button>
+            <span id="aiStatusPill" class="pill-status">Trạng thái AI</span>
+          </div>
+        </details>
       </div>
       <div id="backupReminderBanner" class="hidden"></div>
       <div class="grid-kpi" id="kpiGrid"></div>
 
       <div class="card">
         <div class="card-title">
-          <span>Tiến độ kế hoạch kiểm toán năm 2026</span>
+          <span>Tiến độ kế hoạch 2026</span>
           <span id="annualProgressText" class="badge badge-navy">0%</span>
         </div>
         <div class="progress-wrap">
           <div id="annualProgressBar" class="progress-bar" style="width: 0%"></div>
         </div>
         <p id="annualProgressDesc" class="text-xs text-muted mt-2 mb-0"></p>
-        <button type="button" class="btn-secondary btn-sm compact-more" data-evid="e20">📊 Biểu đồ, quá hạn & truy cập nhanh</button>
+        <button type="button" class="btn-secondary btn-sm compact-more" data-evid="e20">Xem chi tiết</button>
       </div>
 
       <div class="grid-2">
@@ -1644,23 +1644,23 @@
     <div class="tab-bar-inner" id="bottomBarAudit" data-mode="audit">
       <button type="button" class="tab-btn active" data-tab="dashboard" data-evid="e243">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
-        Tổng quan
-      </button>
-      <button type="button" class="tab-btn" data-tab="audits" data-evid="e244">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>
-        Hồ sơ
+        Trang chủ
       </button>
       <button type="button" class="tab-btn" data-tab="scan" data-evid="e245">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         Smart Scan
       </button>
-      <button type="button" class="tab-btn" data-tab="findings" data-evid="e246">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        Kiểm toán
+      <button type="button" class="tab-btn" data-tab="audits" data-evid="e244">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>
+        Hồ sơ
+      </button>
+      <button type="button" class="tab-btn" id="homeAssistant" aria-label="Trợ lý AI">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3C11 10 10 11 3 12c7 1 8 2 9 9 1-7 2-8 9-9-7-1-8-2-9-9Z"/><path d="M19 2v6M16 5h6"/></svg>
+        Trợ lý AI
       </button>
       <button type="button" class="tab-btn" data-tab="more" data-evid="e247">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
-        Báo cáo &amp; QL
+        Thêm
       </button>
     </div>
     <div class="tab-bar-inner" id="bottomBarAccounting" data-mode="accounting" style="display:none">
@@ -2441,7 +2441,7 @@
   <script src="./js-core-utils.js?v=1069"></script>
   <script src="./js-data-db.js?v=1069"></script>
   <script src="./js-data-sample-data.js?v=1069"></script>
-  <script src="./js-ui-navigation-dashboard.js?v=1069"></script>
+  <script src="./js-ui-navigation-dashboard.js?v=1083"></script>
   <script src="./js-auditing-audits-findings.js?v=1069"></script>
   <script src="./js-smart-scan-camera.js?v=1069"></script>
   <script src="./js-smart-scan-import-image.js?v=1069"></script>
@@ -2461,25 +2461,25 @@
   <script src="./js-auditing-finding-qa.js?v=1069"></script>
   <script src="./js-auditing-analytics-rcm.js?v=1069"></script>
   <script src="./js-modules-programs-staff-cases-library.js?v=1069"></script>
-  <script src="./js-ai-providers.js?v=1069"></script>
-  <script src="./js-data-excel-backup.js?v=1069"></script>
+  <script src="./js-ai-providers.js?v=1083"></script>
+  <script src="./js-data-excel-backup.js?v=1087"></script>
   <script src="./js-documents-pdf-zip-sla.js?v=1069"></script>
   <script src="./js-auditing-rootcause-minutes.js?v=1069"></script>
   <script src="./js-data-legal-library.js?v=1069"></script>
-  <script src="./js-ui-smart-alerts-tabbar.js?v=1069"></script>
+  <script src="./js-ui-smart-alerts-tabbar.js?v=1088"></script>
   <script src="./js-auditing-enterprise-detectors.js?v=1069"></script>
   <script src="./js-auditing-intelligence.js?v=1069"></script>
   <script src="./js-auditing-traceability.js?v=1069"></script>
   <script src="./js-cloud-cloud-core.js?v=1069"></script>
-  <script src="./js-cloud-cloud-sync.js?v=1069"></script>
+  <script src="./js-cloud-cloud-sync.js?v=1087"></script>
   <script src="./js-cloud-r2-files.js?v=1069"></script>
   <script src="./js-data-guide-autobackup.js?v=1069"></script>
-  <script src="./js-app-init.js?v=1069"></script>
+  <script src="./js-app-init.js?v=1087"></script>
   <script src="./js-event-bindings.js?v=1069"></script>
   <input type="file" id="universalFileInput" multiple accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.docx,.txt,.json,.xml" class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON"  data-evid="e330"/>
-    <script src="./smart-scan-accounting.js?v=1081" defer></script>
-<script src="./accounting-pro.js?v=1081" defer></script>
-  <script src="./expert-system.js?v=1081" defer></script>
+    <script src="./smart-scan-accounting.js?v=1089" defer></script>
+<script src="./accounting-pro.js?v=1089" defer></script>
+  <script src="./expert-system.js?v=1089" defer></script>
   <script src="./expert-library.js?v=1080" defer></script>
 </body>
 </html>

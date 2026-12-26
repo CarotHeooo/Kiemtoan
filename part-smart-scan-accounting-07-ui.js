@@ -8,7 +8,7 @@
   }
 
   function renderHome() {
-    const recs = store.records || [];
+    const recs = (store.records || []).filter(r=>!r.profileId||r.profileId===currentProfileId());
     const auditDocsCnt = (typeof window !== 'undefined' && window.APP && Array.isArray(window.APP.documents)) ? window.APP.documents.length : 0;
     const scannedCnt = recs.length + auditDocsCnt;
     const pendingCnt = recs.filter((r) => r.status === 'pending' || r.status === 'draft').length;
@@ -59,7 +59,7 @@
   }
 
   function renderRecordList(filterMode) {
-    let list = store.records || [];
+    let list = (store.records || []).filter(r=>!r.profileId||r.profileId===currentProfileId());
     let title = 'Lịch sử quét';
     if (filterMode === 'pending') {
       list = list.filter((r) => r.status === 'pending' || r.status === 'draft');
@@ -115,6 +115,7 @@
       fieldOrder.push(['warehouse', 'Kho'], ['deliverer', 'Người giao'], ['receiver', 'Người nhận']);
     }
 
+    if(rec.batchSource)fieldOrder.push(['invoiceRef','Số hóa đơn tham chiếu'],['contractRef','Số hợp đồng'],['partnerTax','MST đối tác']);
     const q = rec.quality || validateOcrQuality(rec);
     const sug = rec.suggestion || suggestAccountingEntry(rec);
 
@@ -209,6 +210,7 @@
                     <span class="ssa-badge ${isLow ? 'warn' : (f.verified ? 'ok' : '')}">${f.verified ? 'Đã kiểm' : (f.confidence ? f.confidence + '%' : 'Trống')}</span>
                   </label>
                   <input type="text" data-ssa-field="${esc(k)}" value="${esc(val)}" />
+                  ${isLow&&!rec.linkedJournalId?'<button type="button" class="ssa-btn" data-review-field="'+esc(k)+'">Xác nhận theo bản gốc</button>':''}
                 </div>
               `;
             }).join('')}
@@ -276,6 +278,7 @@
         </div>
       ` : ''}
 
+      ${caseControls(rec,sug)}
       <!-- AI ACCOUNTING SUGGESTION -->
       <div class="ssa-card" id="ssaSecSuggest">
         <div class="ssa-card-head">
@@ -296,7 +299,7 @@
           <h4 class="ssa-card-title">5. Đánh giá kiểm toán</h4>
           ${(() => {
             const hasDup = Array.isArray(rec.duplicates) && rec.duplicates.length > 0;
-            const issues = (q && Array.isArray(q.issues)) ? q.issues.length : 0;
+            const issues = rec.batchSource || q.fails || q.warns;
             const risk = hasDup ? 'Rủi ro cao' : (issues > 0 ? 'Cần soát xét' : 'Thấp');
             const cls = hasDup ? 'warn' : (issues > 0 ? 'warn' : 'ok');
             return `<span class="ssa-badge ${cls}">${risk}</span>`;
@@ -312,6 +315,7 @@
             if (hasDup) notes.push(`Phát hiện <strong>${rec.duplicates.length}</strong> chứng từ nghi trùng — cần đối chiếu trước khi ghi sổ.`);
             if (totalAmt >= 5000000) notes.push('Thủ tục gợi ý: đối chiếu chứng từ thanh toán không dùng tiền mặt / sao kê ngân hàng.');
             if (q && q.isNonDocument) notes.push('Ảnh hiện tại có dấu hiệu không phải chứng từ gốc — cần bổ sung bản rõ nét.');
+            if(rec.batchSource)notes.push('Xem Đối chiếu hồ sơ và kiểm toán để kiểm tra chứng từ liên quan.');
             if (notes.length === 1) notes.push('Chưa phát hiện chênh lệch lớn; kiểm tra khớp kỳ và chữ ký trước khi xác nhận.');
             return notes.join('<br/>');
           })()}
@@ -373,6 +377,7 @@
         <input type="file" id="ssaInputCamera" accept="image/*" capture="environment" style="display:none" />
         <input type="file" id="ssaInputMulti" accept="image/*,.heic,.heif,.pdf,.xlsx,.xls,.csv,.tsv,.txt,.json,.xml,.doc,.docx,.odt,.ods,.rtf,.zip" multiple style="display:none" />
 
+        ${renderCases()}
         ${uiView === 'home' ? renderHome() : ''}
         ${uiView === 'scan' ? renderScanWorkspace() : ''}
         ${uiView === 'history' ? renderRecordList('all') : ''}
@@ -648,13 +653,7 @@
       overlay.remove();
       _smartCamCleanup = null;
       if (commit && sessionPages.length) {
-        rec.pages.push(...sessionPages);
-        rec.activePageIdx = rec.pages.length - 1;
-        rec.step = Math.max(rec.step || 1, 2);
-        saveStore();
-        uiView = 'scan';
-        statusMessage = `Đã quét ${sessionPages.length} trang liên tiếp — bấm "✨ AI Vision" hoặc "OCR cục bộ" để trích xuất & phân loại.`;
-        render();
+        ingestPhotos(sessionPages,rec).catch(e=>{statusMessage='CẦN XÁC NHẬN · '+e.message;render();});
       } else if (!rec.pages.length) {
         uiView = 'home';
         render();
@@ -744,11 +743,12 @@
   function bindEvents() {
     if (!hostEl) return;
 
+    bindCaseControls();
     const mstInput = document.getElementById('ssaCompanyMst');
     if (mstInput) {
       mstInput.addEventListener('input', () => { saveCompanyMst(mstInput.value); });
       mstInput.addEventListener('change', () => {
-        store.settings.companyMst = mstInput.value.replace(/[^0-9-]/g, '');
+        saveCompanyMst(mstInput.value);
         saveStore();
         statusMessage = currentCompanyMst() ? 'Đã lưu MST ' + currentCompanyMst() + ' để phân biệt hóa đơn mua/bán.' : 'Đã xóa MST doanh nghiệp.';
         render();
@@ -773,22 +773,8 @@
         statusMessage = 'Đang nhận diện mép, hiệu chỉnh phối cảnh & tạo bản quét...';
         render();
         const rec = ensureActiveRecord();
-        const page = await processImageFileToPage(file);
-        rec.pages.push(page);
-        rec.activePageIdx = rec.pages.length - 1;
-        if (!rec.fileHash) rec.fileHash = page.fileHash;
-        if (!rec.dHash) rec.dHash = page.dHash;
-        rec.step = 2;
-        saveStore();
-        logAudit('capture_page', rec.id, `pages=${rec.pages.length}`);
-        statusMessage = page.detectedMeta.detected
-          ? `Đã tự nhận diện mép (${page.detectedMeta.confidence}%). Bạn có thể kéo 4 góc để tinh chỉnh.`
-          : page.detectedMeta.reason;
-        uiView = 'scan';
-        render();
-        await autoProcessRecord(rec);
-        statusMessage = `Đã tự lưu, tự đọc ${rec.pages.length} trang: ${rec.docTypeName}.` + (rec.cloudPending ? ' Đang chờ gửi đám mây.' : '');
-        render();
+        try{const page=await processImageFileToPage(file);await ingestPhotos([page],rec);}
+        catch(e){statusMessage='CẦN XÁC NHẬN · '+e.message;render();}
       });
     }
 
@@ -800,13 +786,12 @@
         statusMessage = `Đang xử lý ${files.length} trang...`;
         render();
         let rec = ensureActiveRecord();
-        const _wasEmpty = !(rec.pages || []).length && !rec.rawText;
-        let _imgSeen = 0;
-        if (!Array.isArray(rec.attachments)) rec.attachments = [];
+        const imported=[];
+        const profile=currentProfileId(),queue=store;
         const BLOCKED_EXT = new Set(['svg', 'html', 'htm', 'xhtml', 'js', 'mjs', 'cjs', 'php', 'exe', 'bat', 'cmd', 'sh', 'scr', 'msi', 'vbs']);
         const IMAGE_EXT = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif']);
         const TEXT_EXT = new Set(['txt', 'csv', 'tsv', 'json', 'xml']);
-        const importedNotes = [];
+
         const blockedNames = [];
         for (const f of files) {
           const name = String(f.name || 'file');
@@ -816,23 +801,23 @@
             blockedNames.push(name);
             continue;
           }
+          if(queue!==store||currentProfileId()!==profile){statusMessage='Đã đổi công ty. Dừng nhập.';render();return;}
+          if(imported.length || rec.rawText || rec.pages.length || rec.batchSource || rec.linkedJournalId){
+            rec=newScanRecord(name);store.records.unshift(rec);activeRecordId=rec.id;
+          }
+          rec.batchSource=true;rec.title=name;rec.attachments=[];imported.push(rec);
+          if(f.size>25000000){rec.incomplete=true;blockedNames.push(name);continue;}
+          await retainCaseSource(rec,f);
+          if(queue!==store||currentProfileId()!==profile)return;
           const isImg = mime.startsWith('image/') || IMAGE_EXT.has(ext);
           if (isImg) {
             try {
-              _imgSeen++;
-              if (_wasEmpty && _imgSeen > 1) {
-                rec = newScanRecord('Chứng từ #' + (store.records.length + 1));
-                store.records.unshift(rec); activeRecordId = rec.id;
-                if (!Array.isArray(rec.attachments)) rec.attachments = [];
-              }
               const page = await processImageFileToPage(f);
               rec.pages.push(page);
               if (!rec.fileHash) rec.fileHash = page.fileHash;
               if (!rec.dHash) rec.dHash = page.dHash;
-              importedNotes.push(`Ảnh: ${name}`);
             } catch (imgErr) {
               rec.attachments.push({ name, ext, mime, size: f.size || 0, addedAt: new Date().toISOString(), note: 'Không giải mã được ảnh (VD: HEIC không hỗ trợ trên trình duyệt này) — đã giữ thông tin tệp.' });
-              importedNotes.push(`Tệp ảnh: ${name}`);
             }
             continue;
           }
@@ -840,14 +825,16 @@
           let note = 'Đã đính kèm tệp gốc để đối chiếu (không tự ghi sổ).';
           try {
             if (TEXT_EXT.has(ext) || mime.startsWith('text/') || mime === 'application/json' || mime === 'application/xml') {
-              extracted = (await f.text()).slice(0, 60000);
+              const fullText=await f.text();rec.incomplete=fullText.length>60000;extracted=fullText.slice(0,60000);
               if (ext === 'xml' || mime === 'application/xml') {
+                if(fullText.length>40000)rec.incomplete=true;
                 const xmlRes = parseVietnamEInvoiceXml(extracted);
                 if (xmlRes.ok) {
                   rec.xmlData = xmlRes;
                   extracted = xmlRes.summaryText + '\n\n--- XML GỐC ---\n' + extracted.slice(0, 40000);
                   note = `Đã đọc trực tiếp HĐĐT XML: Số ${xmlRes.docNo || '—'}, tổng ${xmlRes.total.toLocaleString('vi-VN')} ${xmlRes.currency}${xmlRes.warnings.length ? ' (' + xmlRes.warnings.length + ' cảnh báo)' : ''}.`;
                 } else {
+                  rec.incomplete=true;
                   note = `Đã đọc tệp XML (${extracted.length} ký tự — chưa khớp chuẩn HĐĐT TCT).`;
                 }
               } else {
@@ -861,11 +848,22 @@
               for (let p = 1; p <= maxP; p++) {
                 const pg = await pdf.getPage(p);
                 const tc = await pg.getTextContent();
-                chunks.push(tc.items.map((it) => it.str || '').join(' '));
+                let pageText=tc.items.map(it=>(it.str||'')+(it.hasEOL?'\n':' ')).join('');
+                if(!pageText.trim()){
+                  const canvas=document.createElement('canvas'),viewport=pg.getViewport({scale:1.5});
+                  if(viewport.width*viewport.height>12000000){rec.incomplete=true;continue;}
+                  canvas.width=viewport.width;canvas.height=viewport.height;
+                  await pg.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+                  const ocr=await runLocalTesseract(canvas.toDataURL('image/jpeg',0.92));
+                  if(!ocr.ok||ocr.confidence<60)rec.ocrUncertain=true;
+                  pageText=ocr.text||'';if(!pageText)rec.incomplete=true;
+                }
+                chunks.push(pageText);
               }
               const _rawPdf = chunks.join('\n');
               const _pdfTrunc = _rawPdf.length > 60000;
               extracted = _rawPdf.slice(0, 60000);
+              rec.incomplete=!!(rec.incomplete||_pdfTrunc||pdf.numPages>maxP);
               const _pdfSkip = (pdf.numPages || 0) > maxP ? ` (chỉ đọc ${maxP}/${pdf.numPages} trang đầu — bỏ qua ${pdf.numPages - maxP} trang sau)` : '';
               const _pdfCharSkip = _pdfTrunc ? ' (đã cắt tại 60.000 ký tự)' : '';
               note = extracted.trim() ? `PDF (${pdf.numPages} trang): đã trích lớp chữ${_pdfSkip}${_pdfCharSkip}.` : `PDF ảnh quét (${pdf.numPages} trang): cần xác nhận/nhập OCR${_pdfSkip}.`;
@@ -883,6 +881,7 @@
               const _rawXls = chunks.join('\n\n');
               if (_rawXls.length > 60000) _sheetTrunc = true;
               extracted = _rawXls.slice(0, 60000);
+              rec.incomplete=_sheetTrunc||_allSheets.length>3;
               const _xlsSkip = _allSheets.length > 3 ? ` (chỉ đọc 3/${_allSheets.length} sheet đầu — bỏ qua ${_allSheets.length - 3} sheet sau)` : '';
               const _xlsCharSkip = _sheetTrunc ? ' (có cắt ngắn nội dung > 20.000/60.000 ký tự)' : '';
               note = `Excel (${_allSheets.length} sheet): đã đọc dữ liệu bảng${_xlsSkip}${_xlsCharSkip}.`;
@@ -901,25 +900,37 @@
           }
           rec.attachments.push({ name, ext, mime, size: f.size || 0, addedAt: new Date().toISOString(), note, previewText: extracted.slice(0, 500), keepOriginal, dataUrl: origDataUrl });
           if (extracted && extracted.trim()) {
-            rec.ocrText = (rec.ocrText ? rec.ocrText + '\n\n' : '') + `[Tệp: ${name}]\n` + extracted;
+            rec.ocrText = extracted;
           }
-          importedNotes.push(`${name}`);
         }
-        rec.activePageIdx = Math.max(0, rec.pages.length - 1);
-        if (importedNotes.length) {
-          rec.step = 2;
-          saveStore();
-          logAudit('upload_multi', rec.id, `added=${importedNotes.length} pages=${rec.pages.length} attachments=${rec.attachments.length}`);
-        }
-        statusMessage = (blockedNames.length ? `Đã chặn định dạng không an toàn: ${blockedNames.join(', ')}. ` : '')
-          + (importedNotes.length ? `Đã nhập ${importedNotes.length} tệp (${rec.pages.length} trang ảnh, ${rec.attachments.length} tệp đính kèm).` : 'Không có tệp hợp lệ được nhập.');
-        if (importedNotes.length) uiView = 'scan';
+        try{
+          let pendingSync=false,processed=0;
+          for(const item of imported){
+            if(queue!==store||currentProfileId()!==profile)throw Error('Đã đổi công ty.');
+            if(item.ocrText && !item.pages.length && !item.attachments.some(a=>a.keepOriginal)){
+              // Synchronous text/PDF extraction can share a storage checkpoint.
+              deferScanSave=true;
+              try{runAnalysisPipeline(item,item.ocrText,[],'file-text');}
+              finally{deferScanSave=false;}
+              pendingSync=true;
+              if(++processed%25===0){
+                if(!saveStore())throw Error('Không đủ bộ nhớ để lưu lô.');
+                await new Promise(resolve=>setTimeout(resolve,0));
+              }
+            }else await autoProcessRecord(item);
+            if(!item.rawText)item.status='pending';
+          }
+          if(imported.length){
+            await reviewBatch(true);
+            logAudit('batch',rec.id,'Tệp: '+imported.length);
+            if(pendingSync && global.navigator?.onLine!==false && typeof global.AuditProCloudSyncPush==='function')
+              Promise.resolve(global.AuditProCloudSyncPush()).catch(()=>{statusMessage='Chờ đồng bộ hồ sơ.';});
+          }
+          uiView='home';
+          statusMessage='Đã nhận '+imported.length+' tệp. '+(blockedNames.length?'Bị chặn: '+blockedNames.join(', '):'')+
+            (imported.some(x=>!x.rawText||!x.sourceSaved||x.incomplete)?' CẦN XÁC NHẬN · Có tệp chưa đọc hoặc lưu đủ.':'');
+        }catch(e){statusMessage='CẦN XÁC NHẬN · '+e.message;}
         render();
-        if (importedNotes.length) {
-          await autoProcessRecord(rec);
-          statusMessage = `Đã tự lưu và tự phân tích: ${rec.docTypeName} (${rec.pages.length} trang).` + (rec.cloudPending ? ' Đang chờ gửi đám mây.' : '');
-          render();
-        }
       });
     }
 
@@ -992,11 +1003,12 @@
           if (!rec.pages.length) return;
           statusMessage = `Đang chạy OCR cục bộ ${rec.pages.length} trang trên thiết bị (vie+eng)...`;
           render();
-          const texts = []; const boxes = []; let lastErr = ''; let lowConfHint = ''; let confSum = 0; let confCnt = 0;
+          const texts = []; const boxes = []; let uncertain=false; let lastErr = ''; let lowConfHint = ''; let confSum = 0; let confCnt = 0;
           for (let pi = 0; pi < rec.pages.length; pi++) {
             const pg = rec.pages[pi];
             if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) {} }
-            const r1 = await runLocalTesseract(pg.processedDataUrl || pg.originalDataUrl);
+            const r1 = await readScanPage(pg,pi);
+            if(!r1.ok||!r1.text?.trim()||r1.confidence<60||r1.conflict)uncertain=true;
             if (r1.ok && r1.text) {
               texts.push(`[Trang ${pi + 1}]\n` + r1.text);
               boxes.push(...(r1.wordBoxes || []));
@@ -1004,6 +1016,7 @@
               if (r1.rotateHint) lowConfHint = r1.rotateHint;
             } else if (r1.error) lastErr = r1.error;
           }
+          if(rec.pages.length)rec.ocrUncertain=uncertain;
           if (texts.length) {
             runAnalysisPipeline(rec, texts.join('\n\n'), boxes, 'local-tesseract');
             const avgC = confCnt ? Math.round(confSum / confCnt) : 0;
@@ -1049,7 +1062,7 @@
           render();
         } else if (act === 'confirm-post') {
           const rec = ensureActiveRecord();
-          const res = confirmAndPostToAccounting(rec);
+          const res = rec.batchSource ? await confirmCase(rec) : confirmAndPostToAccounting(rec);
           statusMessage = res.ok
             ? (res.journalOk ? 'Đã xác nhận, lưu kho chứng từ & ghi sổ kế toán!' : `Đã lưu kho chứng từ (chưa ghi sổ: ${res.journalError || 'kiểm tra kỳ/TK'}).`)
             : `Không thể ghi sổ: ${res.error}`;
@@ -1118,16 +1131,26 @@
       });
     });
 
+    const editing=store.records.find(r=>r.id===activeRecordId);
+    if(editing?.batchSource && caseRole(editing)!=='invoice'){
+      const button=hostEl.querySelector('[data-ssa-act="confirm-post"]');
+      if(button){button.disabled=true;button.textContent='Bằng chứng · Ghi sổ từ hóa đơn';}
+    }
+    if(editing?.linkedJournalId){
+      hostEl.querySelectorAll('#ssaRawTextInput,[data-ssa-act="analyze-text"],[data-ssa-act="run-ai-vision"],[data-ssa-del-page]').forEach(x=>x.disabled=true);
+      hostEl.querySelectorAll('[data-ssa-field],#ssaDocTypeSelect,#caseAccount,[data-ssa-act="confirm-post"]').forEach(x=>x.disabled=true);
+    }
     const dtSel = document.getElementById('ssaDocTypeSelect');
     if (dtSel) {
       dtSel.addEventListener('change', () => {
         const rec = ensureActiveRecord();
         const found = DOC_TYPES.find((d) => d.id === dtSel.value);
-        if (found) {
+        if (found && !rec.linkedJournalId) {
+          rec.typeCorrected=true;rec.accountChoice=null;
           rec.docTypeId = found.id;
           rec.docTypeName = found.name;
           rec.quality = validateOcrQuality(rec);
-          rec.suggestion = suggestAccountingEntry(rec);
+          rec.suggestion = caseSuggestion(rec,suggestAccountingEntry(rec));
           saveStore();
           logAudit('change_doc_type', rec.id, found.name);
           render();
@@ -1137,20 +1160,32 @@
 
     hostEl.querySelectorAll('[data-ssa-field]').forEach((inp) => {
       const key = inp.dataset.ssaField;
+      const verify=inp.parentElement.querySelector('[data-review-field]');
+      if(verify)verify.onclick=()=>{
+        if(!inp.isConnected||!inp.value.trim())return;
+        if(global.confirm('Đã đối chiếu giá trị “'+inp.value+'” với chứng từ gốc?'))inp.dispatchEvent(new Event('change'));
+      };
       inp.addEventListener('focus', () => {
         selectedFieldKey = key;
+        const rec=ensureActiveRecord(),page=rec.fields[key]?.bbox?.pageIndex;
+        if(Number.isInteger(page)&&rec.pages[page]){
+          rec.activePageIdx=page;
+          const canvas=hostEl.querySelector('#ssaMainCanvas');
+          if(canvas)canvas.dataset.mode='processed';
+        }
         drawActiveCanvas();
       });
       inp.addEventListener('change', () => {
         const rec = ensureActiveRecord();
         if (!rec.fields[key]) rec.fields[key] = makeField('', 0, null, 'user');
         const oldVal = getFieldVal(rec, key);
+        if(rec.batchSource && rec.linkedJournalId)return;
         rec.fields[key].userValue = inp.value;
         rec.fields[key].verified = true;
         rec.fields[key].history.push({ ts: new Date().toISOString(), from: oldVal, to: inp.value });
         rec.quality = validateOcrQuality(rec);
         rec.duplicates = detectDuplicates(rec, store.records);
-        rec.suggestion = suggestAccountingEntry(rec);
+        rec.suggestion = caseSuggestion(rec,suggestAccountingEntry(rec));
         rec.updatedAt = new Date().toISOString();
         saveStore();
         logAudit('edit_field', rec.id, `${key}: "${oldVal}" -> "${inp.value}"`);

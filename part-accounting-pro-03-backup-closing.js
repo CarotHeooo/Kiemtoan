@@ -10,6 +10,7 @@
 
   function createAutoBackup(reason) {
     if (!state) loadState();
+    if(!ledgerIsCurrent()||state.recoveryNotice)return {ok:false,error:'Sổ đã thay đổi hoặc lỗi. Tải lại trước khi sao lưu.'};
     try {
       const wsId = getActiveWorkspaceId();
       const dataJson = JSON.stringify(state);
@@ -65,13 +66,11 @@
     const draftJe = (state.journalEntries || []).filter((j) => j && !j.voided && !isPostedJE(j)).length;
     const vouchers = (state.vouchers || []).filter((v) => v && !v.voided);
     const jeRefs = new Set();
-    (state.journalEntries || []).filter((j) => isPostedJE(j)).forEach((j) => {
-      [j.sourceRef, j.voucherId, j.docNo, j.desc].forEach((x) => { if (x) jeRefs.add(String(x)); });
-    });
-    const unlinkedVc = vouchers.filter((v) => {
-      const keys = [v.id, v.docNo, v.sourceRef].filter(Boolean).map(String);
-      return keys.length && !keys.some((k) => jeRefs.has(k) || Array.from(jeRefs).some((r) => r.includes(k)));
-    }).length;
+    for(const j of state.journalEntries||[])if(isPostedJE(j)&&!j.reversesId&&!j.reversedById){
+      if(j.voucherId)jeRefs.add('id:'+j.voucherId);
+      if(j.sourceRef)jeRefs.add('ref:'+j.sourceRef);
+    }
+    const unlinkedVc=vouchers.filter(v=>!(v.id&&jeRefs.has('id:'+v.id))&&!(v.sourceRef&&jeRefs.has('ref:'+v.sourceRef))).length;
     const missingDesc = vouchers.filter((v) => !String(v.desc || '').trim()).length;
     const inv = computeInventorySummary();
     const negInv = inv.filter((i) => i.negative).length;
@@ -109,6 +108,8 @@
       item('backup', 'Sao lưu tự động gần nhất', state.lastAutoBackupAt ? 'pass' : 'warn', state.lastAutoBackupAt ? `Lần cuối: ${state.lastAutoBackupAt}.` : 'Chưa có sao lưu tự động, bấm Sao lưu ngay trước khi khóa kỳ.', 'overview'),
       item('selfreview', 'Tự soát kỳ', review && review.status === 'Đã tự soát' ? 'pass' : 'warn', review && review.status === 'Đã tự soát' ? `Đã tự soát lúc ${review.at}.` : 'Chưa đánh dấu đã tự soát kỳ này.', 'overview')
     ];
+    const gaps=ledgerGaps(fs,tax);
+    if(gaps.length)items.push(item('detail','Đối chiếu sổ chi tiết và thuế','fail',gaps.join(' · '),'reports'));
     return {
       period: ym,
       items,

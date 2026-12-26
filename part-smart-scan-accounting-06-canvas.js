@@ -6,7 +6,10 @@
     const page = rec.pages[rec.activePageIdx] || rec.pages[0];
     const mode = canvas.dataset.mode || 'processed'; // original | processed | crop
     const img = new Image();
+    const token=String(Number(canvas.dataset.request||0)+1);
+    canvas.dataset.request=token;
     img.onload = function () {
+      if(canvas.dataset.request!==token||rec.id!==activeRecordId)return;
       const maxW = 540;
       const sc = Math.min(1, maxW / img.width);
       canvas.width = Math.round(img.width * sc);
@@ -15,15 +18,15 @@
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
       // Highlight selected OCR field bounding box if available
-      if (selectedFieldKey && rec.fields && rec.fields[selectedFieldKey] && rec.fields[selectedFieldKey].bbox) {
+      if (mode==='processed' && selectedFieldKey && rec.fields?.[selectedFieldKey]?.bbox?.pageIndex===rec.activePageIdx) {
         const b = rec.fields[selectedFieldKey].bbox;
-        const rx = (b.x0 / (page.width || img.width)) * canvas.width;
-        const ry = (b.y0 / (page.height || img.height)) * canvas.height;
-        const rw = ((b.x1 - b.x0) / (page.width || img.width)) * canvas.width;
-        const rh = ((b.y1 - b.y0) / (page.height || img.height)) * canvas.height;
-        ctx.strokeStyle = '#2563eb';
+        const rx = (b.x0 / img.width) * canvas.width;
+        const ry = (b.y0 / img.height) * canvas.height;
+        const rw = ((b.x1 - b.x0) / img.width) * canvas.width;
+        const rh = ((b.y1 - b.y0) / img.height) * canvas.height;
+        ctx.strokeStyle = '#315e57';
         ctx.lineWidth = 3;
-        ctx.fillStyle = 'rgba(37, 99, 235, 0.2)';
+        ctx.fillStyle = 'rgba(49, 94, 87, 0.2)';
         ctx.fillRect(rx, ry, Math.max(20, rw), Math.max(14, rh));
         ctx.strokeRect(rx, ry, Math.max(20, rw), Math.max(14, rh));
       }
@@ -117,7 +120,8 @@
   async function reprocessActivePage(newFilter, rotateDelta) {
     const rec = store.records.find((r) => r.id === activeRecordId);
     const page = rec && rec.pages[rec.activePageIdx];
-    if (!page) return;
+    if (!page||rec.linkedJournalId)return;
+    const originalIndex=rec.activePageIdx;
     if (newFilter) page.filterMode = newFilter;
     if (rotateDelta) page.rotation = ((page.rotation || 0) + rotateDelta + 360) % 360;
 
@@ -127,21 +131,29 @@
       i.onerror = rej;
       i.src = page.originalDataUrl;
     });
+    if(!store.records.includes(rec)||rec.pages[originalIndex]!==page||rec.linkedJournalId)return;
     const srcC = document.createElement('canvas');
     srcC.width = img.width;
     srcC.height = img.height;
     srcC.getContext('2d').drawImage(img, 0, 0);
 
     const warped = warpPerspective(srcC, page.corners, page.filterMode, page.rotation);
+    // Invalidate coordinates derived from the previous image and store a new rendition.
+    page.blobStored=false;
+    for(const f of Object.values(rec.fields||{}))if(f.bbox?.pageIndex===originalIndex)f.bbox=null;
+    if(rec.rawText)rec.ocrUncertain=true;
     page.width = warped.width;
     page.height = warped.height;
     page.borderCutoff = checkBorderCutoff(warped.getContext('2d').getImageData(0, 0, warped.width, warped.height));
     page.processedDataUrl = warped.toDataURL('image/jpeg', 0.84);
     rec.updatedAt = new Date().toISOString();
     rec.versions.push({ ts: rec.updatedAt, note: `Cắt/chỉnh ảnh (${page.filterMode}, xoay ${page.rotation}°)` });
-    saveStore();
+    if(!saveStore()){
+      statusMessage='Chưa lưu được ảnh đã chỉnh. Kiểm tra dung lượng và tải lại.';
+      render();return;
+    }
     logAudit('reprocess_page', rec.id, `filter=${page.filterMode} rot=${page.rotation}`);
-    statusMessage = 'Đã áp dụng cắt phối cảnh / bộ lọc (bản gốc vẫn được giữ nguyên).';
+    statusMessage = 'Đã chỉnh ảnh. Chạy lại OCR cục bộ để đối chiếu trước khi ghi sổ.';
     render();
   }
 

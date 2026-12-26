@@ -49,7 +49,7 @@
       if (body.includes('.') && body.includes(',')) {
         if (body.lastIndexOf(',') > body.lastIndexOf('.')) body = body.replace(/\./g, '').replace(',', '.');
         else body = body.replace(/,/g, '');
-      } else if (/^\d{1,3}(\.\d{3})+$/.test(body)) {
+      } else if (/^\d{1,3}(\.\d{3})+$/.test(body) && !/^\d+\.000$/.test(body)) {
         body = body.replace(/\./g, '');
       } else if (/^\d{1,3}(,\d{3})+$/.test(body)) {
         body = body.replace(/,/g, '');
@@ -61,7 +61,7 @@
     };
     const subTotal = numOf(_xmlTag(ttoan, 'TgTCThue'));
     const vatAmount = numOf(_xmlTag(ttoan, 'TgTThue'));
-    const total = numOf(_xmlTag(ttoan, 'TgTTTBSo')) || (subTotal + vatAmount);
+    const total = numOf(_xmlTag(ttoan, 'TgTTTBSo'));
     // L14: Tách nhiều mức thuế suất theo từng thẻ <LTSuat>
     const taxBreakdown = [];
     const ltRe = /<(?:[\w-]+:)?LTSuat\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?LTSuat>/gi;
@@ -89,15 +89,47 @@
       ? distinctRates[0]
       : (distinctRates.length === 1
           ? distinctRates[0]
-          : (Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : (subTotal > 0 && vatAmount > 0 ? Math.round((vatAmount / subTotal) * 100) : 0)));
-    const vatRateLabel = hasMixedRates ? distinctRates.map((r) => `${r}%`).join(' + ') : `${vatRate}%`;
+          : (Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : null));
+    const vatRateLabel = hasMixedRates ? distinctRates.map((r) => `${r}%`).join(' + ') : /^\d+%$/.test(vatRateRaw)?`${vatRate}%`:'CẦN XÁC NHẬN';
     const itemCount = (raw.match(/<(?:[\w-]+:)?HHDVu\b/gi) || []).length;
+    // XML decimals are not Vietnamese thousands separators. Ambiguous values require review.
+    const items=[];
+    let unsafeInvoice=hasMixedRates || !/^\d+%$/.test(vatRateRaw) ||
+      !['TgTCThue','TgTThue','TgTTTBSo'].every(k=>/^\d+(?:\.0+)?$/.test(_xmlTag(ttoan,k))&&Number.isSafeInteger(Number(_xmlTag(ttoan,k))));
+    const decimal=(block,key)=>{
+      const t=_xmlTag(block,key);
+      return /^\d+(?:\.\d+)?$/.test(t)&&Number.isFinite(+t)?+t:null;
+    };
+    for(const match of raw.matchAll(/<(?:[\w-]+:)?HHDVu\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?HHDVu>/gi)){
+      const b=match[1],name=_xmlTag(b,'THHDVu'),unit=_xmlTag(b,'DVTinh');
+      const qty=decimal(b,'SLuong'),unitPrice=decimal(b,'DGia'),amount=decimal(b,'ThTien');
+      const rate=_xmlTag(b,'TSuat');
+      if(!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||amount!==Math.round(qty*unitPrice)||
+         rate&&rate!==vatRateRaw||Number(_xmlTag(b,'STCKhau'))||!['','1'].includes(_xmlTag(b,'TChat')))unsafeInvoice=true;
+      items.push({name,unit,qty,unitPrice,amount});
+    }
+    const tags=[...raw.matchAll(/<(?:[\w-]+:)?TSuat\b[^>]*>([^<]*)</gi)].map(m=>m[1].trim());
+    if(tags.some(t=>t!==vatRateRaw))unsafeInvoice=true;
+    if(items.length!==itemCount || items.length&&items.reduce((n,x)=>n+x.amount,0)!==subTotal)unsafeInvoice=true;
+    if(taxBreakdown.length && (taxBreakdown.some(x=>x.rate===null||x.taxAmount!==Math.round(x.taxableAmount*x.rate/100))||
+      taxBreakdown.reduce((n,x)=>n+x.taxableAmount,0)!==subTotal||taxBreakdown.reduce((n,x)=>n+x.taxAmount,0)!==vatAmount))unsafeInvoice=true;
+    if(subTotal+vatAmount!==total||!Number.isSafeInteger(total)||total<=0||
+       ![0,5,8,10].includes(vatRate)||Math.round(subTotal*vatRate/100)!==vatAmount)unsafeInvoice=true;
+    for(const tag of ['TgTCThue','TgTThue','TgTTTBSo','SHDon','NLap']){
+      const pattern=new RegExp('<(?:[\\w-]+:)?'+tag+'(?:\\s|>)','gi');
+      if((raw.match(pattern)||[]).length!==1)unsafeInvoice=true;
+    }
+    if(typeof global.DOMParser==='function'){
+      const parsed=new global.DOMParser().parseFromString(raw,'application/xml');
+      if(parsed.querySelector('parsererror'))unsafeInvoice=true;
+    }
     const paymentMethod = _xmlTag(ttChung, 'HTTToan') || _xmlTag(raw, 'HTTToan') || '';
     const _pmLow = String(paymentMethod).toLowerCase();
     const _isCashXml = /tiền mặt|tien mat|^tm$/i.test(_pmLow);
     const _isBankXml = /chuyển khoản|chuyen khoan|ngân hàng|bank|^ck$/i.test(_pmLow);
 
     const warnings = [];
+    if(unsafeInvoice)warnings.push('CẦN XÁC NHẬN · Kiểm tra trường gốc, dòng hàng và bảng thuế XML.');
     if (currency !== 'VND' && currency !== 'VNĐ') {
       warnings.push(`Ngoại tệ ${currency} — cần quy đổi sang VNĐ theo tỷ giá xác nhận trước khi ghi sổ.`);
     }
@@ -105,12 +137,12 @@
     if (!sellerTax) warnings.push('Thiếu MST người bán (NBan/MST).');
     const _has8PctXml = Number(vatRate) === 8 || (Array.isArray(taxBreakdown) && taxBreakdown.some((t) => Number(t.rate) === 8));
     if (_has8PctXml && docDate && String(docDate) >= '2027-01-01') {
-      warnings.push('Thuế suất 8% trên hóa đơn từ 01/01/2027 — NQ 204/2025/QH15 hết hiệu lực 31/12/2026 (CV 20931/BTC-CST không gia hạn). Chỉ hợp lệ nếu là HĐ điều chỉnh hàng bán năm 2026.');
+      warnings.push('Thuế suất 8% từ 01/01/2027 · CẦN KIỂM CHỨNG văn bản có hiệu lực theo ngày giao dịch.');
     }
     if (_isCashXml && total >= 5000000) {
       warnings.push(`Thanh toán tiền mặt (${total.toLocaleString('vi-VN')}đ) >= 5.000.000đ — rủi ro không đủ điều kiện khấu trừ GTGT (NĐ 181/2025).`);
     }
-    if (subTotal > 0 && vatAmount > 0 && Math.abs((subTotal + vatAmount) - total) > 1000) {
+    if (subTotal > 0 && vatAmount > 0 && subTotal + vatAmount !== total) {
       warnings.push(`Lệch cộng tổng: Tiền hàng (${subTotal}) + Thuế (${vatAmount}) ≠ Tổng thanh toán (${total}).`);
     }
 
@@ -126,7 +158,7 @@
 
     return {
       ok: true,
-      formNo, symbol, docNo, docDate, currency,
+      formNo, symbol, docNo, docDate, currency, items, unsafeInvoice,
       sellerName, sellerTax, sellerAddr,
       vatRate, vatRateLabel, hasMixedRates, taxBreakdown,
       buyerName, buyerTax,
@@ -158,6 +190,15 @@
     SCHEMA_VERSION,
     DOC_TYPES,
     WORKFLOW_STEPS,
+    readCases, reviewBatch, confirmCase,
+    resetAccountView(){
+      verifiedSources.clear();
+      activeRecordId=selectedFieldKey=null;
+      statusMessage='';
+      uiView='home';
+      loadStore();
+      render();
+    },
     loadStore,
     saveStore,
     getStore: function () { return store || loadStore(); },
@@ -179,7 +220,7 @@
     newScanRecord,
     BLOB_DB_NAME,
     stripHeavyBlobsForLocalStorage,
-    hydrateRecordImages,
+    hydrateRecordImages, scanEvidence,
     renderPanel,
     render
   };

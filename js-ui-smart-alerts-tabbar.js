@@ -127,7 +127,7 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
       const view = document.getElementById('view-dashboard');
       const opening = !view.classList.contains('show-more');
       view.classList.toggle('show-more', opening);
-      btn.textContent = opening ? 'Thu gọn biểu đồ & truy cập nhanh' : '📊 Biểu đồ, quá hạn & truy cập nhanh';
+      btn.textContent = opening ? 'Thu gọn' : 'Xem chi tiết';
       if (opening && typeof renderCharts === 'function') renderCharts();
     }
     function toggleCompactExtra(btn) {
@@ -142,6 +142,7 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
       const badge = document.getElementById('smartAlertsBadge');
       if (!box || !badge) return;
       const alerts = computeSmartAlerts();
+      document.getElementById('smartAlertsCard')?.toggleAttribute('hidden',!alerts.length);
       badge.textContent = `${alerts.length} cảnh báo`;
       if (!alerts.length) {
         box.innerHTML = '<span style="color:var(--success); font-weight:600;">✓ Không có cảnh báo tồn đọng. Hồ sơ kiểm toán đang ở trạng thái tốt.</span>';
