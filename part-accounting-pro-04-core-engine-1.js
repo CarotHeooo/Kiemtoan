@@ -229,6 +229,7 @@
       Object.assign(a,{status:'disposed',disposedAt:je.createdAt,disposal:{...link.disposal,journalId:je.id}});
       addAccLog('Thanh lý TSCĐ',je.desc+' · '+je.code);
     }
+    for(const row of link?.stockRows||[])row.journalId=je.id;
     if (inventoryRow) inventoryRow.journalId = je.id;
     state.journalEntries.unshift(je);
     addAccLog('Ghi sổ bút toán', `${je.code}: ${je.desc} (${fmt(je.totalDebit)})`);
@@ -295,14 +296,14 @@
     if((stock.length||orig.disposalRef||orig.depPlan?.length||payroll.length||pay)&&
        (isPeriodLocked(orig.date)||dt.slice(0,7)!==orig.date.slice(0,7)))
       return linkedError('Bút toán có sổ chi tiết khác kỳ hoặc kỳ đã khóa. Lập điều chỉnh riêng.');
-    if(stock.length>1||(!stock.length&&orig.idempotencyKey?.startsWith('inv:')))
+    const multi=stock.length>1&&stockBatchMatches(stock,state.vouchers.find(v=>v.id===stock[0].scanVoucherId),orig);
+    if(stock.length>1&&!multi||(!stock.length&&orig.idempotencyKey?.startsWith('inv:')))
       return linkedError('Không xác định được duy nhất giao dịch kho.');
     if(orig.voucherId&&state.inventoryTxns.some(x=>!x.reversedById&&x.scanVoucherId===orig.voucherId&&x.journalId!==orig.id))
       return linkedError('Đảo giao dịch giá vốn liên quan trước khi đảo doanh thu.');
-    const movement=stock[0];
-    if(movement){
+    for(const movement of stock){
       const active=state.inventoryTxns.filter(x=>x.itemId===movement.itemId&&!x.reversedById);
-      if(active.at(-1)!==movement||active.some(x=>x.date>movement.date)||!orig.lines.some(l=>/^15[236]/.test(l.account)&&(movement.dir==='IN'?l.debit:l.credit)===movement.amount))
+      if(active.at(-1)!==movement||active.some(x=>x.date>movement.date)||!multi&&!orig.lines.some(l=>/^15[236]/.test(l.account)&&(movement.dir==='IN'?l.debit:l.credit)===movement.amount))
         return linkedError('Kiểm tra các giao dịch kho phát sinh sau và giá vốn trước khi đảo.');
     }
     if(pay){
@@ -318,7 +319,7 @@
       return !a||a.lastDepMonth!==orig.date.slice(0,7)||a.status==='disposed'||Number(a.accumulated??a.accumDep)<dp.charge;
     }))return linkedError('Kiểm tra kỳ khấu hao mới nhất và tình trạng tài sản.');
     const restore=[];
-    if(movement){movement.reversedById=rev.id;restore.push(()=>{delete movement.reversedById;});}
+    for(const movement of stock){movement.reversedById=rev.id;restore.push(()=>{delete movement.reversedById;});}
     if(payItem){payItem.paid=pay.before;restore.push(()=>{payItem.paid=pay.after;});}
     if(asset){
       const before={...asset};

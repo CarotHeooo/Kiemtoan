@@ -209,14 +209,20 @@
     const primary=pg.processedDataUrl||pg.originalDataUrl;
     const first=await runLocalTesseract(primary);
     const mapBoxes=result=>({...result,wordBoxes:(result.wordBoxes||[]).map(w=>({...w,pageIndex:pi}))});
-    if(first.ok&&first.text?.trim()&&first.confidence>=60)return mapBoxes(first);
-    if(!pg.originalDataUrl||primary===pg.originalDataUrl||!global.Tesseract||!first.ok)return mapBoxes(first);
+    if(first.ok&&first.text?.trim()&&first.confidence>=60){
+      const f=extractStructuredData(first.text,'vat_in',[]).fields;
+      const money=k=>caseMoney({fields:f},k);
+      const net=money('subtotal'),tax=money('vatAmount'),total=money('total');
+      const invoice=/hóa đơn|hoá đơn|hoa don|invoice|gtgt/iu.test(first.text);
+      if(!invoice||net!==null&&tax!==null&&total>0&&net+tax===total)return mapBoxes(first);
+    }
+    if(!pg.originalDataUrl||primary===pg.originalDataUrl||!global.Tesseract)return mapBoxes(first);
     const second=await runLocalTesseract(pg.originalDataUrl);
     if(!second.ok||!second.text?.trim())return mapBoxes(first);
     // Never project original coordinates onto a dewarped image.
     const numbers=text=>String(text||'').match(/[0-9]+/g)?.join('|')||'';
     const conflict=!!numbers(first.text)&&numbers(first.text)!==numbers(second.text);
-    const chosen=second.confidence>first.confidence?{...second,wordBoxes:[]}:mapBoxes(first);
+    const chosen=!first.ok||!first.text?.trim()||second.confidence>first.confidence?{...second,wordBoxes:[]}:mapBoxes(first);
     return {...chosen,conflict};
   }
 
@@ -316,7 +322,7 @@
       enteredBy: global.getCloudSession?.()?.user?.username || 'Smart Scan Accounting',
       sourceRef: 'smartscan:' + rec.id,
       stockRequired:!!rec.batchSource,
-      stockLines:rec.batchSource?(rec.lineItems||[]).map(x=>({name:x.name,qty:x.qty,unit:x.unit})):[],
+      stockLines:rec.batchSource?(rec.lineItems||[]).map(x=>({name:x.name,qty:x.qty,unit:x.unit,amount:x.amount,unitPrice:x.unitPrice})):[],
       attachment: (rec.pages || []).length ? `${rec.pages.length} trang scan (bản gốc bảo toàn)` : ''
     };
     const jRes=periodOnlyBlock ? accApi.addVoucher(input) : accApi.postScanVoucher(input,{

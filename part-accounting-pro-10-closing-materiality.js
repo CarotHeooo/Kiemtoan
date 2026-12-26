@@ -414,12 +414,21 @@
       balances.delete(row.code);
     }
     for(const [code,val] of balances)if(val)gaps.push('Kho · thiếu TK '+code+' · '+fmt(val));
-    const linked=new Set();
+    const grouped=new Map(),multi=new Set(),linked=new Set();
+    for(const x of stock)if(x.scanVoucherId){
+      if(!grouped.has(x.scanVoucherId))grouped.set(x.scanVoucherId,[]);
+      grouped.get(x.scanVoucherId).push(x);
+    }
+    for(const [id,rows] of grouped)if(rows.length>1){
+      if(stockBatchMatches(rows,state.vouchers.find(v=>v.id===id),byId.get(rows[0].journalId)))multi.add(id);
+      else gaps.push('Kho · Chi tiết nhiều dòng không khớp '+id);
+    }
     for(const x of stock){
       const j=byId.get(x.journalId);
       if(!j||j.reversedById||!isPostedJE(j)||x.date!==j.date){
         gaps.push('Kho '+x.itemCode+' · '+x.date+' · thiếu liên kết sổ '+fmt(x.amount));continue;
       }
+      if(multi.has(x.scanVoucherId))continue;
       const item=items.get(x.itemId);
       if(!item||item.code!==x.itemCode||!(x.qty>0)||!['IN','OUT'].includes(x.dir)||linked.has(j.id)||
          !j.lines.some(l=>/^15[2356]/.test(l.account)&&(!x.account||x.account===l.account)&&
@@ -436,6 +445,8 @@
       const purchase=j.lines.some(l=>/^15[236]/.test(l.account)&&l.debit>0);
       const sale=j.lines.some(l=>/^511/.test(l.account)&&l.credit>0)&&v.stockRequired;
       if(!purchase&&!sale)continue;
+      if(multi.has(v.id))continue;
+      if(v.stockLines?.length>1)gaps.push('Thiếu dòng hàng '+v.docNo);
       const row=byStock.get(v.id);
       const cost=byId.get(row?.journalId);
       if(!row||row.date!==j.date||row.dir!==(purchase?'IN':'OUT')||!(row.amount>0)||
@@ -494,6 +505,7 @@
     ];
     const movements=invoiceVatMovements(fs);
     const gaps=ledgerGaps(fs,tc.tax,movements);
+    for(const issue of auditTrialBalance(fs.tb).issues)gaps.push(issue.title+" · "+issue.detail);
     gates.push({id:'detail',label:'Đối chiếu sổ chi tiết và thuế',ok:hasData&&!gaps.length,
       detail:gaps.length?gaps.join(' · '):'Chưa phát hiện lệch trong phạm vi kiểm tra',..._gateState('detail',!gaps.length)});
     const allPassed = gates.every((g) => g.ok);
@@ -1482,3 +1494,53 @@
     return { ok: true, filename };
   }
 
+
+  // Rebuild from posted lines in minor units, separately from the displayed trial balance.
+  function auditTrialBalance(rows=computeAccountBalances()){
+    const families=new Set('111 112 131 133 152 153 154 155 156 211 214 242 331 333 334 338 341 411 421 511 515 621 622 627 632 635 641 642 711 811 821 911'.split(' '));
+    const rules=['Trùng tài khoản','Số dư gốc không hợp lệ','Thiếu tài khoản','Sai ngày ghi sổ','Số tiền không hợp lệ','Sai bên Nợ/Có','Sai đầu kỳ','Sai phát sinh Nợ','Sai phát sinh Có','Sai cuối kỳ'];
+    const issues=[],seen=new Set(),map=new Map(),tb=new Map(rows.map(r=>[r.code,r]));
+    function fail(n,code,j,detail){
+      const key=n+':'+code;
+      if(seen.has(key))return;
+      seen.add(key);
+      issues.push({title:'KT'+String(n+1).padStart(2,'0')+' · TK '+code+' · '+rules[n],
+        detail:(j?(j.code||j.id)+' · '+j.date:'Bảng cân đối phát sinh')+' · '+detail+'. Đối chiếu sổ gốc trước khi điều chỉnh.'});
+    }
+    const valid=n=>['number','string'].includes(typeof n)&&String(n).trim()!==''&&isSafeMoneyAmount(n)&&Number(n)>=0&&Number.isSafeInteger(toMinor(n))&&fromMinor(toMinor(n))===Number(n);
+    for(const a of state.accounts){
+      const k=a.code;
+      if(!families.has(String(k).slice(0,3)))continue;
+      if(map.has(k))fail(0,k,null,'Mã xuất hiện nhiều lần');
+      const d=a.openD??0,c=a.openC??0;
+      if(!valid(d)||!valid(c)||Number(d)&&Number(c))fail(1,k,null,'Nợ '+d+' / Có '+c);
+      map.set(k,{open:toMinor(d)-toMinor(c),d:0,c:0});
+    }
+    for(const j of state.journalEntries){
+      if(!isPostedJE(j))continue;
+      const day=String(j.date||'').trim(),ok=isValidIsoDate(day);
+      if(ok&&state.periodEnd&&day>state.periodEnd)continue;
+      for(const l of j.lines||[]){
+        const k=String(l.account||'').trim();
+        if(!families.has(k.slice(0,3)))continue;
+        const r=map.get(k),d=l.debit??0,c=l.credit??0,detail='Nợ '+d+' / Có '+c;
+        if(!r)fail(2,k,j,detail);
+        if(!ok)fail(3,k,j,detail);
+        if(!valid(d)||!valid(c))fail(4,k,j,detail);
+        if((Number(d)>0)===(Number(c)>0))fail(5,k,j,detail);
+        if(!r)continue;
+        if(state.periodStart&&day<state.periodStart)r.open+=toMinor(d)-toMinor(c);
+        else{r.d+=toMinor(d);r.c+=toMinor(c);}
+        if(![r.open,r.d,r.c,r.d-r.c].every(Number.isSafeInteger))fail(4,k,j,'Tổng vượt độ chính xác cho phép');
+      }
+    }
+    for(const [k,r] of map){
+      const row=tb.get(k)||{},open=Math.round(fromMinor(r.open)),close=Math.round(open+fromMinor(r.d-r.c));
+      const check=(n,f,v)=>{if(typeof row[f]!=='number'||!Number.isFinite(row[f])||Math.abs(row[f]-v)>0.00001)
+        fail(n,k,null,f+' · sổ '+row[f]+' / tính lại '+v);};
+      check(6,'openD',Math.max(0,open));check(6,'openC',Math.max(0,-open));
+      check(7,'perD',fromMinor(r.d));check(8,'perC',fromMinor(r.c));
+      check(9,'closeD',Math.max(0,close));check(9,'closeC',Math.max(0,-close));
+    }
+    return {families:[...families],rules,accounts:map.size,issues};
+  }

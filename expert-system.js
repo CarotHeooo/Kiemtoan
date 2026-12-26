@@ -195,11 +195,12 @@ function reviewFlows(vouchers,entries,st,add){
  const push=(map,key,row)=>{if(!map.has(key))map.set(key,[]);map.get(key).push(row);};
  const ref=v=>[v.docNo||v.code,v.id,v.docDate||v.date].filter(Boolean).join(' · ');
  const validDay=s=>/^\d{4}-\d\d-\d\d$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
- const ids=new Map(entries.map(j=>[j.id,j]));
+ const ids=new Map(entries.map(j=>[j.id,j])),movements=new Map(),history=new Map();
+ for(const x of st.inventoryTxns||[])if(!x.reversedById&&x.dir==='OUT')push(movements,x.journalId,x);
  for(const t of st.inventoryTxns||[]){
   if(t.dir!=='OUT'||!t.scanVoucherId||t.reversedById)continue;
   const j=ids.get(t.journalId);
-  if(j&&!j.reversedById&&j.lines?.some(l=>/^632/.test(l.account)&&l.debit===t.amount))
+  if(j&&!j.reversedById&&j.lines?.some(l=>/^632/.test(l.account)&&l.debit===(movements.get(t.journalId)||[]).reduce((s,x)=>s+x.amount,0)))
    costs.set(t.scanVoucherId,(costs.get(t.scanVoucherId)||0)+t.amount);
  }
  for(const j of entries){
@@ -235,6 +236,8 @@ function reviewFlows(vouchers,entries,st,add){
   if(new Set(roles).size<roles.length)add('cao','KS01 · Trùng người thực hiện',key+' · '+fmt(amt)+' · Kiểm tra lịch sử lập, duyệt, chi tiền và ủy quyền.');
   const bank=String(v.beneficiaryAccount||v.recipientAccount||'').replace(/\s/g,'');
   if(party&&/^\d{6,24}$/.test(bank))push(accounts,bank,{party,key,amt});
+  if(party&&validDay(v.docDate)&&/^(phiếu chi|ủy nhiệm chi)$/iu.test(v.type||'')&&v.id)
+   push(history,party+' · '+v.type,{date:v.docDate,amt,key,id:v.id});
   if(party&&validDay(v.docDate)&&/^(phiếu chi|ủy nhiệm chi|giấy báo nợ)$/iu.test(v.type||'')&&amt<5000000)
    push(parties,party,{date:v.docDate,amt,key});
   if(v.sourceRef?.startsWith('smartscan:')&&(linked.get(v.id)||[]).length!==1)
@@ -247,6 +250,21 @@ function reviewFlows(vouchers,entries,st,add){
  }
  for(const [bank,rows] of accounts)if(new Set(rows.map(x=>x.party)).size>1)
   add('cao','TT01 · Nhiều đối tác chung tài khoản nhận','Đuôi '+bank.slice(-4)+' · '+rows.map(x=>x.key+' '+fmt(x.amt)).join(' | ')+' · Kiểm tra chủ tài khoản và chỉ định thanh toán.');
+ for(const [party,rows] of history){
+  rows.sort((a,b)=>a.date.localeCompare(b.date)||a.key.localeCompare(b.key));
+  const prior=[],used=new Set();
+  for(let i=0;i<rows.length;){
+   let end=i+1;
+   while(end<rows.length&&rows[end].date===rows[i].date)end++;
+   if(prior.length>=5){
+    const sorted=prior.map(x=>x.amt).sort((a,b)=>a-b),n=sorted.length;
+    const mid=(sorted[Math.floor((n-1)/2)]+sorted[Math.floor(n/2)])/2;
+    for(let k=i;k<end;k++)if(rows[k].amt>3*mid&&!used.has(rows[k].id))
+     add('trung','TT03 · Chi vượt ba lần trung vị',party+' · '+rows[k].key+' · '+fmt(rows[k].amt)+' / trung vị '+fmt(mid)+' · Mẫu trước ngày chi trong kỳ: '+prior.map(x=>x.key).join(', ')+'. Kiểm tra hợp đồng và chi bất thường, chưa kết luận gian lận.');
+   }
+   while(i<end){const x=rows[i++];if(!used.has(x.id)){used.add(x.id);prior.push(x);if(prior.length>21)prior.shift();}}
+  }
+ }
  for(const [party,rows] of parties){
   rows.sort((a,b)=>a.date.localeCompare(b.date));
   for(let i=0;i<rows.length;){
@@ -261,8 +279,12 @@ function reviewFlows(vouchers,entries,st,add){
  }
 }
 function unsupportedAmounts(text,proof){
- const values=s=>Array.from(String(s).matchAll(/(^|[^\d.,])(\d{1,3}(?:[. ,]\d{3})+|\d+)(?:\s*)(đồng|vnd|đ|%|triệu|tỷ|nghìn)/giu),
-   m=>String(Number(m[2].replace(/\D/g,''))*({triệu:1e6,tỷ:1e9,nghìn:1000}[m[3].toLowerCase()]||1))+(m[3]==='%'?'%':'đ'));
+ const values=s=>Array.from(String(s).matchAll(/(^|[^\d.,+−-])([+−-]?)(\d{1,3}(?:[. ,\u00a0]\d{3})+|\d+)(?:[.,](\d{1,2}))?\s*(đồng|vnđ|vnd|₫|%|triệu|tỷ|tỉ|nghìn|ngàn|đ(?!\p{L}))/giu),m=>{
+   const unit=m[5].toLowerCase(),scale=({triệu:1e6,tỷ:1e9,tỉ:1e9,nghìn:1000,ngàn:1000}[unit]||1);
+   const minor=Number(m[3].replace(/\D/g,'' )+(m[4]||'').padEnd(2,'0'))*scale;
+   if(!Number.isSafeInteger(minor))return Symbol();
+   return (/[−-]/.test(m[2])?'-':'')+minor+(unit==='%'?'%':'đ');
+ });
  const known=new Set(values(proof));
  return values(text).some(n=>!known.has(n));
 }
@@ -277,7 +299,10 @@ function analyzeLocal(question){
  var findings=[];
  function add(level,title,detail){findings.push({level:level,title:title,detail:detail});}
  if(readErrors.length){add('cao','Lỗi đọc dữ liệu',readErrors.join(' | ')+' — không thể kết luận hồ sơ sạch.');}
- try{reviewFlows(vouchers,jes,st,add);}catch(e){readErrors.push('Không kiểm tra đủ giao dịch liên kết.');}
+ try{
+  for(const issue of global.AccountingPro?.auditTrialBalance?.()?.issues||[])add('cao',issue.title,issue.detail);
+  reviewFlows(vouchers,jes,st,add);
+ }catch(e){readErrors.push('Không kiểm tra đủ giao dịch liên kết.');}
  var seen={};
  var cashByDayPartner={};
  const samePayments=new Map();
@@ -349,6 +374,7 @@ function analyzeLocal(question){
  try{enrichSmartLocalKnowledge(q,add);}catch(e){}
  try{
   const set=global.SmartScanAccounting?.readCases?.();
+  if(global.SmartScanAccounting?.scanIsCurrent?.()===false)readErrors.push("Smart Scan đã thay đổi ở cửa sổ khác. Tải lại hồ sơ.");
   if(set){
    for(const c of set.cases)for(const i of c.issues){
     if(i.field==='Liên kết sổ'&&!c.je)continue;
@@ -453,9 +479,10 @@ function _rankTop(indexed,qTokens,qBigrams,lim){
 function dateEligible(law,question){
  const raw=String(question||'');
  const d=raw.match(/\b(\d{2})\/(\d{2})\/(20\d{2})\b/);
- const date=d?d.slice(1).reverse().join('-'):raw.match(/\b20\d\d-\d\d-\d\d\b/)?.[0]||getState()?.periodEnd;
+ const date=d?d.slice(1).reverse().join('-'):raw.match(/\b20\d\d-\d\d-\d\d\b/)?.[0]||raw.match(/(?:năm|kỳ)\s+(20\d{2})/iu)?.[1]?.concat('-12-31')||getState()?.periodEnd;
  const from=String(law.effective||'').split('/').reverse().join('-');
- if(!date||!/^\d{4}-\d\d-\d\d$/.test(from))return true;
+ const valid=x=>/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
+ if(!valid(date)||!valid(from)||law.expires&&!valid(law.expires))return false;
  return from<=date&&(!law.expires||date<=law.expires);
 }
 function buildLibraryContext(question,limit){
@@ -569,7 +596,7 @@ function quickSummaryItems(question,analysis){
  }
  if(libCtx.laws&&libCtx.laws[0]){
   var lw=libCtx.laws[0];
-  items.push({kind:'law',label:'CẦN KIỂM CHỨNG',text:(lw.code||'')+(lw.title?' — '+lw.title:'')+(lw.effective?' (HL '+lw.effective+')':'')});
+  items.push({kind:'law',label:'CẦN KIỂM CHỨNG',text:(lw.code||'')+(lw.title?' — '+lw.title:'')+(lw.effective?' (HL '+lw.effective+')':'')+' · Tra cứu văn bản và hiệu lực tại https://vbpl.vn/'});
  }
  var note=libCtx.procs&&libCtx.procs[0]?libCtx.procs[0].procedure:'Đối chiếu chứng từ gốc trước khi ghi sổ.';
  return {items:items,note:note};
@@ -586,7 +613,7 @@ function quickSummaryReport(question,analysis){
  }
  if(libCtx.laws&&libCtx.laws[0]){
   var lw=libCtx.laws[0];
-  lines.push('THAM KHẢO · CẦN KIỂM CHỨNG HIỆU LỰC: '+(lw.code||'')+(lw.title?' — '+lw.title:'')+(lw.effective?' (HL '+lw.effective+')':''));
+  lines.push('THAM KHẢO · CẦN KIỂM CHỨNG HIỆU LỰC: '+(lw.code||'')+(lw.title?' — '+lw.title:'')+(lw.effective?' (HL '+lw.effective+')':'')+' · Tra cứu văn bản và hiệu lực tại https://vbpl.vn/');
  }
  if(libCtx.procs&&libCtx.procs[0]){
   var p=libCtx.procs[0];
@@ -960,7 +987,8 @@ async function runCouncil(question,onProgress,opts){
  question=String(question||'');
  const scope=owner,version=epoch,analysis=analyzeLocal(question),selected=selectRelevantExperts(question,!!opts?.runAll);
  const channels=councilRoutes(),context=sharedContext(question,analysis);
- const sourceRevision=getState()?.updatedAt;
+ const scanRevision=()=>JSON.stringify((global.SmartScanAccounting?.getStore?.()?.records||[]).map(r=>[r.id,r.profileId,r.docTypeId,r.fields,r.lineItems,r.bankTxs,r.fileHash,r.replacedBy,r.linkedJournalId,r.ocrUncertain,r.incomplete,r.accountChoice]),(k,v)=>k==='bbox'?undefined:v);
+ const sourceRevision=getState()?.updatedAt,scanBefore=scanRevision();
  const allowedEvidence=new Set(),sentFacts=new Map();
  try{
   const sent=JSON.parse(context);
@@ -980,7 +1008,7 @@ async function runCouncil(question,onProgress,opts){
  const batch=await askCouncilBatched(selected,question,analysis,allowSend,{channels,context,progress:onProgress,scope,epoch:version});
  if(scope!==scopeId()||version!==epoch)throw Error('Đã đổi phiên hoặc công ty.');
 
- if(getState()?.updatedAt!==sourceRevision||global.AccountingPro?.ledgerIsCurrent?.()===false)
+ if(global.SmartScanAccounting?.scanIsCurrent?.()===false||scanBefore!==scanRevision()||getState()?.updatedAt!==sourceRevision||global.AccountingPro?.ledgerIsCurrent?.()===false)
   throw Error('Sổ đã thay đổi trong lúc phân tích. Hãy chạy lại trên dữ liệu mới.');
  var outputs=selected.map(function(ex){
   var entry=batch&&batch.parsed&&batch.parsed[ex.id];
@@ -1356,7 +1384,90 @@ function renderBrief(){
 
 
 global.AuditProExperts={dailyBrief,renderBrief,resetConversation,EXPERTS:EXPERTS,CASES:CASES,analyzeLocal:analyzeLocal,selectRelevantExperts:selectRelevantExperts,buildLibraryContext:buildLibraryContext,quickSummaryReport:quickSummaryReport,askCouncilBatched:askCouncilBatched,runCouncil:runCouncil,exportReport:exportReport,askAI:askAI,cloudReady:cloudReady,CLOUD_ROTATION:CLOUD_ROTATION,extractConclusion:extractConclusion,extractActionGuide:extractActionGuide,classifyRiskLevel:classifyRiskLevel,buildExecutiveSummary:buildExecutiveSummary,renderCouncilHtml:renderCouncilHtml};
+async function openPaymentReview(){
+ const session=()=>global.getCloudSession?.()?.user?.id,owner=session();
+ const dialog=document.createElement('dialog');
+ dialog.style.cssText='width:min(92vw,510px);max-height:82dvh;box-sizing:border-box;border:1px solid #b9c4ce;padding:18px;border-radius:16px;color:#263748;background:#f6f8fa;overflow-wrap:anywhere';
+ document.body.append(dialog);
+ dialog.addEventListener('close',()=>dialog.remove());
+ const add=(tag,text,parent=dialog)=>{
+  const el=document.createElement(tag);el.textContent=text;parent.append(el);return el;
+ };
+ const button=(label,fn,parent)=>{
+  const el=add('button',label,parent);el.type='button';
+  el.style.cssText='background:#233f5c;color:white;border-radius:9px;padding:10px;border:0;margin:4px;min-height:44px';
+  el.onclick=fn;return el;
+ };
+ button('Đóng',()=>dialog.close()).style.float='right';
+ add('h3','Duyệt chi');
+ add('p','Theo dõi xác nhận trên máy chủ. Không chuyển tiền hoặc tự ghi sổ.');
+ const main=add('div',''),note=add('p','Đang tải…');
+ note.setAttribute('role','status');
+ dialog.showModal();
+ let busy=false;
+ const valid=()=>dialog.open&&owner&&session()===owner;
+ async function run(fn){
+  if(busy)return;
+  if(!valid()){dialog.close();return;}
+  busy=true;note.textContent='Đang tải…';main.inert=true;
+  try{await fn();note.textContent='';}
+  catch(e){note.textContent=e.message+' Đóng và mở lại để kiểm tra trạng thái.';}
+  finally{busy=false;main.inert=false;if(!valid())dialog.close();}
+ }
+ const path='/api/approvals',roles={maker:'Lập',reviewer:'Duyệt',payer:'Xác nhận chi'};
+ const states={pending:'Chờ duyệt',approved:'Đã duyệt',rejected:'Từ chối',paid:'Đã xác nhận chi'};
+ async function teams(){
+  const data=await global.cloudApiFetch(path);
+  if(!valid()||data.actor!==owner)return dialog.close();
+  main.replaceChildren();
+  for(const t of data.teams)button(t.company+' · '+roles[t.role],()=>run(()=>list(t.company)),main);
+  if(!data.teams.length)add('p','Chưa được phân quyền. Quản trị viên cấu hình APPROVAL_TEAMS trên Worker. ID tài khoản của bạn là '+owner,main);
+ }
+ async function list(company,before=''){
+  const data=await global.cloudApiFetch(path+'?company='+encodeURIComponent(company)+'&before='+before);
+  if(!valid()||data.actor!==owner)return dialog.close();
+  main.replaceChildren();
+  button('Danh sách công ty',()=>run(teams),main);
+  add('h4',company+' · '+roles[data.role],main);
+  const change=(action,row)=>{
+   if(!valid())return dialog.close();
+   const {ref,amount,party}=row;
+   const proof=action==='paid'?global.prompt('Mã giao dịch thực tế trên sao kê hoặc phiếu chi'):'';
+   const reason=action==='reject'?global.prompt('Lý do từ chối'):'';
+   if(action==='paid'&&!proof?.trim()||action==='reject'&&!reason?.trim())return;
+   const verb={submit:'Gửi duyệt',approve:'Duyệt',reject:'Từ chối',paid:'Xác nhận đã chi'}[action];
+   if(global.confirm([verb,company,ref,party,fmt(amount),proof,reason].filter(Boolean).join(' · ')+'?'))
+    run(async()=>{
+     await global.cloudApiFetch(path,{method:'POST',body:JSON.stringify({company,ref,amount,party,proof,reason,action})});
+     if(valid())await list(company,before);
+    });
+  };
+  if(data.role==='maker')button('Lập đề nghị chi',()=>{
+   const ref=global.prompt('Mã đề nghị chi duy nhất')?.trim();if(!ref)return;
+   const party=global.prompt('Người nhận / đối tác')?.trim();if(!party)return;
+   const value=global.prompt('Số tiền VND, chỉ nhập chữ số');if(value==null)return;
+   if(!/^\d+$/.test(value)||!Number.isSafeInteger(+value)||+value<=0){note.textContent='Số tiền không hợp lệ.';return;}
+   change('submit',{ref,party,amount:+value});
+  },main);
+  if(!data.rows.length)add('p','Chưa có đề nghị trên trang này.',main);
+  for(const r of data.rows){
+   const card=add('section','',main);card.style.cssText='padding:12px 0;border-top:1px solid #cbd5df';
+   add('strong',r.ref+' · '+fmt(r.amount),card);add('p',r.party+' · '+states[r.status],card);
+   const more=add('details','',card);add('summary','Lịch sử và chứng từ',more);
+   for(const [key,at,extra] of [['maker','made',''],['reviewer','reviewed',r.reason],['payer','paid',r.proof]])
+    if(r[key])add('p',[roles[key],r[key],new Date(r[at]).toLocaleString('vi-VN'),extra].filter(Boolean).join(' · '),more);
+   if(data.role==='reviewer'&&r.status==='pending'){
+    button('Duyệt',()=>change('approve',r),card);button('Từ chối',()=>change('reject',r),card);
+   }
+   if(data.role==='payer'&&r.status==='approved')button('Xác nhận đã chi',()=>change('paid',r),card);
+  }
+  if(before)button('Đầu danh sách',()=>run(()=>list(company)),main);
+  if(data.rows.length===50)button('Tiếp theo',()=>run(()=>list(company,data.rows.at(-1).id)),main);
+ }
+ await run(teams);
+}
 if(typeof document!=='undefined'){
+ document.getElementById("paymentReview")?.addEventListener("click",openPaymentReview);
  document.getElementById('homeAssistant')?.addEventListener('click',()=>document.getElementById('expertFab')?.click());
  const tools=document.getElementById('auditTools');
  if(tools){

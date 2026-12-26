@@ -417,6 +417,14 @@
       if(scanVoucherId){
         const match=pending.find(x=>x.v.id===scanVoucherId);
         if(!match)return notify('Ngày hoặc chiều nhập/xuất khác hóa đơn.','error');
+        if(match.v.stockLines?.length>1){
+          const fallback=kind==='OUT'?global.prompt('TK xuất cho mặt hàng chưa có tài khoản kho. Để trống nếu đã khai báo từng mã.'):'';
+          if(fallback===null)return;
+          const batch=recordStockBatch(scanVoucherId,fallback,m=>global.confirm(m));
+          notify(batch.ok?'Đã ghi '+batch.count+' mặt hàng · '+fmt(batch.sum):batch.error,batch.ok?'success':'warn');
+          if(batch.ok)render();
+          return;
+        }
         if(kind==='OUT'){
           account=global.prompt('Nhập TK kho xuất đối ứng 632 theo sổ chi tiết (152, 153 hoặc 156).');
           if(!account)return;

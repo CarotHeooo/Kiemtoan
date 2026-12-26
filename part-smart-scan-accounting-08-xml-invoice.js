@@ -200,6 +200,7 @@
       render();
     },
     loadStore,
+    scanIsCurrent,
     saveStore,
     getStore: function () { return store || loadStore(); },
     detectDocumentCorners,

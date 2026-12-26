@@ -140,6 +140,91 @@
     return { lines, netBeforeDisc, discount, discountCapped, netAfterDisc, vatAmt, totalPayable, paidNow, creditLeft };
   }
 
+  // One invoice, several distinct SKUs. Prepare all movements before the single durable write.
+  function prepareStockBatch(id,account){
+    const link=pendingStockLinks().find(x=>x.v.id===id);
+    if(!link||!ledgerIsCurrent()||state.recoveryNotice||isPeriodLocked(link.j.date))
+      throw Error('Kiểm tra kỳ, sổ và liên kết hóa đơn.');
+    const {v,j,kind}=link,inbound=kind==='IN';
+    const source=v.stockLines;
+    if(!Array.isArray(source)||source.length<2)throw Error('Thiếu chi tiết nhiều mặt hàng.');
+    const norm=s=>String(s||'').normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();
+    const used=new Set(),rows=[];
+    let sum=0,base=0;
+    for(const [i,l] of source.entries()){
+      const candidates=state.inventoryItems.filter(x=>norm(l.name)&&[norm(x.code),norm(x.name)].includes(norm(l.name)));
+      const item=candidates[0],qty=Number(l.qty);
+      if(candidates.length!==1||!item.id||used.has(item.id)||!Number.isFinite(qty)||qty<=0||
+        item.unit&&norm(item.unit)!==norm(l.unit)||!Number.isSafeInteger(l.amount)||l.amount<=0||
+        !Number.isSafeInteger(l.unitPrice)||l.unitPrice<=0||l.amount!==Math.round(qty*l.unitPrice))
+        throw Error('Dòng '+(i+1)+' · '+l.name+' · Kiểm tra mã duy nhất, đơn vị, SL và giá gốc.');
+      used.add(item.id);base+=l.amount;
+      const history=state.inventoryTxns.filter(x=>x.itemId===item.id&&!x.reversedById);
+      const invAcc=(inbound?v.debitAcc:(item.account||account))||'';
+      if(!/^15[2356]/.test(invAcc)||!findAccount(invAcc)||item.account&&item.account!==invAcc||
+        history.some(x=>x.account&&x.account!==invAcc||x.date>j.date||inbound&&x.date===j.date&&x.dir==='OUT'))
+        throw Error(item.code+' · Kiểm tra TK kho và giao dịch phát sinh sau.');
+      if(!inbound&&state.invMethod==='SPECIFIC')throw Error('Giá đích danh cần đối chiếu từng lô.');
+      const row={id:uid('itx'),itemCode:item.code,itemId:item.id,dir:kind,kind,qty,date:j.date,
+        unitCost:inbound?l.unitPrice:0,scanVoucherId:id,account:invAcc,stockIndex:i,note:'HĐ '+v.docNo+' · '+j.code};
+      const res=valueInventory(item,history.concat(row),state.invMethod,(x,q,val,delta)=>{
+        if(x===row)row.amount=inbound?delta:-delta;
+        if(q<0||val< -0.5)throw Error(item.code+' · Tồn âm.');
+      });
+      if(res.invalidOpening||res.invalidTxns||!isSafeMoneyAmount(row.amount)||!(row.amount>0)||inbound&&row.amount!==l.amount)
+        throw Error(item.code+' · Kiểm tra giá trị nhập, xuất.');
+      if(inbound)row.journalId=j.id;else row.unitCost=Math.round(row.amount/qty);
+      sum+=row.amount;rows.push(row);
+    }
+    if(!isSafeMoneyAmount(sum)||base!==v.amountExVat||inbound&&!j.lines.some(l=>l.account===v.debitAcc&&l.debit===base))
+      throw Error('Tổng chi tiết không khớp hóa đơn '+v.docNo);
+    return {v,rows,sum,kind};
+  }
+  function stockBatchMatches(rows,v,j){
+    if(!j||!v||rows.length<2||rows.length!==v.stockLines?.length||new Set(rows.map(x=>x.itemId)).size!==rows.length||
+      new Set(rows.map(x=>x.stockIndex)).size!==rows.length)return false;
+    const byAcc=new Map(),buy=v.type==='Hóa đơn đầu vào';
+    let value=0,net=0;
+    for(const x of rows){
+      const src=v.stockLines[x.stockIndex],item=state.inventoryItems.find(i=>i.id===x.itemId);
+      const norm=s=>String(s||'').trim().normalize('NFC').replace(/\s+/g,' ').toLowerCase();
+      if(!src||!item||item.code!==x.itemCode||!isPostedJE(j)||j.reversedById||
+        !Number.isSafeInteger(src.amount)||!(src.qty>0)||!(src.unitPrice>0)||Math.round(src.qty*src.unitPrice)!==src.amount||
+        item.unit&&norm(item.unit)!==norm(src.unit)||item.account&&item.account!==x.account||!norm(src.name)||![norm(item.code),norm(item.name)].includes(norm(src.name))||
+        x.scanVoucherId!==v.id||x.journalId!==j.id||x.reversedById||x.date!==j.date||x.date!==v.docDate||x.qty!==src.qty||
+        x.dir!==(buy?'IN':'OUT')||!(x.amount>0)||buy&&x.amount!==src.amount)return false;
+      byAcc.set(x.account,(byAcc.get(x.account)||0)+x.amount);value+=x.amount;net+=src.amount;
+    }
+    if(net!==v.amountExVat||buy&&j.voucherId!==v.id||!buy&&!j.lines.some(l=>l.account==='632'&&l.debit===value))return false;
+    for(const [account,n] of byAcc)if(!j.lines.some(l=>l.account===account&&(buy?l.debit:l.credit)===n))return false;
+    return true;
+  }
+  function recordStockBatch(id,account,confirm){
+    if(!state)loadState();
+    try{
+      const original=state,{v,rows,sum,kind}=prepareStockBatch(id,account);
+      const text=rows.map(x=>x.itemCode+' × '+x.qty+' · TK '+x.account+' · '+fmt(x.amount)).join('\n');
+      if(!confirm?.('HĐ '+v.docNo+' · '+v.docDate+'\n'+text+'\n'+(kind==='IN'?'Nhập kho, giữ bút toán mua':'Xuất kho, ghi Nợ 632')+' · '+fmt(sum)+'?'))
+        return {ok:false,error:'Chưa xác nhận.'};
+      if(original!==state||!ledgerIsCurrent()||isPeriodLocked(v.docDate))throw Error('Sổ đã thay đổi.');
+      const old=state.inventoryTxns,logs=state.logs.slice();
+      state.inventoryTxns=old.concat(rows);
+      try{
+        addAccLog('Kho liên kết',v.docNo+' · '+text);
+        if(kind==='IN'){
+          if(!saveState())throw Error('Không lưu được phiếu kho.');
+        }else{
+          const credits=new Map();
+          for(const x of rows)credits.set(x.account,(credits.get(x.account)||0)+x.amount);
+          const lines=[{account:'632',debit:sum,credit:0},...[...credits].map(([account,credit])=>({account,credit,debit:0}))];
+          const result=postLinkedEntry({date:v.docDate,desc:'Giá vốn HĐ '+v.docNo,lines,idempotencyKey:'inv:'+rows[0].id},null,{stockRows:rows});
+          if(!result.ok)throw Error(result.errors?.join(' ')||'Không ghi được giá vốn.');
+        }
+      }catch(e){state.inventoryTxns=old;state.logs=logs;throw e;}
+      return {ok:true,count:rows.length,sum};
+    }catch(e){return {ok:false,error:e.message};}
+  }
+
   function pendingStockLinks(){
     const taken=new Set(state.inventoryTxns.filter(x=>!x.reversedById).map(x=>x.scanVoucherId||''));
     const journals=new Map();

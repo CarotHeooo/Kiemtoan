@@ -157,6 +157,7 @@
         box.textContent = 'Đang kiểm tra tính toàn vẹn SHA-256...';
       }
       try {
+        if(file.size>50*1024*1024)throw Error('Tệp quá 50 MB.');
         const text = await file.text();
         const obj = JSON.parse(text);
         if (obj.encrypted) {
@@ -392,11 +393,12 @@
 
 importBackupJson = async function(file) {
       if (!file) return;
-      if (file.size > 25 * 1024 * 1024) {
-        return toast('File sao lưu vượt quá giới hạn an toàn 25MB.', 'error');
+      if (file.size > 50 * 1024 * 1024) {
+        return toast('File sao lưu vượt quá giới hạn an toàn 50MB.', 'error');
       }
       let raw,hasDangerousKey;
       try {
+        if(file.size>50*1024*1024)throw Error('Tệp quá 50 MB.');
         const text = await file.text();
         raw = JSON.parse(text);
         if (!raw || typeof raw !== 'object') throw new Error('Nội dung JSON không hợp lệ.');

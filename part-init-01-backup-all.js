@@ -57,7 +57,7 @@
         const payload = {
           app: 'AuditPro',
           backup_type: 'all_in_one',
-          version: '10.87',
+          version: '10.90',
           schema_version: typeof DATA_SCHEMA_VERSION !== 'undefined' ? DATA_SCHEMA_VERSION : 4,
           exported_at: new Date().toISOString(),
           checksum_sha256: checksum,
@@ -66,18 +66,18 @@
         };
         const passEl = document.getElementById('backupEncPass');
         const pass = (passEl && passEl.value || '').trim();
-        let outStr = JSON.stringify(payload, null, 2);
-        let fileName = `AuditPro_AllInOne_v1087_${todayISO()}.json`;
+        let outStr = JSON.stringify(payload);
+        let fileName = `AuditPro_AllInOne_v1090_${todayISO()}.json`;
         let isEnc = false;
         if(pass&&typeof encryptBackupPayload!=='function')throw Error('Không thể mã hóa, chưa xuất file.');
         if (pass && window.crypto && crypto.subtle && typeof encryptBackupPayload === 'function') {
           const enc = await encryptBackupPayload(outStr, pass);
-          outStr = JSON.stringify(enc, null, 2);
-          fileName = `AuditPro_AllInOne_v1087_${todayISO()}.enc.json`;
+          outStr = JSON.stringify(enc);
+          fileName = `AuditPro_AllInOne_v1090_${todayISO()}.enc.json`;
           isEnc = true;
         }
         const blob = new Blob([outStr], { type: 'application/json' });
-        if(blob.size>25*1024*1024)throw Error('Bản sao vượt giới hạn phục hồi 25 MB. CẦN XÁC NHẬN.');
+        if(blob.size>50*1024*1024)throw Error('Bản sao vượt giới hạn phục hồi 50 MB. CẦN XÁC NHẬN.');
         for(const [k,v] of snapshots)if(localStorage.getItem(k)!==v)throw Error('Dữ liệu vừa thay đổi. Xuất lại bản sao lưu.');
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');

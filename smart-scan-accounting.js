@@ -1955,14 +1955,20 @@
     const primary=pg.processedDataUrl||pg.originalDataUrl;
     const first=await runLocalTesseract(primary);
     const mapBoxes=result=>({...result,wordBoxes:(result.wordBoxes||[]).map(w=>({...w,pageIndex:pi}))});
-    if(first.ok&&first.text?.trim()&&first.confidence>=60)return mapBoxes(first);
-    if(!pg.originalDataUrl||primary===pg.originalDataUrl||!global.Tesseract||!first.ok)return mapBoxes(first);
+    if(first.ok&&first.text?.trim()&&first.confidence>=60){
+      const f=extractStructuredData(first.text,'vat_in',[]).fields;
+      const money=k=>caseMoney({fields:f},k);
+      const net=money('subtotal'),tax=money('vatAmount'),total=money('total');
+      const invoice=/hóa đơn|hoá đơn|hoa don|invoice|gtgt/iu.test(first.text);
+      if(!invoice||net!==null&&tax!==null&&total>0&&net+tax===total)return mapBoxes(first);
+    }
+    if(!pg.originalDataUrl||primary===pg.originalDataUrl||!global.Tesseract)return mapBoxes(first);
     const second=await runLocalTesseract(pg.originalDataUrl);
     if(!second.ok||!second.text?.trim())return mapBoxes(first);
     // Never project original coordinates onto a dewarped image.
     const numbers=text=>String(text||'').match(/[0-9]+/g)?.join('|')||'';
     const conflict=!!numbers(first.text)&&numbers(first.text)!==numbers(second.text);
-    const chosen=second.confidence>first.confidence?{...second,wordBoxes:[]}:mapBoxes(first);
+    const chosen=!first.ok||!first.text?.trim()||second.confidence>first.confidence?{...second,wordBoxes:[]}:mapBoxes(first);
     return {...chosen,conflict};
   }
 
@@ -2062,7 +2068,7 @@
       enteredBy: global.getCloudSession?.()?.user?.username || 'Smart Scan Accounting',
       sourceRef: 'smartscan:' + rec.id,
       stockRequired:!!rec.batchSource,
-      stockLines:rec.batchSource?(rec.lineItems||[]).map(x=>({name:x.name,qty:x.qty,unit:x.unit})):[],
+      stockLines:rec.batchSource?(rec.lineItems||[]).map(x=>({name:x.name,qty:x.qty,unit:x.unit,amount:x.amount,unitPrice:x.unitPrice})):[],
       attachment: (rec.pages || []).length ? `${rec.pages.length} trang scan (bản gốc bảo toàn)` : ''
     };
     const jRes=periodOnlyBlock ? accApi.addVoucher(input) : accApi.postScanVoucher(input,{
@@ -3591,7 +3597,8 @@
 
     if(learned && learned.type===r.docTypeId && !r.accountChoice){
       const items=x=>(x.lineItems||[]).map(i=>normText(i.name)).filter(Boolean).sort().join('|');
-      if(items(source)===items(r)&&proof.lines.some(l=>l.account===learned.account)){
+      const sameTerms=['vatRate','currency','paymentMethod'].every(k=>normText(cf(source,k))===normText(cf(r,k)));
+      if(sameTerms&&items(source)===items(r)&&proof.lines.some(l=>l.account===learned.account)){
         r.accountChoice=learned.account;r.learned=true;
       }
     }
@@ -3694,8 +3701,13 @@
           const missing=unique.filter(n=>choices.filter(g=>invoiceNumber(g.root)===n).length!==1);
           const sum=choices.reduce((s,g)=>s+caseMoney(g.root,'total'),0);
           const complete=!missing.length&&Number.isSafeInteger(sum)&&choices.every(g=>caseMoney(g.root,'total')>0);
+          const conflicts=choices.some(g=>g.docs.some(d=>caseRole(d)===caseRole(r)))||
+            new Set(choices.map(g=>g.root.docTypeId)).size!==1;
+          const suggested=complete&&sum===amount&&!conflicts
+            ? ' · Dự kiến '+choices.map(g=>'HĐ '+invoiceNumber(g.root)+' = '+fmt(caseMoney(g.root,'total'))).join(' + ')
+            : conflicts?' · CẦN XÁC NHẬN · Khác loại hóa đơn hoặc đã có giao dịch cùng loại':'';
           allocations.set(r.id,complete
-            ? 'Tổng hóa đơn '+fmt(sum)+' · Giao dịch '+fmt(amount)+' · '+(sum>amount?'Còn thiếu '+fmt(sum-amount):sum<amount?'Vượt '+fmt(amount-sum):'Khớp tổng, cần duyệt phân bổ từng hóa đơn')
+            ? 'Tổng hóa đơn '+fmt(sum)+' · Giao dịch '+fmt(amount)+' · '+(sum>amount?'Còn thiếu '+fmt(sum-amount):sum<amount?'Vượt '+fmt(amount-sum):'Khớp tổng, cần duyệt phân bổ từng hóa đơn')+suggested
             : 'Thiếu hoặc trùng tham chiếu '+missing.join(', ')+' · CẦN XÁC NHẬN');
         }
         if(choices.length)options.set(r.id,choices.map(({root:x})=>[cf(x,'series'),invoiceNumber(x),cf(x,'docDate'),fmt(caseMoney(x,'total')),x.id].join(' · ')));
@@ -3847,6 +3859,9 @@
     if(!v||!j||j.reversedById||linked.length!==1||v.id!==r.linkedVoucherId||j.id!==r.linkedJournalId||r.status!=='posted')
       need(r,'Liên kết sổ','Một chứng từ và một bút toán đã ghi, đúng mã nguồn');
     if(v){
+      const itemData=items=>JSON.stringify((items||[]).map(l=>[l.name,l.unit,l.qty,l.unitPrice,l.amount]));
+      if((r.lineItems?.length>1||v.stockLines?.length>1)&&itemData(r.lineItems)!==itemData(v.stockLines))
+        flag(r,'Chi tiết hóa đơn '+v.id,itemData(v.stockLines),itemData(r.lineItems),'Soát từng mặt hàng, đơn vị, số lượng và giá gốc.');
       amountCheck(r,'Chứng từ '+v.id+' tổng',v.amount,total);
       amountCheck(r,'Chứng từ '+v.id+' VAT',v.vatAmount??(vat===0?0:null),vat);
       for(const [k,target] of Object.entries({docNo:cf(r,'docNo'),series:cf(r,'series'),docDate:date,sellerMst:cf(r,'sellerMst'),buyerMst:cf(r,'buyerMst'),vatRate:rate,amountExVat:base,type:sale?'Hóa đơn đầu ra':'Hóa đơn đầu vào',party:suggestion.party,paymentMethod:cf(r,'paymentMethod')}))
@@ -3881,7 +3896,7 @@
       const stockRows=(account.inventoryTxns||[]).filter(x=>!x.reversedById&&x.scanVoucherId===v.id);
       const movement=stockRows[0],cost=movement&&je.find(e=>e.id===movement.journalId&&!e.voided&&!e.reversedById&&e.status==='posted');
       const sku=movement&&account.inventoryItems.find(x=>x.id===movement.itemId);
-      if(stockRows.length!==1||!sku||!(movement.qty>0)||movement.date!==date||!cost||
+      if(v.stockLines?.length>1?!global.AccountingPro.stockBatchMatches(stockRows,v,cost):stockRows.length!==1||!sku||!(movement.qty>0)||movement.date!==date||!cost||
          (sale?movement.dir!=='OUT'||!cost.lines.some(l=>l.account.startsWith('632')&&l.debit===movement.amount):
           movement.dir!=='IN'||cost.id!==j.id||movement.amount!==base))
         flag(r,sale?'Xuất kho và giá vốn':'Chi tiết nhập kho',movement?.amount??null,sale?'Phiếu xuất và TK 632':base,
@@ -4402,6 +4417,7 @@
       render();
     },
     loadStore,
+    scanIsCurrent,
     saveStore,
     getStore: function () { return store || loadStore(); },
     detectDocumentCorners,
