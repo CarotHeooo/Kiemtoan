@@ -775,3 +775,14 @@ html body #expertSheet .lib-tab.active {
   border: 1px solid #274156 !important;
   color: #274156 !important;
 }
+
+/* v11.14 dong nhat mau voi tab Ke Toan */
+:root{--bg:#D8DEE2!important;--surface:#E8ECEE!important;--surface-2:#DEE5E8!important;--surface-3:#DEE5E8!important;--text:#1B2830!important;--text-muted:#556670!important;--text-soft:#556670!important;--primary:#274156!important;--border:#AEBBC2!important}
+body{background:#D8DEE2!important;color:#1B2830!important}
+main *:not(button),.modal *:not(button),.popup *:not(button),.dropdown *:not(button){color:#1B2830!important}
+main button,.modal button{color:#1B2830}
+main button[class*="primary"],main .btn-primary,main button[style*="background"],.modal button[class*="primary"]{color:#E8ECEE!important}
+main button[class*="primary"] *,main .btn-primary *{color:#E8ECEE!important}
+input,select,textarea,option{color:#1B2830!important;background-color:#E8ECEE!important}
+input::placeholder,textarea::placeholder{color:#556670!important;opacity:1}
+a{color:#274156!important}

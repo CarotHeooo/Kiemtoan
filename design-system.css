@@ -39,13 +39,13 @@
   --bg: #D8DEE2;
   --surface: #E8ECEE;
   --surface-2: #DEE5E8;
-  --surface-3: #1b2c49;
+  --surface-3: #DEE5E8;
   --border: #AEBBC2;
   --border-strong: #31476d;
 
-  --text: #f1f5f9;
+  --text: #1B2830;
   --text-muted: #556670;
-  --text-soft: #94a3b8;
+  --text-soft: #556670;
 
   /* Calm Cool Accent Tokens (NO harsh red, orange, yellow, brown) */
   --accent: #3b78c2;
@@ -84,9 +84,9 @@
     --surface: #E8ECEE;
     --surface-2: #DEE5E8;
     --border: #AEBBC2;
-    --text: #f1f5f9;
+    --text: #1B2830;
     --text-muted: #556670;
-    --text-soft: #94a3b8;
+    --text-soft: #556670;
     --accent: #3b78c2;
     --accent-soft: #162a48;
     --success: #6ec5a8;
@@ -1284,7 +1284,7 @@ textarea:focus-visible {
 /* Compact audit home (synced to Kế Toán dark navy palette) */
 body:has(#view-dashboard.active) { background:var(--bg,#D8DEE2)!important; color:var(--text,#1B2830)!important }
 #view-dashboard.active {
- --surface:#E8ECEE;--surface-2:#DEE5E8;--border:#AEBBC2;--text:#f1f5f9;--text-muted:#556670;--text-soft:#94a3b8;--accent:#2563eb;
+ --surface:#E8ECEE;--surface-2:#DEE5E8;--border:#AEBBC2;--text:#1B2830;--text-muted:#556670;--text-soft:#94a3b8;--accent:#2563eb;
  color-scheme:dark; color:var(--text)!important; gap:12px!important; padding-bottom:82px;
 }
 #view-dashboard.active > * {margin:0!important}
