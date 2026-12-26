@@ -870,3 +870,7 @@ html body .tab-bar,html body #bottomBarAudit,html body #bottomBarAccounting{z-in
  html{scroll-padding-top:calc(env(safe-area-inset-top,0px) + 150px)!important}
  html body main.app-main{padding-top:calc(env(safe-area-inset-top,0px) + 150px)!important}
 }
+
+/* v1130: thang rule html.is-iphone main.app-main{padding:12px} */
+html body main.app-main:not(#ap-x):not(#ap-y){
+ padding-top:calc(env(safe-area-inset-top,0px) + 84px)!important}
