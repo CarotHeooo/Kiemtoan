@@ -825,3 +825,23 @@ body{background-color:#01273f!important}
 .progress-bar{background:#c2d3dc!important}
 body button{background-color:transparent!important}
 body a{color:#c2d3dc!important}
+
+/* v1124: khoi nen sang thi chu toi #01273f */
+html body .hdr-mode-tab.active,html body .hdr-mode-tab.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .btn-primary,html body .btn-primary *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .btn-accent,html body .btn-accent *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .seg-tab.active,html body .seg-tab.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .tab-btn.active,html body .tab-btn.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .settings-tab-btn.active,html body .settings-tab-btn.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .em-sb-item.active,html body .em-sb-item.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .lib-tab.active,html body .lib-tab.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .ap-tab.active,html body .ap-tab.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .ap-tabs button.active,html body .ap-tabs button.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .expert-primary,html body .expert-primary *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body #expertRun,html body #expertRun *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .expert-head,html body .expert-head *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body #auditTools summary,html body #auditTools summary *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .ssa-btn.primary,html body .ssa-btn.primary *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .ssa-step.active,html body .ssa-step.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body button.ssa-step.active,html body button.ssa-step.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
+html body .ap-acc-pill.active,html body .ap-acc-pill.active *{color:#01273f!important;-webkit-text-fill-color:#01273f!important}
