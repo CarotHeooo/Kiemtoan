@@ -559,6 +559,12 @@
     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html;charset=utf-8'}));
     a.download='AuditPro-doi-chieu-'+todayISO()+'.html';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   }
+  let manualReviewBusy=false;
+  async function runManualReview(){
+    if(manualReviewBusy||caseBusy)return false;
+    manualReviewBusy=true;
+    try{await reviewBatch(true);return true;}finally{manualReviewBusy=false;}
+  }
   async function reviewBatch(download){
     if(!store)loadStore();
     const owner=currentProfileId(),queue=store;
@@ -660,7 +666,7 @@
     });
   }
   async function approveCases(single){
-    if(caseBusy)return {ok:false,error:'Đang đối chiếu.'};
+    if(caseBusy||manualReviewBusy)return {ok:false,error:'Đang đối chiếu.'};
     if(['viewer','readonly','read_only'].includes(global.getCloudSession?.()?.user?.role))
       return {ok:false,error:'Tài khoản chỉ có quyền xem.'};
     caseBusy=true;
@@ -742,7 +748,7 @@
   function deleteUnmatchedCase(id, confirmDelete){
     const user=global.getCloudSession?.()?.user, api=global.AccountingPro;
     const fail=error=>({ok:false,error});
-    if(caseBusy||deferScanSave||!scanIsCurrent()||store.recoveryNotice||['viewer','readonly','read_only'].includes(user?.role))return fail('Không có quyền hoặc dữ liệu đã thay đổi.');
+    if(caseBusy||manualReviewBusy||deferScanSave||!scanIsCurrent()||store.recoveryNotice||['viewer','readonly','read_only'].includes(user?.role))return fail('Không có quyền hoặc dữ liệu đã thay đổi.');
     const r=caseRecords().find(x=>x.id===id);
     if(!r||!api?.ledgerIsCurrent?.()||!caseGroups().unmatched.includes(r))return fail('Chứng từ không còn thuộc danh sách chưa ghép hoặc sổ đã thay đổi.');
     const ledger=api.getState(),ref='smartscan:'+id;
@@ -798,7 +804,7 @@
     const undo=hostEl.querySelector('#undoRule');
     if(undo)undo.onclick=()=>{statusMessage=undoRule()?'Đã hoàn tác gợi ý gần nhất.':'CẦN XÁC NHẬN · Chưa hoàn tác.';render();};
     const btn=hostEl.querySelector('#checkCases');
-    if(btn)btn.onclick=async()=>{try{await reviewBatch(true);statusMessage='Đã đối chiếu lại.';}catch(e){statusMessage=e.message;}render();};
+    if(btn){btn.disabled=manualReviewBusy||caseBusy;btn.onclick=async()=>{if(manualReviewBusy||caseBusy)return;btn.disabled=true;try{if(await runManualReview())statusMessage='Đã đối chiếu lại.';}catch(e){statusMessage=e.message;}finally{render();}};}
     const select=hostEl.querySelector('#caseAccount');
     if(select)select.onchange=()=>{
       const r=ensureActiveRecord();if(r.linkedJournalId)return;

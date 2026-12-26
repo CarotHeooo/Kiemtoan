@@ -75,7 +75,7 @@
   :root, html, body {
     color-scheme: light only !important;
     --bg: #E0E4E8 !important;
-    --surface: #FFFFFF !important;
+    --surface: #DCE1E5 !important;
     --text: #252D35 !important;
     --text-muted: #505A65 !important;
     --border: #A7AFB8 !important;
@@ -785,3 +785,9 @@ html body #bottomBarAccounting .tab-btn.active,
 html body .tab-bar .tab-btn.active { background: var(--graphite-active) !important; color: #FFFFFF !important; }
 
 .ssa-btn.ssa-delete-case { color:#991b1b !important; background:#fce8e8 !important; border:1px solid #b97b7b !important; min-height:44px; margin:4px; }
+
+/* 12.06: preserve Titanium under system dark preference and explicit button contrast. */
+html body :is(#auditDaily,#auditScanSummaryCard,.ap-acc-hero,.ap-acc-hero-top,.ssa-card,.ap-acc-card,.ap-acc-kpi,.card,.kpi) { background: #DCE1E5 !important; }
+html body .ap-acc-hero #expertFab, html body .ssa-action-tile.primary { background: #285B4C !important; color: #FFFFFF !important; }
+html body .ap-acc-hero #expertFab *, html body .ssa-action-tile.primary * { color: #FFFFFF !important; opacity: 1 !important; }
+html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn :is(span,svg) { color: inherit !important; opacity: 1 !important; }
