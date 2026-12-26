@@ -1,29 +1,27 @@
 /* ==========================================================================
-   AuditPro Unified Calm Theme (v11.08)
-   Chỉ đổi giao diện, giữ nguyên 100% chức năng, dữ liệu, API, nghiệp vụ.
-   DÙNG CHUNG 1 HỆ BIẾN & 1 BỘ CLASS CHO CẢ 2 TAB KIỂM TOÁN & KẾ TOÁN.
-   Cấm đỏ / cam / vàng / vàng đồng / hổ phách / neon ở mọi vị trí.
+   AuditPro Emerald · Kem · Vàng đồng (v11.10) — theo ảnh mẫu
+   Chỉ đổi màu; giữ nguyên chức năng, dữ liệu, API, nghiệp vụ.
    ========================================================================== */
 
 :root {
   color-scheme: light !important;
 
   /* 15 BIẾN MÀU BẮT BUỘC */
-  --primary: #064E3B;
-  --primary-dark: #04382B;
-  --bg: #F7F5EF;
-  --surface: #FFFEFA;
-  --text: #1C2B26;
-  --text-muted: #64736C;
-  --border: #DDE3DC;
-  --selected: #DCE9E1;
-  --icon-bg: #E3EEE8;
-  --accent: #5B6B73;
-  --warning: #6B5B73;
-  --warning-bg: #ECE8EF;
-  --danger: #5C374C;
-  --danger-bg: #F0E7EC;
-  --success: #1E7A5A;
+  --primary: #05493D;
+  --primary-dark: #063A2F;
+  --bg: #FDF7EC;
+  --surface: #FFFCF5;
+  --text: #14352C;
+  --text-muted: #5E6E66;
+  --border: #EBDDBE;
+  --selected: #F8E9C8;
+  --icon-bg: #F8F0DC;
+  --accent: #3F6B5C;
+  --warning: #8A5200;
+  --warning-bg: #FDE8BC;
+  --danger: #A8322A;
+  --danger-bg: #FBE6DF;
+  --success: #12785A;
 
   /* Ánh xạ toàn bộ biến cũ trong css-main / design-system / accounting-pro / smart-scan */
   --bg-page: var(--bg);
@@ -63,7 +61,7 @@
   --radius-sm: 10px;
   --radius: 12px;
   --radius-lg: 14px;
-  --shadow-soft: 0 1px 6px rgba(6, 78, 59, 0.05);
+  --shadow-soft: 0 1px 6px rgba(5, 73, 61, 0.05);
   --sidebar-w: 240px;
   --sidebar-rail-w: 72px;
 }
@@ -72,22 +70,22 @@
 @media (prefers-color-scheme: dark) {
   :root, html, body {
     color-scheme: light !important;
-    --bg: #F7F5EF !important;
-    --surface: #FFFEFA !important;
+    --bg: #FDF7EC !important;
+    --surface: #FFFCF5 !important;
     --surface-2: #F7F5EF !important;
     --bg-card: #FFFEFA !important;
     --bg-page: #F7F5EF !important;
-    --text: #1C2B26 !important;
-    --text-muted: #64736C !important;
-    --border: #DDE3DC !important;
-    --selected: #DCE9E1 !important;
-    --icon-bg: #E3EEE8 !important;
-    --accent: #5B6B73 !important;
-    --warning: #6B5B73 !important;
-    --warning-bg: #ECE8EF !important;
-    --danger: #5C374C !important;
-    --danger-bg: #F0E7EC !important;
-    --success: #1E7A5A !important;
+    --text: #14352C !important;
+    --text-muted: #5E6E66 !important;
+    --border: #EBDDBE !important;
+    --selected: #F8E9C8 !important;
+    --icon-bg: #F8F0DC !important;
+    --accent: #3F6B5C !important;
+    --warning: #8A5200 !important;
+    --warning-bg: #FDE8BC !important;
+    --danger: #A8322A !important;
+    --danger-bg: #FBE6DF !important;
+    --success: #12785A !important;
   }
 }
 
@@ -343,7 +341,7 @@ header {
   border: 1px solid var(--border) !important;
 }
 
-/* Hàng nút: 1 nút chính xanh ngọc đậm (#064E3B), nút phụ nền kem (#FFFEFA) */
+/* Hàng nút: 1 nút chính xanh ngọc đậm (#05493D), nút phụ nền kem (#FFFCF5) */
 .btn-primary,
 .ap-btn-primary,
 .ssa-btn.primary,
@@ -441,7 +439,7 @@ input:focus, select:focus, textarea:focus {
 }
 input::placeholder, textarea::placeholder { color: var(--text-muted) !important; }
 
-/* ==================== NHÃN & CẢNH BÁO (0 ĐỎ/CAM/VÀNG/NÂU) ==================== */
+/* ==================== NHÃN & CẢNH BÁO ==================== */
 .alert, .ap-alert, .ssa-alert {
   border-radius: var(--radius) !important;
   border-width: 1px !important;
@@ -508,7 +506,7 @@ table tbody tr:last-child td { border-bottom: 0 !important; }
 
 /* ==================== AUTH, EXPERT SHEET, MODAL & TOAST ==================== */
 .auth-gate-overlay, .modal-overlay, .dialog-overlay {
-  background: rgba(6, 78, 59, 0.34) !important;
+  background: rgba(5, 73, 61, 0.34) !important;
   backdrop-filter: blur(6px);
 }
 .auth-gate-card {
@@ -617,7 +615,7 @@ nav.mobile-nav,
 :root:not([data-theme="light"]) .tab-bar {
   background: var(--surface) !important;
   border-top: 1px solid var(--border) !important;
-  box-shadow: 0 -2px 10px rgba(6, 78, 59, 0.05) !important;
+  box-shadow: 0 -2px 10px rgba(5, 73, 61, 0.05) !important;
 }
 .tab-bar .tab-btn,
 :root[data-theme="dark"] .tab-bar .tab-btn,
@@ -690,3 +688,39 @@ html.is-iphone .tab-bar, html.is-compact .tab-bar { display: flex !important; pa
   .doc-del-x { width: 40px; height: 40px; }
   .guide-step { flex: 0 0 min(72vw, 220px) !important; font-size: 13.5px !important; }
 }
+
+/* ==================== ĐIỂM NHẤN VÀNG ĐỒNG (THEO ẢNH MẪU) ==================== */
+:root { --gold: #D9A441; --gold-light: #E9C77B; }
+
+.em-sidebar { background: linear-gradient(180deg, #09433B 0%, #073A2F 100%) !important; }
+.em-sb-brand { border-bottom-color: rgba(233, 199, 123, 0.45); }
+.em-sb-logo { color: var(--gold-light); border-color: rgba(233, 199, 123, 0.55); }
+.em-sb-group-label { color: var(--gold-light); }
+.em-sb-item svg, .em-sb-support-ico { color: var(--gold-light); }
+.em-sb-item.active { background: linear-gradient(90deg, #FBEFD2, #F6E2B4) !important; }
+.em-sb-item.active svg { color: var(--primary); }
+.em-sb-support { border-color: rgba(233, 199, 123, 0.55); }
+
+/* Gạch vàng dưới tiêu đề trang */
+.view .section-title { width: fit-content; padding-bottom: 6px;
+  background: linear-gradient(var(--gold), var(--gold)) left bottom / 56px 2px no-repeat; }
+
+/* Nút chính: xanh đậm chuyển sắc, biểu tượng vàng */
+.btn-primary, .ap-btn-primary, #gateLoginSubmitBtn {
+  background-image: linear-gradient(90deg, #05493D, #063A2F) !important; }
+.home-actions summary, #auditTools summary {
+  background: var(--surface) !important; color: var(--primary) !important;
+  border: 1px solid var(--gold-light) !important; }
+
+/* Thẻ chỉ số: viền trên vàng */
+#kpiGrid > * { border-top: 2px solid var(--gold-light) !important; }
+
+/* Thanh tiến độ: xanh đậm -> xanh ngọc trên nền vàng nhạt */
+.progress-wrap, .progress-track, .progress-bar-bg { background: #F3E4C2 !important; }
+.progress-bar, .progress-fill, .progress-bar-fill {
+  background: linear-gradient(90deg, #075340, #5CC28B) !important; }
+
+/* Khối "Chứng từ đã quét" đang dùng màu tối viết thẳng trong HTML */
+#auditScanSummaryCard { background: var(--surface) !important; border-color: var(--border) !important; }
+#auditScanSummaryCard button { color: var(--text) !important; border-bottom-color: var(--border) !important; }
+#auditScanSummaryCard button > span[id] { background: var(--icon-bg) !important; color: var(--primary) !important; }
