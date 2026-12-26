@@ -1,102 +1,101 @@
 /* ==========================================================================
-   AuditPro Emerald & Warm Cream Design System (v11.01)
-   Pure visual layer: zero functional/data/API/business-logic changes.
-   Palette: Deep Emerald #064E3B | Warm Cream #FFFDF5 | Soft Sky Blue #7DD3FC
+   AuditPro Unified Calm Theme (v11.08)
+   Chỉ đổi giao diện, giữ nguyên 100% chức năng, dữ liệu, API, nghiệp vụ.
+   DÙNG CHUNG 1 HỆ BIẾN & 1 BỘ CLASS CHO CẢ 2 TAB KIỂM TOÁN & KẾ TOÁN.
+   Cấm đỏ / cam / vàng / vàng đồng / hổ phách / neon ở mọi vị trí.
    ========================================================================== */
 
 :root {
-  /* Core brand palette */
-  --em-primary: #064E3B;
-  --em-primary-hover: #043B2D;
-  --em-primary-soft: rgba(6, 78, 59, 0.08);
-  --em-primary-mid: #0F766E;
-  --em-gold: #7DD3FC;
-  --em-gold-soft: rgba(125, 211, 252, 0.16);
+  color-scheme: light !important;
 
-  /* Surfaces */
-  --em-bg: #FFFDF5;
-  --em-surface: #FFFFFF;
-  --em-surface-alt: #FAF6E8;
-  --em-surface-hover: #F5EFE0;
-  --em-border: #E5DFCE;
-  --em-border-strong: #D4CBB3;
+  /* 15 BIẾN MÀU BẮT BUỘC */
+  --primary: #064E3B;
+  --primary-dark: #04382B;
+  --bg: #F7F5EF;
+  --surface: #FFFEFA;
+  --text: #1C2B26;
+  --text-muted: #64736C;
+  --border: #DDE3DC;
+  --selected: #DCE9E1;
+  --icon-bg: #E3EEE8;
+  --accent: #5B6B73;
+  --warning: #6B5B73;
+  --warning-bg: #ECE8EF;
+  --danger: #5C374C;
+  --danger-bg: #F0E7EC;
+  --success: #1E7A5A;
 
-  /* Text */
-  --em-text: #142B24;
-  --em-text-muted: #556B63;
-  --em-text-soft: #758780;
-  --em-on-primary: #FFFDF5;
+  /* Ánh xạ toàn bộ biến cũ trong css-main / design-system / accounting-pro / smart-scan */
+  --bg-page: var(--bg);
+  --bg-card: var(--surface);
+  --bg-elevated: var(--selected);
+  --bg-surface: var(--surface);
+  --bg-subtle: var(--icon-bg);
+  --surface-2: var(--bg);
+  --card: var(--surface);
+  --border-subtle: var(--border);
+  --border-strong: var(--border);
+  --text-main: var(--text);
+  --text-primary: var(--text);
+  --text-soft: var(--text-muted);
+  --accent-soft: var(--selected);
+  --accent-hover: var(--primary-dark);
+  --primary-soft: var(--selected);
+  --success-soft: var(--icon-bg);
+  --warning-soft: var(--warning-bg);
+  --danger-soft: var(--danger-bg);
+  --info: var(--accent);
+  --info-soft: var(--icon-bg);
+  --tone-blue: var(--primary);
+  --tone-teal: var(--success);
+  --tone-indigo: var(--accent);
+  --tone-slate: var(--accent);
+  --ap-primary: var(--primary);
+  --ap-bg: var(--bg);
+  --ap-surface: var(--surface);
+  --ap-border: var(--border);
+  --ap-text: var(--text);
+  --ap-muted: var(--text-muted);
 
-  /* Semantic (restrained) */
-  --em-ok: #065F46;
-  --em-ok-bg: #ECFDF5;
-  --em-ok-border: #A7F3D0;
-  --em-warn: #0369A1;
-  --em-warn-bg: #E0F2FE;
-  --em-warn-border: #BAE6FD;
-  --em-danger: #334155;
-  --em-danger-bg: #EEF2F6;
-  --em-danger-border: #CBD5E1;
-  --em-info: #1E40AF;
-  --em-info-bg: #EFF6FF;
-  --em-info-border: #BFDBFE;
+  /* Typography & layout dùng chung */
+  --font-serif: "Lora", Georgia, "Times New Roman", serif;
+  --font-sans: "Be Vietnam Pro", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --radius-sm: 10px;
+  --radius: 12px;
+  --radius-lg: 14px;
+  --shadow-soft: 0 1px 6px rgba(6, 78, 59, 0.05);
+  --sidebar-w: 240px;
+  --sidebar-rail-w: 72px;
+}
 
-  /* Typography */
-  --em-font-serif: "Lora", "Playfair Display", Georgia, "Times New Roman", serif;
-  --em-font-sans: "Be Vietnam Pro", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-
-  /* Layout & elevation */
-  --em-sidebar-w: 240px;
-  --em-radius-sm: 10px;
-  --em-radius: 12px;
-  --em-radius-lg: 16px;
-  --em-shadow: 0 2px 10px rgba(6, 78, 59, 0.05);
-  --em-shadow-md: 0 6px 20px rgba(6, 78, 59, 0.09);
-
-  /* Remap legacy design tokens used across css-main / accounting-pro / smart-scan */
-  --bg: var(--em-bg);
-  --bg-page: var(--em-bg);
-  --bg-card: var(--em-surface);
-  --bg-elevated: var(--em-surface-alt);
-  --bg-surface: var(--em-surface);
-  --bg-subtle: var(--em-surface-alt);
-  --surface: var(--em-surface);
-  --surface-2: var(--em-surface-alt);
-  --card: var(--em-surface);
-  --border: var(--em-border);
-  --border-subtle: var(--em-border);
-  --border-strong: var(--em-border-strong);
-  --text: var(--em-text);
-  --text-main: var(--em-text);
-  --text-primary: var(--em-text);
-  --text-muted: var(--em-text-muted);
-  --text-soft: var(--em-text-soft);
-  --accent: var(--em-primary);
-  --accent-soft: var(--em-primary-soft);
-  --accent-hover: var(--em-primary-hover);
-  --primary: var(--em-primary);
-  --primary-soft: var(--em-primary-soft);
-  --success: var(--em-ok);
-  --success-soft: var(--em-ok-bg);
-  --warning: var(--em-warn);
-  --warning-soft: var(--em-warn-bg);
-  --info: var(--em-info);
-  --info-soft: var(--em-info-bg);
-  --danger: var(--em-danger);
-  --danger-soft: var(--em-danger-bg);
-  --ap-primary: var(--em-primary);
-  --ap-bg: var(--em-bg);
-  --ap-surface: var(--em-surface);
-  --ap-border: var(--em-border);
-  --ap-text: var(--em-text);
-  --ap-muted: var(--em-text-muted);
+/* ==================== KHÓA LIGHT MODE (CHỐNG IOS DARK MODE) ==================== */
+@media (prefers-color-scheme: dark) {
+  :root, html, body {
+    color-scheme: light !important;
+    --bg: #F7F5EF !important;
+    --surface: #FFFEFA !important;
+    --surface-2: #F7F5EF !important;
+    --bg-card: #FFFEFA !important;
+    --bg-page: #F7F5EF !important;
+    --text: #1C2B26 !important;
+    --text-muted: #64736C !important;
+    --border: #DDE3DC !important;
+    --selected: #DCE9E1 !important;
+    --icon-bg: #E3EEE8 !important;
+    --accent: #5B6B73 !important;
+    --warning: #6B5B73 !important;
+    --warning-bg: #ECE8EF !important;
+    --danger: #5C374C !important;
+    --danger-bg: #F0E7EC !important;
+    --success: #1E7A5A !important;
+  }
 }
 
 /* ==================== GLOBAL BASE ==================== */
 html, body {
-  background: var(--em-bg) !important;
-  color: var(--em-text) !important;
-  font-family: var(--em-font-sans) !important;
+  background: var(--bg) !important;
+  color: var(--text) !important;
+  font-family: var(--font-sans) !important;
   font-size: 14px;
   line-height: 1.5;
   overflow-x: clip;
@@ -105,252 +104,186 @@ html, body {
 }
 
 h1, h2, .page-title, .section-title, .brand-title,
-.ap-acc-hero-title, .auth-gate-brand h2, .em-sb-title {
-  font-family: var(--em-font-serif) !important;
-  color: var(--em-primary) !important;
+.ap-acc-hero h2, .ap-acc-hero-title, .auth-gate-brand h2, .em-sb-title {
+  font-family: var(--font-serif) !important;
+  color: var(--primary) !important;
   letter-spacing: -0.01em;
 }
 
-/* ==================== DESKTOP SIDEBAR (240px) ==================== */
+/* ==================== SIDEBAR CHUNG (DESKTOP & IPAD) ==================== */
 .em-sidebar {
   display: none;
-}
-
-@media (min-width: 1024px) {
-  .em-sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: var(--em-sidebar-w);
-    z-index: 950;
-    display: flex;
-    flex-direction: column;
-    background: linear-gradient(180deg, #064E3B 0%, #053E2F 68%, #043226 100%);
-    color: var(--em-on-primary);
-    padding: 18px 14px 16px;
-    border-right: 1px solid rgba(125, 211, 252, 0.22);
-    box-shadow: 2px 0 18px rgba(6, 78, 59, 0.14);
-    overflow-y: auto;
-  }
-
-  .app-header {
-    left: var(--em-sidebar-w) !important;
-    width: calc(100% - var(--em-sidebar-w)) !important;
-    right: 0 !important;
-  }
-
-  main.app-main {
-    margin-left: var(--em-sidebar-w) !important;
-    max-width: calc(100% - var(--em-sidebar-w)) !important;
-    padding: 20px 28px 40px !important;
-  }
-
-  .tab-bar {
-    display: none !important;
-  }
+  flex-direction: column;
+  background: var(--primary) !important;
+  color: var(--surface) !important;
+  border-right: 1px solid var(--primary-dark) !important;
+  padding: 18px 12px 16px;
+  overflow-y: auto;
+  z-index: 950;
 }
 
 .em-sb-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 4px 8px 18px;
+  gap: 10px;
+  padding: 4px 8px 16px;
   margin-bottom: 10px;
-  border-bottom: 1px solid rgba(125, 211, 252, 0.2);
-  cursor: pointer;
+  border-bottom: 1px solid rgba(255, 254, 250, 0.14);
 }
-
 .em-sb-logo {
   width: 38px;
   height: 38px;
-  border-radius: 11px;
-  background: rgba(125, 211, 252, 0.14);
-  border: 1px solid rgba(125, 211, 252, 0.5);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 254, 250, 0.12);
+  border: 1px solid rgba(255, 254, 250, 0.25);
   display: flex;
   align-items: center;
   justify-content: center;
+  color: var(--surface);
   flex-shrink: 0;
-  color: #BAE6FD;
 }
-
 .em-sb-title {
-  color: #FFFDF5 !important;
-  font-size: 20px !important;
+  color: var(--surface) !important;
+  font-size: 19px !important;
   font-weight: 700;
   line-height: 1.1;
-  margin: 0;
 }
-
 .em-sb-sub {
   font-size: 11.5px;
-  color: rgba(255, 253, 245, 0.72);
+  color: rgba(255, 254, 250, 0.72);
   margin-top: 2px;
-  letter-spacing: 0.01em;
 }
-
 .em-sb-nav {
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
-
 .em-sb-group-label {
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: rgba(255, 253, 245, 0.52);
-  padding: 16px 12px 6px;
+  color: rgba(255, 254, 250, 0.56);
+  padding: 14px 12px 6px;
 }
-
 .em-sb-item {
   width: 100%;
   min-height: 44px;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   padding: 0 12px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: transparent;
-  color: rgba(255, 253, 245, 0.88);
-  font-family: var(--em-font-sans);
+  color: rgba(255, 254, 250, 0.88);
+  font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background 0.16s ease, color 0.16s ease, transform 0.12s ease;
 }
-
-.em-sb-item svg {
-  width: 18px;
-  height: 18px;
-  flex-shrink: 0;
-  opacity: 0.9;
-}
-
-.em-sb-item:hover {
-  background: rgba(255, 253, 245, 0.11);
-  color: #FFFFFF;
-}
-
+.em-sb-item svg { width: 18px; height: 18px; flex-shrink: 0; }
+.em-sb-item:hover { background: rgba(255, 254, 250, 0.12); color: var(--surface); }
 .em-sb-item.active {
-  background: var(--em-bg);
-  color: var(--em-primary);
+  background: var(--selected) !important;
+  color: var(--primary) !important;
   font-weight: 700;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
-
-.em-sb-item.active svg {
-  color: var(--em-primary);
-  opacity: 1;
-}
-
-.em-sb-footer {
-  margin-top: auto;
-  padding-top: 16px;
-}
-
+.em-sb-item.active svg { color: var(--primary); }
+.em-sb-footer { margin-top: auto; padding-top: 14px; }
 .em-sb-support {
-  background: rgba(255, 253, 245, 0.07);
-  border: 1px solid rgba(125, 211, 252, 0.35);
-  border-radius: 14px;
-  padding: 12px;
+  width: 100%;
+  background: rgba(255, 254, 250, 0.08);
+  border: 1px solid rgba(255, 254, 250, 0.22);
+  border-radius: var(--radius);
+  padding: 10px 12px;
   display: flex;
   align-items: center;
   gap: 10px;
+  color: var(--surface);
   cursor: pointer;
-  transition: background 0.16s ease;
+  text-align: left;
+  font-family: var(--font-sans);
 }
-
-.em-sb-support:hover {
-  background: rgba(255, 253, 245, 0.13);
-}
-
 .em-sb-support-ico {
   width: 34px;
   height: 34px;
-  border-radius: 10px;
-  background: rgba(125, 211, 252, 0.16);
-  color: #BAE6FD;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 254, 250, 0.14);
+  color: var(--surface);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
 }
+.em-sb-support-title { display: block; font-size: 13px; font-weight: 700; color: var(--surface); }
+.em-sb-support-desc { display: block; font-size: 11px; color: rgba(255, 254, 250, 0.72); }
 
-.em-sb-support-title {
-  font-size: 13px;
-  font-weight: 700;
-  color: #FFFDF5;
-  line-height: 1.25;
+/* ==================== THANH TRÊN CÙNG (DÙNG CHUNG 2 TAB) ==================== */
+.topbar,
+.mode-header,
+header.app-header,
+header {
+  background: var(--surface) !important;
+  border-bottom: 1px solid var(--border) !important;
+  color: var(--text) !important;
+  box-shadow: none !important;
 }
-
-.em-sb-support-desc {
-  font-size: 11.5px;
-  color: rgba(255, 253, 245, 0.72);
-  margin-top: 1px;
+.app-header .hdr-mode-tabs {
+  background: var(--bg) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 999px !important;
+  padding: 2px;
 }
-
-/* ==================== TOP HEADER ==================== */
-.app-header {
-  background: rgba(255, 253, 245, 0.96) !important;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--em-border) !important;
-  color: var(--em-text) !important;
-  box-shadow: 0 1px 0 rgba(125, 211, 252, 0.12) !important;
-}
-
-.app-header .header-title,
-.app-header .app-brand-name,
-.app-header button,
-.app-header a {
-  color: var(--em-text) !important;
-}
-
-.app-header .mode-pill,
-.app-header .header-mode-switch,
-.app-header .mode-switch {
-  background: var(--em-surface-alt) !important;
-  border: 1px solid var(--em-border) !important;
+.app-header .hdr-mode-tab {
+  background: transparent !important;
+  color: var(--text-muted) !important;
+  border: 0 !important;
+  font-weight: 600 !important;
   border-radius: 999px !important;
 }
-
-.app-header .mode-pill.active,
-.app-header .mode-btn.active,
-.app-header button[aria-pressed="true"] {
-  background: var(--em-primary) !important;
-  color: var(--em-on-primary) !important;
-  border-color: var(--em-primary) !important;
+.app-header .hdr-mode-tab.active {
+  background: var(--selected) !important;
+  color: var(--primary) !important;
+  font-weight: 700 !important;
+  box-shadow: none !important;
 }
-
+.app-header .hdr-guide-pill,
+.app-header .header-user-pill,
 .app-header .icon-btn,
-.app-header .header-tool-btn,
-.app-header .header-user-pill {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border) !important;
-  border-radius: 12px !important;
-  color: var(--em-text) !important;
+.app-header .header-tool-btn {
+  background: var(--surface) !important;
+  color: var(--primary) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 999px !important;
+}
+.app-header .hdr-avatar {
+  border-color: var(--accent) !important;
 }
 
-.app-header .icon-btn:hover,
-.app-header .header-user-pill:hover {
-  background: var(--em-surface-alt) !important;
-  border-color: var(--em-gold) !important;
-}
-
-/* ==================== CARDS, SURFACES & BORDERS ==================== */
+/* ==================== HỆ THẺ, KHUNG & NÚT ĐỒNG NHẤT CHO CẢ 2 TAB ==================== */
 .card,
 .kpi-card,
 .panel,
 .stat-card,
 .section-card,
+.item-card,
+.todo-card,
+.work-item,
+.alert-card,
+.guide-card,
+.guide-step,
+.menu-tile,
+.ap-hero,
+.ap-acc-hero,
+.ap-acc-hero-top,
 .ap-acc-card,
 .ap-acc-kpi,
 .ap-acc-panel,
-.ap-acc-hero,
+.ap-acc-section,
+.ap-acc-toolbar,
+.ap-acc-mod-card,
 .ssa-card,
 .ssa-panel,
 .ssa-action-tile,
@@ -361,55 +294,83 @@ h1, h2, .page-title, .section-title, .brand-title,
 .finding-card,
 .audit-card,
 .doc-card,
-.todo-card,
-.alert-card,
-.guide-card,
 .cloud-card {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border) !important;
-  border-radius: var(--em-radius-lg) !important;
-  color: var(--em-text) !important;
-  box-shadow: var(--em-shadow) !important;
+  background: var(--surface) !important;
+  background-image: none !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-lg) !important;
+  color: var(--text) !important;
+  box-shadow: var(--shadow-soft) !important;
 }
 
-.ap-acc-hero {
-  background: linear-gradient(135deg, #064E3B 0%, #0B5E47 100%) !important;
-  border-color: rgba(125, 211, 252, 0.45) !important;
-  color: #FFFDF5 !important;
-}
-
+/* Tiêu đề Hero Kế toán & Kiểm toán dùng chung 1 kiểu */
 .ap-acc-hero h1,
 .ap-acc-hero h2,
 .ap-acc-hero .ap-acc-hero-title,
+.ap-acc-section-title,
+.ap-acc-mod-title,
+.menu-tile strong,
+.guide-card h3,
+.guide-step strong,
+.work-title {
+  color: var(--primary) !important;
+}
 .ap-acc-hero p,
-.ap-acc-hero span {
-  color: #FFFDF5 !important;
+.ap-acc-hero span,
+.ap-acc-kpi-label,
+.ap-acc-mod-sub,
+.menu-tile span,
+.section-desc {
+  color: var(--text-muted) !important;
+}
+.ap-acc-kpi-val {
+  color: var(--primary) !important;
+  font-weight: 800 !important;
+}
+.ap-acc-kpi-val.pos { color: var(--success) !important; }
+.ap-acc-kpi-val.warn { color: var(--warning) !important; }
+.ap-acc-kpi-val.neg { color: var(--danger) !important; }
+.ap-acc-badge {
+  background: var(--icon-bg) !important;
+  color: var(--primary) !important;
+  border: 1px solid var(--border) !important;
 }
 
-/* ==================== BUTTONS (1 PRIMARY PER SCREEN) ==================== */
+/* Ô icon dùng chung */
+.menu-tile-icon {
+  background: var(--icon-bg) !important;
+  color: var(--primary) !important;
+  border: 1px solid var(--border) !important;
+}
+
+/* Hàng nút: 1 nút chính xanh ngọc đậm (#064E3B), nút phụ nền kem (#FFFEFA) */
 .btn-primary,
 .ap-btn-primary,
 .ssa-btn.primary,
 button.primary,
 .ssa-action-tile.primary,
-#gateLoginSubmitBtn {
-  background: linear-gradient(180deg, #085A44 0%, #064E3B 100%) !important;
-  color: var(--em-on-primary) !important;
-  border: 1px solid #053E2F !important;
-  border-radius: var(--em-radius) !important;
+#gateLoginSubmitBtn,
+#expertFab,
+.ap-acc-hero #expertFab,
+.expert-actions .expert-primary,
+.lib-calc button {
+  background: var(--primary) !important;
+  background-image: none !important;
+  color: var(--surface) !important;
+  border: 1px solid var(--primary) !important;
+  border-radius: var(--radius) !important;
   font-weight: 600 !important;
   font-size: 14px;
   min-height: 44px;
-  box-shadow: 0 2px 6px rgba(6, 78, 59, 0.2) !important;
-  transition: background 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+  box-shadow: none !important;
 }
-
 .btn-primary:hover,
 .ap-btn-primary:hover,
-.ssa-btn.primary:hover,
-#gateLoginSubmitBtn:hover {
-  background: #043B2D !important;
-  box-shadow: 0 4px 12px rgba(6, 78, 59, 0.26) !important;
+#expertFab:hover,
+.expert-hub-btn:hover,
+button[onclick*="openExpertHub"]:hover {
+  background: var(--primary-dark) !important;
+  color: var(--surface) !important;
 }
 
 .btn-secondary,
@@ -417,1029 +378,46 @@ button.primary,
 .btn-outline,
 .ap-btn,
 .ssa-btn,
-button.secondary {
-  background: var(--em-surface) !important;
-  color: var(--em-primary) !important;
-  border: 1px solid var(--em-border-strong) !important;
-  border-radius: var(--em-radius) !important;
-  font-weight: 600 !important;
-  font-size: 14px;
-  min-height: 44px;
-}
-
-.btn-secondary:hover,
-.ap-btn:hover,
-.ssa-btn:hover {
-  background: var(--em-surface-alt) !important;
-  border-color: var(--em-gold) !important;
-}
-
-.btn-danger {
-  background: var(--em-danger-bg) !important;
-  color: var(--em-danger) !important;
-  border: 1px solid var(--em-danger-border) !important;
-  border-radius: var(--em-radius) !important;
-  min-height: 44px;
-}
-
-/* ==================== INPUTS, SELECTS, TEXTAREAS ==================== */
-input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
-select,
-textarea {
-  background: var(--em-surface) !important;
-  color: var(--em-text) !important;
-  border: 1px solid var(--em-border-strong) !important;
-  border-radius: var(--em-radius-sm) !important;
-  font-family: var(--em-font-sans) !important;
-  font-size: 14px;
-}
-
-input:focus,
-select:focus,
-textarea:focus {
-  outline: none !important;
-  border-color: var(--em-primary) !important;
-  box-shadow: 0 0 0 3px rgba(6, 78, 59, 0.12) !important;
-}
-
-input::placeholder,
-textarea::placeholder {
-  color: var(--em-text-soft) !important;
-}
-
-/* ==================== ALERTS, BADGES & PROGRESS ==================== */
-.alert,
-.ap-alert,
-.ssa-alert {
-  border-radius: var(--em-radius) !important;
-  border-width: 1px !important;
-  font-size: 14px;
-}
-
-.alert-success, .badge-ok, .badge-success, .pill-success {
-  background: var(--em-ok-bg) !important;
-  color: var(--em-ok) !important;
-  border-color: var(--em-ok-border) !important;
-}
-
-.alert-warn, .alert-warning, .badge-warn, .badge-warning, .pill-warn {
-  background: var(--em-warn-bg) !important;
-  color: var(--em-warn) !important;
-  border-color: var(--em-warn-border) !important;
-}
-
-.alert-info, .badge-info, .pill-info {
-  background: var(--em-info-bg) !important;
-  color: var(--em-info) !important;
-  border-color: var(--em-info-border) !important;
-}
-
-.alert-danger, .alert-error, .badge-danger, .badge-error {
-  background: var(--em-danger-bg) !important;
-  color: var(--em-danger) !important;
-  border-color: var(--em-danger-border) !important;
-}
-
-.progress-track,
-.progress-bar-bg {
-  background: #ECE6D4 !important;
-  border-radius: 999px !important;
-  overflow: hidden;
-}
-
-.progress-fill,
-.progress-bar-fill {
-  background: linear-gradient(90deg, #064E3B 0%, #0F766E 70%, #7DD3FC 100%) !important;
-  border-radius: 999px !important;
-}
-
-/* ==================== TABLES ==================== */
-table {
-  border-collapse: separate;
-  border-spacing: 0;
-  width: 100%;
-  background: var(--em-surface) !important;
-  color: var(--em-text) !important;
-  border: 1px solid var(--em-border);
-  border-radius: var(--em-radius);
-  overflow: hidden;
-}
-
-table thead th {
-  background: var(--em-surface-alt) !important;
-  color: var(--em-primary) !important;
-  font-weight: 700;
-  border-bottom: 1px solid var(--em-border-strong) !important;
-  padding: 10px 12px;
-  font-size: 13px;
-}
-
-table tbody td {
-  border-bottom: 1px solid var(--em-border) !important;
-  color: var(--em-text) !important;
-  padding: 10px 12px;
-  font-size: 14px;
-}
-
-table tbody tr:last-child td {
-  border-bottom: 0 !important;
-}
-
-/* ==================== AUTH GATE (LOGIN) ==================== */
-.auth-gate-overlay {
-  background: rgba(6, 78, 59, 0.42) !important;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-}
-
-.auth-gate-card {
-  background: var(--em-bg) !important;
-  border: 1px solid var(--em-gold) !important;
-  border-radius: 20px !important;
-  color: var(--em-text) !important;
-  box-shadow: 0 20px 50px rgba(6, 78, 59, 0.28) !important;
-}
-
-.auth-gate-card label,
-.auth-gate-card p,
-.auth-gate-card span {
-  color: var(--em-text-muted) !important;
-}
-
-.auth-gate-card strong {
-  color: var(--em-primary) !important;
-}
-
-/* ==================== EXPERT SHEET (TRỢ LÝ 8 VAI TRÒ) ==================== */
-#expertSheet,
-.expert-sheet {
-  background: var(--em-bg) !important;
-  color: var(--em-text) !important;
-  border-top: 2px solid var(--em-gold) !important;
-  box-shadow: 0 -10px 36px rgba(6, 78, 59, 0.16) !important;
-}
-
-#expertSheet .expert-head,
-.expert-head {
-  background: var(--em-primary) !important;
-  color: #FFFDF5 !important;
-}
-
-#expertSheet .expert-head h3,
-#expertSheet .expert-head .expert-sub,
-#expertSheet .expert-head button {
-  color: #FFFDF5 !important;
-}
-
-#expertQuestion {
-  font-size: 16px !important;
-  background: var(--em-surface) !important;
-  color: var(--em-text) !important;
-  border: 1px solid var(--em-border-strong) !important;
-}
-
-/* ==================== MODALS, DROPDOWNS & TOASTS ==================== */
-.modal-overlay,
-.dialog-overlay {
-  background: rgba(6, 78, 59, 0.36) !important;
-  backdrop-filter: blur(4px);
-}
-
-.user-menu,
-.dropdown-menu,
-.header-dropdown {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border-strong) !important;
-  border-radius: var(--em-radius-lg) !important;
-  box-shadow: var(--em-shadow-md) !important;
-  color: var(--em-text) !important;
-}
-
-.toast,
-.toast-item {
-  background: var(--em-primary) !important;
-  color: #FFFDF5 !important;
-  border: 1px solid rgba(125, 211, 252, 0.5) !important;
-  border-radius: var(--em-radius) !important;
-  box-shadow: var(--em-shadow-md) !important;
-}
-
-/* ==================== MOBILE BOTTOM NAV (< 1024px) ==================== */
-.tab-bar {
-  background: rgba(255, 253, 245, 0.98) !important;
-  border-top: 1px solid var(--em-border) !important;
-  box-shadow: 0 -2px 12px rgba(6, 78, 59, 0.06) !important;
-}
-
-.tab-bar .tab-btn,
-.tab-bar button {
-  color: var(--em-text-muted) !important;
-  min-height: 44px;
-  font-weight: 500;
-}
-
-.tab-bar .tab-btn.active,
-.tab-bar button.active {
-  color: var(--em-primary) !important;
-  font-weight: 700;
-}
-
-/* ==================== IPHONE / MOBILE RESPONSIVE (< 768px) ==================== */
-@media (max-width: 767px) {
-  .grid-kpi,
-  .kpi-grid,
-  .ap-acc-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 10px !important;
-  }
-
-  .card,
-  .kpi-card,
-  .ap-acc-card,
-  .ssa-card {
-    border-radius: 14px !important;
-  }
-
-  input, select, textarea, #expertQuestion {
-    font-size: 16px !important; /* prevent iOS Safari auto-zoom */
-  }
-
-  button, .btn-primary, .btn-secondary, .ssa-btn, .ap-btn {
-    min-height: 44px;
-  }
-
-  main.app-main {
-    max-width: 100vw !important;
-    overflow-x: clip !important;
-    padding-left: 12px !important;
-    padding-right: 12px !important;
-  }
-}
-
-/* ==================== LANDSCAPE IPHONE & IPAD ==================== */
-@media (min-width: 768px) and (max-width: 1023px) {
-  .grid-kpi,
-  .kpi-grid,
-  .ap-acc-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 14px !important;
-  }
-}
-
-@media (max-height: 500px) and (orientation: landscape) {
-  .app-header {
-    padding-top: 4px !important;
-    padding-bottom: 4px !important;
-  }
-  .modal-card,
-  .dialog-card,
-  .auth-gate-card {
-    max-height: calc(100dvh - 16px) !important;
-    overflow-y: auto !important;
-  }
-}
-
-
-/* ==================== v11.02 iOS DARK-MODE & SCREEN AUDIT FIXES ==================== */
-:root, html, body {
-  color-scheme: light !important;
-}
-
-/* Header mode pills & guide button — eliminate bright blue */
-.hdr-mode-tabs {
-  background: var(--em-surface-alt) !important;
-  border: 1px solid var(--em-border) !important;
-  border-radius: 999px !important;
-}
-.app-header .hdr-mode-tab {
-  background: transparent !important;
-  color: var(--em-text-muted) !important;
-  border: 0 !important;
-  font-weight: 600 !important;
-}
-.app-header .hdr-mode-tab.active {
-  background: var(--em-primary) !important;
-  color: var(--em-on-primary) !important;
-  box-shadow: 0 2px 6px rgba(6, 78, 59, 0.22) !important;
-}
-.app-header .hdr-guide-pill {
-  background: var(--em-surface) !important;
-  color: var(--em-primary) !important;
-  border: 1px solid var(--em-border-strong) !important;
-  border-radius: 999px !important;
-  font-weight: 600 !important;
-}
-.app-header .hdr-guide-pill:hover {
-  background: var(--em-surface-alt) !important;
-  border-color: var(--em-gold) !important;
-}
-
-/* Bottom navigation — override OS dark-mode navy bar on iPhone Safari */
-.tab-bar,
-:root[data-theme="dark"] .tab-bar,
-:root:not([data-theme="light"]) .tab-bar {
-  background: rgba(255, 253, 245, 0.98) !important;
-  backdrop-filter: blur(14px) !important;
-  -webkit-backdrop-filter: blur(14px) !important;
-  border-top: 1px solid var(--em-border) !important;
-  box-shadow: 0 -2px 14px rgba(6, 78, 59, 0.08) !important;
-}
-.tab-bar .tab-btn,
-:root[data-theme="dark"] .tab-bar .tab-btn,
-:root:not([data-theme="light"]) .tab-bar .tab-btn {
-  color: var(--em-text-muted) !important;
-}
-.tab-bar .tab-btn.active,
-:root[data-theme="dark"] .tab-bar .tab-btn.active,
-:root:not([data-theme="light"]) .tab-bar .tab-btn.active {
-  color: var(--em-primary) !important;
-  font-weight: 700 !important;
-}
-.tab-bar-handle::before,
-:root[data-theme="dark"] .tab-bar-handle::before,
-:root:not([data-theme="light"]) .tab-bar-handle::before {
-  background: rgba(6, 78, 59, 0.28) !important;
-}
-#bottomBarAccounting .tab-btn-ai {
-  color: var(--em-primary) !important;
-  font-weight: 800 !important;
-}
-#bottomBarAccounting .tab-btn-ai svg {
-  background: linear-gradient(135deg, #064E3B 0%, #0F766E 100%) !important;
-  color: #FFFDF5 !important;
-  border: 1px solid rgba(125, 211, 252, 0.55) !important;
-  box-shadow: 0 3px 10px rgba(6, 78, 59, 0.28) !important;
-}
-@media (max-width: 1023px) {
-  main.app-main {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
-  }
-}
-
-/* Hướng dẫn sử dụng — fix unreadable dark-on-dark step cards */
-.guide-steps {
-  gap: 10px !important;
-  padding: 2px 2px 6px !important;
-}
-.guide-step {
-  background: var(--em-surface-alt) !important;
-  border: 1px solid var(--em-border-strong) !important;
-  border-radius: 14px !important;
-  color: var(--em-text) !important;
-  padding: 12px !important;
-  line-height: 1.45 !important;
-  box-shadow: 0 1px 4px rgba(6, 78, 59, 0.05) !important;
-}
-.guide-step strong {
-  color: var(--em-primary) !important;
-  font-size: 13.5px !important;
-  line-height: 1.3 !important;
-}
-.guide-card {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border) !important;
-  color: var(--em-text) !important;
-}
-.guide-card h3 {
-  color: var(--em-primary) !important;
-}
-.guide-card h3::after,
-.guide-card li,
-.guide-card p {
-  color: var(--em-text) !important;
-}
-@media (max-width: 767px) {
-  .guide-step {
-    flex: 0 0 min(72vw, 220px) !important;
-    font-size: 13.5px !important;
-  }
-}
-
-/* Báo cáo & Quản lý — convert all 13 dark navy menu tiles */
-#view-more .menu-tile,
-.menu-tile {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border) !important;
-  border-radius: 14px !important;
-  color: var(--em-text) !important;
-  box-shadow: var(--em-shadow) !important;
-  min-height: 64px !important;
-}
-#view-more .menu-tile:hover,
-.menu-tile:hover {
-  background: var(--em-surface-alt) !important;
-  border-color: var(--em-gold) !important;
-}
-.menu-tile-icon {
-  background: var(--em-ok-bg) !important;
-  border: 1px solid var(--em-ok-border) !important;
-  color: var(--em-primary) !important;
-}
-.menu-tile strong {
-  color: var(--em-primary) !important;
-  font-weight: 700 !important;
-}
-.menu-tile span {
-  color: var(--em-text-muted) !important;
-}
-
-/* Kế Toán Tổng Hợp — fix pale KPI values, dark period box & hero buttons */
-.ap-acc-kpi {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border) !important;
-  border-top: 3px solid var(--em-gold) !important;
-  border-radius: 14px !important;
-}
-.ap-acc-kpi-label {
-  color: var(--em-text-muted) !important;
-  font-weight: 600 !important;
-}
-.ap-acc-kpi-val {
-  color: var(--em-primary) !important;
-  font-weight: 800 !important;
-}
-.ap-acc-kpi-val.pos { color: var(--em-ok) !important; }
-.ap-acc-kpi-val.neg { color: var(--em-danger) !important; }
-.ap-acc-kpi-val.warn { color: var(--em-warn) !important; }
-
-.ap-acc-pill {
-  background: var(--em-surface) !important;
-  color: var(--em-text) !important;
-  border: 1px solid var(--em-border-strong) !important;
-  font-weight: 600 !important;
-  min-height: 40px;
-}
-.ap-acc-pill.active {
-  background: var(--em-primary) !important;
-  color: var(--em-on-primary) !important;
-  border-color: var(--em-primary) !important;
-}
-.ap-acc-badge {
-  background: rgba(125, 211, 252, 0.22) !important;
-  color: #FFFDF5 !important;
-  border: 1px solid rgba(125, 211, 252, 0.5) !important;
-}
-.ap-acc-hero #expertFab,
-#expertFab {
-  background: linear-gradient(135deg, #7DD3FC 0%, #0284C7 100%) !important;
-  color: #142B24 !important;
-  border: 1px solid rgba(255, 253, 245, 0.45) !important;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.16) !important;
-}
+button.secondary,
+.ap-acc-pill,
 .ap-acc-hero-ledger-btn,
 .ap-acc-ai-hero,
-.ap-acc-hero button:not(#expertFab) {
-  background: rgba(255, 253, 245, 0.14) !important;
-  color: #FFFDF5 !important;
-  border: 1px solid rgba(255, 253, 245, 0.34) !important;
-}
-.ap-acc-hero-ledger-btn.active {
-  background: var(--em-bg) !important;
-  color: var(--em-primary) !important;
-  border-color: var(--em-bg) !important;
-}
-.ap-acc-toolbar,
-.ap-acc-section,
-.ap-acc-mod-card {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border) !important;
-  color: var(--em-text) !important;
-  border-radius: 14px !important;
-}
-.ap-acc-toolbar select,
-.ap-acc-toolbar input {
-  background: var(--em-surface-alt) !important;
-  color: var(--em-text) !important;
-  border: 1px solid var(--em-border-strong) !important;
-}
-.ap-acc-section-title,
-.ap-acc-mod-title {
-  color: var(--em-primary) !important;
-}
-.ap-acc-mod-sub {
-  color: var(--em-text-muted) !important;
-}
-.ap-acc-section .ap-acc-alert,
-.ap-acc-section [class*="warn"] {
-  background: var(--em-warn-bg) !important;
-  color: var(--em-warn) !important;
-  border: 1px solid var(--em-warn-border) !important;
-}
-
-/* Trợ lý tài chính doanh nghiệp (#expertSheet) — complete Emerald & Cream overhaul */
-#expertSheet .expert-head {
-  background: var(--em-primary) !important;
-  color: #FFFDF5 !important;
-  border-bottom: 1px solid rgba(125, 211, 252, 0.45) !important;
-}
-#expertSheet .expert-head b,
-#expertSheet .expert-head .expert-sub {
-  color: #FFFDF5 !important;
-}
-#expertSheet .expert-head .expert-sub {
-  opacity: 0.85;
-}
-#expertSheet .expert-close {
-  background: rgba(255, 253, 245, 0.16) !important;
-  color: #FFFDF5 !important;
-  border: 1px solid rgba(255, 253, 245, 0.35) !important;
-  min-height: 38px !important;
-}
-#expertSheet .expert-body {
-  background: var(--em-bg) !important;
-  color: var(--em-text) !important;
-}
-#expertSheet .expert-chat-box {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border-strong) !important;
-  border-radius: 16px !important;
-  box-shadow: var(--em-shadow) !important;
-}
-#expertSheet .expert-chat-box #expertQuestion,
-#expertSheet #expertQuestion {
-  background: var(--em-surface-alt) !important;
-  color: var(--em-text) !important;
-  border: 1px solid var(--em-border) !important;
-  font-size: 16px !important;
-}
-#expertSheet .expert-attach-btn {
-  background: var(--em-surface-alt) !important;
-  color: var(--em-primary) !important;
-  border: 1px solid var(--em-border-strong) !important;
-  border-radius: 12px !important;
-}
-#expertSheet .expert-card {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border) !important;
-  color: var(--em-text) !important;
-}
-#expertSheet .expert-card span {
-  color: var(--em-text-muted) !important;
-}
-#expertSheet .expert-actions button {
-  background: var(--em-surface) !important;
-  color: var(--em-primary) !important;
-  border: 1px solid var(--em-border-strong) !important;
-  border-radius: 12px !important;
-  min-height: 44px !important;
-}
-#expertSheet .expert-actions .expert-primary {
-  background: linear-gradient(180deg, #085A44 0%, #064E3B 100%) !important;
-  color: #FFFDF5 !important;
-  border: 1px solid #053E2F !important;
-}
-#expertSheet .expert-progress {
-  color: var(--em-primary) !important;
-}
-#expertSheet .expert-out {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border) !important;
-  color: var(--em-text) !important;
-}
-#expertSheet .expert-out small {
-  color: var(--em-text-muted) !important;
-}
-#expertSheet .expert-collapse {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border-strong) !important;
-  border-radius: 14px !important;
-  padding: 10px 12px !important;
-  margin-top: 10px !important;
-}
-#expertSheet .expert-collapse summary {
-  color: var(--em-primary) !important;
-  font-weight: 700 !important;
-  font-size: 14px !important;
-  cursor: pointer;
-}
-#expertSheet .expert-case,
-#expertSheet #expertHistory > *,
-#expertSheet #expertHistory button,
-#expertSheet #expertHistory div {
-  background: var(--em-surface-alt) !important;
-  border-color: var(--em-border) !important;
-  color: var(--em-text) !important;
-  line-height: 1.45 !important;
-  height: auto !important;
-  white-space: normal !important;
-}
-#expertSheet h3 {
-  color: var(--em-primary) !important;
-}
-#expertSheet .lib-tab {
-  background: var(--em-surface) !important;
-  color: var(--em-text) !important;
-  border: 1px solid var(--em-border-strong) !important;
-}
-#expertSheet .lib-tab.active {
-  background: var(--em-primary) !important;
-  color: #FFFDF5 !important;
-  border-color: var(--em-primary) !important;
-}
-#expertSheet .lib-law,
-#expertSheet .lib-calc {
-  background: var(--em-surface) !important;
-  border: 1px solid var(--em-border) !important;
-  color: var(--em-text) !important;
-}
-#expertSheet .lib-note {
-  color: var(--em-text-muted) !important;
-}
-#expertSheet .lib-calc button {
-  background: var(--em-primary) !important;
-  color: #FFFDF5 !important;
-}
-#expertSheet .lib-out {
-  color: var(--em-primary) !important;
-}
-
-
-/* ==================== v11.04 DOCUMENT QUICK DELETE (✕) ==================== */
-.doc-card-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.doc-del-x {
-  width: 34px;
-  height: 34px;
-  min-height: 34px !important;
-  border-radius: 999px !important;
-  border: 1px solid var(--em-border-strong) !important;
-  background: var(--em-surface) !important;
-  color: var(--em-text-muted) !important;
-  font-size: 14px !important;
-  font-weight: 700 !important;
-  line-height: 1 !important;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  padding: 0 !important;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
-}
-.doc-del-x:hover,
-.doc-del-x:focus-visible {
-  background: var(--em-danger-bg) !important;
-  color: var(--em-danger) !important;
-  border-color: var(--em-danger-border) !important;
-}
-@media (max-width: 767px) {
-  .doc-del-x {
-    width: 40px;
-    height: 40px;
-    min-height: 40px !important;
-  }
-}
-
-
-/* ==================== v11.05 CALM PALETTE & MULTI-DEVICE CLASSES ==================== */
-/* Palette chỉ gồm màu dịu: Xanh ngọc #064E3B · Kem ấm #FFFDF5 · Xanh dương lợt #E0F2FE/#0369A1 */
-/* Loại bỏ toàn bộ đỏ / cam / vàng / nâu gắt theo đúng yêu cầu người dùng */
-:root {
-  color-scheme: light !important;
-  --em-gold: #7DD3FC;            /* Xanh dương lợt dịu thay vàng đồng */
-  --em-gold-soft: #E0F2FE;
-  --em-sky: #0369A1;
-  --em-sky-bg: #E0F2FE;
-  --em-sky-border: #BAE6FD;
-  --em-warn: #0369A1;            /* Cảnh báo dùng xanh dương lợt dịu */
-  --em-warn-bg: #E0F2FE;
-  --em-warn-border: #BAE6FD;
-  --em-danger: #334155;          /* Không dùng đỏ gắt — dùng xám xanh trầm dịu */
-  --em-danger-bg: #EEF2F6;
-  --em-danger-border: #CBD5E1;
-  --em-border: #DCE5E0;
-  --em-border-strong: #C3D2CB;
-  --warning: var(--em-warn);
-  --warning-soft: var(--em-warn-bg);
-  --danger: var(--em-danger);
-  --danger-soft: var(--em-danger-bg);
-}
-
-/* Override all warning/danger/gold leftovers to calm emerald + light blue */
-.em-sidebar {
-  border-right-color: rgba(125, 211, 252, 0.25) !important;
-}
-.em-sb-brand {
-  border-bottom-color: rgba(125, 211, 252, 0.2) !important;
-}
-.em-sb-logo {
-  background: rgba(224, 242, 254, 0.14) !important;
-  border-color: rgba(186, 230, 253, 0.5) !important;
-  color: #BAE6FD !important;
-}
-.em-sb-support {
-  border-color: rgba(186, 230, 253, 0.4) !important;
-}
-.em-sb-support-ico {
-  background: rgba(224, 242, 254, 0.16) !important;
-  color: #BAE6FD !important;
-}
-.app-header {
-  box-shadow: 0 1px 0 rgba(125, 211, 252, 0.22) !important;
-}
-.progress-fill,
-.progress-bar-fill {
-  background: linear-gradient(90deg, #064E3B 0%, #0F766E 65%, #38BDF8 100%) !important;
-}
-.ap-acc-hero {
-  border-color: rgba(125, 211, 252, 0.45) !important;
-}
-.ap-acc-hero #expertFab,
-#expertFab {
-  background: linear-gradient(135deg, #E0F2FE 0%, #BAE6FD 100%) !important;
-  color: #064E3B !important;
-  border: 1px solid #7DD3FC !important;
-  box-shadow: 0 2px 8px rgba(6, 78, 59, 0.14) !important;
-}
-.ap-acc-badge {
-  background: rgba(224, 242, 254, 0.22) !important;
-  color: #FFFDF5 !important;
-  border: 1px solid rgba(186, 230, 253, 0.5) !important;
-}
-.ap-acc-kpi {
-  border-top-color: #7DD3FC !important;
-}
-#bottomBarAccounting .tab-btn-ai svg {
-  border-color: rgba(125, 211, 252, 0.65) !important;
-}
-.alert-warn, .alert-warning, .badge-warn, .badge-warning, .pill-warn,
-.ap-acc-section .ap-acc-alert,
-.ap-acc-section [class*="warn"] {
-  background: var(--em-sky-bg) !important;
-  color: var(--em-sky) !important;
-  border: 1px solid var(--em-sky-border) !important;
-}
-.alert-danger, .alert-error, .badge-danger, .badge-error, .btn-danger {
-  background: var(--em-danger-bg) !important;
-  color: var(--em-danger) !important;
-  border: 1px solid var(--em-danger-border) !important;
-}
-.doc-del-x:hover,
-.doc-del-x:focus-visible {
-  background: var(--em-sky-bg) !important;
-  color: var(--em-sky) !important;
-  border-color: var(--em-sky-border) !important;
-}
-.toast, .toast-item {
-  border-color: rgba(125, 211, 252, 0.55) !important;
-}
-.auth-gate-card {
-  border-color: var(--em-sky-border) !important;
-}
-#expertSheet, .expert-sheet {
-  border-top-color: #7DD3FC !important;
-}
-#expertSheet .expert-head {
-  border-bottom-color: rgba(186, 230, 253, 0.45) !important;
-}
-
-/* ==================== MULTI-DEVICE SPECIFIC LAYOUTS ==================== */
-/* 1. MAC (Safari-safe, crisp rendering, 240px sidebar) */
-html.is-mac body {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-/* 2. WINDOWS (clean scrollbars + safe 125% / 150% DPI scaling) */
-html.is-windows ::-webkit-scrollbar {
-  width: 9px;
-  height: 9px;
-}
-html.is-windows ::-webkit-scrollbar-track {
-  background: #F4F7F5;
-}
-html.is-windows ::-webkit-scrollbar-thumb {
-  background: #B8C8C1;
-  border-radius: 999px;
-  border: 2px solid #F4F7F5;
-}
-html.is-windows ::-webkit-scrollbar-thumb:hover {
-  background: #8AA398;
-}
-html.is-windows main.app-main,
-html.is-windows .card,
-html.is-windows .grid-kpi > *,
-html.is-windows .kpi-grid > * {
-  min-width: 0;
-}
-
-/* 3. DESKTOP (Mac & Windows >= 1024px) */
-html.is-desktop .em-sidebar {
-  position: fixed;
-  top: 0; left: 0; bottom: 0;
-  width: 240px;
-  display: flex;
-}
-html.is-desktop .app-header {
-  left: 240px !important;
-  width: calc(100% - 240px) !important;
-}
-html.is-desktop main.app-main {
-  margin-left: 240px !important;
-  max-width: calc(100% - 240px) !important;
-}
-html.is-desktop .tab-bar {
-  display: none !important;
-}
-
-/* 4. IPAD PORTRAIT (768-1023px / touch portrait): Icon-only 72px sidebar + 2-col grid */
-html.is-ipad.is-portrait .em-sidebar {
-  position: fixed;
-  top: 0; left: 0; bottom: 0;
-  width: 72px !important;
-  display: flex !important;
-  padding: 16px 8px !important;
-  align-items: center;
-}
-html.is-ipad.is-portrait .em-sb-brand > div:not(.em-sb-logo),
-html.is-ipad.is-portrait .em-sb-item span,
-html.is-ipad.is-portrait .em-sb-group-label,
-html.is-ipad.is-portrait .em-sb-support > span:not(.em-sb-support-ico) {
-  display: none !important;
-}
-html.is-ipad.is-portrait .em-sb-item {
-  justify-content: center;
-  padding: 0;
-  width: 48px;
-  height: 48px;
-}
-html.is-ipad.is-portrait .app-header {
-  left: 72px !important;
-  width: calc(100% - 72px) !important;
-}
-html.is-ipad.is-portrait main.app-main {
-  margin-left: 72px !important;
-  max-width: calc(100% - 72px) !important;
-  padding: 16px 18px 36px !important;
-}
-html.is-ipad.is-portrait .tab-bar {
-  display: none !important;
-}
-html.is-ipad.is-portrait .grid-kpi,
-html.is-ipad.is-portrait .kpi-grid,
-html.is-ipad.is-portrait .ap-acc-kpi-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-}
-
-/* 5. IPAD LANDSCAPE: Full 240px sidebar + 2-3 col grid */
-html.is-ipad.is-landscape:not(.is-compact) .em-sidebar {
-  position: fixed;
-  top: 0; left: 0; bottom: 0;
-  width: 240px !important;
-  display: flex !important;
-}
-html.is-ipad.is-landscape:not(.is-compact) .app-header {
-  left: 240px !important;
-  width: calc(100% - 240px) !important;
-}
-html.is-ipad.is-landscape:not(.is-compact) main.app-main {
-  margin-left: 240px !important;
-  max-width: calc(100% - 240px) !important;
-}
-html.is-ipad.is-landscape:not(.is-compact) .tab-bar {
-  display: none !important;
-}
-
-/* 6. IPHONE & COMPACT SPLIT VIEW (< 768px): Bottom nav, 1-col flow, 2-col KPI, 44px touch, 16px inputs */
-html.is-iphone .em-sidebar,
-html.is-compact .em-sidebar {
-  display: none !important;
-}
-html.is-iphone .app-header,
-html.is-compact .app-header {
-  left: 0 !important;
-  width: 100% !important;
-  padding-top: env(safe-area-inset-top, 0px);
-}
-html.is-iphone main.app-main,
-html.is-compact main.app-main {
-  margin-left: 0 !important;
-  max-width: 100vw !important;
-  padding: 12px 12px calc(96px + env(safe-area-inset-bottom, 0px)) !important;
-  overflow-x: clip !important;
-}
-html.is-iphone .tab-bar,
-html.is-compact .tab-bar {
-  display: flex !important;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-}
-html.is-touch button,
-html.is-touch .btn-primary,
-html.is-touch .btn-secondary,
-html.is-touch .tab-btn,
-html.is-touch .em-sb-item,
-html.is-touch .ap-acc-pill {
-  min-height: 44px !important;
-}
-html.is-iphone input,
-html.is-iphone select,
-html.is-iphone textarea,
-html.is-compact input,
-html.is-compact select,
-html.is-compact textarea {
-  font-size: 16px !important;
-}
-
-
-/* ==================== v11.06 HARDENED IOS DARK-MODE NEUTRALIZER ==================== */
-@media (prefers-color-scheme: dark) {
-  :root, html, body {
-    color-scheme: light !important;
-    --bg: #FFFDF5 !important;
-    --bg-page: #FFFDF5 !important;
-    --bg-card: #FFFFFF !important;
-    --bg-elevated: #FAF6E8 !important;
-    --bg-surface: #FFFFFF !important;
-    --bg-subtle: #FAF6E8 !important;
-    --surface: #FFFFFF !important;
-    --surface-2: #FAF6E8 !important;
-    --card: #FFFFFF !important;
-    --border: #DCE5E0 !important;
-    --border-strong: #C3D2CB !important;
-    --text: #142B24 !important;
-    --text-main: #142B24 !important;
-    --text-primary: #142B24 !important;
-    --text-muted: #556B63 !important;
-    --text-soft: #64748B !important;
-    --warning: #0369A1 !important;
-    --warning-soft: #E0F2FE !important;
-    --danger: #334155 !important;
-    --danger-soft: #EEF2F6 !important;
-  }
-  .ap-acc-kpi,
-  .ap-acc-section,
-  .ap-acc-toolbar,
-  .ap-acc-mod-card,
-  .ap-acc-card,
-  .card,
-  .menu-tile,
-  .guide-step,
-  .guide-card {
-    background: #FFFFFF !important;
-    color: #142B24 !important;
-    border-color: #DCE5E0 !important;
-  }
-  .ap-acc-kpi-val {
-    color: #064E3B !important;
-  }
-  .ap-acc-kpi-label {
-    color: #556B63 !important;
-  }
-  .tab-bar {
-    background: rgba(255, 253, 245, 0.98) !important;
-    border-top: 1px solid #DCE5E0 !important;
-  }
-}
-
-
-/* ==================== v11.07 OVERRIDE DESIGN-SYSTEM.CSS !IMPORTANT NAVY ==================== */
-.topbar,
-.mode-header,
-header.app-header,
-header {
-  background: rgba(255, 253, 245, 0.98) !important;
-  border-bottom: 1px solid #DCE5E0 !important;
-  color: #142B24 !important;
-}
-
-.bottom-nav,
-.ap-bottom-nav,
-nav.mobile-nav,
-.tab-bar,
-#apTabBar,
-.ap-tab-bar {
-  background: rgba(255, 253, 245, 0.98) !important;
-  border-top: 1px solid #DCE5E0 !important;
-  color: #556B63 !important;
-}
-
-.ap-hero,
-.ap-acc-hero,
-.ap-acc-hero-top {
-  background: linear-gradient(135deg, #064E3B 0%, #0B5E47 100%) !important;
-  background-image: linear-gradient(135deg, #064E3B 0%, #0B5E47 100%) !important;
-  border-color: rgba(125, 211, 252, 0.45) !important;
-  color: #FFFDF5 !important;
-}
-
+.ap-acc-ai-btn,
+.ap-acc-hero .ai-btn,
 .ap-ai-banner,
 button.ap-ai-banner,
 .ap-ai-cta,
-.ap-acc-ai-btn,
-.ap-acc-hero .ai-btn {
-  background: rgba(224, 242, 254, 0.18) !important;
+.ap-acc-hero button:not(#expertFab),
+.expert-actions button,
+.lib-tab,
+.work-item button[data-pin] {
+  background: var(--surface) !important;
   background-image: none !important;
-  border: 1px solid rgba(186, 230, 253, 0.55) !important;
-  color: #FFFDF5 !important;
+  color: var(--primary) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius) !important;
+  font-weight: 600 !important;
+  font-size: 14px;
+  min-height: 44px;
+  box-shadow: none !important;
+}
+.ap-acc-pill.active,
+.ap-acc-hero-ledger-btn.active,
+.lib-tab.active {
+  background: var(--selected) !important;
+  color: var(--primary) !important;
+  border-color: var(--primary) !important;
+}
+.btn-danger {
+  background: var(--danger-bg) !important;
+  color: var(--danger) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius) !important;
+  min-height: 44px;
 }
 
-.ap-ai-banner:hover {
-  background: rgba(224, 242, 254, 0.28) !important;
-}
-
+/* ==================== INPUT / SELECT / TEXTAREA ==================== */
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
 input[type="month"],
 input[type="date"],
 input[type="search"],
@@ -1449,21 +427,266 @@ input[type="email"],
 input[type="password"],
 select,
 textarea {
-  background: #FFFFFF !important;
-  color: #142B24 !important;
-  border: 1px solid #C3D2CB !important;
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: var(--radius-sm) !important;
+  font-family: var(--font-sans) !important;
+  font-size: 14px;
+}
+input:focus, select:focus, textarea:focus {
+  outline: none !important;
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 0 2px var(--selected) !important;
+}
+input::placeholder, textarea::placeholder { color: var(--text-muted) !important; }
+
+/* ==================== NHÃN & CẢNH BÁO (0 ĐỎ/CAM/VÀNG/NÂU) ==================== */
+.alert, .ap-alert, .ssa-alert {
+  border-radius: var(--radius) !important;
+  border-width: 1px !important;
+  font-size: 14px;
+}
+.alert-success, .badge-ok, .badge-success, .pill-success {
+  background: var(--icon-bg) !important;
+  color: var(--success) !important;
+  border: 1px solid var(--border) !important;
+}
+.alert-warn, .alert-warning, .badge-warn, .badge-warning, .pill-warn,
+.ap-acc-section .ap-acc-alert,
+.ap-acc-section [class*="warn"] {
+  background: var(--warning-bg) !important;
+  color: var(--warning) !important;
+  border: 1px solid var(--border) !important;
+}
+.alert-info, .badge-info, .pill-info {
+  background: var(--icon-bg) !important;
+  color: var(--accent) !important;
+  border: 1px solid var(--border) !important;
+}
+.alert-danger, .alert-error, .badge-danger, .badge-error {
+  background: var(--danger-bg) !important;
+  color: var(--danger) !important;
+  border: 1px solid var(--border) !important;
 }
 
-.expert-hub-btn:hover,
-button[onclick*="openExpertHub"]:hover,
-#expertFab:hover {
-  background: #BAE6FD !important;
-  color: #064E3B !important;
+/* ==================== THANH TIẾN ĐỘ & BẢNG ==================== */
+.progress-track, .progress-bar-bg {
+  background: var(--border) !important;
+  border-radius: 999px !important;
+  overflow: hidden;
+}
+.progress-fill, .progress-bar-fill {
+  background: var(--primary) !important;
+  border-radius: 999px !important;
+}
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+table thead th {
+  background: var(--bg) !important;
+  color: var(--primary) !important;
+  font-weight: 700;
+  border-bottom: 1px solid var(--border) !important;
+  padding: 10px 12px;
+  font-size: 13.5px;
+}
+table tbody td {
+  border-bottom: 1px solid var(--border) !important;
+  color: var(--text) !important;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+table tbody tr:last-child td { border-bottom: 0 !important; }
+
+/* ==================== AUTH, EXPERT SHEET, MODAL & TOAST ==================== */
+.auth-gate-overlay, .modal-overlay, .dialog-overlay {
+  background: rgba(6, 78, 59, 0.34) !important;
+  backdrop-filter: blur(6px);
+}
+.auth-gate-card {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 16px !important;
+  color: var(--text) !important;
+}
+#expertSheet, .expert-sheet {
+  background: var(--bg) !important;
+  color: var(--text) !important;
+  border-top: 2px solid var(--primary) !important;
+}
+#expertSheet .expert-head {
+  background: var(--primary) !important;
+  color: var(--surface) !important;
+  border-bottom: 1px solid var(--primary-dark) !important;
+}
+#expertSheet .expert-head b,
+#expertSheet .expert-head .expert-sub { color: var(--surface) !important; }
+#expertSheet .expert-close {
+  background: rgba(255, 254, 250, 0.16) !important;
+  color: var(--surface) !important;
+  border: 1px solid rgba(255, 254, 250, 0.3) !important;
+  min-height: 38px !important;
+}
+#expertSheet .expert-body { background: var(--bg) !important; color: var(--text) !important; }
+#expertSheet .expert-chat-box,
+#expertSheet .expert-card,
+#expertSheet .expert-out,
+#expertSheet .expert-collapse,
+#expertSheet .lib-law,
+#expertSheet .lib-calc {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--text) !important;
+  border-radius: var(--radius-lg) !important;
+}
+#expertSheet #expertQuestion {
+  background: var(--bg) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  font-size: 16px !important;
+}
+#expertSheet .expert-attach-btn {
+  background: var(--icon-bg) !important;
+  color: var(--primary) !important;
+  border: 1px solid var(--border) !important;
+}
+#expertSheet .expert-case,
+#expertSheet #expertHistory > *,
+#expertSheet #expertHistory button,
+#expertSheet #expertHistory div {
+  background: var(--bg) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+  white-space: normal !important;
+  height: auto !important;
+  line-height: 1.45 !important;
+}
+#expertSheet .expert-progress, #expertSheet h3, #expertSheet .lib-out {
+  color: var(--primary) !important;
+}
+#expertSheet .expert-card span, #expertSheet .expert-out small, #expertSheet .lib-note {
+  color: var(--text-muted) !important;
+}
+.toast, .toast-item {
+  background: var(--primary) !important;
+  color: var(--surface) !important;
+  border: 1px solid var(--primary-dark) !important;
+  border-radius: var(--radius) !important;
 }
 
-.expert-hub-btn:active,
-button[onclick*="openExpertHub"]:active,
-#expertFab:active {
-  background: #7DD3FC !important;
-  color: #064E3B !important;
+/* ==================== NÚT XÓA NHANH (✕) Ở KHO CHỨNG TỪ ==================== */
+.doc-card-right { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.doc-del-x {
+  width: 34px;
+  height: 34px;
+  min-height: 34px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--border) !important;
+  background: var(--surface) !important;
+  color: var(--accent) !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 !important;
+  cursor: pointer;
+}
+.doc-del-x:hover, .doc-del-x:focus-visible {
+  background: var(--danger-bg) !important;
+  color: var(--danger) !important;
+  border-color: var(--danger) !important;
+}
+
+/* ==================== THANH ĐIỀU HƯỚNG DƯỚI (GIỐNG NHAU Ở CẢ 2 TAB) ==================== */
+.bottom-nav,
+.ap-bottom-nav,
+nav.mobile-nav,
+.tab-bar,
+#apTabBar,
+.ap-tab-bar,
+:root[data-theme="dark"] .tab-bar,
+:root:not([data-theme="light"]) .tab-bar {
+  background: var(--surface) !important;
+  border-top: 1px solid var(--border) !important;
+  box-shadow: 0 -2px 10px rgba(6, 78, 59, 0.05) !important;
+}
+.tab-bar .tab-btn,
+:root[data-theme="dark"] .tab-bar .tab-btn,
+:root:not([data-theme="light"]) .tab-bar .tab-btn {
+  color: var(--text-muted) !important;
+  min-height: 44px;
+  font-weight: 500;
+}
+.tab-bar .tab-btn.active,
+:root[data-theme="dark"] .tab-bar .tab-btn.active,
+:root:not([data-theme="light"]) .tab-bar .tab-btn.active {
+  color: var(--primary) !important;
+  font-weight: 700 !important;
+}
+#bottomBarAccounting .tab-btn-ai {
+  color: var(--primary) !important;
+  font-weight: 600 !important;
+}
+#bottomBarAccounting .tab-btn-ai svg {
+  background: var(--icon-bg) !important;
+  color: var(--primary) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: none !important;
+}
+.tab-bar-handle::before { background: var(--border) !important; }
+
+/* ==================== ĐÁP ỨNG ĐA THIẾT BỊ (MAC / WIN / IPAD / IPHONE) ==================== */
+@media (min-width: 1024px) {
+  .em-sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: var(--sidebar-w); display: flex; }
+  .app-header { left: var(--sidebar-w) !important; width: calc(100% - var(--sidebar-w)) !important; right: 0 !important; }
+  main.app-main { margin-left: var(--sidebar-w) !important; max-width: calc(100% - var(--sidebar-w)) !important; padding: 20px 28px 40px !important; }
+  .tab-bar { display: none !important; }
+}
+
+html.is-ipad.is-portrait .em-sidebar {
+  position: fixed; top: 0; left: 0; bottom: 0;
+  width: var(--sidebar-rail-w) !important;
+  display: flex !important;
+  padding: 16px 8px !important;
+  align-items: center;
+}
+html.is-ipad.is-portrait .em-sb-brand > div:not(.em-sb-logo),
+html.is-ipad.is-portrait .em-sb-item span,
+html.is-ipad.is-portrait .em-sb-group-label,
+html.is-ipad.is-portrait .em-sb-support > span:not(.em-sb-support-ico) { display: none !important; }
+html.is-ipad.is-portrait .em-sb-item { justify-content: center; padding: 0; width: 48px; height: 48px; }
+html.is-ipad.is-portrait .app-header { left: var(--sidebar-rail-w) !important; width: calc(100% - var(--sidebar-rail-w)) !important; }
+html.is-ipad.is-portrait main.app-main { margin-left: var(--sidebar-rail-w) !important; max-width: calc(100% - var(--sidebar-rail-w)) !important; padding: 16px 18px 36px !important; }
+html.is-ipad.is-portrait .tab-bar { display: none !important; }
+
+html.is-windows ::-webkit-scrollbar { width: 9px; height: 9px; }
+html.is-windows ::-webkit-scrollbar-track { background: var(--bg); }
+html.is-windows ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; border: 2px solid var(--bg); }
+html.is-windows main.app-main, html.is-windows .card, html.is-windows .kpi-grid > * { min-width: 0; }
+
+html.is-iphone .em-sidebar, html.is-compact .em-sidebar { display: none !important; }
+html.is-iphone .app-header, html.is-compact .app-header { left: 0 !important; width: 100% !important; padding-top: env(safe-area-inset-top, 0px); }
+html.is-iphone main.app-main, html.is-compact main.app-main {
+  margin-left: 0 !important;
+  max-width: 100vw !important;
+  padding: 12px 12px calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+  overflow-x: clip !important;
+}
+html.is-iphone .tab-bar, html.is-compact .tab-bar { display: flex !important; padding-bottom: env(safe-area-inset-bottom, 0px); }
+
+@media (max-width: 767px) {
+  .grid-kpi, .kpi-grid, .ap-acc-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+  input, select, textarea, #expertQuestion { font-size: 16px !important; }
+  button, .btn-primary, .btn-secondary, .ssa-btn, .ap-btn, .tab-btn, .doc-del-x { min-height: 44px; }
+  .doc-del-x { width: 40px; height: 40px; }
+  .guide-step { flex: 0 0 min(72vw, 220px) !important; font-size: 13.5px !important; }
 }

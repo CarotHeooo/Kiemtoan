@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auditpro-cache-v11.07';
+const CACHE_NAME = 'auditpro-cache-v11.09';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,7 @@ const CORE_ASSETS = [
   './smart-scan-accounting.css?v=1069',
   './smart-scan-accounting.js?v=1100',
   './expert-system.css?v=1098',
-  './expert-system.js?v=1099',
+  './expert-system.js?v=1108',
   './expert-library.css?v=1069',
   './expert-library.js?v=1099',
   './js-core-state.js?v=1097',
@@ -52,7 +52,7 @@ const CORE_ASSETS = [
   './css-main.css?v=1069',
   './css-findings-compact.css?v=1095',
   './design-system.css?v=1098',
-  './emerald-theme.css?v=1107',
+  './emerald-theme.css?v=1108',
   './emerald-shell.js?v=1105',
   './manifest.json',
   './og-share-tu-v921.jpg',
