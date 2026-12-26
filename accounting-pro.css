@@ -477,10 +477,10 @@ html, body {
   max-width: 100vw !important;
   box-sizing: border-box !important;
   overflow: hidden !important;
-  background: rgba(7, 13, 24, 0.96) !important;
+  background: #FFFEFA !important;
   -webkit-backdrop-filter: blur(18px) !important;
   backdrop-filter: blur(18px) !important;
-  border-top: 1px solid rgba(148, 163, 184, 0.14) !important;
+  border-top: 1px solid #DDE3DC !important;
 }
 
 

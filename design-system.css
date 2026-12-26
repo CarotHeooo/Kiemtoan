@@ -218,7 +218,7 @@ main,
 .topbar,
 .mode-header,
 header {
-  background: rgba(9, 19, 38, 0.96) !important;
+  background: #FFFEFA !important;
   border-bottom: 1px solid var(--border) !important;
   color: var(--text) !important;
 }
@@ -306,7 +306,7 @@ button[onclick*="GlobalSearch"] {
   min-width: 6px !important;
   border-radius: 50% !important;
   flex-shrink: 0 !important;
-  background: #22c55e !important;
+  background: #1E7A5A !important;
   box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22) !important;
 }
 .pill-status .dot.warn,
@@ -378,12 +378,12 @@ button[onclick*="openExpertHub"]:hover {
 }
 .expert-hub-btn:active,
 button[onclick*="openExpertHub"]:active {
-  background: #3d4785 !important;
+  background: #5B6B73 !important;
 }
 
 /* ---------- 6. Kế Toán Tổng Hợp Hero Card & Search Input Fix ---------- */
 .ap-hero {
-  background: #0f1b30 !important;
+  background: #FFFEFA !important;
   background-image: none !important;
   border: 1px solid var(--border) !important;
   padding: var(--space-4) !important;
@@ -433,7 +433,7 @@ input[type="date"],
 input[type="month"],
 select,
 textarea {
-  background: #0c1526 !important;
+  background: #F7F5EF !important;
   color: var(--text) !important;
   border: 1px solid var(--border-strong) !important;
   border-radius: var(--ds-radius-control) !important;
@@ -456,7 +456,7 @@ textarea:focus {
 .ap-ai-banner,
 button.ap-ai-banner,
 .ap-ai-cta {
-  background: #1f3b6b !important;
+  background: #064E3B !important;
   background-image: none !important;
   border: 1px solid rgba(147, 197, 253, 0.22) !important;
   color: #f8fafc !important;
@@ -464,7 +464,7 @@ button.ap-ai-banner,
   box-shadow: none !important;
 }
 .ap-ai-banner:hover {
-  background: #274880 !important;
+  background: #04382B !important;
 }
 
 /* ---------- 7. Buttons — Calm, Distinct Active Colors (Zero Red/Orange/Yellow/Brown) ---------- */
@@ -487,11 +487,11 @@ button.primary {
 }
 .btn-primary:hover,
 button.primary:hover {
-  background: #376dc0 !important;
+  background: #064E3B !important;
 }
 .btn-primary:active,
 button.primary:active {
-  background: #254c8a !important;
+  background: #04382B !important;
 }
 
 .btn-secondary,
@@ -515,7 +515,7 @@ button.primary:active {
   color: #c7d2fe !important;
 }
 .btn-danger:hover {
-  background: #262e54 !important;
+  background: #E3EEE8 !important;
 }
 
 /* Quick action pills inside Kiểm Toán (6 buttons: balanced 3x2 grid) */
@@ -675,10 +675,10 @@ td.num,
 
 /* ---------- 10. Login Gate (#cloudAuthGate) Dark Contrast Fix ---------- */
 #cloudAuthGate {
-  background: rgba(7, 13, 24, 0.94) !important;
+  background: rgba(6, 78, 59, 0.34) !important;
 }
 #cloudAuthGate .auth-gate-card {
-  background: #101b30 !important;
+  background: #FFFEFA !important;
   border: 1px solid var(--border-strong) !important;
   border-radius: var(--ds-radius-card) !important;
   color: var(--text) !important;
@@ -692,37 +692,37 @@ td.num,
 #cloudAuthGate input[type="text"],
 #cloudAuthGate input[type="password"],
 #cloudAuthGate input[type="email"] {
-  background: #0a1324 !important;
-  border: 1px solid var(--border-strong) !important;
-  color: #f8fafc !important;
+  background: #FFFEFA !important;
+  border: 1px solid #DDE3DC !important;
+  color: #1C2B26 !important;
 }
 #cloudAuthGate input::placeholder {
   color: var(--text-soft) !important;
 }
 #cloudAuthGate button[type="button"],
 #cloudAuthGate .auth-toggle-pw {
-  background: #1a2a47 !important;
-  border: 1px solid var(--border-strong) !important;
-  color: var(--text) !important;
+  background: #FFFEFA !important;
+  border: 1px solid #DDE3DC !important;
+  color: #064E3B !important;
   min-height: 40px;
 }
 #cloudAuthGate button[type="submit"],
 #cloudAuthGate .btn-auth-submit {
   background: var(--tone-blue) !important;
-  border: 1px solid rgba(147, 197, 253, 0.3) !important;
+  border: 1px solid #064E3B !important;
   color: #f8fafc !important;
   font-weight: 700 !important;
   min-height: 44px !important;
 }
 #cloudAuthGate button[type="submit"]:hover {
-  background: #3a6fc2 !important;
+  background: #04382B !important;
 }
 
 /* ---------- 11. Bottom Navigation Bar ---------- */
 .bottom-nav,
 .ap-bottom-nav,
 nav.mobile-nav {
-  background: rgba(9, 19, 38, 0.96) !important;
+  background: #FFFEFA !important;
   border-top: 1px solid var(--border) !important;
 }
 .bottom-nav button,
@@ -791,7 +791,7 @@ nav.mobile-nav {
 .tab-bar,
 #apTabBar,
 .ap-tab-bar {
-  background: rgba(9, 19, 38, 0.96) !important;
+  background: #FFFEFA !important;
   border-top: 1px solid var(--border) !important;
   color: var(--text-soft) !important;
 }
@@ -843,7 +843,7 @@ nav.mobile-nav {
   background: #5561ad !important;
 }
 #expertFab:active {
-  background: #3d4785 !important;
+  background: #5B6B73 !important;
 }
 .expert-slot-audit {
   flex: 0 0 auto !important;
@@ -883,14 +883,14 @@ nav.mobile-nav {
 /* Ensure Kế Toán Tổng Hợp hero & search stay deep navy */
 .ap-acc-hero,
 .ap-acc-hero-top {
-  background: #0f1b30 !important;
+  background: #FFFEFA !important;
   background-image: none !important;
   border-color: var(--border) !important;
   color: var(--text) !important;
 }
 .ap-acc-hero input,
 .ap-acc-hero select {
-  background: #0b1426 !important;
+  background: #F7F5EF !important;
   color: #f1f5f9 !important;
   border: 1px solid var(--border-strong) !important;
 }
@@ -899,7 +899,7 @@ nav.mobile-nav {
 }
 .ap-acc-ai-btn,
 .ap-acc-hero .ai-btn {
-  background: #1f3b6b !important;
+  background: #064E3B !important;
   background-image: none !important;
   border: 1px solid rgba(147, 197, 253, 0.24) !important;
   box-shadow: none !important;
@@ -923,7 +923,7 @@ nav.mobile-nav {
 
 /* Calm down AI Kế toán hero banner, send button, user chat bubble & status chip */
 .ap-acc-ai-hero {
-  background: #1d4466 !important;
+  background: #064E3B !important;
   background-image: none !important;
   border: 1px solid rgba(147, 197, 253, 0.24) !important;
   box-shadow: none !important;
@@ -934,10 +934,10 @@ nav.mobile-nav {
   font-weight: 700 !important;
 }
 .ap-acc-ai-hero:hover {
-  background: #24527a !important;
+  background: #04382B !important;
 }
 .ap-acc-ai-hero:active {
-  background: #173754 !important;
+  background: #04382B !important;
 }
 .ap-ai-send {
   background: var(--tone-teal) !important;
@@ -948,7 +948,7 @@ nav.mobile-nav {
   min-height: 44px !important;
 }
 .ap-ai-msg.user {
-  background: #264875 !important;
+  background: #064E3B !important;
   background-image: none !important;
   color: #f8fafc !important;
 }
@@ -1094,7 +1094,7 @@ main,
   height: 6px !important;
   min-width: 6px !important;
   border-radius: 50% !important;
-  background: #22c55e !important;
+  background: #1E7A5A !important;
   box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22) !important;
 }
 
@@ -1282,7 +1282,7 @@ textarea:focus-visible {
 }
 
 /* Compact audit home (synced to Kế Toán dark navy palette) */
-body:has(#view-dashboard.active) { background:var(--bg,#070d18)!important; color:var(--text,#f1f5f9)!important }
+body:has(#view-dashboard.active) { background:var(--bg,#F7F5EF)!important; color:var(--text,#1C2B26)!important }
 #view-dashboard.active {
  --surface:#111c30;--surface-2:#16243d;--border:#243554;--text:#f1f5f9;--text-muted:#cbd5e1;--text-soft:#94a3b8;--accent:#2563eb;
  color-scheme:dark; color:var(--text)!important; gap:12px!important; padding-bottom:82px;
@@ -1300,7 +1300,7 @@ body:has(#view-dashboard.active) { background:var(--bg,#070d18)!important; color
 #view-dashboard.active > .home-actions{order:2!important;position:relative;display:grid;grid-template-columns:1.1fr 1fr;gap:10px}
 #view-dashboard.active #auditDaily{order:3!important;line-height:1.45}
 #view-dashboard .home-actions .btn-primary,#auditTools summary {display:flex!important;align-items:center;justify-content:center;min-height:44px;border-radius:10px!important;font-weight:600;font-size:14px!important;cursor:pointer}
-#view-dashboard .home-actions .btn-primary{background:#2563eb!important;color:#ffffff!important;border:1px solid #3b82f6!important}
+#view-dashboard .home-actions .btn-primary{background:#064E3B!important;color:#FFFEFA!important;border:1px solid #064E3B!important}
 #auditTools summary{background:var(--surface-2,#16243d);border:1px solid var(--border-strong,#31476d);color:var(--text,#f1f5f9);gap:10px;list-style:none}
 #auditTools summary::-webkit-details-marker{display:none}
 #auditTools summary:after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.6px 1.6px 0;transform:rotate(45deg);margin-bottom:3px}
@@ -1308,12 +1308,12 @@ body:has(#view-dashboard.active) { background:var(--bg,#070d18)!important; color
 #auditTools .tool-list {position:absolute;top:calc(100% + 6px);right:0;width:min(100%,400px);border:1px solid var(--border-strong,#31476d);background:var(--surface,#111c30);display:grid;grid-template-columns:1fr 1fr;padding:8px;z-index:20;border-radius:14px;box-shadow:0 10px 28px rgba(0,0,0,.45)}
 #auditTools button,#auditDaily button{color:#93c5fd!important;background:transparent!important;border:0;min-height:44px;font-family:inherit;font-weight:600;cursor:pointer}
 #auditTools button{font-size:14px;text-align:left;padding:10px;border-radius:8px;color:var(--text,#f1f5f9)!important}
-#auditTools button:hover{background:var(--surface-2,#16243d)!important}
-#auditTools #aiStatusPill{grid-column:1/-1;justify-content:center;background:var(--surface-2,#16243d)!important;color:var(--text-muted,#cbd5e1)!important;border:1px solid var(--border,#243554)!important}
-#view-dashboard.active .card,#view-dashboard.active .kpi {background:var(--surface,#111c30)!important;border:1px solid var(--border,#243554)!important;box-shadow:none!important;color:var(--text,#f1f5f9)!important}
+#auditTools button:hover{background:var(--selected,#DCE9E1)!important}
+#auditTools #aiStatusPill{grid-column:1/-1;justify-content:center;background:var(--selected,#DCE9E1)!important;color:var(--text-muted,#cbd5e1)!important;border:1px solid var(--border,#243554)!important}
+#view-dashboard.active .card,#view-dashboard.active .kpi {background:var(--surface,#FFFEFA)!important;border:1px solid var(--border,#DDE3DC)!important;box-shadow:none!important;color:var(--text,#f1f5f9)!important}
 #view-dashboard.active .card-title,#view-dashboard.active .kpi-val,#auditDaily .work-title {color:var(--text,#f1f5f9)!important;font-weight:700;font-size:16px}
 #view-dashboard.active :is(.text-muted,.kpi-label,.kpi-sub),#auditDaily small{color:var(--text-soft,#94a3b8)!important}
-#view-dashboard.active :is(.btn-secondary,.btn-ghost,.badge-navy),#auditDaily .work-title span{background:var(--surface-2,#16243d)!important;color:var(--text-muted,#cbd5e1)!important;border-color:var(--border,#243554)!important}
+#view-dashboard.active :is(.btn-secondary,.btn-ghost,.badge-navy),#auditDaily .work-title span{background:var(--selected,#DCE9E1)!important;color:var(--text-muted,#cbd5e1)!important;border-color:var(--border,#243554)!important}
 #auditDaily .work-title span{display:inline-block;padding:1px 9px;border-radius:20px;font-size:13px;border:1px solid var(--border,#243554)}
 #auditDaily .work-item{display:flex;align-items:flex-start;gap:6px;padding:9px 0;border-bottom:1px solid var(--border,#243554)}
 #auditDaily [data-work]{flex:1;min-width:0;overflow-wrap:anywhere;text-align:left;padding:4px 0;font-size:15px;line-height:1.45;color:var(--text,#f1f5f9)!important}
@@ -1327,9 +1327,9 @@ body:has(#view-dashboard.active) { background:var(--bg,#070d18)!important; color
 #view-dashboard.active #kpiGrid .kpi{padding:10px 7px!important;min-width:0}
 #view-dashboard.active #kpiGrid .kpi-val{font-size:21px!important}
 #view-dashboard.active #kpiGrid .kpi-label{font-size:12px!important;line-height:1.35;min-height:32px;color:var(--text-soft,#94a3b8)!important}
-#view-dashboard.active .progress-wrap{background:var(--surface-2,#16243d)!important}
-#view-dashboard.active .progress-bar{background:#2563eb!important}
-body:has(#view-dashboard.active) :is(.app-header,.tab-bar,#bottomBarAudit){background:rgba(9,19,38,0.96)!important;border-color:var(--border,#243554)!important}
+#view-dashboard.active .progress-wrap{background:var(--selected,#DCE9E1)!important}
+#view-dashboard.active .progress-bar{background:#064E3B!important}
+body:has(#view-dashboard.active) :is(.app-header,.tab-bar,#bottomBarAudit){background:#FFFEFA!important;border-color:var(--border,#243554)!important}
 body:has(#view-dashboard.active) #bottomBarAudit .tab-btn{color:var(--text-soft,#94a3b8)!important;background:transparent!important;min-width:0}
 body:has(#view-dashboard.active) #bottomBarAudit .tab-btn.active{color:#7eb5f0!important;font-weight:700!important}
 @media(max-width:360px){#view-dashboard.active #kpiGrid{grid-template-columns:1fr 1fr!important}#bottomBarAudit .tab-btn{font-size:10px!important}}
