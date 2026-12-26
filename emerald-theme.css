@@ -9,15 +9,15 @@
   color-scheme: light !important;
 
   /* 15 BIẾN MÀU BẮT BUỘC */
-  --primary: #274156;
-  --primary-dark: #1B2F3F;
-  --bg: #D8DEE2;
-  --surface: #E8ECEE;
-  --text: #1B2830;
-  --text-muted: #556670;
-  --border: #AEBBC2;
-  --selected: #C3D2DC;
-  --icon-bg: #D2DCE1;
+  --primary: #c2d3dc;
+  --primary-dark: #c2d3dc;
+  --bg: #01273f;
+  --surface: #01273f;
+  --text: #c2d3dc;
+  --text-muted: #c2d3dc;
+  --border: #c2d3dc;
+  --selected: #c2d3dc;
+  --icon-bg: #01273f;
   --accent: #5B6B73;
   --warning: #6B5B73;
   --warning-bg: #E4DEE8;
@@ -323,7 +323,7 @@ header {
   border: 1px solid var(--border) !important;
 }
 
-/* Hàng nút: 1 nút chính xanh ngọc đậm (#274156), nút phụ nền kem (#E8ECEE) */
+/* Hàng nút: 1 nút chính xanh ngọc đậm (#c2d3dc), nút phụ nền kem (#01273f) */
 .btn-primary,
 .ap-btn-primary,
 .ssa-btn.primary,
@@ -646,8 +646,8 @@ html.is-iphone .tab-bar, html.is-compact .tab-bar { display: flex !important; pa
 
 /* === v11.10 ULTRA-SPECIFICITY LIGHT LOCKDOWN === */
 html, body {
-  background: #D8DEE2 !important;
-  color: #1B2830 !important;
+  background: #01273f !important;
+  color: #c2d3dc !important;
   color-scheme: light !important;
 }
 html body #cloudAuthGate {
@@ -655,68 +655,68 @@ html body #cloudAuthGate {
   color-scheme: light !important;
 }
 html body #cloudAuthGate .auth-gate-card {
-  background: #E8ECEE !important;
-  border: 1px solid #AEBBC2 !important;
+  background: #01273f !important;
+  border: 1px solid #c2d3dc !important;
   border-radius: 16px !important;
-  color: #1B2830 !important;
+  color: #c2d3dc !important;
   box-shadow: 0 18px 48px rgba(6, 78, 59, 0.18) !important;
 }
 html body #cloudAuthGate label {
-  color: #1B2830 !important;
+  color: #c2d3dc !important;
 }
 html body #cloudAuthGate input[type="text"],
 html body #cloudAuthGate input[type="password"],
 html body #cloudAuthGate input[type="email"] {
-  background: #D8DEE2 !important;
-  border: 1px solid #AEBBC2 !important;
-  color: #1B2830 !important;
+  background: #01273f !important;
+  border: 1px solid #c2d3dc !important;
+  color: #c2d3dc !important;
   font-size: 16px !important;
 }
 html body #cloudAuthGate input::placeholder {
-  color: #556670 !important;
+  color: #c2d3dc !important;
 }
 html body #cloudAuthGate button[type="button"],
 html body #cloudAuthGate .auth-toggle-pw {
-  background: #E8ECEE !important;
-  border: 1px solid #AEBBC2 !important;
-  color: #274156 !important;
+  background: #01273f !important;
+  border: 1px solid #c2d3dc !important;
+  color: #c2d3dc !important;
   font-weight: 600 !important;
   min-height: 44px !important;
 }
 html body #cloudAuthGate input[type="checkbox"] {
-  accent-color: #274156 !important;
+  accent-color: #c2d3dc !important;
 }
 html body #cloudAuthGate button[type="submit"],
 html body #cloudAuthGate .btn-auth-submit,
 html body #cloudAuthGate #gateLoginSubmitBtn {
-  background: #274156 !important;
-  border: 1px solid #274156 !important;
-  color: #E8ECEE !important;
+  background: #c2d3dc !important;
+  border: 1px solid #c2d3dc !important;
+  color: #01273f !important;
   font-weight: 600 !important;
   min-height: 44px !important;
 }
 html body #expertSheet {
-  background: #D8DEE2 !important;
-  color: #1B2830 !important;
+  background: #01273f !important;
+  color: #c2d3dc !important;
   color-scheme: light !important;
 }
 html body #expertSheet .expert-head {
-  background: #274156 !important;
-  color: #E8ECEE !important;
-  border-bottom: 1px solid #1B2F3F !important;
+  background: #c2d3dc !important;
+  color: #01273f !important;
+  border-bottom: 1px solid #c2d3dc !important;
 }
 html body #expertSheet .expert-head b,
 html body #expertSheet .expert-head .expert-sub {
-  color: #E8ECEE !important;
+  color: #01273f !important;
 }
 html body #expertSheet .expert-close {
   background: rgba(255, 254, 250, 0.16) !important;
   border: 1px solid rgba(255, 254, 250, 0.35) !important;
-  color: #E8ECEE !important;
+  color: #01273f !important;
 }
 html body #expertSheet .expert-body {
-  background: #D8DEE2 !important;
-  color: #1B2830 !important;
+  background: #01273f !important;
+  color: #c2d3dc !important;
 }
 html body #expertSheet .expert-chat-box,
 html body #expertSheet .expert-card,
@@ -724,65 +724,69 @@ html body #expertSheet .expert-out,
 html body #expertSheet .expert-collapse,
 html body #expertSheet .lib-law,
 html body #expertSheet .lib-calc {
-  background: #E8ECEE !important;
-  border: 1px solid #AEBBC2 !important;
-  color: #1B2830 !important;
+  background: #01273f !important;
+  border: 1px solid #c2d3dc !important;
+  color: #c2d3dc !important;
 }
 html body #expertSheet .expert-chat-box #expertQuestion,
 html body #expertSheet #expertQuestion {
-  background: #D8DEE2 !important;
-  border: 1px solid #AEBBC2 !important;
-  color: #1B2830 !important;
+  background: #01273f !important;
+  border: 1px solid #c2d3dc !important;
+  color: #c2d3dc !important;
   font-size: 16px !important;
 }
 html body #expertSheet .expert-chat-box #expertQuestion::placeholder {
-  color: #556670 !important;
+  color: #c2d3dc !important;
 }
 html body #expertSheet .expert-actions button {
-  background: #E8ECEE !important;
-  border: 1px solid #AEBBC2 !important;
-  color: #274156 !important;
+  background: #01273f !important;
+  border: 1px solid #c2d3dc !important;
+  color: #c2d3dc !important;
   font-weight: 600 !important;
   min-height: 44px !important;
 }
 html body #expertSheet .expert-actions .expert-primary,
 html body #expertSheet #expertRun {
-  background: #274156 !important;
-  border: 1px solid #274156 !important;
-  color: #E8ECEE !important;
+  background: #c2d3dc !important;
+  border: 1px solid #c2d3dc !important;
+  color: #01273f !important;
   font-weight: 600 !important;
   min-height: 44px !important;
 }
 html body #expertSheet .expert-collapse > summary {
-  color: #1B2830 !important;
+  color: #c2d3dc !important;
   background: transparent !important;
 }
 html body #expertSheet .expert-collapse > summary::after {
-  color: #274156 !important;
+  color: #c2d3dc !important;
 }
 html body #expertSheet .expert-attach-btn {
-  background: #D2DCE1 !important;
-  border: 1px solid #AEBBC2 !important;
-  color: #274156 !important;
+  background: #01273f !important;
+  border: 1px solid #c2d3dc !important;
+  color: #c2d3dc !important;
 }
 html body #expertSheet .lib-tab {
-  background: #E8ECEE !important;
-  border: 1px solid #AEBBC2 !important;
-  color: #274156 !important;
+  background: #01273f !important;
+  border: 1px solid #c2d3dc !important;
+  color: #c2d3dc !important;
 }
 html body #expertSheet .lib-tab.active {
   background: #DCE9E1 !important;
-  border: 1px solid #274156 !important;
-  color: #274156 !important;
+  border: 1px solid #c2d3dc !important;
+  color: #c2d3dc !important;
 }
 
-/* v11.14 dong nhat mau voi tab Ke Toan */
-:root{--bg:#D8DEE2!important;--surface:#E8ECEE!important;--surface-2:#DEE5E8!important;--surface-3:#DEE5E8!important;--text:#1B2830!important;--text-muted:#556670!important;--text-soft:#556670!important;--primary:#274156!important;--border:#AEBBC2!important}
-body{background:#D8DEE2!important;color:#1B2830!important}
-main *:not(button),.modal *:not(button),.popup *:not(button),.dropdown *:not(button){color:#1B2830!important}
-main button,.modal button{color:#1B2830}
-main button[class*="primary"],main .btn-primary,main button[style*="background"],.modal button[class*="primary"]{color:#E8ECEE!important}
-main button[class*="primary"] *,main .btn-primary *{color:#E8ECEE!important}
-input,select,textarea,option{color:#1B2830!important;background-color:#E8ECEE!important}
-input::placeholder,textarea::placeholder{color:#556670!important;opacity:1}
-a{color:#274156!important}
+/* v11.16 hai mau chu dao */
+:root{--bg:#01273f!important;--surface:#01273f!important;--surface-2:#01273f!important;--surface-3:#01273f!important;--text:#c2d3dc!important;--text-muted:#c2d3dc!important;--text-soft:#c2d3dc!important;--primary:#c2d3dc!important;--border:#c2d3dc!important}
+body{background:#01273f!important;color:#c2d3dc!important}
+body *:not(button){color:#c2d3dc!important}
+body button{color:#c2d3dc}
+body button[class*="primary"],body .btn-primary,body .btn-accent,body button[class*="accent"]{background:#c2d3dc!important;color:#01273f!important}
+body button[class*="primary"] *,body .btn-primary *,body .btn-accent *,body button[class*="accent"] *{color:#01273f!important}
+[class*="active"],[aria-selected="true"]{background-color:#c2d3dc!important;color:#01273f!important}
+[class*="active"] *,[aria-selected="true"] *{color:#01273f!important}
+input,select,textarea,option{color:#c2d3dc!important;background-color:#01273f!important}
+input::placeholder,textarea::placeholder{color:#c2d3dc!important;opacity:.75}
+a{color:#c2d3dc!important}
+#auditScanSummaryCard{background:#01273f!important;border-color:#c2d3dc!important}
+#auditScanSummaryCard button,#auditScanSummaryCard span{color:#c2d3dc!important}
