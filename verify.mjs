@@ -229,7 +229,7 @@ await runTest('T7', 'testCloudSyncConnection() & cloudBackupNow() gửi đúng B
       assert.equal(Object.keys(parsed.data).length, 13);
       assert.equal(parsed.data.audits.length, 1);
       assert.ok(!opts.body.includes('secret-token-1234567890'));
-      return { ok: true, status: 201, json: async () => ({ ok: true, id: 'bk_2', record_count: 2, checksum_sha256: '9876543210ab', created_at: '2026-12-21T09:05:00Z' }) };
+      return { ok: true, status: 201, json: async () => ({ ok: true, id: 'bk_2', record_count: 2, checksum_sha256: '9876543210ab'.padEnd(64,'0'), created_at: '2026-12-21T09:05:00Z' }) };
     }
     return { ok: false, status: 404, json: async () => ({ error: 'not found' }) };
   }, { audits: [{ id: 'a1', title: 'KT 2026' }], findings: [{ id: 'f1', title: 'PH 1' }] });
@@ -2949,6 +2949,49 @@ await runTest('T200','Không xuất số tiền AI tự đưa vào hoặc mã b�
  assert(r.outputs.some(x=>x.ai));assert(!r.report.includes('37,5 triệu'));assert.match(r.report,/ẩn đề xuất/);
 });
 
+await runTest('T201','HĐ 007 · không xác nhận VAT khi tổng Nợ Có vẫn cân',()=>{
+ const {state,ask,c}=assistantFixture(),q='Kiểm tra hóa đơn 007';
+ state.vouchers.push({id:'v',type:'Hóa đơn đầu vào',docNo:'007',docDate:'2026-12-15',amount:1100000,vatAmount:100000});
+ const j={id:'J007',date:'2026-12-15',voucherId:'v',lines:[{account:'156',debit:1100000},{account:'331',credit:1100000}]};
+ state.journalEntries.push(j);
+ const before=JSON.stringify(state),r=ask(q);
+ for(const text of ['CẦN XÁC NHẬN','VAT03','Nợ 1331 / Có 156 100.000đ','Chưa ghi điều chỉnh'])assert(r.includes(text),text);
+ assert.equal(JSON.stringify(state),before);
+ j.lines[0].debit=1000000;j.lines.push({account:'1331',debit:100000});
+ assert.match(ask(q),/Khớp tổng/);
+ j.date='2026-12-16';assert.match(ask(q),/Ngày ghi sổ khác/);j.date='2026-12-15';
+ c.AccountingPro.ledgerIsCurrent=()=>false;assert.doesNotMatch(ask(q),/ĐÃ KIỂM CHỨNG/);
+});
+await runTest('T202','Trùng vai trò và chung tài khoản nhận tiền',()=>{
+ const {state,e}=assistantFixture();
+ for(const party of ['ABC','XYZ'])state.vouchers.push({party,id:party,docNo:party,docDate:'2026-12-15',type:'Phiếu chi',amount:3000000,enteredBy:'A',approvedBy:'a',recipientAccount:'123456789'});
+ const risk=()=>e.analyzeLocal('rủi ro').findings.find(f=>f.title.startsWith('KS02'));
+ assert.equal(risk().voucherIds.length,2);assert(!risk().detail.includes('123456789'));
+ state.vouchers[1].recipientAccount='123456788';assert(!risk());
+});
+await runTest('T203','Lãi bán chịu chưa thu và lệch lưu chuyển tiền',()=>{
+ const {c,state,ask}=assistantFixture(),q='Tại sao có lãi nhưng thiếu tiền?';
+ state.journalEntries.push({id:'JE13',date:'2026-12-15',lines:[{account:'131',debit:2000000},{account:'511',credit:2000000}]});
+ c.AccountingPro.computeFinancialStatements=()=>({netProfit:2000000,balancedTB:true});
+ c.AccountingPro.computeCashFlowStatement=()=>({openingCash:0,closingCash:0,diff:0});
+ const r=ask(q);assert.match(r,/JE13/);assert.match(r,/-2.000.000đ/);
+ c.AccountingPro.computeCashFlowStatement=()=>({openingCash:0,closingCash:1,diff:0});
+ assert.match(ask(q),/TẠM DỪNG/);
+});
+await runTest('T204','Văn bản giả lập hết hiệu lực, dự thảo và thiếu ngày',()=>{
+ const {c,e}=assistantFixture();
+ c.AuditProLibrary={LAW_LIBRARY:[{}, {status:'draft'}, {expires:'2025-01-01'}, {effective:''}].map((v,i)=>({code:'TEST'+i,title:'Thuế doanh nghiệp',effective:'2024-01-01',...v}))};
+ const list=e.buildLibraryContext('Thuế doanh nghiệp 15/12/2026',5).laws;
+ assert.equal(list.length,1);assert.equal(list[0].code,'TEST0');
+});
+await runTest('T205','Chặn ghi sổ Smart Scan khi Nợ Có cân nhưng thiếu dòng VAT hoặc thiếu dữ liệu',()=>{
+ const a=makeAccSandbox(),date='2026-12-15',v={sourceRef:'smartscan:007',postDate:date,type:'Hóa đơn đầu vào',amount:1100000,amountExVat:1000000,vatAmount:100000};
+ const j={idempotencyKey:'007',date,desc:'Mua hàng',lines:[{account:'156',debit:1100000},{account:'331',credit:1100000}]};
+ const n=a.getState().journalEntries.length;
+ assert.equal(a.postScanVoucher(v,null).ok,false);
+ const r=a.postScanVoucher(v,j);assert.match(r.errors.join(' '),/VAT khác TK 133/);
+ assert.equal(a.getState().journalEntries.length,n);
+});
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);
 if (passed !== results.length) process.exit(1);

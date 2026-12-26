@@ -1925,10 +1925,10 @@
     ];
     const diffs = [];
     for (const [k, label] of keys) {
-      const lv = localFields && localFields[k] ? String(localFields[k].value || '').trim() : '';
-      const av = aiFields && aiFields[k] ? String(aiFields[k].value || '').trim() : '';
+      const lv = localFields && localFields[k] ? String(localFields[k].value ?? '').trim() : '';
+      const av = aiFields && aiFields[k] ? String(aiFields[k].value ?? '').trim() : '';
       const key=v=>['subtotal','vatAmount','total'].includes(k)&&/^\d{1,3}(?:[., ]\d{3})+$/.test(v)?v.replace(/\D/g,''):v;
-      if (lv && av && key(lv)!==key(av)) {
+      if ((lv || av) && key(lv)!==key(av)) {
         diffs.push({ key: k, label, localVal: lv, aiVal: av });
       }
     }
@@ -3727,7 +3727,7 @@
     const proof=ledger?.journalEntries?.find(x=>x.id===source.linkedJournalId&&x.voucherId===source.linkedVoucherId&&!x.voided&&!x.reversedById&&x.status==='posted');
     const trustedSource=source&&!source.replacedBy&&!source.incomplete&&!source.ocrUncertain&&
       !(source.fields&&Object.values(source.fields).some(f=>f?.history?.some(edit=>rule?.at&&edit.ts>rule.at)));
-    const learned=trustedSource&&proof&&ledger.vouchers.some(v=>v.id===source.linkedVoucherId&&v.sourceRef==='smartscan:'+source.id&&!v.voided)?rule:null;
+    const learned=trustedSource&&!rule.suspended&&proof&&ledger.vouchers.some(v=>v.id===source.linkedVoucherId&&v.sourceRef==='smartscan:'+source.id&&!v.voided)?rule:null;
     // Only reuse label positions, never a value from an earlier invoice.
     if(learned?.labels && learned.type===r.docTypeId){
       for(const [k,label] of Object.entries(learned.labels)){
@@ -3745,6 +3745,7 @@
       const sameTerms=['vatRate','currency','paymentMethod'].every(k=>normText(cf(source,k))===normText(cf(r,k)));
       if(sameTerms&&items(source)===items(r)&&proof.lines.some(l=>l.account===learned.account)){
         r.accountChoice=learned.account;r.learned=true;
+        r.accountPrediction={source:learned.source,at:learned.at,value:learned.account};
       }
     }
   }
@@ -3998,6 +3999,9 @@
     for(const issue of issues)if(issue.field==='Ngày lập'&&docs.some(d=>settlement(d)&&issue.key===d.id+'|Ngày lập'))
       issue.action='Kiểm tra công nợ '+(sale?'131':'331')+' và ghi nhận TK 1121 theo ngày giao dịch thực tế.';
     if(account&&!ledgerCurrent)need(r,'Phiên kế toán','Tải lại dữ liệu mới nhất');
+    const predicted=r.accountPrediction,rule=predicted&&store.caseRules?.[learnedKey(r)];
+    if(predicted&&!r.linkedJournalId&&!r.accountEdited&&(!rule||rule.suspended||rule.source!==predicted.source||rule.at!==predicted.at))
+      need(r,'Quy tắc đã thay đổi','Xác nhận lại tài khoản trên chứng từ.');
     const ready=issues.length===0;
     const je=account?.journalEntries||[];
     const linked=v?je.filter(j=>j.voucherId===v.id&&!j.voided&&(!j.status||j.status==='posted')):[];
@@ -4066,6 +4070,22 @@
 
 
   const verifiedSources=new Map();
+  let auditTimer;
+  function ledgerChanged(){
+    if(!global.setTimeout||!store||!caseRecords().some(r=>r.linkedJournalId))return;
+    const queue=store,profile=currentProfileId();
+    clearTimeout(auditTimer);
+    auditTimer=setTimeout(()=>{
+      if(queue!==store||profile!==currentProfileId()||caseBusy||!scanIsCurrent()||!global.AccountingPro?.ledgerIsCurrent?.())return;
+      const set=readCases();
+      const reopened=set.cases.filter(c=>!c.closed&&c.root.caseHistory?.at(-1)?.closed&&c.issues.some(x=>x.field!=='Kiểm chứng tệp gốc'));
+      if(!reopened.length)return;
+      recordCaseHistory({cases:reopened});
+      if(!saveStore()){for(const c of reopened)c.root.caseHistory.pop();return;}
+      statusMessage='MỞ LẠI · '+reopened.length+' hồ sơ thay đổi sau ghi sổ. Kiểm tra lại chứng từ.';
+      if(hostEl?.isConnected&&uiView==='home')render();
+    },900);
+  }
   const canPostCase=Symbol('reviewed');
   let caseBusy=false;
   function readCases(){
@@ -4101,6 +4121,9 @@
         c.closed=false;
         c.issues.push({key:c.root.id+'|source',source:evidenceLabel(c.root),field:'Kiểm chứng tệp gốc',actual:'CẦN XÁC NHẬN',expected:'Đủ mã băm',action:'Kiểm tra lại các tệp trên thiết bị.',impact:null});
       }
+      c.decision=c.closed?'ĐÃ KIỂM CHỨNG · Hồ sơ và sổ':
+        c.issues.some(i=>i.impact>0||/trùng|Định khoản|Dùng lại|sau đối chiếu|Ngày tương lai/i.test(i.field))?'TẠM DỪNG':
+        c.issues.some(i=>/Bản gốc|Kiểm chứng tệp gốc|Hợp đồng|Phiếu kho|Sao kê|Thanh toán/.test(i.field))?'THIẾU BẰNG CHỨNG':'CẦN XÁC NHẬN';
       return c;
     });
     return set;
@@ -4109,10 +4132,10 @@
     for(const c of set.cases){
       const r=c.root,history=r.caseHistory||(r.caseHistory=[]),prev=history.at(-1);
       const ids=c.docs.map(d=>d.id);
-      const signature=JSON.stringify([ids,c.issues.map(i=>[i.key,i.actual,i.expected]),c.je,c.voucher,c.total,c.expected]);
+      const signature=JSON.stringify([ids,c.docs.map(d=>d.fileHash),c.issues.map(i=>[i.key,i.actual,i.expected]),c.je,c.voucher,c.total,c.expected]);
       if(prev?.signature===signature)continue;
       const state=c.closed?'Đã đối chiếu':prev?.closed?'Mở lại':'CẦN XÁC NHẬN';
-      history.push({at:new Date().toISOString(),signature,closed:c.closed,state,ids,issues:c.issues});
+      history.push({at:new Date().toISOString(),actor:global.getCloudSession?.()?.user?.id||'local',signature,closed:c.closed,state,ids,issues:c.issues});
       r.updatedAt=history.at(-1).at;
     }
   }
@@ -4128,11 +4151,16 @@
       const h=c.root.caseHistory||[];
       const codes=Array.from(new Set(c.expected.map(l=>l.account)));
       const trace=c.je?' · Bảng phát sinh TK '+codes.join(', '):'';
-      return '<section><h3>Hóa đơn '+esc(cf(c.root,'docNo')||c.root.id)+' · '+(c.closed?'Đã đối chiếu hồ sơ và sổ':h.some(x=>x.closed)?'MỞ LẠI':'CẦN XÁC NHẬN')+'</h3>'+
+      const tasks=c.root.remediation||[];
+      const rule=store.caseRules?.[learnedKey(c.root)];
+      const learned=rule?'<p>Gợi ý đã được duyệt đúng TK '+Number(rule.accepted||0)+'/'+Number(rule.reviewed||0)+' lần · '+(rule.suspended?'Đã dừng học do chọn khác':'Nguồn '+esc(rule.source))+'</p>':'';
+      const follow=(interactive&&!c.closed?'<button type="button" class="ssa-btn" data-follow="'+esc(c.root.id)+'">Giao xử lý / ghi nhận bổ sung</button>':'')+
+        (tasks.length?'<details><summary>Theo dõi khắc phục ('+tasks.length+')</summary>'+tasks.map(t=>'<p>'+esc([t.at,t.actor,t.assignee,t.due,t.note].join(' · '))+'</p>').join('')+'</details>':'');
+      return '<section><h3>Hóa đơn '+esc(cf(c.root,'docNo')||c.root.id)+' · '+(!c.closed&&h.some(x=>x.closed)?'MỞ LẠI · ':'')+esc(c.decision)+'</h3>'+follow+learned+
         '<p><b>Kế toán</b> · '+esc(c.voucher||'Chưa liên kết')+' → '+esc(c.je||'Chưa ghi sổ')+esc(trace)+' · '+esc(cf(c.root,'total')||'—')+' VND</p>'+
         '<p>Đề xuất '+esc(c.expected.map(l=>(l.debit?'Nợ ':'Có ')+l.account+' '+fmt(l.debit||l.credit)).join(' · '))+'</p>'+
         '<ul>'+c.docs.map(line).join('')+'</ul><b>Kiểm toán · '+c.issues.length+' điểm cần xử lý</b><ol>'+c.issues.map(finding).join('')+'</ol>'+
-        (h.length?'<details><summary>Lịch sử đối chiếu ('+h.length+')</summary>'+h.map(x=>'<p>'+esc(x.at)+' · '+esc(x.state)+' · '+esc(x.ids.join(', '))+'</p><ul>'+x.issues.map(finding).join('')+'</ul>').join('')+'</details>':'')+'</section>';
+        (h.length?'<details><summary>Lịch sử đối chiếu ('+h.length+')</summary>'+h.map(x=>'<p>'+esc(x.at)+' · '+esc(x.actor||'—')+' · '+esc(x.state)+' · '+esc(x.ids.join(', '))+'</p><ul>'+x.issues.map(finding).join('')+'</ul>').join('')+'</details>':'')+'</section>';
     }).join('')+
     (set.unmatched.length?'<h4>CẦN XÁC NHẬN · Chưa ghép được</h4><ul>'+set.unmatched.map(d=>{
       const choices=set.options.get(d.id);
@@ -4180,11 +4208,20 @@
 
   function learnApproved(r){
     const key=learnedKey(r),labels=learnLabels(r);
+    const prediction=r.accountPrediction,prior=store.caseRules?.[key];
+    if(prior&&prediction&&!r.learningChecked&&prediction.source===prior.source&&prediction.at===prior.at){
+      const accepted=prediction.value===r.accountChoice;
+      prior.reviewed=(prior.reviewed||0)+1;
+      if(accepted)prior.accepted=(prior.accepted||0)+1;
+      else {prior.suspended=true;prior.exception=r.id;}
+      r.learningChecked={at:new Date().toISOString(),accepted,source:prior.source};
+      if(!accepted)return;
+    }
     if(!key||!(r.typeCorrected||r.accountEdited||Object.keys(labels).length))return;
     store.caseRules ||= {};
     store.ruleUndo ||= [];
     store.ruleUndo.push({key,owner:currentProfileId(),previous:store.caseRules[key]||null,source:r.id});
-    store.caseRules[key]={at:new Date().toISOString(),account:r.accountChoice||'',type:r.docTypeId,source:r.id,labels:{...store.caseRules[key]?.labels,...labels}};
+    store.caseRules[key]={at:new Date().toISOString(),account:r.accountChoice||'',type:r.docTypeId,source:r.id,reviewed:0,accepted:0,labels:{...(prior?.suspended?{}:prior?.labels),...labels}};
   }
   function undoRule(){
     const stack=store.ruleUndo||[];
@@ -4208,13 +4245,27 @@
   function eligible(c){
     return !c.root.linkedJournalId && c.ready && c.docs.every(d=>d.fileHash&&verifiedSources.get(d.id)===d.fileHash);
   }
-  function casePreview(c){
+  function previewBatch(cases){
+    const balances=new Map(global.AccountingPro.computeAccountBalances().map(x=>[x.code,x.closeD-x.closeC]));
+    return cases.map(c=>casePreview(c,balances)).join('\n\n');
+  }
+  function casePreview(c,previewAccounts){
     const api=global.AccountingPro,st=api.getState(),id=api.getActiveWorkspaceId();
     const company=api.listWorkspaces?.().find(x=>x.id===id)?.name||st.companyName||id;
+    const balances=previewAccounts;
+    const impact=[...new Set(c.expected.map(l=>l.account))].map(k=>{
+      const before=balances.get(k);
+      if(before==null)return 'TK '+k+' · thiếu số dư';
+      const after=before+c.expected.filter(l=>l.account===k).reduce((n,l)=>n+l.debit-l.credit,0);
+      balances.set(k,after);
+      const display=x=>(x<0?'Có ':'Nợ ')+fmt(Math.abs(x));
+      return 'TK '+k+' '+display(before)+' → '+display(after);
+    });
     const sum=side=>fmt(c.expected.reduce((s,l)=>s+l[side],0));
     return company+' · '+st.periodLabel+' · HĐ '+cf(c.root,'docNo')+' · '+cf(c.root,'series')+' · '+cf(c.root,'docDate')+' · '+(cf(c.root,c.root.docTypeId==='vat_in'?'sellerName':'buyerName')||'CẦN XÁC NHẬN')+
      '\n'+c.expected.map(l=>(l.debit?'Nợ ':'Có ')+l.account+' '+fmt(l.debit||l.credit)).join(' · ')+
      '\nTổng Nợ '+sum('debit')+' · Tổng Có '+sum('credit')+
+     '\nMô phỏng số dư cuối kỳ theo thứ tự lô, chưa gồm phiếu kho riêng · '+impact.join(' · ')+
      c.docs.filter(d=>caseRole(d)==='payment').map(d=>'\n'+cf(d,'docNo')+' · '+cf(d,'docDate')+' · '+fmt(caseMoney(d,'total'))).join('');
   }
   function confirmLedgerList(message){
@@ -4249,7 +4300,7 @@
       if(!targets.length)return {ok:false,error:'CẦN XÁC NHẬN · Chưa có hóa đơn đủ điều kiện ghi sổ.'};
       const evidenceKey=cases=>JSON.stringify(cases.map(c=>c.docs.map(d=>[d.id,d.fileHash,d.fields,d.lineItems,d.bankTxs])));
       const reviewed=evidenceKey(targets);
-      const preview=targets.map(casePreview).join('\n\n');
+      const preview=previewBatch(targets);
       const message='Duyệt '+targets.length+' hóa đơn sau khi kiểm tra bản gốc và định khoản? Các ngoại lệ còn lại giữ nguyên.\n\n'+preview;
       if(!await confirmLedgerList(message))return {ok:false,error:'Chưa xác nhận.'};
       const beforePost=()=>owner===currentProfileId()&&api.getState()===ledger&&approvalUser===caseUser()&&
@@ -4268,7 +4319,7 @@
       await Promise.all([recheck(),recheck()]);
       if(!beforePost()||!api.ledgerIsCurrent())throw Error('Đã thay đổi phiên, quyền hoặc sổ kế toán.');
       const current=readCases().cases.filter(c=>(!single||c.root===single)&&eligible(c));
-      if(!scanIsCurrent()||evidenceKey(current)!==reviewed||current.length!==targets.length||current.some((c,i)=>c.root!==targets[i].root)||current.map(casePreview).join('\n\n')!==preview)
+      if(!scanIsCurrent()||evidenceKey(current)!==reviewed||current.length!==targets.length||current.some((c,i)=>c.root!==targets[i].root)||previewBatch(current)!==preview)
         throw Error('Hồ sơ đã thay đổi. Đối chiếu lại trước khi duyệt.');
       let last;
       const errors=[];
@@ -4315,6 +4366,23 @@
     return html+old.map(d=>'<button type="button" class="ssa-btn" data-replace="'+esc(d.id)+'">Dùng bản này thay '+esc(d.title)+' · '+esc(d.id)+'</button>').join('');
   }
   function bindCaseControls(){
+    hostEl.querySelectorAll('[data-follow]').forEach(b=>b.onclick=()=>{
+      const r=caseRecords().find(d=>d.id===b.dataset.follow),user=global.getCloudSession?.()?.user;
+      if(!r||['viewer','readonly','read_only'].includes(user?.role)||!scanIsCurrent())return;
+      const prev=r.remediation?.at(-1);
+      const assignee=global.prompt('Người phụ trách trong hồ sơ',prev?.assignee||'')?.trim();
+      if(!assignee)return;
+      const due=global.prompt('Hạn xử lý (YYYY-MM-DD)',prev?.due||todayISO())?.trim();
+      if(!due)return;
+      if(!global.AccountingPro?.isValidIsoDate(due)){statusMessage='Hạn xử lý không hợp lệ.';render();return;}
+      const note=global.prompt('Việc cần làm hoặc mã chứng từ bổ sung. Chỉ đóng khi kiểm tra lại đạt.')?.trim();
+      if(!note||assignee.length>100||note.length>500||!scanIsCurrent())return;
+      const at=new Date().toISOString(),stamp=r.updatedAt;
+      (r.remediation||=[]).push({assignee,due,note,at,actor:user?.id||'local'});r.updatedAt=at;
+      if(!saveStore()){r.remediation.pop();r.updatedAt=stamp;statusMessage='Chưa lưu phân công. Kiểm tra bộ nhớ và phiên.';}
+      else statusMessage='Đã lưu trong hồ sơ. Kiểm tra lại bản gốc để xác nhận khắc phục.';
+      render();
+    });
     const approve=hostEl.querySelector('#approveCases');
     if(approve)approve.onclick=async()=>{
       if(caseBusy)return;
@@ -4561,7 +4629,7 @@
     SCHEMA_VERSION,
     DOC_TYPES,
     WORKFLOW_STEPS,
-    readCases, reviewBatch, confirmCase,
+    readCases, reviewBatch, confirmCase, ledgerChanged,
     resetAccountView(){
       verifiedSources.clear();
       activeRecordId=selectedFieldKey=null;

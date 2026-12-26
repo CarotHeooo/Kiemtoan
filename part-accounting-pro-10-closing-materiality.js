@@ -374,6 +374,19 @@
     const compare=(label,left,right)=>{
       if(left!==right)gaps.push(label+' · '+fmt(left)+' / '+fmt(right)+' · lệch '+fmt(Math.abs(left-right)));
     };
+    const posted=new Map();
+    for(const j of state.journalEntries||[]){
+      if(!j.voucherId||j.voided||!period(j.date))continue;
+      const row=posted.get(j.voucherId)||{133:0,3331:0};
+      for(const l of j.lines||[])for(const a of ['133','3331'])if(String(l.account).startsWith(a))
+        row[a]+=Math.round(((l.debit||0)-(l.credit||0))*100)*(a==='133'?1:-1);
+      posted.set(j.voucherId,row);
+    }
+    for(const v of state.vouchers||[]){
+      if(v.voided||v.vatAmount==null||!posted.has(v.id))continue;
+      const a=v.type==='Hóa đơn đầu vào'?'133':v.type==='Hóa đơn đầu ra'?'3331':'';
+      if(a)compare('CẦN XÁC NHẬN · '+(v.docNo||v.id)+' · VAT / TK '+a,Number(v.vatAmount),posted.get(v.id)[a]/100);
+    }
     compare('TK 133 / VAT đầu vào',movements.vatIn,tax.vatIn);
     compare('TK 3331 / VAT đầu ra',movements.vatOut,tax.vatOut);
     if(tax.invalidCount||tax.duplicateCount||tax.pendingPaymentCount)

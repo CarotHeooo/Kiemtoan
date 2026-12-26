@@ -154,7 +154,7 @@
           const btn = ev.target && ev.target.closest ? ev.target.closest('[data-cloud-restore-id]') : null;
           if (!btn) return;
           const id = btn.getAttribute('data-cloud-restore-id');
-          if (id) cloudRestoreBackup(id);
+          if (id) cloudRestoreBackup(id,{checkOnly:btn.hasAttribute('data-check-only')});
         });
       }
     }
@@ -221,6 +221,16 @@
       for (const store of ALL_AUDITPRO_STORES) {
         dataObj[store] = await dbGetAll(store);
       }
+      if(typeof collectAppStateItemsForCloud==='function'){
+        const states=collectAppStateItemsForCloud(new Date().toISOString()).filter(x=>!x.id.startsWith('accounting_state_ws_'));
+        const ledgers=states.find(x=>x.id==='accounting_state_v1')?.data?.states;
+        for(let i=0;i<localStorage.length;i++){
+          const m=/^auditpro_accounting_v1(?:_ws_(.+))?$/.exec(localStorage.key(i));
+          if(m&&!ledgers?.[m[1]||'default'])throw Error('Thiếu sổ trong bản sao lưu. Hãy kiểm tra công ty '+(m[1]||'default'));
+        }
+        if(localStorage.getItem('auditpro_smart_scan_v1')&&!states.some(x=>x.id==='smart_scan_queue_v1'))throw Error('Không đọc được Smart Scan.');
+        if(states.length)dataObj.app_state=states;
+      }
       return dataObj;
     }
 
@@ -267,6 +277,7 @@
         return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;margin-top:6px;flex-wrap:wrap;">
           <div class="text-xs"><strong>${id}</strong><br/><span class="text-muted">${when} • ${cnt} bản ghi • SHA ${sha}…${note}</span></div>
           <div style="display:flex;align-items:center;gap:6px;">
+            <button type="button" class="btn-secondary btn-sm" data-check-only data-cloud-restore-id="${id}">Kiểm tra</button>
             <button type="button" class="btn-secondary btn-sm" data-cloud-restore-id="${id}">↓ Khôi phục</button>
             <button type="button" class="btn-secondary btn-sm" data-cloud-delete-id="${id}" aria-label="Xóa bản sao lưu ${id}" title="Xóa bản sao lưu" style="width:28px!important;min-width:28px!important;height:28px!important;min-height:28px!important;padding:0!important;border-radius:8px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;font-size:14px!important;">×</button>
           </div>
@@ -308,9 +319,16 @@
     }
 
     async function cloudBackupNow(note) {
+      if(cloudSnapshotBusy)return null;
+      cloudSnapshotBusy=true;
+      try{return await writeCloudSnapshot(note);}finally{cloudSnapshotBusy=false;}
+    }
+    async function writeCloudSnapshot(note) {
       setCloudSyncStatus('Đang đóng gói 13 kho dữ liệu và tải lên Cloud...', 'info');
       try {
+        const guard=guardCloudOwner();
         const dataObj = await collectAllCloudStoresData();
+        guard();
         const schemaVer = typeof DATA_SCHEMA_VERSION !== 'undefined' ? DATA_SCHEMA_VERSION : 4;
         const res = await cloudApiFetch('/api/backup', {
           method: 'POST',
@@ -320,9 +338,8 @@
             data: dataObj
           })
         });
-        const cfg = getCloudSyncConfig();
-        cfg.lastSyncAt = res.created_at || new Date().toISOString();
-        persistCloudSyncConfig(cfg);
+        guard();
+        if(!res?.id||!/^[a-f0-9]{64}$/i.test(res.checksum_sha256))throw Error('Cloud chưa xác nhận bản sao lưu.');
         setCloudSyncStatus(`Sao lưu thành công • ${res.id} (${res.record_count} bản ghi • SHA ${String(res.checksum_sha256 || '').slice(0, 10)}…).`, 'ok');
         if (typeof addLog === 'function') {
           await addLog('Sao lưu Cloud', `${res.id} • ${res.record_count} bản ghi`, '');
@@ -337,10 +354,17 @@
       }
     }
 
+    let cloudSnapshotBusy=false;
     async function cloudRestoreBackup(id, opts) {
+      if(cloudSnapshotBusy)return false;
+      cloudSnapshotBusy=true;
+      try{return await restoreCloudSnapshot(id,opts);}finally{cloudSnapshotBusy=false;}
+    }
+    async function restoreCloudSnapshot(id, opts) {
       if (!id) return false;
       const replaceMode = Boolean(opts && opts.replace);
-      if (typeof confirm === 'function') {
+      const checkOnly=Boolean(opts?.checkOnly);
+      if (!checkOnly && typeof confirm === 'function') {
         const msg = replaceMode
           ? `Khôi phục QUAY LUI bản sao lưu ${id}? Các bản ghi tạo sau thời điểm backup trong các kho tương ứng sẽ bị xóa.`
           : `Khôi phục bản sao lưu ${id} từ Cloud? Dữ liệu có cùng ID trên máy sẽ được ghi đè theo bản sao lưu này.`;
@@ -348,6 +372,7 @@
       }
       setCloudSyncStatus(`Đang tải và kiểm tra SHA-256 bản ${id}...`, 'info');
       try {
+        const guard=guardCloudOwner();
         const res = await cloudApiFetch('/api/backup/' + encodeURIComponent(id), { method: 'GET' });
         if (!res || !res.data || typeof res.data !== 'object') {
           throw new Error('Dữ liệu bản sao lưu không hợp lệ.');
@@ -355,7 +380,7 @@
         // AP-11: Tự tính & đối chiếu SHA-256 trước khi ghi vào IndexedDB
         let hashStatus = 'UNVERIFIABLE';
         const expectedSha = String((res.checksum_sha256 || (res.meta && res.meta.checksum_sha256) || '')).trim().toLowerCase();
-        if (expectedSha && typeof sha256Hex === 'function') {
+        if (/^[a-f0-9]{64}$/.test(expectedSha) && typeof sha256Hex === 'function') {
           try {
             const actualSha = String(await sha256Hex(JSON.stringify(res.data))).trim().toLowerCase();
             if (actualSha === expectedSha) hashStatus = 'MATCH';
@@ -368,44 +393,62 @@
             hashStatus = 'UNVERIFIABLE';
           }
         }
-        const staged = [];
-        const storesInBackup = new Set();
-        for (const store of ALL_AUDITPRO_STORES) {
-          const arr = res.data[store];
-          if (!Array.isArray(arr)) continue;
-          storesInBackup.add(store);
-          for (const item of arr) {
-            if (item && typeof item === 'object' && item.id) staged.push([store, item]);
+        guard();
+        if(hashStatus!=='MATCH')throw Error('Thiếu xác minh SHA-256. Không ghi dữ liệu.');
+        const staged=[],stores=[],items=res.data.app_state??[];
+        for(const store of [...ALL_AUDITPRO_STORES,'app_state']){
+          const arr=store==='app_state'?items:res.data[store];
+          if(!Array.isArray(arr))throw Error('Thiếu kho '+store);
+          const seen=new Set();
+          if(store!=='app_state')stores.push(store);
+          for(const row of arr){
+            if(!row?.id||seen.has(String(row.id)))throw Error('Thiếu hoặc trùng ID ở '+store);
+            seen.add(String(row.id));
+            if(store!=='app_state'){staged.push([store,row]);continue;}
+            const d=row.data||row;
+            if(row.id==='smart_scan_queue_v1'){
+              const q=typeof d.queue==='string'?JSON.parse(d.queue):d.queue;
+              if(!Array.isArray(q?.records)||q.records.some(x=>!x?.id)||new Set(q.records.map(x=>x.id)).size!==q.records.length)throw Error('Lỗi hàng đợi Smart Scan.');
+            }else{
+              const states=row.id==='accounting_state_v1'?d.states:row.id.startsWith('accounting_state_ws_')?{[row.id.slice('accounting_state_ws_'.length)]:d.state}:null;
+              if(!states||typeof states!=='object'||Array.isArray(states))throw Error('Sai cấu trúc sổ.');
+              for(const [ws,data] of Object.entries(states)){
+                if(!validCloudWorkspace(ws)||!['accounts','vouchers','journalEntries'].every(k=>Array.isArray(data?.[k]))||!window.AccountingPro?.importJsonBackup?.({data},{validateOnly:true,allowMissingChecksum:true})?.ok)throw Error('Sổ không hợp lệ '+ws);
+              }
+            }
           }
         }
-        if (replaceMode && APP.db && !APP.memMode && storesInBackup.size > 0) {
-          await new Promise((resolve, reject) => {
-            try {
-              const tx = APP.db.transaction(Array.from(storesInBackup), 'readwrite');
-              storesInBackup.forEach((s) => { try { tx.objectStore(s).clear(); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', e && e.message ? e.message : e); } });
-              tx.oncomplete = () => resolve();
-              tx.onerror = () => reject(tx.error || new Error('Không xóa được kho cũ trước khi khôi phục quay lui.'));
-            } catch (e) { resolve(); }
+        if(checkOnly){setCloudSyncStatus('SHA-256 khớp, cấu trúc hợp lệ · '+staged.length+' bản ghi, '+items.length+' gói ứng dụng. Chưa ghi dữ liệu hoặc kiểm tra file gốc.','ok');return true;}
+        if(!APP.db||APP.memMode)throw Error('Không mở được IndexedDB.');
+        if(items.length&&!confirm('Bản sao có dữ liệu kế toán hoặc Smart Scan. Ghi đè cả dữ liệu mới hơn cùng hồ sơ?'))return false;
+        const snapshots=()=>Object.keys(localStorage).filter(k=>/^auditpro_(accounting_v1|smart_scan|acc_active_ws|acc_workspaces)/.test(k));
+        const before=new Map(snapshots().map(k=>[k,localStorage.getItem(k)]));
+        let restored=staged.length;
+        try{
+          await new Promise((resolve,reject)=>{
+            const tx=APP.db.transaction(stores,'readwrite');
+            tx.oncomplete=resolve;
+            tx.onabort=()=>reject(tx.error||Error('Không thể ghi dữ liệu.'));
+            try{
+              if(replaceMode)for(const k of stores)tx.objectStore(k).clear();
+              for(const [k,row] of staged)tx.objectStore(k).put(row);
+              const dedicated=new Set(items.filter(x=>x.id.startsWith('accounting_state_ws_')).map(x=>x.id.slice('accounting_state_ws_'.length)));
+              for(const row of items){
+                const r=applyAppStateItemFromCloud({...row,store:'app_state',data:row.data||row},true,dedicated);
+                restored+=r.applied;
+              }
+            }catch(e){tx.abort();reject(e);}
           });
-        }
-        let restored = 0;
-        for (const [store, item] of staged) {
-          await dbPut(store, item, true);
-          restored++;
-        }
-        // Khôi phục luôn app_state (dữ liệu kế toán/Smart Scan trong backup Telegram)
-        if (Array.isArray(res.data.app_state) && typeof applyAppStateItemFromCloud === 'function') {
-          for (const stItem of res.data.app_state) {
-            try {
-              const rSt = applyAppStateItemFromCloud({ store: 'app_state', id: stItem.id, data: stItem.data || stItem, updated_at: stItem.updated_at || '' }, true);
-              if (rSt && rSt.applied) restored += rSt.applied;
-            } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', e && e.message ? e.message : e); }
+        }catch(e){
+          if(items.length){
+            for(const k of snapshots())if(!before.has(k))localStorage.removeItem(k);
+            for(const [k,v] of before)localStorage.setItem(k,v);
+            window.AccountingPro?.loadState?.();window.__reloadSmartScan?.();
           }
+          throw e;
         }
         await refreshAppFromIndexedDB();
-        const cfg = getCloudSyncConfig();
-        cfg.lastSyncAt = new Date().toISOString();
-        persistCloudSyncConfig(cfg);
+        // A restore is not a successful incremental sync. Keep the previous cursor.
         const shaNote = hashStatus === 'MATCH' ? 'SHA-256: MATCH' : 'SHA-256: UNVERIFIABLE (chưa đủ dữ liệu đối chiếu)';
         setCloudSyncStatus(`Khôi phục xong ${restored} bản ghi từ ${id} (${shaNote}).`, hashStatus === 'MATCH' ? 'ok' : 'warn');
         if (typeof addLog === 'function') {

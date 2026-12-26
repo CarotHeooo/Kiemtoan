@@ -82,7 +82,8 @@
         : '';
       const dedupTxt = Number(u.r2.dedup_saved_bytes) > 0 ? ` · Khử trùng tiết kiệm ${_fmtGBorMB(u.r2.dedup_saved_bytes)}` : '';
       panel.innerHTML =
-        `<div style="display:flex;justify-content:space-between;color:var(--text,#f1f5f9);"><strong>Cloud R2</strong><span>${_fmtGBorMB(u.r2.total_bytes)} / 10 GB (${r2Pct}%)</span></div>`
+        `<div style="display:flex;justify-content:space-between;color:var(--text,#f1f5f9);"><strong>R2 riêng</strong><span>${_fmtGBorMB(u.r2.total_bytes)} / 10 GB (${r2Pct}%)</span></div>`
+        + (Number.isFinite(u.r2.shared_pct)?`<div>Toàn kho R2 <b>${u.r2.shared_pct}%</b> · Dừng ghi từ 95% của 10 GB. Chưa tính phí thao tác.</div>`:'')
         + `<div style="height:6px;background:#0d1629;border-radius:999px;overflow:hidden;margin-top:4px;"><div style="height:100%;width:${Math.min(100, Math.max(1, r2Pct))}%;background:${_barColorForPct(r2Pct)};"></div></div>`
         + `<div class="text-muted" style="margin-top:4px;">Ảnh ${_fmtGBorMB(u.r2.evidence_bytes)} · TL ${_fmtGBorMB(u.r2.docs_bytes)} · Backup ${_fmtGBorMB(u.r2.backup_bytes)}${dedupTxt}</div>`
         + `<div style="display:flex;justify-content:space-between;margin-top:7px;color:var(--text-muted,#cbd5e1);"><span>D1 (~500 MB/DB)</span><span>${_fmtGBorMB(u.d1 && u.d1.approx_bytes || 0)} (${d1Pct}%)</span></div>`

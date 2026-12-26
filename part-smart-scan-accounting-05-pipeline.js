@@ -43,10 +43,10 @@
     ];
     const diffs = [];
     for (const [k, label] of keys) {
-      const lv = localFields && localFields[k] ? String(localFields[k].value || '').trim() : '';
-      const av = aiFields && aiFields[k] ? String(aiFields[k].value || '').trim() : '';
+      const lv = localFields && localFields[k] ? String(localFields[k].value ?? '').trim() : '';
+      const av = aiFields && aiFields[k] ? String(aiFields[k].value ?? '').trim() : '';
       const key=v=>['subtotal','vatAmount','total'].includes(k)&&/^\d{1,3}(?:[., ]\d{3})+$/.test(v)?v.replace(/\D/g,''):v;
-      if (lv && av && key(lv)!==key(av)) {
+      if ((lv || av) && key(lv)!==key(av)) {
         diffs.push({ key: k, label, localVal: lv, aiVal: av });
       }
     }

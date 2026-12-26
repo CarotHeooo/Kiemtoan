@@ -198,7 +198,7 @@
     SCHEMA_VERSION,
     DOC_TYPES,
     WORKFLOW_STEPS,
-    readCases, reviewBatch, confirmCase,
+    readCases, reviewBatch, confirmCase, ledgerChanged,
     resetAccountView(){
       verifiedSources.clear();
       activeRecordId=selectedFieldKey=null;

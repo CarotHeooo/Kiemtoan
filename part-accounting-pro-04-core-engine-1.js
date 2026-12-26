@@ -365,6 +365,7 @@
     if(!state)loadState();
     const fail=msg=>({ok:false,errors:[msg]});
     if(!ledgerIsCurrent()||state.recoveryNotice)return fail('Sổ đã thay đổi hoặc lỗi. Tải lại đúng công ty.');
+    if(!input||!Array.isArray(entry?.lines)||entry.lines.some(x=>!x))return fail('Thiếu dữ liệu hoặc dòng định khoản.');
     if(!/^smartscan:.+/.test(input.sourceRef)||!entry.idempotencyKey||entry.date!==input.postDate)
       return fail('Thiếu tham chiếu hoặc sai ngày ghi sổ.');
     const prior=state;
@@ -387,6 +388,12 @@
     if(check.totalDebit!==input.amount)return fail('Tổng Nợ khác tổng chứng từ. Kiểm tra lại định khoản.');
     if(input.amountExVat!=null&&input.vatAmount!=null&&input.amountExVat+input.vatAmount!==input.amount)
       return fail('Tiền hàng cộng VAT khác tổng thanh toán.');
+    const vatSide=input.type==='Hóa đơn đầu vào'?'133':input.type==='Hóa đơn đầu ra'?'3331':'';
+    if(vatSide&&input.vatAmount!=null){
+      const vatPosted=entry.lines.filter(l=>String(l.account).startsWith(vatSide)).reduce((n,l)=>n+Math.round(100*((l.debit||0)-(l.credit||0))),0);
+      if(vatPosted!==(vatSide==='133'?1:-1)*Math.round(input.vatAmount*100))
+        return fail('VAT khác TK '+vatSide+'. Xác nhận điều kiện khấu trừ và xử lý riêng trước khi ghi sổ.');
+    }
     const draft={...prior,logs:prior.logs.slice(),journalEntries:prior.journalEntries.slice(),
       vouchers:prior.vouchers.map(x=>x===v?{...x,history:(x.history||[]).slice()}:x)};
     let vr,jr;

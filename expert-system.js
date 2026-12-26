@@ -219,17 +219,18 @@ function reviewFlows(vouchers,entries,st,add){
    add('cao','GL04 · Tổng lưu khác dòng hạch toán',ref(j)+' · Cộng lại Nợ '+fmt(dr/100)+' · Có '+fmt(cr/100));
  }
  for(const v of vouchers){
+  const flag=(level,title,detail)=>add(level,title,detail,[v.id]);
   const amt=Number(v.amount),sale=/đầu ra/iu.test(v.type);
   const party=normPartnerKey((sale?v.buyerMst:v.sellerMst)||v.taxCode||v.party);
   const key=ref(v);
-  if(!Number.isSafeInteger(amt)||amt<=0){add('cao','CT01 · Kiểm tra số tiền gốc',key+' · '+String(v.amount));continue;}
-  if(!validDay(v.docDate))add('trung','CT02 · Kiểm tra ngày chứng từ',key);
+  if(!Number.isSafeInteger(amt)||amt<=0){flag('cao','CT01 · Kiểm tra số tiền gốc',key+' · '+String(v.amount));continue;}
+  if(!validDay(v.docDate))flag('trung','CT02 · Kiểm tra ngày chứng từ',key);
   if(v.amountExVat!=null&&v.vatAmount!=null){
    const total=Number(v.amountExVat)+(v.amountIncludesVat===false||v.vatIncluded===false?0:Number(v.vatAmount));
-   if(amt!==total)add('cao','VAT01 · Tổng trên chứng từ không khớp',key+' · '+fmt(amt)+' / '+fmt(total)+' · Chênh '+fmt(Math.abs(amt-total))+' · Kiểm tra phí và chiết khấu.');
+   if(amt!==total)flag('cao','VAT01 · Tổng trên chứng từ không khớp',key+' · '+fmt(amt)+' / '+fmt(total)+' · Chênh '+fmt(Math.abs(amt-total))+' · Kiểm tra phí và chiết khấu.');
    if(v.vatRate!=null&&v.vatRate!==''){
     const vat=Math.round(Number(v.amountExVat)*Number(v.vatRate)/100);
-    if(vat!==Number(v.vatAmount))add('cao','VAT02 · Kiểm tra tiền thuế',key+' · '+fmt(v.amountExVat)+' × '+v.vatRate+'% = '+fmt(vat)+' · Đã ghi '+fmt(v.vatAmount)+' · Xác minh mức thuế từng dòng.');
+    if(vat!==Number(v.vatAmount))flag('cao','VAT02 · Kiểm tra tiền thuế',key+' · '+fmt(v.amountExVat)+' × '+v.vatRate+'% = '+fmt(vat)+' · Đã ghi '+fmt(v.vatAmount)+' · Xác minh mức thuế từng dòng.');
    }
   }
   const matching=v.id&&linked.get(v.id);
@@ -240,31 +241,38 @@ function reviewFlows(vouchers,entries,st,add){
    const net=v.amountIncludesVat===false||v.vatIncluded===false;
    const gross=amt+(net?expectedVat:0);
    if((!net||v.vatAmount!=null)&&Number.isSafeInteger(gross)&&d===c&&gross!==d)
-    add('cao','GL06 · Lệch chứng từ và bút toán',key+' · Tổng '+fmt(gross)+' / '+ref(j)+' · Nợ = Có '+fmt(d)+' · Chênh '+fmt(Math.abs(gross-d))+'. Kiểm tra chiết khấu và bút toán gộp.');
+    flag('cao','GL06 · Lệch chứng từ và bút toán',key+' · Tổng '+fmt(gross)+' / '+ref(j)+' · Nợ = Có '+fmt(d)+' · Chênh '+fmt(Math.abs(gross-d))+'. Kiểm tra chiết khấu và bút toán gộp.');
    if(v.vatAmount!=null&&Number.isSafeInteger(expectedVat)){
     const prefix=sale?'3331':'133',taxLines=lines.filter(l=>String(l.account).startsWith(prefix));
     const booked=sum(taxLines,sale?'credit':'debit')-sum(taxLines,sale?'debit':'credit');
-    if(booked!==expectedVat)add('trung','VAT03 · Đối chiếu TK '+prefix,key+' · Thuế hóa đơn '+fmt(expectedVat)+' / '+ref(j)+' · Thuế hạch toán '+fmt(booked)+' · Chênh '+fmt(Math.abs(expectedVat-booked))+'. Kiểm tra thuế không khấu trừ, điều chỉnh và bút toán tách riêng.');
+    if(booked!==expectedVat)flag('trung','VAT03 · Đối chiếu TK '+prefix,key+' · Thuế hóa đơn '+fmt(expectedVat)+' / '+ref(j)+' · Thuế hạch toán '+fmt(booked)+' · Chênh '+fmt(Math.abs(expectedVat-booked))+'. Kiểm tra thuế không khấu trừ, điều chỉnh và bút toán tách riêng.');
    }
   }
   const roles=[v.enteredBy,v.approvedBy,v.paidBy].filter(x=>x&&x!=='Kế toán viên').map(x=>String(x).trim().toLowerCase());
-  if(new Set(roles).size<roles.length)add('cao','KS01 · Trùng người thực hiện',key+' · '+fmt(amt)+' · Kiểm tra lịch sử lập, duyệt, chi tiền và ủy quyền.');
+  if(new Set(roles).size<roles.length)flag('cao','KS01 · Trùng người thực hiện',key+' · '+fmt(amt)+' · Kiểm tra lịch sử lập, duyệt, chi tiền và ủy quyền.');
   const bank=String(v.beneficiaryAccount||v.recipientAccount||'').replace(/\s/g,'');
-  if(party&&/^\d{6,24}$/.test(bank))push(accounts,bank,{party,key,amt});
+  if(party&&/^\d{6,24}$/.test(bank))push(accounts,bank,{party,key,amt,id:v.id,actor:roles.length>=2&&new Set(roles).size<roles.length,date:v.docDate});
   if(party&&validDay(v.docDate)&&/^(phiếu chi|ủy nhiệm chi)$/iu.test(v.type||'')&&v.id)
    push(history,party+' · '+v.type,{date:v.docDate,amt,key,id:v.id});
   if(party&&validDay(v.docDate)&&/^(phiếu chi|ủy nhiệm chi|giấy báo nợ)$/iu.test(v.type||'')&&amt<5000000)
    push(parties,party,{date:v.docDate,amt,key});
   if(v.sourceRef?.startsWith('smartscan:')&&(linked.get(v.id)||[]).length!==1)
-   add('cao','GL05 · Kiểm tra liên kết Smart Scan',key+' · '+fmt(amt)+' · '+(linked.get(v.id)||[]).length+' bút toán hiệu lực. Đối chiếu sổ gốc.');
+   flag('cao','GL05 · Kiểm tra liên kết Smart Scan',key+' · '+fmt(amt)+' · '+(linked.get(v.id)||[]).length+' bút toán hiệu lực. Đối chiếu sổ gốc.');
   if(sale&&v.stockRequired){
    const net=Number(v.amountExVat),cost=costs.get(v.id);
-   if(!cost)add('cao','GV01 · Thiếu giá vốn liên kết',key+' · Doanh thu '+fmt(net)+' · Xác minh phiếu xuất và TK 632. Chưa xác định giá vốn.');
-   else if(net<cost)add('trung','GV02 · Giá bán dưới giá vốn',key+' · '+fmt(net)+' / '+fmt(cost)+' · Chênh '+fmt(cost-net)+' · Kiểm tra giá bán, giảm giá và đơn giá xuất.');
+   if(!cost)flag('cao','GV01 · Thiếu giá vốn liên kết',key+' · Doanh thu '+fmt(net)+' · Xác minh phiếu xuất và TK 632. Chưa xác định giá vốn.');
+   else if(net<cost)flag('trung','GV02 · Giá bán dưới giá vốn',key+' · '+fmt(net)+' / '+fmt(cost)+' · Chênh '+fmt(cost-net)+' · Kiểm tra giá bán, giảm giá và đơn giá xuất.');
   }
  }
  for(const [bank,rows] of accounts)if(new Set(rows.map(x=>x.party)).size>1)
   add('cao','TT01 · Nhiều đối tác chung tài khoản nhận','Đuôi '+bank.slice(-4)+' · '+rows.map(x=>x.key+' '+fmt(x.amt)).join(' | ')+' · Kiểm tra chủ tài khoản và chỉ định thanh toán.');
+ for(const [bank,rows] of accounts){
+  if(new Set(rows.map(x=>x.party)).size<2)continue;
+  const suspect=rows.filter(r=>r.actor);
+  if(suspect.length)add('cao','KS02 · Chung tài khoản nhận và kiêm nhiệm',
+   'Đuôi '+bank.slice(-4)+' · '+rows.map(r=>r.key+' · '+r.party+' · '+fmt(r.amt)+(r.actor?' (trùng vai trò)':'')).join(' | ')+
+   '. Xác minh ủy quyền, đại lý thu hộ và lịch sử duyệt. Đây là tín hiệu, chưa kết luận gian lận.',rows.map(r=>r.id));
+ }
  for(const [party,rows] of history){
   rows.sort((a,b)=>a.date.localeCompare(b.date)||a.key.localeCompare(b.key));
   const prior=[],used=new Set();
@@ -312,7 +320,7 @@ function analyzeLocal(question){
  const jes=(st.journalEntries||[]).filter(j=>j&&!j.voided&&!j.reversedById&&(!j.status||j.status==='posted')&&current(j.date));
  if(st.recoveryNotice||global.AccountingPro?.ledgerIsCurrent?.()===false)readErrors.push('Sổ đã thay đổi. Tải lại trước khi kết luận.');
  var findings=[];
- function add(level,title,detail){findings.push({level:level,title:title,detail:detail});}
+ function add(level,title,detail,ids){findings.push({level,title,detail,...(ids?{voucherIds:ids.filter(Boolean).map(String)}:{})});}
  if(readErrors.length){add('cao','Lỗi đọc dữ liệu',readErrors.join(' | ')+' — không thể kết luận hồ sơ sạch.');}
  try{
   for(const issue of global.AccountingPro?.auditTrialBalance?.()?.issues||[])add('cao',issue.title,issue.detail);
@@ -395,7 +403,7 @@ function analyzeLocal(question){
     if(i.field==='Liên kết sổ'&&!c.je)continue;
     const delta=i.impact==null?'Ảnh hưởng CẦN XÁC NHẬN':'Chênh lệch '+fmt(i.impact);
     const alternative=/Số tiền|ngân hàng|thanh toán/i.test(i.field)?'Kiểm tra trả nhiều đợt, phí và hoàn tiền trước khi kết luận.':/MST|trùng/i.test(i.field)?'Loại trừ chi nhánh hoặc bản thay thế có căn cứ.':'Đối chiếu độc lập với bản gốc và lịch sử điều chỉnh.';
-    add(i.impact>0?'cao':'trung',i.field,i.source+' · '+i.actual+' → '+i.expected+' · '+delta+'. '+i.action+' '+alternative);
+    add(i.impact>0?'cao':'trung',i.field,i.source+' · '+i.actual+' → '+i.expected+' · '+delta+'. '+i.action+' '+alternative,c.voucher?[c.voucher]:[]);
    }
    for(const [copy,first] of set.copies)add('thongtin','Bản sao đã loại',cfBrief(copy)+' = '+cfBrief(first));
    for(const doc of set.unmatched)add('trung','Chưa ghép hồ sơ',cfBrief(doc)+' · Kiểm tra tham chiếu, hợp đồng, MST.');
@@ -493,12 +501,14 @@ function _rankTop(indexed,qTokens,qBigrams,lim){
 }
 function dateEligible(law,question){
  const raw=String(question||'');
- const d=raw.match(/\b(\d{2})\/(\d{2})\/(20\d{2})\b/);
- const date=d?d.slice(1).reverse().join('-'):raw.match(/\b20\d\d-\d\d-\d\d\b/)?.[0]||raw.match(/(?:năm|kỳ)\s+(20\d{2})/iu)?.[1]?.concat('-12-31')||getState()?.periodEnd;
- const from=String(law.effective||'').split('/').reverse().join('-');
+ const d=raw.match(/\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/);
+ const date=d?_extractIsoDateFromQ(d[0]):raw.match(/\b20\d\d-\d\d-\d\d\b/)?.[0]||raw.match(/(?:năm|kỳ)\s+(20\d{2})/iu)?.[1]?.concat('-12-31')||getState()?.periodEnd;
+ const iso=x=>String(x||'').trim().replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/,(_,d,m,y)=>y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'));
+ const from=iso(law.effective),until=iso(law.expires);
+ if(law.revoked||law.status==='draft'||law.status==='withdrawn')return false;
  const valid=x=>/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
- if(!valid(date)||!valid(from)||law.expires&&!valid(law.expires))return false;
- return from<=date&&(!law.expires||date<=law.expires);
+ if(!valid(date)||!valid(from)||until&&!valid(until))return false;
+ return from<=date&&(!until||date<=until);
 }
 function buildLibraryContext(question,limit){
  var lib=global.AuditProLibrary;
@@ -652,7 +662,69 @@ function _isDomainQuestion(qNorm){
  if(!qNorm)return false;
  return /\b(thue|vat|gtgt|tndn|tncn|luong|thu nhap|hoa don|chung tu|mua hang|ban hang|chuyen khoan|tien mat|ngan hang|sao ke|unc|cong no|kho|ton kho|gia von|khau hao|tscd|doanh thu|chi phi|loi nhuan|kiem toan|ke toan|but toan|dinh khoan|mst|bao cao|can doi|bhxh|bhyt|bhtn|hop dong|kiem ke|khau tru|quyet toan|nha thau|fct|gia thanh|phieu thu|phieu chi|tam ung|nghi dinh|thong tu|luat|tai khoan|tk\s*\d{3}|phai thu|phai tra|so quy|so sach|hoa don)\b/.test(qNorm)||/\b8%|10%|5%\b/.test(String(qNorm||''));
 }
-function answerWithEvidence(raw,q){
+// Explain the gap between accrual profit and bank/cash movements using signed postings.
+// The residual is explicit. Never add these movements to CFO a second time.
+function explainCash(st){
+ const missing=focus=>({concl:'THIẾU BẰNG CHỨNG · Chưa đối chiếu được dòng tiền.',focus});
+ const api=global.AccountingPro;
+ if(!st||st.recoveryNotice||!api?.computeCashFlowStatement||!api.computeFinancialStatements||api.ledgerIsCurrent?.()===false)
+  return missing('Tải lại sổ đúng công ty và kỳ.');
+ const js=(st.journalEntries||[]).filter(j=>j&&!j.voided&&(!j.status||j.status==='posted')&&(!st.periodStart||j.date>=st.periodStart)&&(!st.periodEnd||j.date<=st.periodEnd));
+ if(!js.length)return missing('Không có bút toán đã ghi trong kỳ.');
+ const fs=api.computeFinancialStatements(),cf=api.computeCashFlowStatement();
+ const groups=[[/^131/,'Phải thu khách hàng'],[/^331/,'Phải trả nhà cung cấp'],[/^15/,'Hàng tồn kho'],[/^(21[1237]|241)/,'Tài sản dài hạn'],[/^34[13]/,'Vay và nợ'],[/^214/,'Hao mòn'],[/^(133|333)/,'Thuế'],[/^41/,'Vốn chủ sở hữu']].map(([re,name])=>({re,name,n:0,refs:[]}));
+ let cash=0;
+ for(const j of js){
+  let balance=0;
+  if(!j.lines?.length||!j.date)return missing('Kiểm tra '+(j.code||j.id));
+  for(const l of j.lines){
+   const d=Number(l.debit??0),c=Number(l.credit??0);
+   if(!l.account||![d,c].every(x=>Number.isFinite(x)&&x>=0)||(d>0)===(c>0))return missing('Dòng hạch toán chưa rõ tại '+(j.code||j.id));
+   const diff=Math.round(c*100)-Math.round(d*100);
+   balance+=diff;
+   if(/^11[12]/.test(l.account))cash-=diff;
+   const g=groups.find(x=>x.re.test(l.account));
+   if(g){g.n+=diff;g.refs.push({ref:(j.code||j.id)+' · TK '+l.account,n:diff});}
+  }
+  if(balance!==0)return missing('Nợ/Có lệch tại '+(j.code||j.id));
+ }
+ if(!fs.balancedTB||!Number.isSafeInteger(cash)||cash/100!==cf.closingCash-cf.openingCash||cf.diff!==0||!Number.isFinite(fs.netProfit))
+  return {concl:'TẠM DỪNG · Sổ và dòng tiền chưa khớp.',focus:'Phát sinh TK 111/112 '+fmt(cash/100)+' · Biến động số dư '+fmt(cf.closingCash-cf.openingCash)+'. Kiểm tra từng bút toán và làm tròn.'};
+ const drivers=groups.filter(g=>g.n).sort((a,b)=>Math.abs(b.n)-Math.abs(a.n));
+ const rest=cash/100-fs.netProfit-drivers.reduce((a,g)=>a+g.n/100,0);
+ const rows=drivers.map(g=>g.name+' '+fmt(g.n/100)+' · '+g.refs.sort((a,b)=>Math.abs(b.n)-Math.abs(a.n)).slice(0,2).map(x=>x.ref+' ('+fmt(x.n/100)+')').join(', '));
+ if(rest)rows.push('Còn lại chưa phân loại '+fmt(rest));
+ return {concl:'Lãi/lỗ '+fmt(fs.netProfit)+' · Tiền đầu kỳ '+fmt(cf.openingCash)+' → cuối kỳ '+fmt(cf.closingCash)+' · Tăng/giảm '+fmt(cash/100),
+ focus:[st.periodLabel||[st.periodStart,st.periodEnd].join(' – '),'Chênh giữa biến động tiền và lãi/lỗ '+fmt(cash/100-fs.netProfit),...rows].join('\n'),
+ note:'Số âm làm giảm tiền so với lợi nhuận. Đây là phân tích biến động số dư theo sổ, có thể gồm bù trừ phi tiền tệ. Kiểm tra sao kê và chứng từ trước khi kết luận.'};
+}
+function invoiceChecks(v,j,analysis,gross,d,c){
+ const id=String(v.id),flags=(analysis?.findings||[]).filter(f=>f.voucherIds?.includes(id));
+ const lines=j.lines||[],buy=/đầu vào/iu.test(v.type),sale=/đầu ra/iu.test(v.type);
+ const tax=Number(v.vatAmount),account=buy?'133':'3331';
+ const taxRows=lines.filter(l=>String(l.account).startsWith(account));
+ const booked=taxRows.reduce((n,l)=>n+(buy?1:-1)*(Number(l.debit||0)-Number(l.credit||0)),0);
+ const notes=[...(analysis?.readErrors||[]),...flags.map(f=>f.title+' · '+f.detail)];
+ if((v.postDate||v.docDate)!==j.date)notes.push('Ngày ghi sổ khác chứng từ · '+j.date+' / '+(v.postDate||v.docDate));
+ let simulation='';
+ if(buy||sale){
+  if(v.vatAmount==null||v.vatAmount===''||!Number.isSafeInteger(tax))notes.push('Thiếu số thuế trên hóa đơn.');
+  else if(booked!==tax){
+   if(!flags.some(x=>x.title.startsWith('VAT03')))notes.push('VAT03 · Thuế hóa đơn '+fmt(tax)+' / TK '+account+' '+fmt(booked)+' · Chênh '+fmt(Math.abs(booked-tax)));
+   const stock=lines.filter(l=>/^156/.test(l.account)&&Number(l.debit)>0);
+   if(!analysis?.readErrors?.length&&buy&&tax>0&&tax<gross&&booked===0&&!taxRows.length&&d===c&&d===gross*100&&stock.length===1&&Number(stock[0].debit)===gross){
+    const k=stock[0].account;
+    simulation='Mô phỏng riêng bút toán '+(j.code||j.id)+' nếu đủ điều kiện khấu trừ và hàng còn nguyên trong kho · Nợ 1331 / Có '+k+' '+fmt(tax)+
+     '. Dòng Nợ '+k+' '+fmt(gross)+' → '+fmt(gross-tax)+' · Nợ 1331 0đ → '+fmt(tax)+'. Tổng Nợ/Có và tiền không đổi. Nếu đã xuất kho, kiểm tra lại giá vốn và lợi nhuận. Chưa ghi điều chỉnh.';
+   }
+  }
+ }
+ return {notes,simulation};
+}
+function answerWithEvidence(raw,q,analysis){
+ if(/\b(dong tien|thieu tien|tien di dau|tien giam|het tien|can tien)\b/.test(q)&&/\b(lai|loi nhuan|vi sao|tai sao|phan tich|giai thich|tien di dau)\b/.test(q)&&!/(hoa don|chung tu)\s+(so )?\d/.test(q)){
+  try{return explainCash(getState());}catch{return {concl:'TẠM DỪNG · Không đọc đủ sổ và lưu chuyển tiền tệ.'};}
+ }
  const pending=focus=>({concl:'CẦN XÁC NHẬN',focus});
  const date=raw.match(/\b(?:\d{1,2}\/\d{1,2}\/20\d{2}|20\d{2}-\d\d-\d\d)\b/);
  if(date){
@@ -677,7 +749,10 @@ function answerWithEvidence(raw,q){
   const d=sum('debit'),c=sum('credit'),amount=Number(v.amount),gross=amount+((v.vatIncluded===false||v.amountIncludesVat===false)?Number(v.vatAmount):0);
   if(!lines.length||!Number.isSafeInteger(gross)||gross<=0||![d,c].every(Number.isSafeInteger)||lines.some(l=>!l.account||[l.debit??0,l.credit??0].some(n=>!(Number(n)>=0))||(l.debit>0)===(l.credit>0)))return pending(label+' · Kiểm tra số tiền và dòng định khoản.');
   const delta=d/100-gross;
-  return {concl:label+' · '+(d!==c?'Lệch Nợ/Có '+fmt(Math.abs(d-c)/100):delta?'Lệch tổng '+fmt(Math.abs(delta)):'Khớp tổng Nợ/Có với chứng từ'),
+  const checks=invoiceChecks(v,j,analysis,gross,d,c);
+  const blocked=d!==c||delta||checks.notes.length;
+  const status=d!==c||delta?'TẠM DỪNG':checks.notes.length?'CẦN XÁC NHẬN':'ĐÃ KIỂM CHỨNG TỔNG TIỀN';
+  return {checks,concl:status+' · '+label+' · '+(d!==c?'Lệch Nợ/Có '+fmt(Math.abs(d-c)/100):delta?'Lệch tổng '+fmt(Math.abs(delta)):blocked?'Tổng cân nhưng còn điểm cần kiểm tra':'Khớp tổng Nợ/Có với chứng từ'),
    focus:'Tổng chứng từ '+fmt(gross)+' · '+(j.code||j.id)+' · Nợ '+fmt(d/100)+' · Có '+fmt(c/100)+' · '+lines.map(l=>(l.debit>0?'Nợ ':'Có ')+l.account+' '+fmt(Number(l.debit||l.credit))).join(' | '),
    note:'Đối chiếu tổng tiền. Kiểm tra riêng tài khoản, thuế và chứng từ gốc.'};
  }
@@ -695,11 +770,11 @@ function answerWithEvidence(raw,q){
  }
 }
 
-function _answerDirectQuestion(question){
+function _answerDirectQuestion(question,analysis){
  var raw=String(question||'').trim();
  if(!raw)return null;
  var q=_vnNorm(raw);
- const exact=answerWithEvidence(raw,q);
+ const exact=answerWithEvidence(raw,q,analysis);
  if(exact)return exact;
  var negCash=/\bkhong\s+(?:dung|su dung|tra|thanh toan)?\s*tien mat\b/.test(q);
  // 1. PIT / TNCN calculation (#7 default 10.5% BHXH matching payroll, #8 annual/net handling)
@@ -788,15 +863,17 @@ function _answerDirectQuestion(question){
 }
 function quickSummaryItems(question,analysis){
  var qTrim=String(question||'').trim();
- var direct=_answerDirectQuestion(qTrim);
+ var direct=_answerDirectQuestion(qTrim,analysis);
  var hasReal=(analysis&&analysis.riskScore!==null&&analysis.riskScore!==undefined);
  var topRisk=(analysis&&Array.isArray(analysis.findings))?analysis.findings.find(function(f){return f&&f.level==='cao';}):null;
  var items=[];
  if(direct){
   items.push({kind:'concl',label:'KẾT LUẬN',text:direct.concl});
+  for(const note of direct.checks?.notes||[])items.push({kind:'focus',label:'ĐỐI CHIẾU',text:note});
+  if(direct.checks?.simulation)items.push({kind:'focus',label:'MÔ PHỎNG',text:direct.checks.simulation});
   if(direct.focus)items.push({kind:'focus',label:direct.offTopic?'PHẠM VI':'CHI TIẾT',text:direct.focus});
   if(direct.law)items.push({kind:'law',label:'CẦN KIỂM CHỨNG',text:direct.law});
-  if(!direct.offTopic&&topRisk)items.push({kind:'focus',label:'RỦI RO TRONG SỔ',text:topRisk.title+': '+topRisk.detail});
+  if(!direct.offTopic&&!direct.checks&&topRisk)items.push({kind:'focus',label:'RỦI RO TRONG SỔ',text:topRisk.title+': '+topRisk.detail});
   return {items:items,note:direct.note||'Đối chiếu chứng từ gốc trước khi ghi sổ.'};
  }
  var concl=topRisk?(topRisk.title+': '+topRisk.detail):(hasReal?('Mức rủi ro '+analysis.riskScore+'/100 ('+analysis.riskLevel+').'):'Chưa có số liệu trong sổ kỳ này — không tự suy đoán số.');
@@ -1101,10 +1178,11 @@ function redactCouncil(s){
  return _smartMaskNumbers(txt).replace(/[\w.+-]+@[\w.-]+\.\w+/g,'[EMAIL]');
 }
 function sharedContext(question,analysis){
+ const local=answerWithEvidence(String(question||''),_vnNorm(question||''),analysis);
  const facts=analysis.findings.map((f,i)=>/Tiền lệ đã học|Câu hỏi\/tình huống/.test(f.title)?'':'E'+(i+1)+' '+String(f.title).replace(/[\r\n]/g,' ')+' · '+String(f.detail).replace(/[\r\n]/g,' ')).join('\n');
  const st=getState()||{};
  const profile={regime:st.regime,period:st.periodLabel,inventoryMethod:st.invMethod};
- const context=JSON.stringify({question,profile,previous:conversation,observations:facts.slice(0,18000),partial:facts.length>18000,
+ const context=JSON.stringify({question,profile,localCheck:local?JSON.stringify(local).slice(0,4000):'',previous:conversation,observations:facts.slice(0,18000),partial:facts.length>18000,
   references:buildLibraryContext(question,3).text.slice(0,5000)});
  return redactCouncil(context);
 }
@@ -1211,6 +1289,7 @@ async function runCouncil(question,onProgress,opts){
   const labels=[...new Set(channels.map(x=>x.cloud?'Cloudflare AI':x.provider))];
   allowSend=!!await global.confirmAiDataSend(context,labels.join(' + ')+' • '+(selected.length===1?selected[0].name:'8 vai trò và phản biện'),0);
  }
+ const localCheck=answerWithEvidence(question,_vnNorm(question),analysis);
  const batch=await askCouncilBatched(selected,question,analysis,allowSend,{channels,context,progress:onProgress,scope,epoch:version});
  if(scope!==scopeId()||version!==epoch)throw Error('Đã đổi phiên hoặc công ty.');
 
@@ -1228,9 +1307,17 @@ async function runCouncil(question,onProgress,opts){
    const proofText=evidence.map(n=>sentFacts.get(n)||'').join(' | ');
    const unsupported=unsupportedAmounts(claims,proofText)||/(?:\d{1,3}(?:[., ]\d{3}){2,}|\d{6,})/u.test(claims)&&
      [...claims.matchAll(/\d{1,3}(?:[., ]\d{3}){2,}|\d{6,}/gu)].some(m=>!proofText.replace(/[., ]/g,'').includes(m[0].replace(/[., ]/g,'')));
-   if(unsupported||evidence.some(n=>!allowedEvidence.has(n))){
+   const conflict=localCheck&&/TẠM DỪNG|CẦN XÁC NHẬN|THIẾU BẰNG CHỨNG/.test(localCheck.concl);
+   const legal=/(?:thông tư|nghị định|điều\s+\d|\d+\/20\d\d\/|miễn thuế|được khấu trừ|ưu đãi thuế)/iu.test(claims);
+   if(conflict){
+    concl=localCheck.concl;det=[...(localCheck.checks?.notes||[]),localCheck.focus].filter(Boolean).join('\n');
+    act='Xác minh các điểm còn thiếu trước khi xử lý.';rsk='Đã giữ kết quả kiểm tra tại máy, chưa dùng đề xuất AI.';
+   }else if(unsupported||evidence.some(n=>!allowedEvidence.has(n))){
     concl='CẦN XÁC NHẬN · Số liệu hoặc mã bằng chứng chưa đối chiếu được.';
     rsk='Chưa đủ căn cứ định lượng.';act='Kiểm tra chứng từ gốc và kết quả tính tại máy.';det='Đã ẩn đề xuất chưa kiểm chứng.';
+   }else if(legal){
+    concl='CẦN XÁC NHẬN · Chưa kiểm chứng văn bản và điều kiện áp dụng.';
+    act='Đối chiếu điều khoản, ngày hiệu lực và ngoại lệ tại https://vbpl.vn/.';rsk='Chưa kết luận nghĩa vụ thuế.';det='Chưa sử dụng nhận định pháp lý tự sinh.';
    }else if(ex.id==='tax'||!evidence.length||evidence.some(i=>i<1||i>analysis.findings.length||!allowedEvidence.has(i)||
      /Câu hỏi\/tình huống|Tiền lệ đã học|Phạm vi dữ liệu đã kiểm/.test(analysis.findings[i-1].title))||
      analysis.insufficientData||/\b(?:NĐ|TT|QH|BTC)\b|thông tư|nghị định|điều \d+/iu.test([concl,act,rsk,det].join(' ')))
@@ -1255,6 +1342,7 @@ async function runCouncil(question,onProgress,opts){
  });
  const liveRisk=new Set(outputs.filter(o=>o.ai).map(o=>o.risk.code));
  var summary=buildExecutiveSummary(outputs,analysis);
+ if(localCheck)summary.points.unshift([localCheck.concl,...(localCheck.checks?.notes||[]),localCheck.focus,localCheck.note].filter(Boolean).join(' · '));
  if(liveRisk.size>1)summary.headline+=' · CẦN XÁC NHẬN · Các vai trò đánh giá rủi ro khác nhau. Đối chiếu chứng từ gốc.';
  if(selected.length>1&&!outputs.some(x=>x.ai&&x.id==='reviewer'))summary.headline+=' · Chưa có phản biện AI';
  if(new Set(outputs.filter(x=>x.ai).map(x=>x.risk.rank)).size>1)summary.points.unshift('CẦN XÁC NHẬN · Các vai trò đánh giá khác nhau. Kiểm tra chứng từ, phép tính và văn bản có hiệu lực.');

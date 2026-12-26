@@ -583,6 +583,7 @@
       const data=JSON.stringify(state);
       ls.setItem(ledgerKey,data);
       ledgerSnapshot=data;
+      try{global.SmartScanAccounting?.ledgerChanged?.();}catch(e){console.warn('Chưa rà soát lại hồ sơ',e);}
       return true;
     } catch (e) {
       if(state)state.updatedAt=previous;
@@ -1099,6 +1100,7 @@
     if(!state)loadState();
     const fail=msg=>({ok:false,errors:[msg]});
     if(!ledgerIsCurrent()||state.recoveryNotice)return fail('Sổ đã thay đổi hoặc lỗi. Tải lại đúng công ty.');
+    if(!input||!Array.isArray(entry?.lines)||entry.lines.some(x=>!x))return fail('Thiếu dữ liệu hoặc dòng định khoản.');
     if(!/^smartscan:.+/.test(input.sourceRef)||!entry.idempotencyKey||entry.date!==input.postDate)
       return fail('Thiếu tham chiếu hoặc sai ngày ghi sổ.');
     const prior=state;
@@ -1121,6 +1123,12 @@
     if(check.totalDebit!==input.amount)return fail('Tổng Nợ khác tổng chứng từ. Kiểm tra lại định khoản.');
     if(input.amountExVat!=null&&input.vatAmount!=null&&input.amountExVat+input.vatAmount!==input.amount)
       return fail('Tiền hàng cộng VAT khác tổng thanh toán.');
+    const vatSide=input.type==='Hóa đơn đầu vào'?'133':input.type==='Hóa đơn đầu ra'?'3331':'';
+    if(vatSide&&input.vatAmount!=null){
+      const vatPosted=entry.lines.filter(l=>String(l.account).startsWith(vatSide)).reduce((n,l)=>n+Math.round(100*((l.debit||0)-(l.credit||0))),0);
+      if(vatPosted!==(vatSide==='133'?1:-1)*Math.round(input.vatAmount*100))
+        return fail('VAT khác TK '+vatSide+'. Xác nhận điều kiện khấu trừ và xử lý riêng trước khi ghi sổ.');
+    }
     const draft={...prior,logs:prior.logs.slice(),journalEntries:prior.journalEntries.slice(),
       vouchers:prior.vouchers.map(x=>x===v?{...x,history:(x.history||[]).slice()}:x)};
     let vr,jr;
@@ -3943,6 +3951,19 @@
     const compare=(label,left,right)=>{
       if(left!==right)gaps.push(label+' · '+fmt(left)+' / '+fmt(right)+' · lệch '+fmt(Math.abs(left-right)));
     };
+    const posted=new Map();
+    for(const j of state.journalEntries||[]){
+      if(!j.voucherId||j.voided||!period(j.date))continue;
+      const row=posted.get(j.voucherId)||{133:0,3331:0};
+      for(const l of j.lines||[])for(const a of ['133','3331'])if(String(l.account).startsWith(a))
+        row[a]+=Math.round(((l.debit||0)-(l.credit||0))*100)*(a==='133'?1:-1);
+      posted.set(j.voucherId,row);
+    }
+    for(const v of state.vouchers||[]){
+      if(v.voided||v.vatAmount==null||!posted.has(v.id))continue;
+      const a=v.type==='Hóa đơn đầu vào'?'133':v.type==='Hóa đơn đầu ra'?'3331':'';
+      if(a)compare('CẦN XÁC NHẬN · '+(v.docNo||v.id)+' · VAT / TK '+a,Number(v.vatAmount),posted.get(v.id)[a]/100);
+    }
     compare('TK 133 / VAT đầu vào',movements.vatIn,tax.vatIn);
     compare('TK 3331 / VAT đầu ra',movements.vatOut,tax.vatOut);
     if(tax.invalidCount||tax.duplicateCount||tax.pendingPaymentCount)
