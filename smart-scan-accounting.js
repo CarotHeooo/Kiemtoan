@@ -2288,9 +2288,9 @@
         const ry = (b.y0 / img.height) * canvas.height;
         const rw = ((b.x1 - b.x0) / img.width) * canvas.width;
         const rh = ((b.y1 - b.y0) / img.height) * canvas.height;
-        ctx.strokeStyle = '#315e57';
+        ctx.strokeStyle = '#1E4E6E';
         ctx.lineWidth = 3;
-        ctx.fillStyle = 'rgba(49, 94, 87, 0.2)';
+        ctx.fillStyle = 'rgba(30, 78, 110, 0.18)';
         ctx.fillRect(rx, ry, Math.max(20, rw), Math.max(14, rh));
         ctx.strokeRect(rx, ry, Math.max(20, rw), Math.max(14, rh));
       }
@@ -2302,15 +2302,15 @@
         ctx.moveTo(pts[0].x, pts[0].y);
         for (let i = 1; i < 4; i++) ctx.lineTo(pts[i].x, pts[i].y);
         ctx.closePath();
-        ctx.strokeStyle = '#14b8a6';
+        ctx.strokeStyle = '#2C6E91';
         ctx.lineWidth = 3;
         ctx.stroke();
-        ctx.fillStyle = 'rgba(20, 184, 166, 0.14)';
+        ctx.fillStyle = 'rgba(44, 110, 145, 0.14)';
         ctx.fill();
         pts.forEach((p, idx) => {
           ctx.beginPath();
           ctx.arc(p.x, p.y, 10, 0, Math.PI * 2);
-          ctx.fillStyle = '#0f766e';
+          ctx.fillStyle = '#153952';
           ctx.fill();
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 2;

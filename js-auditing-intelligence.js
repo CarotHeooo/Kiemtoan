@@ -126,7 +126,7 @@
             const sc = p * i;
             const lv = classifyRiskScore(sc, thr);
             const cnt = enriched.filter((r) => r.prob === p && r.impact === i).length;
-            const bg = lv === 'Nghiêm trọng' ? '#991b1b' : lv === 'Rất cao' ? '#9fa8da' : lv === 'Cao' ? '#90b4d4' : lv === 'Trung bình' ? '#ca8a04' : '#15803d';
+            const bg = lv === 'Nghiêm trọng' ? '#5C374C' : lv === 'Rất cao' ? '#6B5B73' : lv === 'Cao' ? '#1E4E6E' : lv === 'Trung bình' ? '#5B6B73' : '#1E7A5A';
             html += `<div style="padding:8px 4px; border-radius:8px; background:${bg}; color:#fff; font-weight:700; opacity:${cnt ? 1 : 0.42};">${sc}${cnt ? `<div style="font-size:10px; font-weight:600;">${cnt} RR</div>` : ''}</div>`;
           }
         }
