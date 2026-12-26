@@ -7,24 +7,30 @@
     }).join('')}</div>`;
   }
 
+  function needsReview(r){
+    return !!(r.duplicateOf||r.status==='review'||r.status==='flagged'||r.ocrUncertain||r.incomplete||
+      r.quality?.score<80||r.quality?.checks?.some(c=>c&&['fail','warn'].includes(c.status)));
+  }
+  function focusScanView(){
+    const selector=uiView==='home'?'.ssa-review-counts':uiView==='scan'?'.ssa-current-file':'[data-ssa-act="back-home"]';
+    hostEl?.querySelector(selector)?.scrollIntoView?.({block:'start',behavior:'instant'});
+  }
+  function openTask(id){
+    const r=store?.records.find(x=>x.id===id&&x.profileId===currentProfileId());
+    if(!r||!hostEl||!scanIsCurrent())return false;
+    activeRecordId=id;uiView='scan';selectedFieldKey=null;render();focusScanView();
+    hydrateRecordImages(r).then(ch=>{if(ch&&activeRecordId===id)render();});
+    return true;
+  }
   function renderHome() {
     const recs = (store.records || []).filter(r=>!r.profileId||r.profileId===currentProfileId());
-    const auditDocsCnt = (typeof window !== 'undefined' && window.APP && Array.isArray(window.APP.documents)) ? window.APP.documents.length : 0;
-    const scannedCnt = recs.length + auditDocsCnt;
+    const scannedCnt = recs.length;
     const pendingCnt = recs.filter((r) => r.status === 'pending' || r.status === 'draft').length;
-    const needReviewCnt = recs.filter((r) => {
-      if (!r) return false;
-      if (r.duplicateOf || r.status === 'review' || r.status === 'flagged') return true;
-      const q = r.quality || {};
-      const checks = Array.isArray(q.checks) ? q.checks : [];
-      if (checks.some((c) => c && (c.status === 'fail' || c.status === 'warn'))) return true;
-      if (typeof q.score === 'number' && q.score < 80) return true;
-      return false;
-    }).length;
+    const needReviewCnt = recs.filter(needsReview).length;
     const processedCnt = recs.filter((r) => r.status === 'confirmed' || r.status === 'posted').length;
 
     return `
-      <div style="background:#111c30;border:1px solid rgba(148,163,184,0.22);border-radius:14px;padding:6px 14px;margin-bottom:12px;">
+      <div class="ssa-review-counts" style="background:#111c30;border:1px solid rgba(148,163,184,0.22);border-radius:14px;padding:6px 14px;margin-bottom:12px;">
         <button type="button" data-ssa-act="view-history" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 0;background:transparent;border:0;border-bottom:1px solid rgba(148,163,184,0.14);color:#e2e8f0;font-size:14.5px;text-align:left;cursor:pointer;min-height:44px;">
           <span>Chứng từ đã quét</span>
           <span style="min-width:30px;height:26px;padding:0 10px;border-radius:8px;background:#1d2c47;color:#cbd5e1;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;">${scannedCnt}</span>
@@ -33,7 +39,7 @@
           <span>Đang chờ xử lý</span>
           <span style="min-width:30px;height:26px;padding:0 10px;border-radius:8px;background:#1d2c47;color:#cbd5e1;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;">${pendingCnt}</span>
         </button>
-        <button type="button" data-ssa-act="view-pending" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 0;background:transparent;border:0;color:#e2e8f0;font-size:14.5px;text-align:left;cursor:pointer;min-height:44px;">
+        <button type="button" data-ssa-act="view-review" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:12px 0;background:transparent;border:0;color:#e2e8f0;font-size:14.5px;text-align:left;cursor:pointer;min-height:44px;">
           <span>Cần kiểm tra lại</span>
           <span style="min-width:30px;height:26px;padding:0 10px;border-radius:8px;background:#1d2c47;color:#cbd5e1;font-weight:700;font-size:13px;display:inline-flex;align-items:center;justify-content:center;">${needReviewCnt}</span>
         </button>
@@ -64,6 +70,8 @@
     if (filterMode === 'pending') {
       list = list.filter((r) => r.status === 'pending' || r.status === 'draft');
       title = 'Chứng từ chờ xác nhận';
+    } else if (filterMode === 'review') {
+      list=list.filter(needsReview);title='Cần kiểm tra lại';
     } else if (filterMode === 'processed') {
       list = list.filter((r) => r.status === 'confirmed' || r.status === 'posted');
       title = 'Chứng từ đã xử lý';
@@ -79,7 +87,7 @@
           <div class="ssa-history-item">
             <div>
               <div style="font-weight:800;font-size:13px">${esc(r.docTypeName || r.title)} ${getFieldVal(r, 'docNo') ? '#' + esc(getFieldVal(r, 'docNo')) : ''}</div>
-              <div class="ssa-muted">${esc(getFieldVal(r, 'docDate') || r.createdAt.slice(0, 10))} · ${r.pages.length} trang · ${fmt(parseNumberVN(getFieldVal(r, 'total')))}</div>
+              <div class="ssa-muted">${esc(getFieldVal(r, 'docDate') || String(r.createdAt||'').slice(0, 10))} · ${(r.pages||[]).length} trang · ${fmt(parseNumberVN(getFieldVal(r, 'total')))}</div>
               <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
                 <span class="ssa-badge ${r.status === 'posted' ? 'ok' : (r.status === 'pending' ? 'warn' : '')}">${esc(r.status)}</span>
                 ${r.quality ? `<span class="ssa-badge ${r.quality.fails ? 'danger' : 'ok'}">CL ${esc(r.quality.score)}/100</span>` : ''}
@@ -120,6 +128,7 @@
     const sug = rec.suggestion || suggestAccountingEntry(rec);
 
     return `
+      <div class="ssa-current-file"><b>${esc(rec.title||rec.docTypeName||'Chứng từ')}</b> · ${esc(String(rec.id).slice(-8))}</div>
       ${renderStepBar(rec.step || 1)}
       <div class="ssa-toolbar" style="justify-content:space-between">
         <button class="ssa-btn" data-ssa-act="back-home">← Màn hình chính</button>
@@ -183,7 +192,7 @@
         <div class="ssa-card">
           <div class="ssa-card-head">
             <h4 class="ssa-card-title">Nhận diện & Dữ liệu OCR</h4>
-            ${rec.classification && rec.classification.needsUserConfirmation ? '<span class="ssa-badge warn">Cần xác nhận loại CT</span>' : '<span class="ssa-badge ok">Đã nhận diện</span>'}
+            ${!rec.classification || !rec.rawText?.trim() || rec.ocrUncertain || rec.classification.needsUserConfirmation ? '<span class="ssa-badge warn">Cần xác nhận loại CT</span>' : '<span class="ssa-badge ok">Đã nhận diện</span>'}
           </div>
 
           <div class="ssa-field">
@@ -382,6 +391,7 @@
         ${uiView === 'home' ? renderHome() : ''}
         ${uiView === 'scan' ? renderScanWorkspace() : ''}
         ${uiView === 'history' ? renderRecordList('all') : ''}
+        ${uiView === 'review' ? renderRecordList('review') : ''}
         ${uiView === 'pending' ? renderRecordList('pending') : ''}
         ${uiView === 'processed' ? renderRecordList('processed') : ''}
       </div>
@@ -980,10 +990,11 @@
         } else if (act === 'capture-multi' || act === 'upload-device') {
           if (act === 'upload-device') { activeRecordId = null; ensureActiveRecord(); }
           if (multiInput) multiInput.click();
-        } else if (act === 'view-history') { uiView = 'history'; render(); }
-        else if (act === 'view-pending') { uiView = 'pending'; render(); }
-        else if (act === 'view-processed') { uiView = 'processed'; render(); }
-        else if (act === 'back-home') { uiView = 'home'; statusMessage = ''; render(); }
+        } else if (act === 'view-history') { uiView = 'history'; render(); focusScanView(); }
+        else if (act === 'view-review') { uiView='review'; render(); focusScanView(); }
+        else if (act === 'view-pending') { uiView = 'pending'; render(); focusScanView(); }
+        else if (act === 'view-processed') { uiView = 'processed'; render(); focusScanView(); }
+        else if (act === 'back-home') { uiView = 'home'; statusMessage = ''; render(); focusScanView(); }
         else if (act === 'goto-posted-voucher') {
           const rec = ensureActiveRecord();
           const dn = getFieldVal(rec, 'docNo') || '';

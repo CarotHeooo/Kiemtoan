@@ -9,15 +9,15 @@
   color-scheme: light !important;
 
   /* 15 BIẾN MÀU BẮT BUỘC */
-  --primary: #c2d3dc;
-  --primary-dark: #c2d3dc;
-  --bg: #01273f;
-  --surface: #01273f;
-  --text: #c2d3dc;
-  --text-muted: #c2d3dc;
-  --border: #c2d3dc;
-  --selected: #c2d3dc;
-  --icon-bg: #01273f;
+  --primary: #274156;
+  --primary-dark: #1B2F3F;
+  --bg: #D8DEE2;
+  --surface: #E8ECEE;
+  --text: #1B2830;
+  --text-muted: #556670;
+  --border: #AEBBC2;
+  --selected: #C3D2DC;
+  --icon-bg: #D2DCE1;
   --accent: #5B6B73;
   --warning: #6B5B73;
   --warning-bg: #E4DEE8;
@@ -323,7 +323,7 @@ header {
   border: 1px solid var(--border) !important;
 }
 
-/* Hàng nút: 1 nút chính xanh ngọc đậm (#c2d3dc), nút phụ nền kem (#01273f) */
+/* Hàng nút: 1 nút chính xanh ngọc đậm (#274156), nút phụ nền kem (#E8ECEE) */
 .btn-primary,
 .ap-btn-primary,
 .ssa-btn.primary,
@@ -646,8 +646,8 @@ html.is-iphone .tab-bar, html.is-compact .tab-bar { display: flex !important; pa
 
 /* === v11.10 ULTRA-SPECIFICITY LIGHT LOCKDOWN === */
 html, body {
-  background: #01273f !important;
-  color: #c2d3dc !important;
+  background: #D8DEE2 !important;
+  color: #1B2830 !important;
   color-scheme: light !important;
 }
 html body #cloudAuthGate {
@@ -655,68 +655,68 @@ html body #cloudAuthGate {
   color-scheme: light !important;
 }
 html body #cloudAuthGate .auth-gate-card {
-  background: #01273f !important;
-  border: 1px solid #c2d3dc !important;
+  background: #E8ECEE !important;
+  border: 1px solid #AEBBC2 !important;
   border-radius: 16px !important;
-  color: #c2d3dc !important;
+  color: #1B2830 !important;
   box-shadow: 0 18px 48px rgba(6, 78, 59, 0.18) !important;
 }
 html body #cloudAuthGate label {
-  color: #c2d3dc !important;
+  color: #1B2830 !important;
 }
 html body #cloudAuthGate input[type="text"],
 html body #cloudAuthGate input[type="password"],
 html body #cloudAuthGate input[type="email"] {
-  background: #01273f !important;
-  border: 1px solid #c2d3dc !important;
-  color: #c2d3dc !important;
+  background: #D8DEE2 !important;
+  border: 1px solid #AEBBC2 !important;
+  color: #1B2830 !important;
   font-size: 16px !important;
 }
 html body #cloudAuthGate input::placeholder {
-  color: #c2d3dc !important;
+  color: #556670 !important;
 }
 html body #cloudAuthGate button[type="button"],
 html body #cloudAuthGate .auth-toggle-pw {
-  background: #01273f !important;
-  border: 1px solid #c2d3dc !important;
-  color: #c2d3dc !important;
+  background: #E8ECEE !important;
+  border: 1px solid #AEBBC2 !important;
+  color: #274156 !important;
   font-weight: 600 !important;
   min-height: 44px !important;
 }
 html body #cloudAuthGate input[type="checkbox"] {
-  accent-color: #c2d3dc !important;
+  accent-color: #274156 !important;
 }
 html body #cloudAuthGate button[type="submit"],
 html body #cloudAuthGate .btn-auth-submit,
 html body #cloudAuthGate #gateLoginSubmitBtn {
-  background: #c2d3dc !important;
-  border: 1px solid #c2d3dc !important;
-  color: #01273f !important;
+  background: #274156 !important;
+  border: 1px solid #274156 !important;
+  color: #E8ECEE !important;
   font-weight: 600 !important;
   min-height: 44px !important;
 }
 html body #expertSheet {
-  background: #01273f !important;
-  color: #c2d3dc !important;
+  background: #D8DEE2 !important;
+  color: #1B2830 !important;
   color-scheme: light !important;
 }
 html body #expertSheet .expert-head {
-  background: #c2d3dc !important;
-  color: #01273f !important;
-  border-bottom: 1px solid #c2d3dc !important;
+  background: #274156 !important;
+  color: #E8ECEE !important;
+  border-bottom: 1px solid #1B2F3F !important;
 }
 html body #expertSheet .expert-head b,
 html body #expertSheet .expert-head .expert-sub {
-  color: #01273f !important;
+  color: #E8ECEE !important;
 }
 html body #expertSheet .expert-close {
   background: rgba(255, 254, 250, 0.16) !important;
   border: 1px solid rgba(255, 254, 250, 0.35) !important;
-  color: #01273f !important;
+  color: #E8ECEE !important;
 }
 html body #expertSheet .expert-body {
-  background: #01273f !important;
-  color: #c2d3dc !important;
+  background: #D8DEE2 !important;
+  color: #1B2830 !important;
 }
 html body #expertSheet .expert-chat-box,
 html body #expertSheet .expert-card,
@@ -724,69 +724,124 @@ html body #expertSheet .expert-out,
 html body #expertSheet .expert-collapse,
 html body #expertSheet .lib-law,
 html body #expertSheet .lib-calc {
-  background: #01273f !important;
-  border: 1px solid #c2d3dc !important;
-  color: #c2d3dc !important;
+  background: #E8ECEE !important;
+  border: 1px solid #AEBBC2 !important;
+  color: #1B2830 !important;
 }
 html body #expertSheet .expert-chat-box #expertQuestion,
 html body #expertSheet #expertQuestion {
-  background: #01273f !important;
-  border: 1px solid #c2d3dc !important;
-  color: #c2d3dc !important;
+  background: #D8DEE2 !important;
+  border: 1px solid #AEBBC2 !important;
+  color: #1B2830 !important;
   font-size: 16px !important;
 }
 html body #expertSheet .expert-chat-box #expertQuestion::placeholder {
-  color: #c2d3dc !important;
+  color: #556670 !important;
 }
 html body #expertSheet .expert-actions button {
-  background: #01273f !important;
-  border: 1px solid #c2d3dc !important;
-  color: #c2d3dc !important;
+  background: #E8ECEE !important;
+  border: 1px solid #AEBBC2 !important;
+  color: #274156 !important;
   font-weight: 600 !important;
   min-height: 44px !important;
 }
 html body #expertSheet .expert-actions .expert-primary,
 html body #expertSheet #expertRun {
-  background: #c2d3dc !important;
-  border: 1px solid #c2d3dc !important;
-  color: #01273f !important;
+  background: #274156 !important;
+  border: 1px solid #274156 !important;
+  color: #E8ECEE !important;
   font-weight: 600 !important;
   min-height: 44px !important;
 }
 html body #expertSheet .expert-collapse > summary {
-  color: #c2d3dc !important;
+  color: #1B2830 !important;
   background: transparent !important;
 }
 html body #expertSheet .expert-collapse > summary::after {
-  color: #c2d3dc !important;
+  color: #274156 !important;
 }
 html body #expertSheet .expert-attach-btn {
-  background: #01273f !important;
-  border: 1px solid #c2d3dc !important;
-  color: #c2d3dc !important;
+  background: #D2DCE1 !important;
+  border: 1px solid #AEBBC2 !important;
+  color: #274156 !important;
 }
 html body #expertSheet .lib-tab {
-  background: #01273f !important;
-  border: 1px solid #c2d3dc !important;
-  color: #c2d3dc !important;
+  background: #E8ECEE !important;
+  border: 1px solid #AEBBC2 !important;
+  color: #274156 !important;
 }
 html body #expertSheet .lib-tab.active {
   background: #DCE9E1 !important;
-  border: 1px solid #c2d3dc !important;
-  color: #c2d3dc !important;
+  border: 1px solid #274156 !important;
+  color: #274156 !important;
 }
 
-/* v11.16 hai mau chu dao */
-:root{--bg:#01273f!important;--surface:#01273f!important;--surface-2:#01273f!important;--surface-3:#01273f!important;--text:#c2d3dc!important;--text-muted:#c2d3dc!important;--text-soft:#c2d3dc!important;--primary:#c2d3dc!important;--border:#c2d3dc!important}
-body{background:#01273f!important;color:#c2d3dc!important}
-body *:not(button){color:#c2d3dc!important}
-body button{color:#c2d3dc}
-body button[class*="primary"],body .btn-primary,body .btn-accent,body button[class*="accent"]{background:#c2d3dc!important;color:#01273f!important}
-body button[class*="primary"] *,body .btn-primary *,body .btn-accent *,body button[class*="accent"] *{color:#01273f!important}
-[class*="active"],[aria-selected="true"]{background-color:#c2d3dc!important;color:#01273f!important}
-[class*="active"] *,[aria-selected="true"] *{color:#01273f!important}
-input,select,textarea,option{color:#c2d3dc!important;background-color:#01273f!important}
-input::placeholder,textarea::placeholder{color:#c2d3dc!important;opacity:.75}
-a{color:#c2d3dc!important}
-#auditScanSummaryCard{background:#01273f!important;border-color:#c2d3dc!important}
-#auditScanSummaryCard button,#auditScanSummaryCard span{color:#c2d3dc!important}
+/* v11.14 dong nhat mau voi tab Ke Toan */
+:root{--bg:#D8DEE2!important;--surface:#E8ECEE!important;--surface-2:#DEE5E8!important;--surface-3:#DEE5E8!important;--text:#1B2830!important;--text-muted:#556670!important;--text-soft:#556670!important;--primary:#274156!important;--border:#AEBBC2!important}
+body{background:#D8DEE2!important;color:#1B2830!important}
+main *:not(button),.modal *:not(button),.popup *:not(button),.dropdown *:not(button){color:#1B2830!important}
+main button,.modal button{color:#1B2830}
+main button[class*="primary"],main .btn-primary,main button[style*="background"],.modal button[class*="primary"]{color:#E8ECEE!important}
+main button[class*="primary"] *,main .btn-primary *{color:#E8ECEE!important}
+input,select,textarea,option{color:#1B2830!important;background-color:#E8ECEE!important}
+input::placeholder,textarea::placeholder{color:#556670!important;opacity:1}
+a{color:#274156!important}
+
+/* Shared light palette, including nested cards and Safari dark preference. */
+html body .app-main,html.is-compact body main.app-main,html.is-iphone body main.app-main,
+html.is-ipad.is-portrait body main.app-main {
+  padding-top:calc(var(--header-height,58px) + env(safe-area-inset-top,0px) + 12px)!important;
+}
+html body #view-dashboard.active,html body #view-accounting.active,html body #headerUserDropdown{
+  color-scheme:light!important;--text-soft:#455965!important;--text-muted:#455965!important;
+}
+html body #headerUserDropdown {
+  background:#e8ecee!important;border-color:#aebbc2!important;
+  max-height:calc(100dvh - var(--header-height,58px) - env(safe-area-inset-top) - 24px);
+  overflow:auto;overscroll-behavior:contain;
+}
+#headerUserDropdown :is(#hudDisplayName,.hud-val),#auditTools>summary,
+#view-dashboard #auditDaily :is(.work-title,[data-work] strong,.work-select strong) {color:#1b2830!important}
+#headerUserDropdown :is(#hudUsername,.hud-label),#view-dashboard #auditDaily small{color:#455965!important}
+#headerUserDropdown .hud-val{overflow-wrap:anywhere;white-space:normal;text-align:right}
+#headerUserDropdown .hud-row{gap:12px}
+#headerUserDropdown .hud-label{flex-shrink:0}
+#view-dashboard #auditDaily :is([data-pin],[data-action],button[data-work] span,.work-group>summary),
+body:has(#view-dashboard.active) #bottomBarAudit .tab-btn.active,
+html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn.active{color:#274156!important}
+html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn.active{box-shadow:inset 0 3px #274156}
+body:has(#view-dashboard.active) #bottomBarAudit .tab-btn:not(.active){color:#455965!important}
+#view-dashboard #auditDaily :is(.work-top,.work-tools){display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+#view-dashboard #auditDaily .work-title{font-size:16px}
+#view-dashboard #auditDaily :is([data-action],[data-pin]){min-height:44px;font-weight:650;font-size:13px;padding:6px 10px;background:#e8ecee!important;border:1px solid #aebbc2!important;border-radius:11px;white-space:normal}
+#view-dashboard #auditDaily [data-action=apply]:enabled,#view-dashboard #auditDaily [data-pin][aria-pressed=true]{background:#274156!important;color:#fff!important}
+#view-dashboard #auditDaily [data-action=apply]:disabled{opacity:.65}
+#view-dashboard #auditDaily .work-group{margin:7px 0;border-block:1px solid #aebbc2}
+#view-dashboard #auditDaily .work-group>summary{padding:13px 4px;font-weight:700;font-size:15px}
+#view-dashboard #auditDaily .work-item{padding:9px 10px!important;margin:7px 0!important;align-items:center;box-shadow:none!important;overflow-wrap:anywhere}
+#view-dashboard #auditDaily .work-select{display:flex;align-items:center;width:100%;min-height:48px;gap:12px;cursor:pointer;margin:0}
+#view-dashboard #auditDaily .work-select input{width:22px!important;height:22px!important;min-height:22px!important;flex:none;accent-color:#274156;appearance:auto}
+#view-dashboard #auditDaily .work-select span{min-width:0;font-size:15px}
+#view-dashboard #auditDaily .work-select small{display:block;margin-top:4px;font-size:13px}
+#view-dashboard #auditDaily [data-work]{background:transparent!important;box-shadow:none!important;border:0!important}
+#view-dashboard #auditDaily [data-action=bin]{margin-top:6px}
+#smartScanAccountingRoot .ssa-review-counts{background:#e8ecee!important;border-color:#aebbc2!important}
+#smartScanAccountingRoot .ssa-review-counts button[data-ssa-act]{background:transparent!important;border-color:#aebbc2!important}
+#smartScanAccountingRoot .ssa-review-counts button[data-ssa-act] span{color:#1b2830!important}
+#smartScanAccountingRoot .ssa-review-counts button[data-ssa-act] span:last-child{background:#c3d2dc!important}
+#smartScanAccountingRoot .ssa-action-tile.primary,#smartScanAccountingRoot .ssa-action-tile.primary span{background:#274156!important;color:#fff!important}
+#view-dashboard.active #btnRefreshDash::before{color:#274156!important}
+#smartScanAccountingRoot :is(.ssa-current-file,.ssa-review-counts,[data-ssa-act="back-home"]){scroll-margin-top:calc(var(--header-height,58px) + env(safe-area-inset-top,0px) + 14px)}
+#smartScanAccountingRoot .ssa-current-file{overflow-wrap:anywhere;padding:10px 0;font-size:14px}
+#smartScanAccountingRoot #approveCases{margin:0 6px 6px 0}
+#smartScanAccountingRoot #checkCases{white-space:normal;max-width:100%}
+@media print{html body main.app-main{padding-top:0!important}}
+#smartScanAccountingRoot button.ssa-step:not(.active){color:#274156!important;background:#e8ecee!important;border-color:#aebbc2!important;min-height:44px}
+#smartScanAccountingRoot button.ssa-step.active{background:#274156!important;color:white!important;min-height:44px}
+#smartScanAccountingRoot :is([id^=ssaSec],[data-ssa-act=confirm-post]){scroll-margin-top:calc(var(--header-height,58px) + env(safe-area-inset-top,0px) + 14px)}
+@media(orientation:landscape) and (max-height:520px){
+  html body #headerUserDropdown{
+    top:calc(var(--safe-top,0px) + var(--header-height,58px) + 6px);
+    max-height:calc(100dvh - var(--safe-top,0px) - var(--header-height,58px) - 16px);
+  }
+}

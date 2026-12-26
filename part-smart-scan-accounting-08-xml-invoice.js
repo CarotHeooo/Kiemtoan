@@ -230,7 +230,7 @@
     BLOB_DB_NAME,
     stripHeavyBlobsForLocalStorage,
     hydrateRecordImages, scanEvidence,
-    renderPanel,
+    openTask, renderPanel,
     render
   };
 })(typeof window !== 'undefined' ? window : globalThis);
