@@ -11,7 +11,7 @@
 }
 
 .ssa-banner {
-  background: linear-gradient(135deg, rgba(15, 118, 110, 0.12), rgba(37, 99, 235, 0.1));
+  background: #E3EEE8;
   border: 1px solid var(--border, #e2e8f0);
   border-radius: 14px;
   padding: 12px 14px;
@@ -98,7 +98,7 @@
 }
 
 .ssa-action-tile.primary {
-  background: linear-gradient(135deg, #0f766e, #0d9488);
+  background: #064E3B;
   color: #ffffff;
   border-color: transparent;
 }
@@ -132,7 +132,7 @@
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 999px;
-  background: rgba(15, 118, 110, 0.12);
+  background: #E3EEE8;
   color: #0f766e;
 }
 
@@ -147,7 +147,7 @@
 }
 
 .ssa-badge.ok {
-  background: rgba(22, 163, 74, 0.14);
+  background: #DCE9E1;
   color: #15803d;
 }
 
@@ -172,13 +172,13 @@
 }
 
 .ssa-step.done {
-  background: rgba(22, 163, 74, 0.14);
+  background: #DCE9E1;
   color: #15803d;
   border-color: rgba(22, 163, 74, 0.35);
 }
 
 .ssa-step.active {
-  background: #0f766e;
+  background: #064E3B;
   color: #ffffff;
   border-color: #0f766e;
 }
@@ -229,13 +229,13 @@
 }
 
 .ssa-btn.primary {
-  background: #0f766e;
+  background: #064E3B;
   color: #ffffff;
   border-color: #0f766e;
 }
 
 .ssa-btn.secondary {
-  background: #2563eb;
+  background: #064E3B;
   color: #ffffff;
   border-color: #2563eb;
 }
@@ -273,7 +273,7 @@
 .ssa-canvas-box {
   position: relative;
   width: 100%;
-  background: #0f172a;
+  background: #F7F5EF;
   border-radius: 12px;
   overflow: hidden;
   display: flex;
@@ -410,7 +410,7 @@
 }
 
 .ssa-check-item.pass {
-  background: rgba(22, 163, 74, 0.07);
+  background: #E3EEE8;
   border-color: rgba(22, 163, 74, 0.22);
 }
 
@@ -445,7 +445,7 @@
   border-radius: 10px;
   font-size: 12px;
   font-weight: 600;
-  background: rgba(37, 99, 235, 0.1);
+  background: #E3EEE8;
   color: #1d4ed8;
 }
 
@@ -505,7 +505,7 @@
   color: var(--danger, #9fa8da);
 }
 .ssa-status {
-  background: var(--accent-soft, rgba(37, 99, 235, 0.12));
+  background: var(--selected, #DCE9E1);
   color: var(--accent, #2563eb);
   border: 1px solid var(--border, #e2e8f0);
 }
@@ -553,7 +553,7 @@
 button.ssa-step {
   cursor: pointer;
   border: 1px solid rgba(148, 163, 184, 0.22);
-  background: rgba(17, 28, 48, 0.85);
+  background: #FFFEFA;
   color: #cbd5e1;
   min-height: 36px;
   font: inherit;
@@ -562,7 +562,7 @@ button.ssa-step {
   white-space: nowrap;
 }
 button.ssa-step.active {
-  background: #2563eb;
+  background: #064E3B;
   color: #ffffff;
   border-color: rgba(147, 197, 253, 0.55);
 }
@@ -573,13 +573,13 @@ button.ssa-step.done {
 }
 .ssa-check-item.info {
   border-color: rgba(147, 197, 253, 0.22);
-  background: rgba(17, 28, 48, 0.55);
+  background: #F7F5EF;
 }
 #ssaLiveCamOverlay {
   position: fixed;
   inset: 0;
   z-index: 9999;
-  background: #070d18;
+  background: #F7F5EF;
   display: flex;
   flex-direction: column;
   color: #e2e8f0;
@@ -590,7 +590,7 @@ button.ssa-step.done {
   justify-content: space-between;
   gap: 8px;
   padding: max(12px, env(safe-area-inset-top)) 12px 10px;
-  background: rgba(7, 13, 24, 0.92);
+  background: #FFFEFA;
   border-bottom: 1px solid rgba(148, 163, 184, 0.18);
 }
 #ssaLiveCamOverlay .ssa-lcam-stage {
@@ -637,7 +637,7 @@ button.ssa-step.done {
 #ssaLiveCamOverlay .ssa-lcam-chip {
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(7, 13, 24, 0.78);
+  background: rgba(6, 78, 59, 0.34);
   border: 1px solid rgba(148, 163, 184, 0.28);
   font-size: 11.5px;
   font-weight: 700;
@@ -656,7 +656,7 @@ button.ssa-step.done {
   text-align: center;
   padding: 7px 12px;
   border-radius: 10px;
-  background: rgba(17, 28, 48, 0.88);
+  background: #FFFEFA;
   color: #e2e8f0;
   font-size: 13px;
   font-weight: 600;
@@ -666,7 +666,7 @@ button.ssa-step.done {
   gap: 8px;
   overflow-x: auto;
   padding: 8px 12px;
-  background: #0d1628;
+  background: #F7F5EF;
   border-top: 1px solid rgba(148, 163, 184, 0.14);
 }
 #ssaLiveCamOverlay .ssa-lcam-thumb {
@@ -683,7 +683,7 @@ button.ssa-step.done {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px max(12px, env(safe-area-inset-bottom));
-  background: #111c30;
+  background: #FFFEFA;
   border-top: 1px solid rgba(148, 163, 184, 0.18);
 }
 
@@ -699,7 +699,7 @@ button.ssa-step.done {
   max-height: 18px !important;
   border-radius: 50% !important;
   border: 1px solid rgba(148, 163, 184, 0.45) !important;
-  background: rgba(15, 27, 48, 0.88) !important;
+  background: #FFFEFA !important;
   color: #e2e8f0 !important;
   font-size: 12px !important;
   font-weight: 600 !important;
@@ -728,7 +728,7 @@ button.ssa-step.done {
 .ssa-compact-details {
   flex: 1 1 auto;
   min-width: 0;
-  background: var(--surface, #0f1b30);
+  background: var(--surface, #FFFEFA);
   border: 1px solid rgba(147, 197, 253, 0.18);
   border-radius: 10px;
   padding: 0;

@@ -54,7 +54,7 @@
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
-      background: #0f1c34;
+      background: #FFFEFA;
       border: 1px solid rgba(56,189,248,0.45);
       border-radius: 14px;
       padding: 12px;
@@ -121,7 +121,7 @@
       align-items: center;
       justify-content: center;
       padding: 20px;
-      background: radial-gradient(circle at top, #172a4f 0%, #0b1426 65%, #070d18 100%);
+      background: rgba(6, 78, 59, 0.34);
       overflow-y: auto;
     }
     .auth-gate-overlay.open {
@@ -130,7 +130,7 @@
     .auth-gate-card {
       width: 100%;
       max-width: 400px;
-      background: rgba(15, 28, 52, 0.96);
+      background: #FFFEFA;
       border: 1px solid rgba(148, 163, 184, 0.25);
       border-radius: 18px;
       padding: 22px 20px;
@@ -150,7 +150,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      background: #064E3B;
       font-size: 20px;
       font-weight: 800;
       color: #fff;
@@ -193,7 +193,7 @@
       .tab-bar {
         -webkit-backdrop-filter: none !important;
         backdrop-filter: none !important;
-        background: var(--surface, #0f172a) !important;
+        background: var(--surface, #FFFEFA) !important;
         opacity: 0.985;
       }
       .hdr-mode-tabs, .header-user-pill, .settings-tab-bar, .settings-tab-btn {
