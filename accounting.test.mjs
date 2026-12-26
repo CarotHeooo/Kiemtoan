@@ -82,3 +82,90 @@ test('lương 30 triệu, không người phụ thuộc (biểu 5 bậc 2026)', 
 });
 test('khấu hao đường thẳng', () => assert.equal(fresh().computeMonthlyDepreciation({ cost: 120000000, salvage: 12000000, lifeMonths: 36 }), 3000000));
 test('số tiền thập phân cộng chính xác', () => { const A = fresh(); assert.equal(A.toMinor(0.1) + A.toMinor(0.2), A.toMinor(0.3)); });
+test('Không ép kiểu sai thành tiền hoặc ghi trùng mã', () => {
+  const A = fresh();
+  for (const amount of [true, [500], '0x20', '1e4', -5, '', 'abc', undefined])
+    assert.equal(je(A,'Sai','1121','411',amount).ok,false);
+  assert.equal(A.getState().journalEntries.length,0);
+  const entry = {code:'BT01',date:'2026-12-12',desc:'Góp vốn',lines:[{account:'1121',debit:500},{account:'411',credit:500}]};
+  ok(A.postJournalEntry(entry));
+  assert.equal(A.postJournalEntry(entry).ok,false);
+  assert.equal(A.getState().journalEntries.length,1);
+});
+
+test('Chi lùi ngày không được làm âm quỹ giữa kỳ dù cuối kỳ dương',()=>{
+ const A=fresh();
+ ok(je(A,'Vốn','1111','411',100000,'2026-12-01'));
+ ok(je(A,'Chi','6421','1111',90000,'2026-12-10'));
+ ok(je(A,'Thu','1111','411',200000,'2026-12-20'));
+ const r=je(A,'Chi lùi','6421','1111',50000,'2026-12-05');
+ assert.equal(r.ok,false);
+ assert.match(r.errors.join(' '),/2026-12-10/);
+ assert.equal(A.getState().journalEntries.length,3);
+ ok(je(A,'Chi vừa đủ','6421','1111',10000,'2026-12-05'));
+});
+test('Chuẩn hóa ngày, mã, tài khoản trước khi kiểm tra quỹ và trùng mã',()=>{
+ const A=fresh();
+ const e={code:' CT01 ',date:' 2026-12-01 ',desc:'Thu',lines:[{account:'1111',debit:100},{account:'411',credit:100}]};
+ const r=A.postJournalEntry(e);ok(r);
+ assert.equal(r.entry.date,'2026-12-01');
+ assert.equal(r.entry.code,'CT01');
+ assert.equal(A.postJournalEntry({...e,code:'CT01'}).ok,false);
+ assert.equal(je(A,'Chi','6421',' 1111 ',110).ok,false);
+});
+test('Tiền có phân nhóm sai hoặc đơn vị chen giữa phải bị từ chối',()=>{
+ const A=fresh();
+ for(const x of ['1,2.34','12.34,56','1đ2','1 2','1VND2','+-5','-+5']) assert.ok(Number.isNaN(A.parseMoneyVN(x)),x);
+ for(const x of ['1.234,56','1,234.56','1 234,56 đ']) assert.equal(A.parseMoneyVN(x),1234.56);
+});
+const glHeader='Ma_BT,Ngay,Dien_giai,Tai_khoan,No,Co,Ghi_chu\n';
+test('GL giữ ghi chú, dấu nháy và diễn giải nhiều dòng khi nhập lại',()=>{
+ const A=fresh();
+ const desc='"Vốn, ""đợt 1""\nHà Nội"';
+ const text=glHeader+'G1,2026-12-01,'+desc+',1121,500000,0,"TK, 1"\nG1,2026-12-01,'+desc+',411,0,500000,';
+ assert.equal(A.importBulkJournalCsv(text).added,1);
+ const e=A.getState().journalEntries[0];
+ assert.equal(e.desc,'Vốn, "đợt 1"\nHà Nội');
+ assert.equal(e.lines[0].note,'TK, 1');
+ assert.equal(A.importBulkJournalCsv(text).added,0);
+ assert.equal(A.getState().journalEntries.length,1);
+});
+test('GL từ chối cột trùng, ngày sai, dấu nháy sai và hoàn tác cả lô lệch',()=>{
+ const A=fresh();
+ const h='code,date,tkno,tkco,amount';
+ for(const s of [h+',amount\nX,2026-12-01,1121,411,50,500',h+'\nX,2026-12-01,1121,411,5""0',h+'\nX,2026-02-30,1121,411,50',glHeader+'A,2026-12-01,A,1121,10,0,\nA,2026-12-01,A,411,0,10,\nB,2026-12-01,B,411,0,40,']){
+  assert.equal(A.importBulkJournalCsv(s).added,0);
+  assert.equal(A.getState().journalEntries.length,0);
+ }
+});
+test('Ghi trực tiếp phải cộng đúng cả hai loại phụ cấp',()=>{
+ const A=fresh(), dt='2026-12-31';
+ const opts={allowance:1000000,insurableAllowance:2000000,expenseAcc:'6421'};
+ const calc=A.computePayroll(20000000,0,0,0,dt,opts);
+ const r=A.postPayrollEntry(dt,20000000,0,0,0,opts,[]);
+ ok(r);
+ assert.equal(r.entry.totalDebit,23000000+calc.orgIns);
+ assert.equal(r.entry.lines.find(x=>x.account.startsWith('334')).credit,calc.net);
+ assert.equal(A.postPayrollEntry(dt,20000000,0,0,0,opts,[]).ok,false);
+});
+test('Sao kê giữ dấu thu chi, từ chối sai số và trùng mã tham chiếu khác hoa thường',()=>{
+ const A=fresh();
+ const t='Ngay;No;Co;Dien_giai;Ref\n01/12/2026;0;500.000;"Thu; tiền";X01\n02/12/2026;30.000;0;Chi;X02\n03/12/2026;1,2.34;0;Sai;X03';
+ const p=A.parseBankStatementCsv(t);
+ assert.deepEqual(plain(p.rows.map(x=>x.amount)),[500000,-30000]);
+ assert.equal(p.skipped,1);
+ assert.equal(A.importBankStatementCsv(t).added,2);
+ assert.equal(A.importBankStatementCsv(t.replace('X01','x01')).added,0);
+});
+test('Không đảo khoản thu nếu đã chi và tiền mặt không đủ',()=>{
+ const A=fresh();
+ const receipt=je(A,'Góp vốn','1111','411',500000,'2026-12-01');ok(receipt);
+ ok(je(A,'Chi','6421','1111',300000,'2026-12-02'));
+ const r=A.reverseJournalEntry(receipt.entry.id,'Sai nguồn vốn','KT','2026-12-03');
+ assert.equal(r.ok,false);
+ assert.match(r.error,/không đủ để chi/);
+ assert.equal(A.getState().journalEntries.length,2);
+ assert.ok(!receipt.entry.reversedById);
+ ok(je(A,'Nộp quỹ','1111','1121',300000,'2026-12-04'));
+ ok(A.reverseJournalEntry(receipt.entry.id,'Sai nguồn vốn','KT','2026-12-04'));
+});

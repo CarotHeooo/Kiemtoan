@@ -1762,3 +1762,12 @@
     }
   #bottomBarAccounting .tab-btn-ai{color:#285B4C;font-weight:800}
 #bottomBarAccounting .tab-btn-ai svg{background:#285B4C;border-radius:999px;padding:5px;width:34px;height:34px;color:#fff;box-shadow:0 4px 14px rgba(124,58,237,.55)}
+
+/* Mã chứng từ dài phải xuống dòng trong hộp chọn mẫu. */
+#samplingModal #smpResultBox { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+html body:has(.modal-backdrop.open) :is(.tab-bar, .tab-bar-handle, .app-header, .em-sidebar) {
+  visibility: hidden !important;
+}
+/* Hộp chọn mẫu mở từ chi tiết hồ sơ. */
+#samplingModal.open { z-index: 65; }
+#toastWrap .toast.warn { pointer-events: none; }
