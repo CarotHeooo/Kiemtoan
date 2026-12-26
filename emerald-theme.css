@@ -874,3 +874,13 @@ html body .tab-bar,html body #bottomBarAudit,html body #bottomBarAccounting{z-in
 /* v1130: thang rule html.is-iphone main.app-main{padding:12px} */
 html body main.app-main:not(#ap-x):not(#ap-y){
  padding-top:calc(env(safe-area-inset-top,0px) + 84px)!important}
+
+/* v1131: khung camera trong suot, khong che hinh */
+html body .ssa-lcam-guide:not(#ap-x):not(#ap-y):not(#ap-z),html body .ssa-lcam-stage:not(#ap-x):not(#ap-y):not(#ap-z),
+html body #ssaLiveCamOverlay:not(#ap-x):not(#ap-y):not(#ap-z),html body .ssa-lcam-chips:not(#ap-x):not(#ap-y):not(#ap-z),
+html body .ssa-lcam-top:not(#ap-x):not(#ap-y):not(#ap-z),html body .ssa-lcam-bottom:not(#ap-x):not(#ap-y):not(#ap-z),
+html body .ssa-lcam-strip:not(#ap-x):not(#ap-y):not(#ap-z){background-color:transparent!important}
+html body input[type="checkbox"]:not(#ap-x):not(#ap-y):not(#ap-z){appearance:none!important;-webkit-appearance:none!important;
+ width:22px!important;height:22px!important;border:2px solid #c2d3dc!important;border-radius:6px!important;
+ background-color:#01273f!important;vertical-align:middle!important}
+html body input[type="checkbox"]:checked:not(#ap-x):not(#ap-y):not(#ap-z){background-color:#c2d3dc!important}
