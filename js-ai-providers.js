@@ -20,7 +20,7 @@
           sessionStorage.setItem(LS_AI_POOL, legacy);
           localStorage.removeItem(LS_AI_POOL);
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-ai-providers]', e && e.message ? e.message : e); }
     })();
     function getAiPool() {
       try { return JSON.parse(sessionStorage.getItem(LS_AI_POOL) || '[]'); } catch (e) { return []; }
@@ -29,7 +29,7 @@
       try {
         localStorage.removeItem(LS_AI_POOL); // Khong luu plaintext pool trong localStorage
         sessionStorage.setItem(LS_AI_POOL, JSON.stringify(pool));
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-ai-providers]', e && e.message ? e.message : e); }
       if (typeof renderAiPoolList === 'function') renderAiPoolList();
     }
     function onPoolProviderChange() {
@@ -140,7 +140,7 @@
       return new Promise((resolve) => {
         try {
           if (sessionStorage.getItem(consentKey) === '1') return resolve(true);
-        } catch (e) {}
+        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-ai-providers]', e && e.message ? e.message : e); }
         const txt = String(userText || '');
         const hasSensitive = /\[(?:EMAIL|MST|CCCD|SDT|TK)_\d+\]|\b\d{10,12}\b|[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/.test(txt);
         const hasKeyLeak = typeof detectPromptInjection === 'function' && detectPromptInjection(txt).hits.some((h) => h.includes('API key'));
@@ -179,7 +179,7 @@
         modal.querySelector('#aiConsentOk').onclick = () => {
           const chk = modal.querySelector('#aiConsentRemember');
           if (chk && chk.checked) {
-            try { sessionStorage.setItem(consentKey, '1'); } catch (e) {}
+            try { sessionStorage.setItem(consentKey, '1'); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-ai-providers]', e && e.message ? e.message : e); }
           }
           cleanup(true);
         };
@@ -335,7 +335,7 @@
                     jobKey, totalPages: imgs.length, totalBatches,
                     doneBatches: results.filter(Boolean).length, results, updatedAt: Date.now()
                   }));
-                } catch (_) {}
+                } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-ai-providers]', _ && _.message ? _.message : _); }
               } else {
                 throw new Error(`Cloud AI trả về nội dung rỗng ở lô ${b + 1}/${totalBatches}.`);
               }
@@ -345,11 +345,11 @@
                   jobKey, totalPages: imgs.length, totalBatches,
                   doneBatches: results.filter(Boolean).length, results, failedBatch: b + 1, updatedAt: Date.now()
                 }));
-              } catch (_) {}
+              } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-ai-providers]', _ && _.message ? _.message : _); }
               throw new Error(`Dừng tại lô ${b + 1}/${totalBatches} (đã lưu ${results.filter(Boolean).length}/${totalBatches} lô để tiếp tục): ${batchErr.message || batchErr}`);
             }
           }
-          try { localStorage.removeItem(BATCH_STORE_KEY); } catch (_) {}
+          try { localStorage.removeItem(BATCH_STORE_KEY); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-ai-providers]', _ && _.message ? _.message : _); }
           if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
           return results.filter(Boolean).join('\n\n---\n\n');
         } catch (err) {

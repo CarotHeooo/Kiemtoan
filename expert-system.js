@@ -124,7 +124,7 @@ function enrichSmartLocalKnowledge(q,add){
     });
     if(matched.length)add('thongtin','Số dư thực tế các TK liên quan',matched.slice(0,8).join(' • '));
    }
-  }catch(e){}
+  }catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', e && e.message ? e.message : e); }
  }
  // 2. Weighted retrieval from CASES + AuditProLibrary.CASE_BASES
  var casePool=[],seenCase={};
@@ -187,7 +187,7 @@ function enrichSmartLocalKnowledge(q,add){
     add('thongtin','Tiền lệ đã học từ lần chạy AI trước ('+apFmtVnShort(best.at)+')','Câu hỏi gần nhất: "'+String(best.q).slice(0,120)+'" — Tóm tắt: '+sum+(String(best.report||'').length>320?'…':''));
    }
   }
- }catch(e){}
+ }catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', e && e.message ? e.message : e); }
 }
 // All thresholds in this screen are triage criteria, not statutory conclusions.
 function reviewFlows(vouchers,entries,st,add){
@@ -371,7 +371,7 @@ function analyzeLocal(question){
   if(/tiền mặt|tien mat|chưa có hóa đơn|chua co hoa don|không hóa đơn|5tr|5 triệu|50tr|55tr/i.test(q))qRiskHits.push('rủi ro hóa đơn/thanh toán tiền mặt');
   if(/trùng|nhầm|âm kho|mất cân|lệch|truy thu|phạt|quá hạn/i.test(q))qRiskHits.push('rủi ro sai sót/thuế/tồn kho');
  }
- try{enrichSmartLocalKnowledge(q,add);}catch(e){}
+ try{enrichSmartLocalKnowledge(q,add);}catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', e && e.message ? e.message : e); }
  try{
   const set=global.SmartScanAccounting?.readCases?.();
   if(global.SmartScanAccounting?.scanIsCurrent?.()===false)readErrors.push("Smart Scan đã thay đổi ở cửa sổ khác. Tải lại hồ sơ.");
@@ -790,8 +790,8 @@ function localReport(expert,question,analysis){
  return lines.join('\n');
 }
 function getProviders(){
- var out=[];try{var pool=typeof global.getAiPool==='function'?global.getAiPool():JSON.parse(global.localStorage.getItem('auditpro_ai_pool_v1')||'[]');if(Array.isArray(pool))pool.forEach(function(it){if(it&&it.key)out.push({provider:String(it.provider||'').toLowerCase(),model:it.model||'',apiKey:it.key});});}catch(e){}
- try{var p=global.APP&&global.APP.prefs;var mainKey=typeof global.getApiKey==='function'?String(global.getApiKey()||''):'';var mainModel=typeof global.getEffectiveModel==='function'?String(global.getEffectiveModel()||''):'';if(p&&mainKey)out.unshift({provider:String(p.provider||'openai').toLowerCase(),model:mainModel||p.model||'',apiKey:mainKey});}catch(e){}
+ var out=[];try{var pool=typeof global.getAiPool==='function'?global.getAiPool():JSON.parse(global.localStorage.getItem('auditpro_ai_pool_v1')||'[]');if(Array.isArray(pool))pool.forEach(function(it){if(it&&it.key)out.push({provider:String(it.provider||'').toLowerCase(),model:it.model||'',apiKey:it.key});});}catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', e && e.message ? e.message : e); }
+ try{var p=global.APP&&global.APP.prefs;var mainKey=typeof global.getApiKey==='function'?String(global.getApiKey()||''):'';var mainModel=typeof global.getEffectiveModel==='function'?String(global.getEffectiveModel()||''):'';if(p&&mainKey)out.unshift({provider:String(p.provider||'openai').toLowerCase(),model:mainModel||p.model||'',apiKey:mainKey});}catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', e && e.message ? e.message : e); }
  return out.filter(function(x){return ['gemini','openai','groq','openrouter','anthropic','claude'].indexOf(x.provider)>=0;});
 }
 var CLOUD_ROTATION=['gemini','groq','kilo','openrouter'];
@@ -1072,7 +1072,7 @@ function completeRoles(text,roles){
  const out={},raw=String(text||'').trim();
  const valid=x=>x && ['conclusion','action','risk','detail'].every(k=>typeof x[k]==='string'&&x[k].trim());
  let full;
- try{full=JSON.parse(raw);}catch(_){}
+ try{full=JSON.parse(raw);}catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', _ && _.message ? _.message : _); }
  if(full){for(const e of roles)if(valid(full[e.id]))out[e.id]=full[e.id];return out;}
  const start=raw.indexOf('{');if(start<0)return out;
  let depth=0,inString=false,escape=false;
@@ -1084,7 +1084,7 @@ function completeRoles(text,roles){
   if(c==='}'){
    depth--;
    if(depth===1){
-    try{const partial=JSON.parse(raw.slice(start,i+1)+'}');for(const e of roles)if(valid(partial[e.id]))out[e.id]=partial[e.id];}catch(_){}
+    try{const partial=JSON.parse(raw.slice(start,i+1)+'}');for(const e of roles)if(valid(partial[e.id]))out[e.id]=partial[e.id];}catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', _ && _.message ? _.message : _); }
    }
    if(depth===0)break;
   }
@@ -1225,7 +1225,7 @@ async function runCouncil(question,onProgress,opts){
  saveHistory(question,lastReport,analysis.riskScore);
  return result;
 }
-function saveHistory(q,report,score){try{var h=JSON.parse(global.localStorage.getItem(historyKey())||'[]');h.unshift({at:new Date().toISOString(),q:q||'',score:score,report:report});global.localStorage.setItem(historyKey(),JSON.stringify(h.slice(0,30)));}catch(e){}}
+function saveHistory(q,report,score){try{var h=JSON.parse(global.localStorage.getItem(historyKey())||'[]');h.unshift({at:new Date().toISOString(),q:q||'',score:score,report:report});global.localStorage.setItem(historyKey(),JSON.stringify(h.slice(0,30)));}catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', e && e.message ? e.message : e); }}
 function download(name,content,type){var b=new Blob([content],{type:type||'text/plain;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},2000);}
 function exportReport(kind){
  guardScope();
@@ -1248,7 +1248,7 @@ function exportReport(kind){
   download('AuditPro_BaoCaoChuyenGia.doc','<html><meta charset="utf-8"><body>'+docBody+'</body></html>','application/msword');
  }
  else if(kind==='xls')download('AuditPro_BaoCaoChuyenGia.xls','<html><meta charset="utf-8"><table><tr><td><pre>'+esc(lastReport)+'</pre></td></tr></table></html>','application/vnd.ms-excel');
- else if(kind==='pdf'){var pScrBlob=new Blob(['window.addEventListener("load",function(){try{window.print();}catch(e){}});'],{type:'application/javascript;charset=utf-8'});var pScrUrl=URL.createObjectURL(pScrBlob);var pdfHtml='<!doctype html><html><head><meta charset="utf-8"><title>Báo cáo AuditPro</title><style>body{font-family:Arial,sans-serif;padding:16px;}pre{white-space:pre-wrap;font-family:inherit;line-height:1.45;}@media print{body{padding:0;}}</style></head><body><pre>'+esc(lastReport)+'</pre><script src="'+pScrUrl+'"><\/script></body></html>';setTimeout(function(){try{URL.revokeObjectURL(pScrUrl);}catch(e){}},60000);var pBlob=new Blob([pdfHtml],{type:'text/html;charset=utf-8'});var pUrl=URL.createObjectURL(pBlob);var w=global.open(pUrl,'_blank');if(!w){download('AuditPro_BaoCaoChuyenGia_InPDF.html',pdfHtml,'text/html;charset=utf-8');}setTimeout(function(){URL.revokeObjectURL(pUrl);},60000);}
+ else if(kind==='pdf'){var pScrBlob=new Blob(['window.addEventListener("load",function(){try{window.print();}catch(e){}});'],{type:'application/javascript;charset=utf-8'});var pScrUrl=URL.createObjectURL(pScrBlob);var pdfHtml='<!doctype html><html><head><meta charset="utf-8"><title>Báo cáo AuditPro</title><style>body{font-family:Arial,sans-serif;padding:16px;}pre{white-space:pre-wrap;font-family:inherit;line-height:1.45;}@media print{body{padding:0;}}</style></head><body><pre>'+esc(lastReport)+'</pre><script src="'+pScrUrl+'"><\/script></body></html>';setTimeout(function(){try{URL.revokeObjectURL(pScrUrl);}catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', e && e.message ? e.message : e); }},60000);var pBlob=new Blob([pdfHtml],{type:'text/html;charset=utf-8'});var pUrl=URL.createObjectURL(pBlob);var w=global.open(pUrl,'_blank');if(!w){download('AuditPro_BaoCaoChuyenGia_InPDF.html',pdfHtml,'text/html;charset=utf-8');}setTimeout(function(){URL.revokeObjectURL(pUrl);},60000);}
  else download('AuditPro_BaoCaoChuyenGia.txt',lastReport);
 }
 
@@ -1304,7 +1304,7 @@ function buildUI(){
   let current=null;
   stopVoice=()=>{
    const prev=current;current=null;
-   if(prev)try{prev.abort();}catch(_){}
+   if(prev)try{prev.abort();}catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', _ && _.message ? _.message : _); }
    mic.textContent='Đọc câu hỏi';
   };
   mic.onclick=()=>{
@@ -1332,7 +1332,7 @@ function buildUI(){
  sheet.querySelectorAll('[data-case]').forEach(function(b){b.onclick=function(){var c=CASES[Number(b.dataset.case)];document.getElementById('expertQuestion').value=c[1]+'. '+c[2]+' Hãy phân tích bản chất, căn cứ, định khoản/thủ tục, rủi ro và phương án xử lý.';sheet.querySelector('.expert-body').scrollTop=0;};});
  sheet.querySelectorAll('[data-exp]').forEach(function(b){b.onclick=function(){exportReport(b.dataset.exp);};});
  document.getElementById('expertCopy').onclick=function(){guardScope();if(lastReport&&navigator.clipboard)navigator.clipboard.writeText(lastReport);};
- function renderHistory(){guardScope();var box=document.getElementById('expertHistory');var h=[];try{h=JSON.parse(global.localStorage.getItem(historyKey())||'[]');}catch(e){}
+ function renderHistory(){guardScope();var box=document.getElementById('expertHistory');var h=[];try{h=JSON.parse(global.localStorage.getItem(historyKey())||'[]');}catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', e && e.message ? e.message : e); }
   box.innerHTML=h.length?h.map(function(x,i){return '<button class="expert-case" data-hist="'+i+'">'+esc(new Date(x.at).toLocaleString('vi-VN'))+' • Rủi ro '+fmtScore(x.score)+' • '+esc((x.q||'Phân tích toàn bộ').slice(0,80))+'</button>';}).join(''):'<div class="expert-sub">Chưa có lịch sử.</div>';
   box.querySelectorAll('[data-hist]').forEach(function(b){b.onclick=function(){lastCouncilOut=null;lastReport=h[Number(b.dataset.hist)].report;document.getElementById('expertResult').innerHTML='<pre>'+esc(lastReport)+'</pre>';};});}
  renderHistory();
@@ -1508,7 +1508,7 @@ function renderBrief(){
   if(ctx)ctx.textContent=context;
   const storage='ap_work_pins:'+scope;
   let pins=new Set();
-  try{pins=new Set(JSON.parse(localStorage.getItem(storage)||'[]'));}catch(_){}
+  try{pins=new Set(JSON.parse(localStorage.getItem(storage)||'[]'));}catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', _ && _.message ? _.message : _); }
   const items=b.tasks.map((x,i)=>({x,i,key:JSON.stringify([x.module,x.ref||x.title])}));
   const draw=limit=>{
    items.sort((a,b)=>Number(pins.has(b.key))-Number(pins.has(a.key))||a.i-b.i);

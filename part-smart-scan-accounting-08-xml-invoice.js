@@ -173,7 +173,7 @@
           const bMst = String(buyerTax || '').replace(/[^\d]/g, '');
           if (ownMst && sMst && sMst === ownMst) return 'sale';
           if (ownMst && bMst && bMst === ownMst) return 'purchase';
-        } catch (e) {}
+        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-08-xml-invoice]', e && e.message ? e.message : e); }
         return 'unknown';
       })(),
       suggestedEntry: {

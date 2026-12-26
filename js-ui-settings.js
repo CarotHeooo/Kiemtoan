@@ -64,7 +64,7 @@
       openConfirm('Xóa API Key', 'Xóa khóa API khỏi thiết bị này?', () => {
         document.getElementById('setApiKey').value = '';
         setApiKey('');
-        try { localStorage.removeItem('auditpro_ai_pool_v1'); } catch (e) {}
+        try { localStorage.removeItem('auditpro_ai_pool_v1'); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-ui-settings]', e && e.message ? e.message : e); }
         if (APP.prefs) { APP.prefs.apiKey = ''; }
         toast('Đã xóa API Key và pool AI khỏi thiết bị', 'success');
       });
@@ -97,7 +97,7 @@
           ? ALL_AUDITPRO_STORES
           : ['audits','findings','documents','logs','risk_universe','annual_plan','reviews','samples','rcm','employees','cases','library','procedures'];
         for (const s of stores) { await dbClear(s); if (Array.isArray(APP[s])) APP[s] = []; }
-        try { localStorage.setItem(LS_SKIP_SAMPLE_SEED, '1'); } catch (e) {}
+        try { localStorage.setItem(LS_SKIP_SAMPLE_SEED, '1'); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-ui-settings]', e && e.message ? e.message : e); }
         renderAll();
         if (typeof renderSmartAlerts === 'function') renderSmartAlerts();
         toast(`Đã xóa sạch toàn bộ ${stores.length}/13 bảng (mở lại sẽ KHÔNG tự nạp dữ liệu mẫu)`, 'success');

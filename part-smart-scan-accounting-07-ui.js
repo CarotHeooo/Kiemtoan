@@ -484,7 +484,7 @@
     try {
       if (_smartCamCleanup) _smartCamCleanup();
       document.querySelectorAll('#ssaLiveCamOverlay').forEach((el) => el.remove());
-    } catch (_) {}
+    } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', _ && _.message ? _.message : _); }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       _smartCamOpening = false;
       if (o.fallbackInput) o.fallbackInput.click();
@@ -561,13 +561,13 @@
     const btnUndo = overlay.querySelector('#ssaLcamUndo');
     const btnDone = overlay.querySelector('#ssaLcamDone');
     video.srcObject = stream;
-    try { const pr = video.play(); if (pr && typeof pr.catch === 'function') pr.catch(() => {}); } catch (_) {}
+    try { const pr = video.play(); if (pr && typeof pr.catch === 'function') pr.catch(() => {}); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', _ && _.message ? _.message : _); }
 
     const track = stream.getVideoTracks()[0];
     try {
       const caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : null;
       if (caps && caps.torch) btnTorch.classList.remove('hidden');
-    } catch (_) {}
+    } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', _ && _.message ? _.message : _); }
 
     function updateStrip() {
       btnDone.textContent = `Xong (${sessionPages.length})`;
@@ -647,9 +647,9 @@
       _smartCamOpening = false;
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVis);
-      try { video.pause(); } catch (_) {}
-      try { video.srcObject = null; } catch (_) {}
-      try { stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+      try { video.pause(); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', _ && _.message ? _.message : _); }
+      try { video.srcObject = null; } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', _ && _.message ? _.message : _); }
+      try { stream.getTracks().forEach((t) => t.stop()); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', _ && _.message ? _.message : _); }
       overlay.remove();
       _smartCamCleanup = null;
       if (commit && sessionPages.length) {
@@ -670,7 +670,7 @@
     };
     btnTorch.onclick = async () => {
       torchOn = !torchOn;
-      try { await track.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (_) {}
+      try { await track.applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', _ && _.message ? _.message : _); }
       btnTorch.textContent = torchOn ? 'Tắt đèn' : 'Đèn';
     };
     overlay.querySelector('#ssaLcamSnap').onclick = () => captureNow(false);
@@ -705,7 +705,7 @@
     const imgs = [];
     for (let i = 0; i < Math.min(rec.pages.length, 4); i++) {
       const pg = rec.pages[i];
-      if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (_) {} }
+      if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', _ && _.message ? _.message : _); } }
       const url = pg.processedDataUrl || pg.originalDataUrl;
       if (url && url.startsWith('data:image/')) {
         imgs.push(url);
@@ -1006,7 +1006,7 @@
           const texts = []; const boxes = []; let uncertain=false; let lastErr = ''; let lowConfHint = ''; let confSum = 0; let confCnt = 0;
           for (let pi = 0; pi < rec.pages.length; pi++) {
             const pg = rec.pages[pi];
-            if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) {} }
+            if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', e && e.message ? e.message : e); } }
             const r1 = await readScanPage(pg,pi);
             if(!r1.ok||!r1.text?.trim()||r1.confidence<60||r1.conflict)uncertain=true;
             if (r1.ok && r1.text) {

@@ -183,22 +183,58 @@ function generateCases() {
 var _cases = null;
 function allCases() { if (!_cases) _cases = generateCases(); return _cases; }
 function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd'); }
-function searchCases(query, topic, limit) {
-  var q = norm(query);
-  var rows = allCases().filter(function (c) {
-    if (topic && topic !== 'Tất cả' && c.topic !== topic) return false;
-    if (q && norm(c.topic + ' ' + c.title + ' ' + c.checkpoints).indexOf(q) < 0) return false;
-    return true;
+var _LIB_STOPWORDS = {'la':1,'gi':1,'the':1,'nao':1,'cua':1,'va':1,'cho':1,'voi':1,'khi':1,'co':1,'khong':1,'thi':1,'bi':1,'nhu':1,'nay':1,'do':1,'trong':1,'bao':1,'nhieu':1,'cac':1,'mot':1,'duoc':1,'tu':1,'den':1,'ve':1,'ra':1,'lam':1,'sao':1,'can':1,'phai':1,'neu':1,'hoac':1,'hay':1,'tai':1,'ma':1,'theo':1,'de':1,'neu':1,'co':1,'nha':1,'em':1,'anh':1,'chi':1,'ban':1,'minh':1,'toi':1,'hoi':1,'xem':1,'kiem':1,'tra':1};
+function _tokenizeLib(s) {
+  return norm(s).replace(/[^a-z0-9/\-]+/g, ' ').trim().split(/\s+/).filter(function (w) {
+    return w.length >= 2 && !_LIB_STOPWORDS[w];
   });
+}
+function _scoreLibMatch(rawQuery, primaryText, secondaryText) {
+  var q = norm(rawQuery).replace(/[^a-z0-9/\-]+/g, ' ').trim();
+  if (!q) return 1;
+  var p = norm(primaryText), sec = norm(secondaryText), full = p + ' ' + sec;
+  var score = 0;
+  if (full.indexOf(q) >= 0) score += 20;
+  var tokens = _tokenizeLib(rawQuery);
+  if (!tokens.length) return full.indexOf(q) >= 0 ? 10 : 0;
+  var matched = 0;
+  for (var i = 0; i < tokens.length; i++) {
+    var t = tokens[i];
+    if (p.indexOf(t) >= 0) { score += 5; matched++; }
+    else if (sec.indexOf(t) >= 0) { score += 3; matched++; }
+    if (i + 1 < tokens.length) {
+      var bg = t + ' ' + tokens[i + 1];
+      if (p.indexOf(bg) >= 0) score += 8;
+      else if (sec.indexOf(bg) >= 0) score += 5;
+    }
+  }
+  if (matched === tokens.length && tokens.length >= 2) score += 6;
+  return matched > 0 ? score : 0;
+}
+function searchCases(query, topic, limit) {
+  var hasQ = !!String(query || '').trim();
+  var scored = [];
+  allCases().forEach(function (c) {
+    if (topic && topic !== 'Tất cả' && c.topic !== topic) return;
+    if (!hasQ) { scored.push({ row: c, score: 1 }); return; }
+    var sc = _scoreLibMatch(query, c.topic + ' ' + c.title, c.checkpoints || '');
+    if (sc > 0) scored.push({ row: c, score: sc });
+  });
+  scored.sort(function (a, b) { return b.score - a.score; });
+  var rows = scored.map(function (x) { return x.row; });
   return { total: rows.length, rows: rows.slice(0, limit || 30) };
 }
 function searchLaws(query, topic) {
-  var q = norm(query);
-  return LAW_LIBRARY.filter(function (l) {
-    if (topic && topic !== 'Tất cả' && l.topic !== topic) return false;
-    if (q && norm(l.topic + ' ' + l.code + ' ' + l.title + ' ' + l.note).indexOf(q) < 0) return false;
-    return true;
+  var hasQ = !!String(query || '').trim();
+  var scored = [];
+  LAW_LIBRARY.forEach(function (l) {
+    if (topic && topic !== 'Tất cả' && l.topic !== topic) return;
+    if (!hasQ) { scored.push({ row: l, score: 1 }); return; }
+    var sc = _scoreLibMatch(query, l.topic + ' ' + l.code + ' ' + l.title, l.note || '');
+    if (sc > 0) scored.push({ row: l, score: sc });
   });
+  scored.sort(function (a, b) { return b.score - a.score; });
+  return scored.map(function (x) { return x.row; });
 }
 
 var PROCEDURES = [
@@ -245,10 +281,20 @@ function citRate(prevYearRevenue, taxYear) {
   if (rev > 3000000000 && rev <= 50000000000) return 17;
   return 20;
 }
-function calcCit(taxableIncome, prevYearRevenue) {
-  var rate = citRate(prevYearRevenue);
-  var tax = Math.max(0, Number(taxableIncome) || 0) * rate / 100;
-  return { rate: rate, tax: Math.round(tax), basis: 'Luật TNDN 67/2025/QH15 Điều 10, doanh thu căn cứ là năm trước liền kề, chưa xét ưu đãi riêng' };
+function calcCit(taxableIncome, prevYearRevenue, taxYear) {
+  var yr = (taxYear === undefined || taxYear === null || taxYear === '') ? 2026 : Number(taxYear);
+  var rev = Number(prevYearRevenue) || 0;
+  var rate = citRate(prevYearRevenue, yr);
+  var before = Math.round(Math.max(0, Number(taxableIncome) || 0) * rate / 100);
+  var elig30 = (yr === 2026 || yr === 2027) && prevYearRevenue !== undefined && prevYearRevenue !== null && prevYearRevenue !== '' && rev >= 0 && rev <= 10000000000 && rate > 0 && before > 0;
+  var red30 = elig30 ? Math.round(before * 0.30) : 0;
+  var after = before - red30;
+  return {
+    rate: rate, taxBeforeReduction: before, reduction30: red30, tax: after, isNd398Eligible: elig30,
+    basis: elig30
+      ? 'Nghị định 398/2026/NĐ-CP (Điều 3, hiệu lực 29/10/2026) — giảm 30% TNDN kỳ 2026–2027 cho DT ≤ 10 tỷ đồng; Luật TNDN 67/2025/QH15'
+      : 'Luật TNDN 67/2025/QH15 Điều 10 (kèm NĐ 141/2026 miễn 0% nếu DT năm trước ≤ 1 tỷ)'
+  };
 }
 function calcPit2026(monthlyIncome, dependents, insurance) {
   if ((Number(monthlyIncome)||0) < 0 || (Number(insurance)||0) < 0 || !Number.isInteger(Number(dependents)||0) || (Number(dependents)||0) < 0) return { error: 'Thu nhập, bảo hiểm và số người phụ thuộc (số nguyên >= 0) không hợp lệ' };

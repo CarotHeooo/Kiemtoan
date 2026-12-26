@@ -119,7 +119,7 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
             alerts.push({ level: 'warn', text: `Đã ${days} ngày chưa sao lưu dữ liệu IndexedDB — nên xuất sao lưu ngay.`, tab: 'settings' });
           }
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-ui-smart-alerts-tabbar]', e && e.message ? e.message : e); }
       return alerts;
     }
 

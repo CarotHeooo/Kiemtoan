@@ -319,6 +319,6 @@
         const cRows = (cRes && Array.isArray(cRes.rows)) ? cRes.rows : [];
         rec.matchedCases = cRows.map((c) => (c.title || c.name || '') + (c.checkpoints ? ' — ' + String(c.checkpoints).slice(0, 120) : '')).filter(Boolean);
       }
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-03-ocr-extract]', e && e.message ? e.message : e); }
     return rec;
   }

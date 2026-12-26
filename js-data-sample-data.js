@@ -258,8 +258,8 @@
     }
 
     async function resetToSampleData(showMsg = true) {
-      try { localStorage.removeItem(LS_SKIP_SAMPLE_SEED); } catch (e) {}
-      for (const _s of ['audits','findings','documents','risk_universe','annual_plan','reviews','samples','rcm','procedures','employees','cases','library']) { try { await dbClear(_s); } catch (e) {} }
+      try { localStorage.removeItem(LS_SKIP_SAMPLE_SEED); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-sample-data]', e && e.message ? e.message : e); }
+      for (const _s of ['audits','findings','documents','risk_universe','annual_plan','reviews','samples','rcm','procedures','employees','cases','library']) { try { await dbClear(_s); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-sample-data]', e && e.message ? e.message : e); } }
       const s = getSampleData();
       for (const a of s.audits) await dbPut('audits', a);
       for (const f of s.findings) await dbPut('findings', f);

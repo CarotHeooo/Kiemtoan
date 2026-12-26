@@ -11,7 +11,7 @@
           const p = JSON.parse(raw);
           if (p && p.low < p.med && p.med < p.high && p.high < p.vhigh) return p;
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-auditing-intelligence]', e && e.message ? e.message : e); }
       return { ...DEFAULT_RISK_THR };
     }
 

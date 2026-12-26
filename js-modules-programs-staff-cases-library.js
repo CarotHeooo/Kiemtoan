@@ -150,7 +150,7 @@
           const pct = est.quota ? ((est.usage / est.quota) * 100).toFixed(1) : '0';
           msg = `Dung lượng đang dùng: <strong>${usedMB} MB / ${quotaMB} MB (${pct}%)</strong>. ${Number(pct) > 75 ? '⚠️ Sắp đầy bộ nhớ!' : ''} Dữ liệu trong Safari có thể mất nếu xóa dữ liệu web — hãy xuất sao lưu định kỳ.`;
           box.className = Number(pct) > 75 ? 'alert alert-danger text-xs' : 'alert alert-info text-xs';
-        } catch (e) {}
+        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-modules-programs-staff-cases-library]', e && e.message ? e.message : e); }
       }
       box.innerHTML = msg;
     }

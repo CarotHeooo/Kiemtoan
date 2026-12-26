@@ -22,7 +22,7 @@
   function loadStore() {
     scanSnapshot=undefined;
     let raw = null;
-    try { raw = global.localStorage.getItem(STORAGE_KEY); scanSnapshot=raw??null; } catch (e) {}
+    try { raw = global.localStorage.getItem(STORAGE_KEY); scanSnapshot=raw??null; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', e && e.message ? e.message : e); }
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
@@ -57,7 +57,7 @@
 
 
   function currentProfileId() {
-    try { if (global.AccountingPro && global.AccountingPro.getActiveWorkspaceId) return String(global.AccountingPro.getActiveWorkspaceId() || 'default'); } catch (e) {}
+    try { if (global.AccountingPro && global.AccountingPro.getActiveWorkspaceId) return String(global.AccountingPro.getActiveWorkspaceId() || 'default'); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', e && e.message ? e.message : e); }
     return 'default';
   }
   function currentCompanyMst() {
@@ -88,7 +88,7 @@
       for (let i = 0; i < (rec.pages || []).length; i++) {
         const pg = rec.pages[i];
         if (pg.cloudKey) continue;
-        if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) {} }
+        if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', e && e.message ? e.message : e); } }
         const up = await cloudUploadDataUrl(`smart-scan_${rec.id}_trang${i + 1}.jpg`, pg.processedDataUrl || pg.originalDataUrl);
         if (up && up.key) pg.cloudKey = up.key;
       }
@@ -102,7 +102,7 @@
       rec.cloudSyncedAt = rec.cloudPending ? (rec.cloudSyncedAt || '') : new Date().toISOString();
       saveStore();
       if (!rec.cloudPending && typeof global.AuditProCloudSyncPush === 'function') {
-        try { await global.AuditProCloudSyncPush(); } catch (e) {}
+        try { await global.AuditProCloudSyncPush(); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', e && e.message ? e.message : e); }
       }
     } catch (e) { rec.cloudPending = true; saveStore(); }
   }
@@ -113,7 +113,7 @@
       const texts = []; const boxes = []; let uncertain=false;
       for (let pi = 0; pi < (rec.pages || []).length; pi++) {
         const pg = rec.pages[pi];
-        if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) {} }
+        if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', e && e.message ? e.message : e); } }
         const r1 = await readScanPage(pg,pi);
         if(!r1.ok||!r1.text?.trim()||r1.confidence<60||r1.conflict)uncertain=true;
 
@@ -122,7 +122,7 @@
       if(rec.pages?.length)rec.ocrUncertain=uncertain;
       const allText = [texts.join('\n\n'), rec.ocrText || ''].filter(Boolean).join('\n\n');
       if (allText.trim()) runAnalysisPipeline(rec, allText, boxes, texts.length ? 'local-tesseract' : 'file-text'); // 4a+5a tu doc, tu dien
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', e && e.message ? e.message : e); }
     saveStore();
     autoCloudRecord(rec); // 1c+9a tu gui dam may, khong chan giao dien
   }
@@ -308,7 +308,7 @@
                   pg._blobSaving = false;
                   if (ok) {
                     pg.blobStored = payload.processedDataUrl===pg.processedDataUrl && payload.originalDataUrl===pg.originalDataUrl;
-                    try { saveStore(); } catch (_) {}
+                    try { saveStore(); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', _ && _.message ? _.message : _); }
                   } else {
                     statusMessage = 'Cảnh báo: không lưu được ảnh gốc vào IndexedDB — giữ tạm trong bộ nhớ cục bộ.';
                   }
@@ -355,7 +355,7 @@
       global.localStorage.setItem(STORAGE_KEY,payload);
       scanSnapshot=payload;
       // L11: Cập nhật mốc thời gian mỗi lần lưu để Cloud sync không ghi đè bản mới bằng bản cũ
-      try { global.localStorage.setItem('auditpro_smart_scan_updated_at',store.updated_at); } catch (_) {}
+      try { global.localStorage.setItem('auditpro_smart_scan_updated_at',store.updated_at); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', _ && _.message ? _.message : _); }
       return true;
     } catch (e) {
       statusMessage = 'Cảnh báo: bộ nhớ cục bộ gần đầy, hãy xuất sao lưu JSON hoặc xóa bản tạm.';

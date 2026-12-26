@@ -486,7 +486,7 @@
           scored.sort((a, b) => b.confidence - a.confidence);
         }
       }
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-02-vision-pdf]', e && e.message ? e.message : e); }
     // 6c app tu doan mua/ban khi chua khop MST
     if (t.includes('hoa don')) {
       const sellScore = ['ban hang', 'xuat ban', 'khach hang', 'ben mua'].filter((k) => t.includes(k)).length;

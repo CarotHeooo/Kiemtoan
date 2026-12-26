@@ -17,7 +17,7 @@
           req.onsuccess = (e) => {
             const db = e.target.result;
             db.onversionchange = () => {
-              try { db.close(); } catch (_) {}
+              try { db.close(); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-db]', _ && _.message ? _.message : _); }
               APP.db = null;
             };
             APP.db = db;
@@ -161,7 +161,7 @@
       if (typeof computeSha256Hex === 'function') {
         try {
           entry.hash = await computeSha256Hex(`${prevHash}|${entry.time}|${entry.action}|${entry.detail}|${entry.userChange}`);
-        } catch (_) {}
+        } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-db]', _ && _.message ? _.message : _); }
       }
       await dbPut('logs', entry);
       if (APP.logs.length > 2000) {

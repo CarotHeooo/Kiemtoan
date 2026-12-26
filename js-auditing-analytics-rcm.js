@@ -398,9 +398,9 @@
           const payload = allPages.map((d, idx) => `#${idx + 1}:${d}`).join('\n');
           evHash = await sha256Hex(payload);
           shaScope = 'all_pages';
-        } catch (e) {}
+        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-auditing-analytics-rcm]', e && e.message ? e.message : e); }
       } else if (page && page.curDataUrl) {
-        try { evHash = await sha256Hex(page.curDataUrl); shaScope = 'single_page'; } catch (e) {}
+        try { evHash = await sha256Hex(page.curDataUrl); shaScope = 'single_page'; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-auditing-analytics-rcm]', e && e.message ? e.message : e); }
       }
       const evCode = `EV-${String(APP.documents.length + 1).padStart(3, '0')}`;
       await _v2SaveScannedDoc();
@@ -483,7 +483,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a'); a.href = url; a.download = fileName;
       document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-      try { localStorage.setItem(LS_LAST_BACKUP, new Date().toISOString()); } catch (e) {}
+      try { localStorage.setItem(LS_LAST_BACKUP, new Date().toISOString()); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-auditing-analytics-rcm]', e && e.message ? e.message : e); }
       if (document.getElementById('backupEncPass')) document.getElementById('backupEncPass').value = '';
       renderBackupReminder();
       addLog('Sao lưu JSON v3', pass ? 'Đã xuất bản sao lưu MÃ HÓA AES-256 (không gồm API key).' : 'Đã xuất bản sao lưu JSON v3 (không gồm API key).');
@@ -494,7 +494,7 @@
       const el = document.getElementById('backupReminderBanner');
       if (!el) return;
       let last = '';
-      try { last = localStorage.getItem(LS_LAST_BACKUP) || ''; } catch (e) {}
+      try { last = localStorage.getItem(LS_LAST_BACKUP) || ''; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-auditing-analytics-rcm]', e && e.message ? e.message : e); }
       const days = last ? Math.floor((Date.now() - new Date(last).getTime()) / 86400000) : 999;
       if (days >= 7) {
         el.className = 'alert alert-warn';

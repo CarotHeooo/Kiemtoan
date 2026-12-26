@@ -65,10 +65,10 @@
     /* -------------------- Direct Browser AI Calls -------------------- */
     function parseAIJson(rawText) {
       const cleaned = String(rawText || '').trim();
-      try { return JSON.parse(cleaned); } catch (e) {}
+      try { return JSON.parse(cleaned); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-smart-scan-ocr-extraction]', e && e.message ? e.message : e); }
       const match = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
       if (match) {
-        try { return JSON.parse(match[1].trim()); } catch (e) {}
+        try { return JSON.parse(match[1].trim()); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-smart-scan-ocr-extraction]', e && e.message ? e.message : e); }
       }
       const first = cleaned.indexOf('{');
       const last = cleaned.lastIndexOf('}');

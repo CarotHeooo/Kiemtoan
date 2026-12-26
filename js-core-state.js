@@ -75,4 +75,4 @@
       editingConfirmCb: null
     };
     if (typeof window !== 'undefined') window.APP = APP;
-    if (typeof window !== 'undefined') window.__reloadSmartScan = function(){ try{ if(window.SmartScanAccounting&&window.SmartScanAccounting.loadStore){window.SmartScanAccounting.loadStore(); if(window.SmartScanAccounting.render)window.SmartScanAccounting.render();} }catch(e){} }; // v9.73: accounting/smart-scan doc global.APP
+    if (typeof window !== 'undefined') window.__reloadSmartScan = function(){ try{ if(window.SmartScanAccounting&&window.SmartScanAccounting.loadStore){window.SmartScanAccounting.loadStore(); if(window.SmartScanAccounting.render)window.SmartScanAccounting.render();} }catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-core-state]', e && e.message ? e.message : e); } }; // v9.73: accounting/smart-scan doc global.APP

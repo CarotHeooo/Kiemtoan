@@ -254,7 +254,7 @@
           alerts.push({ matchId: d.id, matchDocNo: d.doc_number, reasons: ['Đã có trong kho chứng từ kiểm toán (APP.documents)'] });
         }
       });
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-04-quality-suggest]', e && e.message ? e.message : e); }
     return alerts;
   }
 

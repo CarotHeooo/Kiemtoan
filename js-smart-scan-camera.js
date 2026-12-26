@@ -344,7 +344,7 @@
         curPage.filterMode = 'enhance';
       }
 
-      if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) {}
+      if (navigator.vibrate) try { navigator.vibrate(40); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-smart-scan-camera]', e && e.message ? e.message : e); }
       const qScore = _lastFrameMetrics ? _lastFrameMetrics.qualityScore : null;
       const qText = qScore !== null ? `Chất lượng ${qScore}/100` : 'Đã nén sẵn cho OCR';
       setCamStatus(`✓ Đã nhận diện (Trang ${APP.scanQueue.length})`, 'ok');

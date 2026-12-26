@@ -20,7 +20,7 @@
           const v = localStorage.getItem(k) || '';
           total += (k.length + v.length) * 2;
         }
-      } catch (_) {}
+      } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-r2-files]', _ && _.message ? _.message : _); }
       return total;
     }
 
@@ -98,7 +98,7 @@
           renderCloudStorageUsage(res.usage);
           return res.usage;
         }
-      } catch (_) {}
+      } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-r2-files]', _ && _.message ? _.message : _); }
       renderCloudStorageUsage(null);
       return null;
     }
@@ -116,7 +116,7 @@
     function saveR2FilesHistory(list) {
       try {
         localStorage.setItem(LS_R2_FILES, JSON.stringify((Array.isArray(list) ? list : []).slice(0, 100)));
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-r2-files]', e && e.message ? e.message : e); }
     }
 
     function _arrayBufToBase64(buf) {
@@ -164,7 +164,7 @@
             }
             if (delRes && delRes.usage) renderCloudStorageUsage(delRes.usage);
             const kept = getR2FilesHistory().filter((f) => f && f.key !== key);
-            try { saveR2FilesHistory(kept); } catch (_) { try { localStorage.setItem(LS_R2_FILES, JSON.stringify(kept)); } catch (__) {} }
+            try { saveR2FilesHistory(kept); } catch (_) { try { localStorage.setItem(LS_R2_FILES, JSON.stringify(kept)); } catch (__) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-r2-files]', __ && __.message ? __.message : __); } }
             renderR2FilesList();
             const freedMsg = delRes && delRes.object_removed === false
               ? `Đã gỡ liên kết (còn ${delRes.remaining_refs} bản ghi dùng chung file)`

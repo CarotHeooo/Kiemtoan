@@ -1350,3 +1350,8 @@ body:has(#view-dashboard.active) #headerUserPill{min-width:44px}
 }
 #view-dashboard.active .home-head{padding-top:6px}
 #view-dashboard.active .home-actions{z-index:5}
+
+/* v10.98 iOS Safari anti-pan & anti-zoom guard */
+html, body { max-width: 100%; overflow-x: hidden; overflow-x: clip; overscroll-behavior-x: none; }
+#view-dashboard.active { max-width: 100%; overflow-x: clip; box-sizing: border-box; }
+#expertSheet input, #expertSheet textarea, #expertSheet select { font-size: 16px !important; }

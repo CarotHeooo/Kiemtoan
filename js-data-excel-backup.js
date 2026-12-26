@@ -260,7 +260,7 @@
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      try { localStorage.setItem('auditpro_last_backup_v1', new Date().toISOString()); } catch (e) {}
+      try { localStorage.setItem('auditpro_last_backup_v1', new Date().toISOString()); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-excel-backup]', e && e.message ? e.message : e); }
       await addLog(isEnc ? 'Sao lưu mã hóa AES-GCM v5.0' : 'Sao lưu toàn bộ v5.0', `13 store • SHA-256: ${checksum.slice(0, 16)}...`, '');
       toast(isEnc ? 'Đã xuất JSON mã hóa AES-GCM v5.0 kèm SHA-256' : 'Đã xuất JSON đầy đủ v5.0 kèm mã SHA-256', 'success');
     };

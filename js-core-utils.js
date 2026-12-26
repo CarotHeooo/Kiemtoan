@@ -294,3 +294,5 @@
         }
       }
     }
+
+if (typeof window !== 'undefined' && typeof esc === 'function') { window.AuditProEscapeHtml = esc; }

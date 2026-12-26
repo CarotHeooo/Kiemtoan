@@ -27,7 +27,7 @@
 
       _pickerBusy = true;
       if (btnEl) btnEl.classList.add('is-busy');
-      try { input.value = ''; } catch (e) {}
+      try { input.value = ''; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-smart-scan-import-image]', e && e.message ? e.message : e); }
 
       // Tự mở khóa sau 900ms (kể cả khi người dùng bấm Hủy trên hộp thoại iOS)
       clearTimeout(_pickerUnlockTimer);
@@ -259,7 +259,7 @@
         if (!p || typeof URL === 'undefined' || typeof URL.revokeObjectURL !== 'function') return;
         ['curDataUrl', 'origDataUrl', 'previewUrl'].forEach((k) => {
           if (typeof p[k] === 'string' && p[k].startsWith('blob:')) {
-            try { URL.revokeObjectURL(p[k]); } catch (_) {}
+            try { URL.revokeObjectURL(p[k]); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-smart-scan-import-image]', _ && _.message ? _.message : _); }
           }
         });
       });
@@ -346,7 +346,7 @@
             const imgData = ctx.getImageData(0, 0, tw, th);
             applySmartPaperClean(imgData.data, mode);
             ctx.putImageData(imgData, 0, 0);
-          } catch (e) {}
+          } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-smart-scan-import-image]', e && e.message ? e.message : e); }
         }
 
         const outUrl = c.toDataURL('image/jpeg', 0.84);

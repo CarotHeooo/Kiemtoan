@@ -177,10 +177,10 @@
       }
       const pin = document.getElementById('pinUnlockInput').value.trim();
       let saved = '';
-      try { saved = localStorage.getItem(LS_PIN_HASH) || ''; } catch (e) {}
+      try { saved = localStorage.getItem(LS_PIN_HASH) || ''; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-auditing-finding-qa]', e && e.message ? e.message : e); }
       const _pinRes = await verifyPinHash(pin, saved);
       if (_pinRes.ok) {
-        if (_pinRes.legacy) { try { localStorage.setItem(LS_PIN_HASH, await hashPinPbkdf2(pin)); } catch (e) {} }
+        if (_pinRes.legacy) { try { localStorage.setItem(LS_PIN_HASH, await hashPinPbkdf2(pin)); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-auditing-finding-qa]', e && e.message ? e.message : e); } }
         APP.pinAttempts = 0;
         APP.pinLockUntil = 0;
         document.getElementById('pinOverlay').classList.add('hidden');
