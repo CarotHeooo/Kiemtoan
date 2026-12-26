@@ -588,21 +588,27 @@ function quickContext(question){
 function _parseVnAmount(raw){
  if(!raw)return 0;
  var s=String(raw).trim().toLowerCase();
- var m=s.match(/(\d{1,3}(?:[.,\s]\d{3})+|[\d]+(?:[.,]\d{1,2})?)\s*(tỷ|ty|tỉ|ti|triệu|trieu|tr|nghìn|nghin|ngàn|ngan|k|đồng|dong|vnđ|vnd|đ|₫)?/i);
- if(!m)return 0;
- var numStr=m[1].replace(/\s/g,'');
- var unit=(m[2]||'').toLowerCase();
- var val;
- if(/^[\d]+[.,]\d{3}(?:[.,]\d{3})*$/.test(numStr)){
-  val=Number(numStr.replace(/[.,]/g,''));
- }else{
-  val=Number(numStr.replace(',','.'));
+ var neg=/^\s*(?:[−-]|(?:âm|am|lỗ|lo)\b)/i.test(s);
+ var re=/(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(tỷ|ty|tỉ|ti|triệu|trieu|tr|nghìn|nghin|ngàn|ngan|k|đồng|dong|vnđ|vnd|đ|₫)?(?:\s*(rưỡi|ruoi)\b)?/gi;
+ var total=0,found=false,m;
+ while((m=re.exec(s))!==null){
+  var numStr=m[1];
+  var unit=(m[2]||'').toLowerCase();
+  var half=Boolean(m[3]);
+  if(!unit&&found)break;
+  var val=/^\d{1,3}(?:[.,]\d{3})+$/.test(numStr)?Number(numStr.replace(/[.,]/g,'')):Number(numStr.replace(',','.'));
+  if(!Number.isFinite(val))continue;
+  var mult=1;
+  if(unit==='tỷ'||unit==='ty'||unit==='tỉ'||unit==='ti')mult=1e9;
+  else if(unit==='triệu'||unit==='trieu'||unit==='tr')mult=1e6;
+  else if(unit==='nghìn'||unit==='nghin'||unit==='ngàn'||unit==='ngan'||unit==='k')mult=1e3;
+  val*=mult;
+  if(half&&mult>1)val+=0.5*mult;
+  total+=val;found=true;
+  if(!unit)break;
  }
- if(!Number.isFinite(val)||val<0)return 0;
- if(unit==='tỷ'||unit==='ty'||unit==='tỉ'||unit==='ti')val*=1e9;
- else if(unit==='triệu'||unit==='trieu'||unit==='tr')val*=1e6;
- else if(unit==='nghìn'||unit==='nghin'||unit==='ngàn'||unit==='ngan'||unit==='k')val*=1e3;
- return Math.round(val);
+ if(!found)return 0;
+ return Math.round(neg?-total:total);
 }
 function _fmtVnd(n){return (Math.round(Number(n)||0)).toLocaleString('vi-VN')+' đ';}
 function _extractIsoDateFromQ(question){
@@ -636,35 +642,60 @@ function _answerDirectQuestion(question){
  if(!raw)return null;
  var q=_vnNorm(raw);
  var negCash=/\bkhong\s+(?:dung|su dung|tra|thanh toan)?\s*tien mat\b/.test(q);
- // 1. PIT / TNCN calculation
+ // 1. PIT / TNCN calculation (#7 default 10.5% BHXH matching payroll, #8 annual/net handling)
  if(/\b(tncn|thu nhap ca nhan)\b/.test(q)||(/\blương|luong\b/.test(raw.toLowerCase())&&/\b(thue|bao nhieu|tinh)\b/.test(q))){
-  var incM=raw.match(/(?:lương|luong|thu nhập|thu nhap)[^\d]{0,18}(\d{1,3}(?:[.,\s]\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(tỷ|ty|triệu|trieu|tr|nghìn|nghin|ngàn|k|đồng|vnđ|vnd|đ|₫)?/i);
-  var income=incM?_parseVnAmount(incM[0].replace(/^[^\d]+/,'')):0;
-  if(income>0){
+  var isNet=/\b(net|thuc nhan|thực nhận)\b/.test(q);
+  var isYearly=/\b(mot nam|ca nam|hang nam|nam)\b/.test(q)&&/\b(luong|thu nhap)\b/.test(q)&&/\b(1 nam|mot nam|ca nam|hang nam|\/?\s*nam)\b/.test(q);
+  var incM=raw.match(/(?:lương|luong|thu nhập|thu nhap)[^\d−-]{0,18}([−-]?\d+(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?(?:\s*(?:tỷ|ty|tỉ|ti|triệu|trieu|tr|nghìn|nghin|ngàn|k|đồng|vnđ|vnd|đ|₫))+)/i)
+   ||raw.match(/(\d+(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?\s*(?:tỷ|ty|tỉ|ti|triệu|trieu|tr|nghìn|nghin|ngàn|k|đồng|vnđ|vnd|đ|₫))/i);
+  var rawIncome=incM?_parseVnAmount(incM[1]):0;
+  if(isNet){
+   return {
+    concl:'Cần quy đổi lương NET sang GROSS trước khi tính thuế TNCN.',
+    focus:'Không được lấy trực tiếp lương NET '+(_fmtVnd(rawIncome))+' làm lương GROSS để tính biểu 5 bậc (sẽ tính thiếu thuế).',
+    law:'Luật TNCN 109/2025/QH15 & NQ 110/2025/UBTVQH15 (giảm trừ 15,5tr/tháng + 6,2tr/NPT)',
+    note:'Nhập lương GROSS (trước BHXH & thuế) hoặc mở mục Tính lương trong Kế toán để quy đổi chính xác.',
+    skipLib:true
+   };
+  }
+  var monthlyIncome=isYearly?Math.round(rawIncome/12):rawIncome;
+  if(monthlyIncome>0){
    var depM=raw.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt)/i);
    var deps=depM?Number(depM[1]):0;
-   var insM=raw.match(/(?:bhxh|bảo hiểm|bao hiem)[^\d]{0,15}(\d{1,3}(?:[.,\s]\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(triệu|trieu|tr|nghìn|k|đồng|đ)?/i);
-   var ins=insM?_parseVnAmount(insM[0].replace(/^[^\d]+/,'')):0;
-   var r=_calcPit2026Local(income,deps,ins);
-   var assumeNote=(!depM&&!insM?' (giả định 0 người phụ thuộc, chưa trừ BHXH)':'');
-   var detail='Thu nhập '+_fmtVnd(income)+' − giảm trừ bản thân '+_fmtVnd(15500000)+(deps?' − '+deps+' NPT ('+_fmtVnd(6200000*deps)+')':'')+(ins?' − BHXH '+_fmtVnd(ins):'')+' = thu nhập tính thuế '+_fmtVnd(r.taxable)+'. Thuế TNCN phải nộp: '+_fmtVnd(r.tax)+assumeNote+'.';
+   var insM=raw.match(/(?:bhxh|bảo hiểm|bao hiem)[^\d]{0,15}(\d+(?:[.,\s]\d{3})*(?:\s*(?:triệu|trieu|tr|nghìn|k|đồng|đ))?)/i);
+   var ins=insM?_parseVnAmount(insM[1]):Math.round(monthlyIncome*0.105);
+   var insLabel=insM?('BHXH '+_fmtVnd(ins)):('BH 10,5% tự trừ khớp sổ lương '+_fmtVnd(ins));
+   var r=_calcPit2026Local(monthlyIncome,deps,ins);
+   var assumeNote=(!depM&&!insM?' (tự trừ BH 10,5% khớp sổ lương, 0 NPT)':'');
+   var yearInfo=isYearly?(' Quy đổi năm ('+_fmtVnd(rawIncome)+'/12 tháng = '+_fmtVnd(monthlyIncome)+'/tháng) → Cả năm: '+_fmtVnd(r.tax*12)+'.'):'';
+   var detail='Thu nhập tháng '+_fmtVnd(monthlyIncome)+' − '+insLabel+' − giảm trừ bản thân '+_fmtVnd(15500000)+(deps?' − '+deps+' NPT ('+_fmtVnd(6200000*deps)+')':'')+' = TNTT '+_fmtVnd(r.taxable)+'. Thuế TNCN tháng: '+_fmtVnd(r.tax)+'.'+yearInfo;
    return {
-    concl:'Thuế TNCN tạm tính: '+_fmtVnd(r.tax)+assumeNote,
+    concl:'Thuế TNCN tạm tính: '+_fmtVnd(isYearly?r.tax*12:r.tax)+(isYearly?'/năm ('+_fmtVnd(r.tax)+'/tháng)':'/tháng')+assumeNote,
     focus:detail,
     law:r.basis,
-    note:'Nếu có đóng BHXH/BHYT/BHTN hoặc người phụ thuộc, nhập rõ số người và tiền bảo hiểm để tính chính xác.',
+    note:'Có thể nhập rõ số người phụ thuộc hoặc mức đóng BHXH thực tế (nếu vượt trần lương đóng BH).',
     skipLib:true
    };
   }
  }
- // 2. CIT / TNDN calculation
- if(/\b(tndn|thu nhap doanh nghiep)\b/.test(q)||(/\bdoanh thu\b/.test(q)&&/\b(thue|giam|30%)\b/.test(raw.toLowerCase()))){
-  var revM=raw.match(/(?:doanh thu|dt)[^\d]{0,18}(\d{1,3}(?:[.,\s]\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(tỷ|ty|tỉ|ti|triệu|trieu|tr|nghìn|k|đồng|vnđ|vnd|đ|₫)?/i);
-  var profM=raw.match(/(?:lợi nhuận|loi nhuan|ln|thu nhập chịu thuế|tnct)[^\d]{0,18}(\d{1,3}(?:[.,\s]\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(tỷ|ty|tỉ|ti|triệu|trieu|tr|nghìn|k|đồng|vnđ|vnd|đ|₫)?/i);
-  var rev=revM?_parseVnAmount(revM[0].replace(/^[^\d]+/,'')):0;
-  var prof=profM?_parseVnAmount(profM[0].replace(/^[^\d]+/,'')):0;
+ // 2. CIT / TNDN calculation (#5 compound amounts, #6 negative profit/loss = 0 tax)
+ if(/\b(tndn|thu nhap doanh nghiep)\b/.test(q)||(/\b(doanh thu|loi nhuan)\b/.test(q)&&/\b(thue|giam|30%)\b/.test(raw.toLowerCase()))){
+  var moneyChunk='((?:[−-]|(?:âm|am|lỗ|lo)\\s+)?\\d+(?:[.,]\\d+)*(?:\\s*(?:tỷ|ty|tỉ|ti|triệu|trieu|tr|nghìn|nghin|ngàn|k|đồng|vnđ|vnd|đ|₫))+(?:\\s*(?:rưỡi|ruoi)\\b)?(?:\\s*\\d+(?:[.,]\\d+)*\\s*(?:triệu|trieu|tr|nghìn|nghin|ngàn|k|đồng|vnđ|vnd|đ|₫))*)';
+  var revM=raw.match(new RegExp('(?:doanh thu|dt)[^\\d−-]{0,18}'+moneyChunk,'i'));
+  var profM=raw.match(new RegExp('(?:lợi nhuận|loi nhuan|ln|thu nhập chịu thuế|tnct)\\s*(?:la|là|:|=)?\\s*'+moneyChunk,'i'));
+  var rev=revM?_parseVnAmount(revM[1]):0;
+  var prof=profM?_parseVnAmount(profM[1]):0;
   var yrM=raw.match(/\b(202[4-9])\b/);
   var yr=yrM?Number(yrM[1]):2026;
+  if(profM&&prof<=0){
+   return {
+    concl:'Thuế TNDN phải nộp: 0 đ (lợi nhuận '+_fmtVnd(prof)+' — đang lỗ/không phát sinh thu nhập chịu thuế).',
+    focus:'Lỗ trong kỳ không phải nộp thuế TNDN; được kết chuyển lỗ tối đa 5 năm liên tiếp theo Luật Thuế TNDN.',
+    law:'Luật Thuế TNDN 67/2025/QH15',
+    note:'Kiểm tra lại các khoản chi phí không được trừ (có thể điều chỉnh tăng thu nhập chịu thuế).',
+    skipLib:true
+   };
+  }
   if(rev>0||prof>0){
    var rate=20,tier='20% (phổ thông)';
    if(rev>0&&rev<=1e9&&yr>=2026){rate=0;tier='0% — miễn thuế TNDN (NĐ 141/2026/NĐ-CP)';}
@@ -687,15 +718,25 @@ function _answerDirectQuestion(question){
     concl:'Với doanh thu '+_fmtVnd(rev)+' kỳ '+yr+': bậc thuế suất '+tier+(elig30?', đủ điều kiện giảm 30% số thuế phải nộp (NĐ 398/2026/NĐ-CP).':'.'),
     focus:'Nhập thêm lợi nhuận/thu nhập chịu thuế để tính ra số tiền thuế TNDN chính xác.',
     law:elig30?'Nghị định 398/2026/NĐ-CP (Điều 3, hiệu lực 29/10/2026)':'Luật Thuế TNDN 67/2025/QH15',
-    note:'Kiểm tra tổng doanh thu gồm bán hàng, hoạt động tài chính và thu nhập khác (không trừ giảm trừ doanh thu).',
+    note:'Kiểm tra tổng doanh thu của chính kỳ 2026/2027 (bán hàng, tài chính, thu nhập khác — không trừ giảm trừ doanh thu).',
     skipLib:true
    };
   }
  }
- // 3. VAT / GTGT 8% expiry & date question
+ // 3. VAT / GTGT 8% expiry & date question (#9 check adjustment/replacement for 2026 FIRST)
  var has8=/\b8\s*%/.test(raw)||/\b8\s*phan\s*tram\b/.test(q);
  var isoDate=_extractIsoDateFromQ(raw);
- if(has8&&(isoDate||/\b202[67]\b/.test(raw)||/\b(hoa don|gtgt|vat|thue suat|het han|gia han)\b/.test(q))){
+ var isAdj2026=/\b(dieu chinh|thay the)\b/.test(q)&&/\b2026\b/.test(raw);
+ if(has8&&(isoDate||isAdj2026||/\b202[67]\b/.test(raw)||/\b(hoa don|gtgt|vat|thue suat|het han|gia han)\b/.test(q))){
+  if(isAdj2026){
+   return {
+    concl:'CÓ thể áp dụng 8% nếu là hóa đơn điều chỉnh/thay thế cho giao dịch gốc đã phát sinh trong năm 2026.',
+    focus:'Cần lưu kèm hóa đơn gốc năm 2026, biên bản điều chỉnh/thay thế và hồ sơ chứng minh thời điểm giao dịch thực tế.',
+    law:'NQ 204/2025/QH15 (áp dụng cho giao dịch đến hết 31/12/2026) & lưu ý CV 20931/BTC-CST (22/12/2026)',
+    note:'Nếu giao dịch gốc phát sinh từ 01/01/2027 trở đi thì không được áp 8% mà phải quay về 10% (Luật GTGT 48/2024/QH15).',
+    skipLib:true
+   };
+  }
   if(isoDate&&isoDate>='2027-01-01'){
    return {
     concl:'Hóa đơn lập ngày '+isoDate+' KHÔNG còn áp dụng thuế suất GTGT 8% đại trà — quay lại 10% (trừ hóa đơn điều chỉnh/thay thế cho giao dịch năm 2026).',
@@ -722,13 +763,34 @@ function _answerDirectQuestion(question){
    skipLib:true
   };
  }
- // 4. Bank transfer / non-cash negation question
+ // 4A. Bank transfer / non-cash negation question
  if(negCash&&/\b(chuyen khoan|ngan hang|mua hang|unc|sao ke)\b/.test(q)){
   return {
    concl:'Mua hàng chuyển khoản (không dùng tiền mặt) đáp ứng điều kiện thanh toán không dùng tiền mặt để khấu trừ GTGT đầu vào.',
    focus:'Lưu đủ bộ chứng từ: hóa đơn GTGT hợp lệ, ủy nhiệm chi/sao kê ngân hàng khớp đúng số tiền và tài khoản người bán.',
    law:'Nghị định 181/2025/NĐ-CP (hóa đơn mua vào ≥ 5.000.000đ gồm VAT cần chứng từ thanh toán không dùng tiền mặt)',
    note:'Đảm bảo thông tin người thụ hưởng trùng tên/MST trên hóa đơn (hoặc có văn bản ủy quyền hợp lệ).',
+   skipLib:true
+  };
+ }
+ // 4B. #4 Direct cash-payment deductibility question
+ if(!negCash&&/\btien mat\b/.test(q)&&/\b(mua hang|hoa don|khau tru|duoc khong|du dieu kien)\b/.test(q)){
+  var cashM=raw.match(/(\d+(?:[.,]\d+)*(?:\s*(?:tỷ|ty|triệu|trieu|tr|nghìn|k|đồng|vnđ|vnd|đ|₫))+)/i);
+  var cashAmt=cashM?_parseVnAmount(cashM[1]):0;
+  if(cashAmt>=5000000){
+   return {
+    concl:'KHÔNG đủ điều kiện khấu trừ GTGT đầu vào với hóa đơn '+_fmtVnd(cashAmt)+' trả bằng tiền mặt (≥ 5.000.000 đ).',
+    focus:'Với hóa đơn mua vào có tổng giá thanh toán (gồm VAT) từ 5.000.000 đ trở lên, trả tiền mặt sẽ bị loại khấu trừ thuế GTGT đầu vào.',
+    law:'Nghị định 181/2025/NĐ-CP (ngưỡng 5.000.000 đ gồm VAT phải thanh toán không dùng tiền mặt)',
+    note:'Lưu ý: cộng gộp các hóa đơn cùng ngày cùng một nhà cung cấp; nếu tổng ≥ 5.000.000 đ vẫn phải có chứng từ chuyển khoản.',
+    skipLib:true
+   };
+  }
+  return {
+   concl:cashAmt>0?('Hóa đơn '+_fmtVnd(cashAmt)+' trả tiền mặt (< 5.000.000 đ) vẫn có thể khấu trừ nếu không cộng gộp cùng ngày cùng NCC ≥ 5.000.000 đ.'):'Cần xem tổng giá trị hóa đơn gồm VAT: từ 5.000.000 đ trở lên trả tiền mặt sẽ KHÔNG được khấu trừ GTGT đầu vào.',
+   focus:'Ngưỡng kiểm tra thanh toán không dùng tiền mặt từ 01/07/2025 là 5.000.000 đ (gồm VAT).',
+   law:'Nghị định 181/2025/NĐ-CP',
+   note:'Nếu mua nhiều lần trong cùng một ngày từ cùng một người bán có tổng ≥ 5.000.000 đ, bắt buộc có chứng từ chuyển khoản.',
    skipLib:true
   };
  }
@@ -1053,7 +1115,7 @@ function resetConversation(){
 }
 function guardScope(){if(owner!==scopeId())resetConversation();}
 function _smartMaskNumbers(s){
- return String(s||'').replace(/((?:stk|số\s*tài\s*khoản|so\s*tai\s*khoan|tài\s*khoản\s*ngân\s*hàng|tk\s*nh|mst|mã\s*số\s*thuế|ma\s*so\s*thue|cccd|cmnd|sđt|sdt|điện\s*thoại|phone|card|số\s*thẻ)[\s:：#-]*)(\d{9,16}(?:-\d{3})?)\b/giu,'$1[MÃ ĐÃ CHE]');
+ return String(s||'').replace(/((?:stk|số\s*tài\s*khoản|so\s*tai\s*khoan|tài\s*khoản|tai\s*khoan|tk\s*nh|mst|mã\s*số\s*thuế|ma\s*so\s*thue|cccd|cmnd|sđt|sdt|điện\s*thoại|phone|card|số\s*thẻ)[^\n]{0,60}?\b)(\d{9,16}(?:-\d{3})?)\b/giu,'$1[MÃ ĐÃ CHE]');
 }
 function redactCouncil(s){
  const txt=typeof global.maskSensitiveText==='function'?global.maskSensitiveText(s):s;

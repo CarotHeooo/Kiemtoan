@@ -726,6 +726,29 @@
       state.openingVatCredit = Math.round(n);
       saveState();
       render();
+    } else if (act === 'save-tax-policy') {
+      const revRaw = String((root.querySelector('#accPrevYearRev') || {}).value || '').trim();
+      const rateRaw = String((root.querySelector('#accCitRateOverride') || {}).value || '').trim();
+      const tp = Object.assign({}, state.taxPolicy || {});
+      if (revRaw === '') delete tp.prevYearRevenue;
+      else {
+        const rv = parseMoneyVN(revRaw);
+        if (!Number.isFinite(rv) || rv < 0) return notify('Doanh thu năm trước không hợp lệ.', 'warn');
+        tp.prevYearRevenue = Math.round(rv);
+      }
+      if (rateRaw === '') {
+        tp.citRateOverride = false;
+        tp.citRatePct = 20;
+      } else {
+        const rt = Number(rateRaw.replace(',', '.'));
+        if (!Number.isFinite(rt) || rt <= 0 || rt > 50) return notify('Thuế suất TNDN ép tay phải trong khoảng 0 < x <= 50%.', 'warn');
+        tp.citRatePct = rt;
+        tp.citRateOverride = true;
+      }
+      state.taxPolicy = tp;
+      saveState();
+      render();
+      notify('Đã lưu chính sách thuế TNDN.', 'ok');
     } else if (act === 'calc-mat') {
       const fsNow = computeFinancialStatements();
       const bm = fsNow.revenue > 0 ? 'revenue' : (fsNow.assets > 0 ? 'assets' : 'profit');

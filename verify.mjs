@@ -2831,7 +2831,8 @@ await runTest('T191', 'v9.71: May tinh GTGT/TNDN/TNCN2026/FIFO/hoa von', async (
   assert.strictEqual(lib.citRate(2000000000), 15);
   assert.strictEqual(lib.citRate(10000000000), 17);
   assert.strictEqual(lib.citRate(100000000000), 20);
-  assert.strictEqual(lib.calcCit(1000000000, 2000000000).tax, 150000000);
+  assert.strictEqual(lib.calcCit(1000000000, 2000000000, 2026, 2000000000).tax, 105000000);
+  assert.strictEqual(lib.calcCit(1000000000, 2000000000, 2025, 2000000000).tax, 150000000);
   const pit = lib.calcPit2026(40000000, 1, 0);
   assert.strictEqual(pit.taxable, 18300000); assert.strictEqual(pit.tax, 1330000);
   const fifo = lib.calcFifo([[100,50000],[50,60000]], 120);

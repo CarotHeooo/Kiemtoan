@@ -1630,7 +1630,19 @@
     const months = Number(asset && asset.lifeMonths);
     if (!(cost > 0) || !Number.isFinite(months) || months < 1) return 0;
     const salvage = Math.min(cost, Math.max(0, Number(asset.salvage) || 0));
-    return Math.round((cost - salvage) / Math.floor(months));
+    const n = Math.floor(months);
+    const totalDep = Math.round(cost - salvage);
+    const base = Math.floor(totalDep / n);
+    const accumRaw = asset && (asset.accumulated !== undefined ? asset.accumulated : asset.accumDep);
+    if (accumRaw !== undefined && accumRaw !== null && accumRaw !== '' && Number.isFinite(Number(accumRaw))) {
+      const remain = Math.max(0, totalDep - Math.round(Number(accumRaw)));
+      if (remain === 0) return 0;
+      const doneMonths = Number(asset && asset.depMonths);
+      if (Number.isFinite(doneMonths) && doneMonths >= n - 1) return remain;
+      if (remain <= base + n) return remain;
+      return base;
+    }
+    return Math.round(totalDep / n);
   }
 
   function computePayroll(gross, dependents, bonus, deduction, periodDate, opts) {
@@ -1917,9 +1929,10 @@
     const defaultRate = hasPrevRev
       ? (_isCitExempt2026 ? 0 : (prevRev <= 3000000000 ? 15 : (prevRev <= 50000000000 ? 17 : 20)))
       : 20;
+    const _hasCitOverride = Boolean(state.taxPolicy && state.taxPolicy.citRateOverride === true);
     const policyRate = (state.taxPolicy && Number(state.taxPolicy.citRatePct) > 0 && Number(state.taxPolicy.citRatePct) <= 50)
       ? Number(state.taxPolicy.citRatePct) : 20;
-    const citRatePct = (policyRate !== 20) ? policyRate : defaultRate;
+    const citRatePct = (_hasCitOverride || policyRate !== 20) ? policyRate : defaultRate;
     const citTierLabel = citRatePct === 0
       ? '0% — Miễn thuế TNDN (DT năm trước ≤ 1 tỷ theo NĐ 141/2026/NĐ-CP; cần kiểm tra điều kiện loại trừ công ty con/liên kết)'
       : (!hasPrevRev && policyRate === 20
@@ -1928,7 +1941,7 @@
           (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`)));
     const citBeforeReduction = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
     const citReductionEligibleYear = (_periodYear === 2026 || _periodYear === 2027);
-    const isCit30Eligible = Boolean(citReductionEligibleYear && hasPrevRev && prevRev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
+    const isCit30Eligible = Boolean(citReductionEligibleYear && rev > 0 && rev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
     const citReduction30 = isCit30Eligible ? Math.round(citBeforeReduction * 0.30) : 0;
     const citAfterReduction = citBeforeReduction - citReduction30;
     const estimatedCit = citAfterReduction;
@@ -6064,6 +6077,11 @@
           <div class="ap-acc-note" style="margin-top:8px;">Kỳ trước chuyển sang: <strong>${fmt(tax.openingVatCredit)}</strong></div>
           <div class="ap-acc-field" style="margin-top:8px;"><label>VAT còn khấu trừ trước chứng từ đầu tiên trong app (VNĐ)</label><input id="accOpeningVat" inputmode="numeric" value="${Number(state.openingVatCredit) || 0}" /></div>
           <button type="button" class="btn-secondary btn-sm" data-acc-act="save-opening-vat">Lưu số dư đầu</button>
+          <div class="ap-acc-grid-2" style="margin-top:10px;">
+            <div class="ap-acc-field"><label>Doanh thu năm trước liền kề (VNĐ — chọn bậc TNDN 0%/15%/17%/20%)</label><input id="accPrevYearRev" inputmode="numeric" value="${(state.taxPolicy && state.taxPolicy.prevYearRevenue != null) ? Number(state.taxPolicy.prevYearRevenue) : ''}" placeholder="VD: 2000000000" /></div>
+            <div class="ap-acc-field"><label>Ép thuế suất TNDN (%, để trống = tự động)</label><input id="accCitRateOverride" inputmode="decimal" value="${(state.taxPolicy && state.taxPolicy.citRateOverride) ? Number(state.taxPolicy.citRatePct) : ''}" placeholder="VD: 20" /></div>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" data-acc-act="save-tax-policy">Lưu chính sách TNDN</button>
           <div class="ap-acc-table-wrap" style="margin-top:10px;">
             <table class="ap-acc-table">
               <thead><tr><th>Thuế suất GTGT</th><th class="num">Đầu vào (133)</th><th class="num">Đầu ra (3331)</th><th class="num">Chênh lệch</th></tr></thead>
@@ -7110,6 +7128,29 @@
       state.openingVatCredit = Math.round(n);
       saveState();
       render();
+    } else if (act === 'save-tax-policy') {
+      const revRaw = String((root.querySelector('#accPrevYearRev') || {}).value || '').trim();
+      const rateRaw = String((root.querySelector('#accCitRateOverride') || {}).value || '').trim();
+      const tp = Object.assign({}, state.taxPolicy || {});
+      if (revRaw === '') delete tp.prevYearRevenue;
+      else {
+        const rv = parseMoneyVN(revRaw);
+        if (!Number.isFinite(rv) || rv < 0) return notify('Doanh thu năm trước không hợp lệ.', 'warn');
+        tp.prevYearRevenue = Math.round(rv);
+      }
+      if (rateRaw === '') {
+        tp.citRateOverride = false;
+        tp.citRatePct = 20;
+      } else {
+        const rt = Number(rateRaw.replace(',', '.'));
+        if (!Number.isFinite(rt) || rt <= 0 || rt > 50) return notify('Thuế suất TNDN ép tay phải trong khoảng 0 < x <= 50%.', 'warn');
+        tp.citRatePct = rt;
+        tp.citRateOverride = true;
+      }
+      state.taxPolicy = tp;
+      saveState();
+      render();
+      notify('Đã lưu chính sách thuế TNDN.', 'ok');
     } else if (act === 'calc-mat') {
       const fsNow = computeFinancialStatements();
       const bm = fsNow.revenue > 0 ? 'revenue' : (fsNow.assets > 0 ? 'assets' : 'profit');

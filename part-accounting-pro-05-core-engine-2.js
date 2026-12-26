@@ -3,7 +3,19 @@
     const months = Number(asset && asset.lifeMonths);
     if (!(cost > 0) || !Number.isFinite(months) || months < 1) return 0;
     const salvage = Math.min(cost, Math.max(0, Number(asset.salvage) || 0));
-    return Math.round((cost - salvage) / Math.floor(months));
+    const n = Math.floor(months);
+    const totalDep = Math.round(cost - salvage);
+    const base = Math.floor(totalDep / n);
+    const accumRaw = asset && (asset.accumulated !== undefined ? asset.accumulated : asset.accumDep);
+    if (accumRaw !== undefined && accumRaw !== null && accumRaw !== '' && Number.isFinite(Number(accumRaw))) {
+      const remain = Math.max(0, totalDep - Math.round(Number(accumRaw)));
+      if (remain === 0) return 0;
+      const doneMonths = Number(asset && asset.depMonths);
+      if (Number.isFinite(doneMonths) && doneMonths >= n - 1) return remain;
+      if (remain <= base + n) return remain;
+      return base;
+    }
+    return Math.round(totalDep / n);
   }
 
   function computePayroll(gross, dependents, bonus, deduction, periodDate, opts) {
@@ -290,9 +302,10 @@
     const defaultRate = hasPrevRev
       ? (_isCitExempt2026 ? 0 : (prevRev <= 3000000000 ? 15 : (prevRev <= 50000000000 ? 17 : 20)))
       : 20;
+    const _hasCitOverride = Boolean(state.taxPolicy && state.taxPolicy.citRateOverride === true);
     const policyRate = (state.taxPolicy && Number(state.taxPolicy.citRatePct) > 0 && Number(state.taxPolicy.citRatePct) <= 50)
       ? Number(state.taxPolicy.citRatePct) : 20;
-    const citRatePct = (policyRate !== 20) ? policyRate : defaultRate;
+    const citRatePct = (_hasCitOverride || policyRate !== 20) ? policyRate : defaultRate;
     const citTierLabel = citRatePct === 0
       ? '0% — Miễn thuế TNDN (DT năm trước ≤ 1 tỷ theo NĐ 141/2026/NĐ-CP; cần kiểm tra điều kiện loại trừ công ty con/liên kết)'
       : (!hasPrevRev && policyRate === 20
@@ -301,7 +314,7 @@
           (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`)));
     const citBeforeReduction = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
     const citReductionEligibleYear = (_periodYear === 2026 || _periodYear === 2027);
-    const isCit30Eligible = Boolean(citReductionEligibleYear && hasPrevRev && prevRev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
+    const isCit30Eligible = Boolean(citReductionEligibleYear && rev > 0 && rev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
     const citReduction30 = isCit30Eligible ? Math.round(citBeforeReduction * 0.30) : 0;
     const citAfterReduction = citBeforeReduction - citReduction30;
     const estimatedCit = citAfterReduction;

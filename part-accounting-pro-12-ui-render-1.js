@@ -403,6 +403,11 @@
           <div class="ap-acc-note" style="margin-top:8px;">Kỳ trước chuyển sang: <strong>${fmt(tax.openingVatCredit)}</strong></div>
           <div class="ap-acc-field" style="margin-top:8px;"><label>VAT còn khấu trừ trước chứng từ đầu tiên trong app (VNĐ)</label><input id="accOpeningVat" inputmode="numeric" value="${Number(state.openingVatCredit) || 0}" /></div>
           <button type="button" class="btn-secondary btn-sm" data-acc-act="save-opening-vat">Lưu số dư đầu</button>
+          <div class="ap-acc-grid-2" style="margin-top:10px;">
+            <div class="ap-acc-field"><label>Doanh thu năm trước liền kề (VNĐ — chọn bậc TNDN 0%/15%/17%/20%)</label><input id="accPrevYearRev" inputmode="numeric" value="${(state.taxPolicy && state.taxPolicy.prevYearRevenue != null) ? Number(state.taxPolicy.prevYearRevenue) : ''}" placeholder="VD: 2000000000" /></div>
+            <div class="ap-acc-field"><label>Ép thuế suất TNDN (%, để trống = tự động)</label><input id="accCitRateOverride" inputmode="decimal" value="${(state.taxPolicy && state.taxPolicy.citRateOverride) ? Number(state.taxPolicy.citRatePct) : ''}" placeholder="VD: 20" /></div>
+          </div>
+          <button type="button" class="btn-secondary btn-sm" data-acc-act="save-tax-policy">Lưu chính sách TNDN</button>
           <div class="ap-acc-table-wrap" style="margin-top:10px;">
             <table class="ap-acc-table">
               <thead><tr><th>Thuế suất GTGT</th><th class="num">Đầu vào (133)</th><th class="num">Đầu ra (3331)</th><th class="num">Chênh lệch</th></tr></thead>

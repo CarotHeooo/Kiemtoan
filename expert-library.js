@@ -281,12 +281,14 @@ function citRate(prevYearRevenue, taxYear) {
   if (rev > 3000000000 && rev <= 50000000000) return 17;
   return 20;
 }
-function calcCit(taxableIncome, prevYearRevenue, taxYear) {
+function calcCit(taxableIncome, prevYearRevenue, taxYear, currentYearRevenue) {
   var yr = (taxYear === undefined || taxYear === null || taxYear === '') ? 2026 : Number(taxYear);
-  var rev = Number(prevYearRevenue) || 0;
+  var hasCur = currentYearRevenue !== undefined && currentYearRevenue !== null && currentYearRevenue !== '';
+  var curRev = hasCur ? Number(currentYearRevenue) : Number(prevYearRevenue);
   var rate = citRate(prevYearRevenue, yr);
   var before = Math.round(Math.max(0, Number(taxableIncome) || 0) * rate / 100);
-  var elig30 = (yr === 2026 || yr === 2027) && prevYearRevenue !== undefined && prevYearRevenue !== null && prevYearRevenue !== '' && rev >= 0 && rev <= 10000000000 && rate > 0 && before > 0;
+  var hasRevFor30 = hasCur || (prevYearRevenue !== undefined && prevYearRevenue !== null && prevYearRevenue !== '');
+  var elig30 = (yr === 2026 || yr === 2027) && hasRevFor30 && Number.isFinite(curRev) && curRev >= 0 && curRev <= 10000000000 && rate > 0 && before > 0;
   var red30 = elig30 ? Math.round(before * 0.30) : 0;
   var after = before - red30;
   return {
