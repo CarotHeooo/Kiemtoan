@@ -54,12 +54,12 @@
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
-      background:#FFFFFF;
+      background:#F0F2F4;
       border:1px solid rgba(56,189,248,0.45);
       border-radius:14px;
       padding: 12px;
       box-shadow: 0 20px 50px rgba(0,0,0,0.72);
-      color:#1B2A38;
+      color:#252D35;
       z-index: 9990;
       display: none;
     }
@@ -92,7 +92,7 @@
     }
     .hud-row:last-of-type { border-bottom:none; }
     .hud-label { color:#94a3b8; }
-    .hud-val { font-weight: 700; text-align: right; color:#1B2A38; }
+    .hud-val { font-weight: 700; text-align: right; color:#252D35; }
     .hud-actions {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -130,12 +130,12 @@
     .auth-gate-card {
       width: 100%;
       max-width: 400px;
-      background:#FFFFFF;
+      background:#F0F2F4;
       border:1px solid rgba(148, 163, 184, 0.25);
       border-radius:18px;
       padding: 22px 20px;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-      color:#1B2A38;
+      color:#252D35;
     }
     .auth-gate-brand {
       display: flex;
@@ -150,7 +150,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background:#1E4E6E;
+      background:#285B4C;
       font-size: 20px;
       font-weight: 800;
       color:#fff;

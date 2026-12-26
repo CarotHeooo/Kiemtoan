@@ -9,15 +9,15 @@
   color-scheme: light only !important;
 
   /* Bảng màu Swiss Minimalist */
-  --primary: #1E4E6E;
-  --primary-dark: #153952;
-  --bg: #F4F7FA;
+  --primary: #285B4C;
+  --primary-dark: #20483C;
+  --bg: #E0E4E8;
   --surface: #FFFFFF;
-  --text: #1B2A38;
-  --text-muted: #526577;
-  --border: #D9E4EC;
-  --selected: #E3EEF5;
-  --icon-bg: #EAF2F7;
+  --text: #252D35;
+  --text-muted: #505A65;
+  --border: #A7AFB8;
+  --selected: #E0E4E8;
+  --icon-bg: #E0E4E8;
   --accent: #5B6B73;
   --warning: #6B5B73;
   --warning-bg: #ECE8EF;
@@ -62,10 +62,10 @@
   /* Typography & layout */
   --font-serif: "Lora", Georgia, "Times New Roman", serif;
   --font-sans: "Be Vietnam Pro", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --radius-sm: 10px;
-  --radius: 12px;
-  --radius-lg: 14px;
-  --shadow-soft: 0 2px 10px rgba(27, 42, 56, 0.05);
+  --radius-sm: 8px;
+  --radius: 8px;
+  --radius-lg: 8px;
+  --shadow-soft: none;
   --sidebar-w: 240px;
   --sidebar-rail-w: 72px;
 }
@@ -74,15 +74,15 @@
 @media (prefers-color-scheme: dark) {
   :root, html, body {
     color-scheme: light only !important;
-    --bg: #F4F7FA !important;
+    --bg: #E0E4E8 !important;
     --surface: #FFFFFF !important;
-    --text: #1B2A38 !important;
-    --text-muted: #526577 !important;
-    --border: #D9E4EC !important;
-    --selected: #E3EEF5 !important;
-    --icon-bg: #EAF2F7 !important;
-    --primary: #1E4E6E !important;
-    --primary-dark: #153952 !important;
+    --text: #252D35 !important;
+    --text-muted: #505A65 !important;
+    --border: #A7AFB8 !important;
+    --selected: #E0E4E8 !important;
+    --icon-bg: #E0E4E8 !important;
+    --primary: #285B4C !important;
+    --primary-dark: #20483C !important;
   }
 }
 
@@ -261,7 +261,7 @@ html body .ap-acc-root {
   opacity: 1 !important;
 }
 
-/* Nút chính xanh dương trầm (#1E4E6E), nút phụ trắng sứ viền mảnh */
+/* Nút chính xanh dương trầm (#285B4C), nút phụ trắng sứ viền mảnh */
 .btn-primary,
 .ap-btn-primary,
 .ssa-btn.primary,
@@ -536,7 +536,7 @@ html body #ssaLiveCamOverlay .ssa-lcam-guide {
   box-shadow: none !important;
 }
 html body #ssaLiveCamOverlay .ssa-lcam-guide.ready {
-  border: 3px solid #E3EEF5 !important;
+  border: 3px solid #E0E4E8 !important;
   box-shadow: 0 0 0 9999px rgba(27, 42, 56, 0.28) !important;
 }
 html body #ssaLiveCamOverlay .ssa-lcam-top,
@@ -737,3 +737,39 @@ html body .ap-acc-badge {
   color: var(--primary) !important;
   border: 1px solid var(--border) !important;
 }
+
+/* Graphite Executive: dark shell, light working surfaces in both modes. */
+:root { --graphite-canvas: #454D56; --graphite-header: #252D35;
+  --graphite-menu: #353E47; --graphite-active: #59656F;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --ds-radius-control: 8px; --ds-radius-card: 8px; }
+html, html body, html body:has(#view-dashboard.active),
+html body:has(#view-accounting.active), html body main.app-main,
+html body #view-dashboard.active, html body #view-accounting.active,
+html body .ap-acc-root { background: var(--graphite-canvas) !important; }
+html body .app-header, html body header.app-header,
+html body .tab-bar, html body #bottomBarAudit, html body #bottomBarAccounting,
+html body .bottom-bar,
+html body:has(#view-dashboard.active) :is(.app-header, .tab-bar, #bottomBarAudit) {
+  background: var(--graphite-header) !important; color: #F0F2F4 !important;
+  border-color: var(--graphite-active) !important; box-shadow: none !important;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+html body .em-sidebar { background: var(--graphite-header); }
+html body .app-header .hdr-mode-tabs { background: var(--graphite-menu) !important; border-color: var(--graphite-active) !important; border-radius: 8px !important; }
+html body .app-header .hdr-mode-tab { color: #E0E4E8 !important; border-radius: 8px !important; }
+html body .app-header .hdr-mode-tab.active, html body .em-sb-item.active {
+  background: var(--graphite-active) !important; color: #FFFFFF !important;
+}
+html body .app-header :is(.hdr-guide-pill,.header-user-pill,.icon-btn,.header-tool-btn) {
+  background: var(--graphite-menu) !important; color: #F0F2F4 !important; border-color: var(--graphite-active) !important; border-radius: 8px !important;
+}
+html body :is(.tab-bar,#bottomBarAudit,#bottomBarAccounting) .tab-btn { color: #D1D5DB !important; }
+html body :is(.tab-bar,#bottomBarAudit,#bottomBarAccounting) .tab-btn.active,
+html body:has(#view-dashboard.active) #bottomBarAudit .tab-btn.active { color: #FFFFFF !important; background: var(--graphite-active) !important; border-radius: 8px; }
+html body #view-dashboard .home-title h1, html body #bookContext,
+html body main.app-main .view > .section-head :is(h1,h2,.section-title,.text-muted) { color: #F0F2F4 !important; }
+html body #view-dashboard .home-head .icon-btn { color: #F0F2F4 !important; }
+html body .ap-acc-root > :is(h1,h2,h3,.text-muted) { color: #F0F2F4 !important; }
+html body :is(.ap-acc-card,.ap-acc-hero,.ap-acc-kpi,.card,.kpi,.panel) { box-shadow: none !important; border-radius: 8px !important; }
+html body :is(.ap-acc-root,.view) table { font-variant-numeric: tabular-nums; }

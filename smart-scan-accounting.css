@@ -11,7 +11,7 @@
 }
 
 .ssa-banner {
-  background:#FFFFFF;
+  background:#F0F2F4;
   border:1px solid var(--border, #e2e8f0);
   border-radius:14px;
   padding: 12px 14px;
@@ -98,7 +98,7 @@
 }
 
 .ssa-action-tile.primary {
-  background:#1E4E6E;
+  background:#285B4C;
   color:#ffffff;
   border-color:transparent;
 }
@@ -132,7 +132,7 @@
   font-weight: 700;
   padding: 2px 8px;
   border-radius:999px;
-  background:#FFFFFF;
+  background:#F0F2F4;
   color:#0f766e;
 }
 
@@ -147,7 +147,7 @@
 }
 
 .ssa-badge.ok {
-  background:#E3EEF5;
+  background:#E0E4E8;
   color:#15803d;
 }
 
@@ -172,13 +172,13 @@
 }
 
 .ssa-step.done {
-  background:#E3EEF5;
+  background:#E0E4E8;
   color:#15803d;
   border-color:rgba(22, 163, 74, 0.35);
 }
 
 .ssa-step.active {
-  background:#1E4E6E;
+  background:#285B4C;
   color:#ffffff;
   border-color:#0f766e;
 }
@@ -229,13 +229,13 @@
 }
 
 .ssa-btn.primary {
-  background:#1E4E6E;
+  background:#285B4C;
   color:#ffffff;
   border-color:#0f766e;
 }
 
 .ssa-btn.secondary {
-  background:#1E4E6E;
+  background:#285B4C;
   color:#ffffff;
   border-color:#2563eb;
 }
@@ -273,7 +273,7 @@
 .ssa-canvas-box {
   position: relative;
   width: 100%;
-  background:#FFFFFF;
+  background:#F0F2F4;
   border-radius:12px;
   overflow: hidden;
   display: flex;
@@ -410,7 +410,7 @@
 }
 
 .ssa-check-item.pass {
-  background:#FFFFFF;
+  background:#F0F2F4;
   border-color:rgba(22, 163, 74, 0.22);
 }
 
@@ -445,7 +445,7 @@
   border-radius:10px;
   font-size: 12px;
   font-weight: 600;
-  background:#FFFFFF;
+  background:#F0F2F4;
   color:#1d4ed8;
 }
 
@@ -518,19 +518,19 @@
 
 .ssa-security-bar{flex-direction:column;align-items:stretch}
 .ssa-consent{flex-wrap:wrap;cursor:default}
-.ssa-consent input.ssa-mst-input{width:180px;max-width:100%;height:42px;flex:0 0 180px;padding:8px 12px;border-radius:10px;border:1px solid var(--border,#334155);background:rgba(255,255,255,.06);color:var(--text,#1B2A38);font-size:16px;font-weight:700;letter-spacing:.5px}
+.ssa-consent input.ssa-mst-input{width:180px;max-width:100%;height:42px;flex:0 0 180px;padding:8px 12px;border-radius:10px;border:1px solid var(--border,#334155);background:rgba(255,255,255,.06);color:var(--text,#252D35);font-size:16px;font-weight:700;letter-spacing:.5px}
 .ssa-security-bar .ssa-badge{align-self:flex-start}
 
 .ssa-badge.info {
   background:rgba(147, 197, 253, 0.14);
-  color:#1E4E6E;
+  color:#285B4C;
   border:1px solid rgba(147, 197, 253, 0.28);
 }
 button.ssa-step {
   cursor: pointer;
-  border:1px solid #D9E4EC;
-  background:#FFFFFF;
-  color:#1B2A38;
+  border:1px solid #A7AFB8;
+  background:#F0F2F4;
+  color:#252D35;
   min-height: 36px;
   font: inherit;
   font-size: 12px;
@@ -538,18 +538,18 @@ button.ssa-step {
   white-space: nowrap;
 }
 button.ssa-step.active {
-  background:#1E4E6E;
+  background:#285B4C;
   color:#ffffff;
   border-color:rgba(147, 197, 253, 0.55);
 }
 button.ssa-step.done {
   background:rgba(147, 197, 253, 0.14);
-  color:#1E4E6E;
+  color:#285B4C;
   border-color:rgba(147, 197, 253, 0.35);
 }
 .ssa-check-item.info {
   border-color:rgba(147, 197, 253, 0.22);
-  background:#FFFFFF;
+  background:#F0F2F4;
 }
 #ssaLiveCamOverlay {
   position: fixed;
@@ -593,7 +593,7 @@ button.ssa-step.done {
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 #ssaLiveCamOverlay .ssa-lcam-guide.ready {
-  border: 3px solid #1E4E6E;
+  border: 3px solid #285B4C;
   box-shadow: 0 0 0 9999px rgba(7, 13, 24, 0.25), 0 0 18px rgba(147, 197, 253, 0.45);
 }
 #ssaLiveCamOverlay .ssa-lcam-guide.flash {
@@ -717,7 +717,7 @@ button.ssa-step.done {
   padding: 7px 10px;
   font-size: 12px;
   font-weight: 600;
-  color:#1E4E6E;
+  color:#285B4C;
   display: flex;
   align-items: center;
   justify-content: space-between;

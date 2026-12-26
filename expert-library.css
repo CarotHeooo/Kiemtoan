@@ -1,12 +1,12 @@
 #expertLib{margin-top:22px;border-top:1px solid rgba(148,163,184,.3);padding-top:14px}
 .lib-tabs{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
-.lib-tab{border:1px solid #D9E4EC;background:#FFFFFF;color:#1B2A38;border-radius:999px;padding:9px 12px;font-weight:700;font-size:16px}
-.lib-tab.active{background:#1E4E6E;color:#FFFFFF;border:0}
+.lib-tab{border:1px solid #A7AFB8;background:#F0F2F4;color:#252D35;border-radius:999px;padding:9px 12px;font-weight:700;font-size:16px}
+.lib-tab.active{background:#285B4C;color:#FFFFFF;border:0}
 .lib-row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-.lib-row input,.lib-row select{flex:1;min-width:130px;box-sizing:border-box;border-radius:11px;border:1px solid #D9E4EC;background:#FFFFFF;color:#1B2A38;padding:11px;font-size:16px}
-.lib-law{background:#FFFFFF;border:1px solid rgba(148,163,184,.22);border-radius:14px;padding:12px;margin:9px 0;font-size:16px;line-height:1.45}
-.lib-note{font-size:16px;color:#1B2A38;margin-top:6px;line-height:1.5}
-.lib-calc{background:#FFFFFF;border:1px solid rgba(148,163,184,.22);border-radius:14px;padding:12px;margin:10px 0}
-.lib-calc button{border:0;background:#1E4E6E;color:#fff;border-radius:10px;padding:10px 16px;font-weight:800}
-.lib-out{font-size:13.5px;color:#1B2A38;margin-top:9px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
-.expert-case small{color:#1B2A38;line-height:1.4}
+.lib-row input,.lib-row select{flex:1;min-width:130px;box-sizing:border-box;border-radius:11px;border:1px solid #A7AFB8;background:#F0F2F4;color:#252D35;padding:11px;font-size:16px}
+.lib-law{background:#F0F2F4;border:1px solid rgba(148,163,184,.22);border-radius:14px;padding:12px;margin:9px 0;font-size:16px;line-height:1.45}
+.lib-note{font-size:16px;color:#252D35;margin-top:6px;line-height:1.5}
+.lib-calc{background:#F0F2F4;border:1px solid rgba(148,163,184,.22);border-radius:14px;padding:12px;margin:10px 0}
+.lib-calc button{border:0;background:#285B4C;color:#fff;border-radius:10px;padding:10px 16px;font-weight:800}
+.lib-out{font-size:13.5px;color:#252D35;margin-top:9px;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.expert-case small{color:#252D35;line-height:1.4}
