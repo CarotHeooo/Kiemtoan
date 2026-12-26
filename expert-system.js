@@ -1166,6 +1166,7 @@ function resetConversation(){
   for(const id of ['expertResult','expertChatAnswer','expertProgress','expertHistory','expertAttachPreview']){
    const el=document.getElementById(id);if(el)el.textContent='';
   }
+  const menu=document.getElementById('expertExports');if(menu){menu.hidden=true;menu.open=false;}
   const q=document.getElementById('expertQuestion');if(q)q.value='';
  }
 }
@@ -1363,7 +1364,7 @@ function saveHistory(q,report,score){try{var h=JSON.parse(global.localStorage.ge
 function download(name,content,type){var b=new Blob([content],{type:type||'text/plain;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href);},2000);}
 function exportReport(kind){
  guardScope();
- if(!lastReport){alert('Chưa có báo cáo. Hãy chạy Hội đồng 8 AI trước.');return;}
+ if(!lastReport){alert('Hãy phân tích trước khi xuất báo cáo.');return;}
  if(kind==='doc'){
   var docBody=lastCouncilOut
    ?'<div style="font-family:Arial,sans-serif;font-size:13px;line-height:1.45;">'
@@ -1418,15 +1419,25 @@ function buildUI(){
  }
  setInterval(placeExpertFab,1500);
  var sheet=document.createElement('div');sheet.id='expertSheet';
- sheet.innerHTML='<div class="expert-head"><div><b>Trợ lý tài chính doanh nghiệp</b><div class="expert-sub">Tự chọn một chuyên gia theo câu hỏi. Bạn quyết định mọi thay đổi trên sổ.</div></div><button class="expert-close" aria-label="Đóng">✕</button></div>'
+ sheet.innerHTML='<div class="expert-head"><div><b>Trợ lý tài chính · 8AI</b><div class="expert-sub">Bạn quyết định mọi thay đổi trên sổ.</div></div><button class="expert-close" aria-label="Đóng">✕</button></div>'
  +'<div class="expert-body">'
- +'<div class="expert-chat-box"><div id="expertChatAnswer" class="expert-chat-answer" aria-live="polite"></div><div id="expertAttachPreview" class="expert-attach-preview"></div><div class="expert-input-row"><button type="button" id="expertAttachBtn" class="expert-attach-btn" title="Thêm tệp hoặc ảnh" aria-label="Thêm tệp hoặc ảnh">📎</button><input type="file" id="expertFileInput" accept="image/*,.pdf,.xml,.csv,.txt,.doc,.docx,.xls,.xlsx" multiple hidden /><textarea id="expertQuestion" rows="2" placeholder="Nhập câu hỏi nghiệp vụ (hoặc để trống để phân tích dữ liệu đang có)..."></textarea></div></div>'
- +'<div class="expert-actions expert-run-actions"><button id="expertRun" class="expert-primary">Phân tích</button><button id="expertAll">Đủ 8 vai trò</button><button id="expertReset">Phiên mới</button><button id="expertLocal">Phân tích nhanh</button></div>'
+ +'<div class="expert-chat-box"><div id="expertChatAnswer" class="expert-chat-answer" aria-live="polite"></div><div id="expertAttachPreview" class="expert-attach-preview"></div><div class="expert-input-row"><button type="button" id="expertAttachBtn" class="expert-attach-btn" title="Thêm tệp hoặc ảnh" aria-label="Thêm tệp hoặc ảnh">📎</button><input type="file" id="expertFileInput" accept="image/*,.pdf,.xml,.csv,.txt,.doc,.docx,.xls,.xlsx" multiple hidden /><textarea id="expertQuestion" rows="2" placeholder="Nhập câu hỏi (có thể để trống)"></textarea></div></div>'
+ +'<div class="expert-actions expert-run-actions"><button id="expertRun" class="expert-primary">Phân tích</button><button id="expertAll">Đủ 8 vai trò</button></div>'
+ +'<details class="expert-collapse expert-more"><summary>Tùy chọn phân tích</summary><div class="expert-actions"><button id="expertLocal">Phân tích nhanh</button><button id="expertReset">Phiên mới</button></div></details>'
  +'<div id="expertProgress" class="expert-progress"></div><div id="expertResult" class="expert-result"></div>'
- +'<div class="expert-actions"><button data-exp="doc">Xuất Word</button><button data-exp="xls">Xuất Excel</button><button data-exp="pdf">In / PDF</button><button id="expertCopy">Sao chép</button></div>'
+ +'<details id="expertExports" hidden class="expert-collapse"><summary>Xuất và sao chép</summary><div class="expert-actions"><button data-exp="doc">Xuất Word</button><button data-exp="xls">Xuất Excel</button><button data-exp="pdf">In / PDF</button><button id="expertCopy">Sao chép</button></div></details>'
  +'<details class="expert-collapse"><summary>📚 Thư viện tình huống thực hành</summary><div class="expert-cases">'+CASES.map(function(c,i){return '<button class="expert-case" data-case="'+i+'"><b>'+esc(c[0])+'</b> — '+esc(c[1])+'</button>';}).join('')+'</div></details>'
  +'<h3>🕘 Lịch sử phân tích</h3><div id="expertHistory"></div></div>';
  document.body.appendChild(sheet);
+ // Keep a single action per burst even for synchronous offline analysis.
+ const recentClicks=new WeakMap();
+ sheet.addEventListener('click',function(e){
+  const button=e.target.closest('.expert-actions button');
+  if(!button)return;
+  const now=performance.now();
+  if(recentClicks.has(button)&&now-recentClicks.get(button)<550){e.preventDefault();e.stopPropagation();return;}
+  recentClicks.set(button,now);
+ },true);
  sheet.querySelector('.expert-close').onclick=function(){stopVoice();sheet.classList.remove('open');};
  const Speech=global.SpeechRecognition||global.webkitSpeechRecognition;
  if(Speech){
@@ -1434,7 +1445,7 @@ function buildUI(){
   mic.id='expertVoice';mic.type='button';mic.textContent='Đọc câu hỏi';
   const field=document.getElementById('expertQuestion');
   const progress=document.getElementById('expertProgress');
-  sheet.querySelector('.expert-run-actions').append(mic);
+  sheet.querySelector('.expert-more .expert-actions').append(mic);
   let current=null;
   stopVoice=()=>{
    const prev=current;current=null;
@@ -1466,9 +1477,9 @@ function buildUI(){
  sheet.querySelectorAll('[data-case]').forEach(function(b){b.onclick=function(){var c=CASES[Number(b.dataset.case)];document.getElementById('expertQuestion').value=c[1]+'. '+c[2]+' Hãy phân tích bản chất, căn cứ, định khoản/thủ tục, rủi ro và phương án xử lý.';sheet.querySelector('.expert-body').scrollTop=0;};});
  sheet.querySelectorAll('[data-exp]').forEach(function(b){b.onclick=function(){exportReport(b.dataset.exp);};});
  document.getElementById('expertCopy').onclick=function(){guardScope();if(lastReport&&navigator.clipboard)navigator.clipboard.writeText(lastReport);};
- function renderHistory(){guardScope();var box=document.getElementById('expertHistory');var h=[];try{h=JSON.parse(global.localStorage.getItem(historyKey())||'[]');}catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', e && e.message ? e.message : e); }
+ function renderHistory(){guardScope();document.getElementById("expertExports").hidden=!lastReport;var box=document.getElementById('expertHistory');var h=[];try{h=JSON.parse(global.localStorage.getItem(historyKey())||'[]');}catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', e && e.message ? e.message : e); }
   box.innerHTML=h.length?h.map(function(x,i){return '<button class="expert-case" data-hist="'+i+'">'+esc(new Date(x.at).toLocaleString('vi-VN'))+' • Rủi ro '+fmtScore(x.score)+' • '+esc((x.q||'Phân tích toàn bộ').slice(0,80))+'</button>';}).join(''):'<div class="expert-sub">Chưa có lịch sử.</div>';
-  box.querySelectorAll('[data-hist]').forEach(function(b){b.onclick=function(){lastCouncilOut=null;lastReport=h[Number(b.dataset.hist)].report;document.getElementById('expertResult').innerHTML='<pre>'+esc(lastReport)+'</pre>';};});}
+  box.querySelectorAll('[data-hist]').forEach(function(b){b.onclick=function(){lastCouncilOut=null;lastReport=h[Number(b.dataset.hist)].report;document.getElementById("expertExports").hidden=!lastReport;document.getElementById('expertResult').innerHTML='<pre>'+esc(lastReport)+'</pre>';};});}
  renderHistory();
  _pendingAtts=[];
  function _renderAttachPreview(){

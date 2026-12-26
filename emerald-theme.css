@@ -961,3 +961,41 @@ html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn :is(span,svg) { col
   #view-settings button.settings-tab-btn {min-width:0; padding:5px 2px; white-space:normal; min-height:44px; color:#17384a !important; background:transparent !important;}
   #view-settings button.settings-tab-btn.active {color:white !important; background:#08685f !important;}
 }
+
+/* Financial assistant sits above both navigation bars, below the login gate. */
+@media screen {
+  html body #expertSheet {
+    z-index: 10020;
+    overflow: hidden;
+    border: 0 !important;
+    visibility: hidden;
+  }
+  html body #expertSheet.open { visibility: visible; }
+  html body #expertSheet .expert-head {
+    flex: none;
+    align-items: center;
+    padding: calc(12px + env(safe-area-inset-top,0px)) 14px 12px;
+    background: #123345 !important;
+  }
+  #expertSheet .expert-head b { font-size: 17px; line-height: 1.3; }
+  html body #expertSheet .expert-close {
+    flex: 0 0 44px; height: 44px; padding: 0;
+    display: grid; place-items: center;
+  }
+  #expertSheet .expert-body {
+    min-height: 0; flex: 1 1 auto; overscroll-behavior: contain;
+    padding: 14px 14px calc(24px + env(safe-area-inset-bottom,0px));
+  }
+  #expertSheet .expert-actions {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px;
+  }
+  #expertSheet .expert-actions button { min-height: 44px; height: auto; padding: 10px 6px; }
+  #expertSheet .expert-actions button:last-child:nth-child(odd) { grid-column: 1/-1; }
+  #expertSheet .expert-collapse { margin: 10px 0; }
+  #expertSheet .expert-collapse summary { min-height: 44px; }
+  #expertSheet .expert-progress:empty, #expertSheet .expert-result:empty,
+  #expertSheet #expertExports[hidden] { display: none !important; }
+  @media (max-width: 759px) {
+    body:has(#expertSheet.open) { overflow: hidden; }
+  }
+}
