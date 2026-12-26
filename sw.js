@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auditpro-cache-v11.01';
+const CACHE_NAME = 'auditpro-cache-v11.04';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -18,8 +18,8 @@ const CORE_ASSETS = [
   './js-auditing-audits-findings.js?v=1069',
   './js-smart-scan-camera.js?v=1097',
   './js-smart-scan-import-image.js?v=1100',
-  './js-smart-scan-ocr-extraction.js?v=1097',
-  './js-documents-documents.js?v=1069',
+  './js-smart-scan-ocr-extraction.js?v=1104',
+  './js-documents-documents.js?v=1104',
   './js-auditing-data-quality.js?v=1069',
   './js-auditing-anomaly.js?v=1069',
   './js-ai-assistant.js?v=1069',
@@ -48,12 +48,12 @@ const CORE_ASSETS = [
   './js-cloud-r2-files.js?v=1097',
   './js-data-guide-autobackup.js?v=1095',
   './js-app-init.js?v=1095',
-  './js-event-bindings.js?v=1069',
+  './js-event-bindings.js?v=1104',
   './css-main.css?v=1069',
   './css-findings-compact.css?v=1095',
   './design-system.css?v=1098',
-  './emerald-theme.css?v=1101',
-  './emerald-shell.js?v=1101',
+  './emerald-theme.css?v=1104',
+  './emerald-shell.js?v=1104',
   './manifest.json',
   './og-share-tu-v921.jpg',
   './icon-192.png',

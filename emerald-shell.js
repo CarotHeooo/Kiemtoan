@@ -1,9 +1,30 @@
-/* AuditPro v11.01 — Emerald & Warm Cream Navigation Shell
- * Chỉ đồng bộ giao diện sidebar desktop (>=1024px) với các hàm điều hướng sẵn có.
+/* AuditPro v11.03 — Emerald & Warm Cream Navigation & Auto Device Shell
+ * Tự động nhận diện MacBook / Windows / iPhone / iPad và đồng bộ điều hướng sidebar desktop.
  * Không thay đổi dữ liệu, API, đăng nhập, Smart Scan, AI, Telegram hay nghiệp vụ.
  */
 (function () {
   'use strict';
+
+  function detectDeviceProfile() {
+    var ua = (navigator.userAgent || '').toLowerCase();
+    var plat = (navigator.platform || '').toLowerCase();
+    var w = window.innerWidth || document.documentElement.clientWidth || 1280;
+    var touch = (navigator.maxTouchPoints || 0) > 1;
+
+    var isIPhone = /iphone|ipod/.test(ua) || (/android/.test(ua) && /mobile/.test(ua));
+    var isIPad = /ipad/.test(ua) || (plat === 'macintel' && touch);
+    var isMac = !isIPhone && !isIPad && (/macintosh|mac os x/.test(ua) || plat.indexOf('mac') !== -1);
+    var isWin = /windows|win32|win64/.test(ua) || plat.indexOf('win') !== -1;
+
+    var device = isIPhone ? 'iphone' : isIPad ? 'ipad' : isMac ? 'macbook' : isWin ? 'windows' : 'desktop';
+    var layout = (isIPhone || w < 768) ? 'mobile' : (isIPad || w < 1024) ? 'tablet' : 'desktop';
+
+    var root = document.documentElement;
+    root.setAttribute('data-device', device);
+    root.setAttribute('data-layout', layout);
+    root.setAttribute('data-platform-os', isMac ? 'mac' : isWin ? 'win' : isIPhone ? 'ios' : isIPad ? 'ipados' : 'other');
+    return { device: device, layout: layout, width: w };
+  }
 
   function clickIfExists(selector) {
     var el = document.querySelector(selector);
@@ -166,18 +187,23 @@
   }
 
   function initEmeraldShell() {
+    detectDeviceProfile();
+    window.addEventListener('resize', detectDeviceProfile, { passive: true });
+    window.addEventListener('orientationchange', function () {
+      window.setTimeout(detectDeviceProfile, 120);
+    }, { passive: true });
+
     var sidebar = document.getElementById('emeraldSidebar');
-    if (!sidebar) return;
+    if (sidebar) {
+      sidebar.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-em-nav]') : null;
+        if (!btn) return;
+        ev.preventDefault();
+        var key = btn.getAttribute('data-em-nav');
+        if (key) handleNavClick(key);
+      });
+    }
 
-    sidebar.addEventListener('click', function (ev) {
-      var btn = ev.target && ev.target.closest ? ev.target.closest('[data-em-nav]') : null;
-      if (!btn) return;
-      ev.preventDefault();
-      var key = btn.getAttribute('data-em-nav');
-      if (key) handleNavClick(key);
-    });
-
-    // Cập nhật trạng thái active khi người dùng chuyển tab từ thanh trên / đáy
     document.addEventListener('click', function (ev) {
       var t = ev.target;
       if (!t || !t.closest) return;
@@ -201,7 +227,67 @@
     }
 
     syncSidebarActiveState();
+    startCrossDeviceSync();
   }
+
+
+  var _xdevSyncing = false;
+  var _xdevLastAt = 0;
+
+  async function pullNewDocsFromPhone(trigger) {
+    if (_xdevSyncing) return;
+    if (document.visibilityState === 'hidden') return;
+    if (navigator.onLine === false) return;
+    if (typeof window.cloudSyncPull !== 'function') return;
+    var now = Date.now();
+    if (now - _xdevLastAt < 5000) return;
+
+    // Chỉ chạy khi đã cấu hình Cloud Sync hoặc có phiên đăng nhập (auditpro_cloud_session_v2)
+    var hasSession = false;
+    try {
+      hasSession = Boolean(
+        (typeof localStorage !== 'undefined' && localStorage.getItem('auditpro_cloud_session_v2')) ||
+        (typeof sessionStorage !== 'undefined' && sessionStorage.getItem('auditpro_cloud_session_v2'))
+      );
+      if (!hasSession && typeof window.getCloudSyncConfig === 'function') {
+        var cfg = window.getCloudSyncConfig();
+        hasSession = Boolean(cfg && cfg.workerUrl && cfg.authToken);
+      }
+    } catch (_) {}
+    if (!hasSession) return;
+
+    _xdevSyncing = true;
+    _xdevLastAt = now;
+    try {
+      var prevIds = new Set(
+        (window.APP && Array.isArray(window.APP.documents) ? window.APP.documents : []).map(function (d) { return String(d.id); })
+      );
+      await window.cloudSyncPull(false);
+      var afterDocs = (window.APP && Array.isArray(window.APP.documents)) ? window.APP.documents : [];
+      var added = afterDocs.filter(function (d) { return d && !prevIds.has(String(d.id)); }).length;
+      if (added > 0) {
+        if (typeof window.renderDocs === 'function') window.renderDocs();
+        if (typeof window.renderAll === 'function') window.renderAll();
+        if (typeof window.toast === 'function') {
+          window.toast('Đã nhận ' + added + ' chứng từ mới từ iPhone', 'success');
+        }
+      }
+    } catch (_) {
+      // Im lặng khi background poll gặp mạng yếu
+    } finally {
+      _xdevSyncing = false;
+    }
+  }
+
+  function startCrossDeviceSync() {
+    var prof = detectDeviceProfile();
+    if (prof.layout !== 'desktop') return;
+    window.addEventListener('focus', function () { pullNewDocsFromPhone('focus'); }, { passive: true });
+    window.addEventListener('online', function () { pullNewDocsFromPhone('online'); }, { passive: true });
+    window.setInterval(function () { pullNewDocsFromPhone('poll'); }, 20000);
+  }
+
+  window.AuditProDevice = { detect: detectDeviceProfile, pullNewDocsFromPhone: pullNewDocsFromPhone };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initEmeraldShell);

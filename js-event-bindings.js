@@ -402,6 +402,7 @@
       case "createFindingFromSampleException": if (typeof createFindingFromSampleException === "function") createFindingFromSampleException(a); break;
       case "scanDocForProcedure": if (typeof scanDocForProcedure === "function") scanDocForProcedure(a); break;
       case "openDocDetail": if (typeof openDocDetail === "function") openDocDetail(a); break;
+      case "quickDeleteDoc": if (ev && ev.stopPropagation) ev.stopPropagation(); if (typeof quickDeleteDoc === "function") quickDeleteDoc(a); break;
       case "applyProgramTemplate": if (typeof applyProgramTemplate === "function") applyProgramTemplate(a); break;
       case "openStaffModal": if (typeof openStaffModal === "function") openStaffModal(a); break;
       case "openCaseModal": if (typeof openCaseModal === "function") openCaseModal(a); break;

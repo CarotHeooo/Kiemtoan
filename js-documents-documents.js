@@ -39,7 +39,10 @@
                 <div class="text-xs text-muted">${esc(d.doc_type)} • ${fmtDate(d.doc_date)}</div>
                 <h3 class="item-title">${esc(d.doc_number)} — ${esc(d.vendor)}</h3>
               </div>
-              <strong style="white-space:nowrap; font-size:14px;">${fmtMoney(d.total)}</strong>
+              <div class="doc-card-right">
+                <strong style="white-space:nowrap; font-size:14px;">${fmtMoney(d.total)}</strong>
+                <button type="button" class="doc-del-x" data-ap-act="quickDeleteDoc" data-ap-a="${esc(d.id)}" title="Xóa chứng từ" aria-label="Xóa chứng từ">✕</button>
+              </div>
             </div>
             <div class="item-meta">
               <span>MST: ${esc(d.tax_code || '—')}</span>
@@ -50,6 +53,23 @@
           </div>
         `;
       }).join('');
+    }
+
+
+    function quickDeleteDoc(id) {
+      const d = (APP.documents || []).find((x) => x.id === id);
+      if (!d) return;
+      if (typeof isAuditLocked === 'function' && isAuditLocked(d.audit_id)) {
+        return toast('Hồ sơ kiểm toán cha đang DUYỆT & KHÓA. Không thể xóa chứng từ.', 'error');
+      }
+      openConfirm('Xóa chứng từ', `Xóa chứng từ "${d.doc_number || d.id}" và ảnh bằng chứng đính kèm?`, async () => {
+        await dbDelete('documents', id);
+        if (typeof renderAll === 'function') renderAll();
+        toast('Đã xóa chứng từ', 'success');
+        if (typeof cloudSyncPush === 'function' && navigator.onLine !== false) {
+          try { cloudSyncPush(false).catch(() => {}); } catch (_) {}
+        }
+      });
     }
 
     function openDocDetail(id) {

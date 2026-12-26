@@ -450,6 +450,9 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       }
 
       await dbPut('documents', doc);
+      if (typeof cloudSyncPush === 'function' && navigator.onLine !== false) {
+        try { cloudSyncPush(false).catch(() => {}); } catch (_) {}
+      }
       await addLog(
         'Lưu chứng từ quét',
         `${doc.doc_type} ${doc.doc_number} • ${doc.vendor} • ${fmtMoney(doc.total)}`,
