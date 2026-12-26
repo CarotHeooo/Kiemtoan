@@ -815,11 +815,13 @@ html body #auditScanCntAll,html body #auditScanCntPending,html body #auditScanCn
 html body .hdr-mode-tab.active,html body .seg-tab.active,html body .tab-btn.active,html body .settings-tab-btn.active,html body .btn-primary,html body .btn-accent{background-color:#c2d3dc!important;color:#01273f!important}
 html body .hdr-mode-tab.active *,html body .seg-tab.active *,html body .tab-btn.active *,html body .settings-tab-btn.active *,html body .btn-primary *,html body .btn-accent *{color:#01273f!important}
 
-/* v1121 khoa cung 2 mau: nen #01273f chu #c2d3dc */
-html,body{background-color:#01273f!important;color:#c2d3dc!important}
-body *:not(img):not(video):not(canvas){background-color:transparent!important;background-image:none!important;color:#c2d3dc!important;border-color:#c2d3dc!important;box-shadow:none!important;text-shadow:none!important}
-body *::placeholder{color:#c2d3dc!important;opacity:.75}
-body .active,body .selected,body [aria-selected="true"],body [aria-pressed="true"]{background-color:#c2d3dc!important;color:#01273f!important}
-body .active *,body .selected *,body [aria-selected="true"] *,body [aria-pressed="true"] *{color:#01273f!important;border-color:#01273f!important}
-body svg{color:#c2d3dc!important}
-body .active svg,body [aria-selected="true"] svg{color:#01273f!important}
+/* v1123 sua dung goc: --selected sang + chu sang = mat chu */
+body,body *{color:#c2d3dc!important;-webkit-text-fill-color:#c2d3dc!important}
+body{background-color:#01273f!important}
+#view-dashboard.active :is(.btn-secondary,.btn-ghost,.badge-navy),#auditDaily .work-title span,
+.badge,.badge-navy,.ssa-status,.ssa-btn.secondary,.ssa-btn.warn,
+[class*="badge"],[class*="pill"],[class*="chip"]{background:transparent!important;background-color:transparent!important;border:1px solid #c2d3dc!important}
+#view-dashboard.active .progress-wrap,.progress-wrap{background:transparent!important;border:1px solid #c2d3dc!important}
+.progress-bar{background:#c2d3dc!important}
+body button{background-color:transparent!important}
+body a{color:#c2d3dc!important}
