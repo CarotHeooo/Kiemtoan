@@ -1,11 +1,11 @@
-const CACHE_NAME = 'auditpro-cache-v10.92';
+const CACHE_NAME = 'auditpro-cache-v10.94';
 const CORE_ASSETS = [
   './',
   './index.html',
   './accounting-pro.css?v=1069',
-  './accounting-pro.js?v=1090',
+  './accounting-pro.js?v=1093',
   './smart-scan-accounting.css?v=1069',
-  './smart-scan-accounting.js?v=1090',
+  './smart-scan-accounting.js?v=1093',
   './expert-system.css?v=1080',
   './expert-system.js?v=1090',
   './expert-library.css?v=1069',
@@ -45,7 +45,7 @@ const CORE_ASSETS = [
   './js-auditing-traceability.js?v=1069',
   './js-cloud-cloud-core.js?v=1069',
   './js-cloud-cloud-sync.js?v=1087',
-  './js-cloud-r2-files.js?v=1069',
+  './js-cloud-r2-files.js?v=1094',
   './js-data-guide-autobackup.js?v=1069',
   './js-app-init.js?v=1090',
   './js-event-bindings.js?v=1069',

@@ -1172,6 +1172,7 @@
     else if (!Number.isInteger(amt)) errors.push('Số tiền chứng từ (VNĐ) phải là số nguyên đồng — không tự làm tròn.');
     const vatR = (v.vatRate === '' || v.vatRate === null || v.vatRate === undefined) ? 0 : Number(v.vatRate);
     if (!Number.isFinite(vatR) || vatR < 0 || vatR > 100) errors.push(`Thuế suất GTGT (${v.vatRate}) không hợp lệ — phải từ 0% đến 100%.`);
+    else if (![0, 5, 8, 10].includes(vatR)) warnings.push(`Thuế suất GTGT ${vatR}% không thuộc mức phổ thông (0%, 5%, 8%, 10%) — sẽ không được tự động khấu trừ, cần kiểm tra hóa đơn gốc.`);
     // Outside the configured period, the rate needs documentary verification.
     const _isAdj2026 = Boolean(
       v.isAdjustmentFor2026 ||

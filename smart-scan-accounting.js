@@ -1851,6 +1851,7 @@
     rec.quality = validateOcrQuality(rec);
     rec.step = 6;
     rec.suggestion = caseSuggestion(rec,suggestAccountingEntry(rec));
+    enrichRecordWithLibrary(rec);
     rec.status = 'pending';
     rec.updatedAt = new Date().toISOString();
     rec.versions.push({ ts: rec.updatedAt, note: `Phân tích OCR (${rec.ocrEngine}) — ${rec.docTypeName}` });
