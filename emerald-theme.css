@@ -829,7 +829,6 @@ body:has(#view-dashboard.active) #bottomBarAudit .tab-btn:not(.active){color:#45
 #smartScanAccountingRoot .ssa-review-counts button[data-ssa-act]{background:transparent!important;border-color:#aebbc2!important}
 #smartScanAccountingRoot .ssa-review-counts button[data-ssa-act] span{color:#1b2830!important}
 #smartScanAccountingRoot .ssa-review-counts button[data-ssa-act] span:last-child{background:#c3d2dc!important}
-#smartScanAccountingRoot .ssa-action-tile.primary,#smartScanAccountingRoot .ssa-action-tile.primary span{background:#274156!important;color:#fff!important}
 #view-dashboard.active #btnRefreshDash::before{color:#274156!important}
 #smartScanAccountingRoot :is(.ssa-current-file,.ssa-review-counts,[data-ssa-act="back-home"]){scroll-margin-top:calc(var(--header-height,58px) + env(safe-area-inset-top,0px) + 14px)}
 #smartScanAccountingRoot .ssa-current-file{overflow-wrap:anywhere;padding:10px 0;font-size:14px}
@@ -844,4 +843,77 @@ body:has(#view-dashboard.active) #bottomBarAudit .tab-btn:not(.active){color:#45
     top:calc(var(--safe-top,0px) + var(--header-height,58px) + 6px);
     max-height:calc(100dvh - var(--safe-top,0px) - var(--header-height,58px) - 16px);
   }
+}
+
+/* 11.16 — Keep foreground and surface together across accounting views. */
+html body nav.tab-bar,
+html body nav.tab-bar .tab-bar-inner {
+  background:#e8ecee!important;
+  color:#274156!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+  width:100%;
+}
+html body nav.tab-bar :is(#bottomBarAccounting,#bottomBarAudit) button.tab-btn {
+  background:transparent!important;
+  color:#374e5c!important;
+  opacity:1!important;
+  min-width:0;
+}
+html body nav.tab-bar :is(#bottomBarAccounting,#bottomBarAudit) button.tab-btn.active {
+  color:#172f42!important;
+  background:#c3d2dc!important;
+  box-shadow:inset 0 3px currentColor!important;
+  font-weight:750!important;
+}
+nav.tab-bar .tab-btn svg,nav.tab-bar .tab-btn svg * {
+  color:inherit!important;
+  stroke:currentColor!important;
+  opacity:1!important;
+}
+#view-accounting #accountingProRoot .ap-acc-drawer {
+  background:#e8ecee!important;
+  border-color:#a3b4be!important;
+}
+#view-accounting #accountingProRoot .ap-acc-drawer>summary,
+#accountingProRoot #smartScanAccountingRoot button.ssa-action-tile.primary,
+#apGuideOverlay :is(#apGuideCloseBtn,#apGuideDoneBtn) {
+  background:#c3d2dc!important;
+  color:#172f42!important;
+  font-weight:700!important;
+  min-height:44px;
+}
+#accountingProRoot #smartScanAccountingRoot button.ssa-action-tile.primary span {
+  background:transparent!important;
+  color:inherit!important;
+  opacity:1!important;
+}
+#view-accounting #accountingProRoot .ap-acc-kpi-grid .ap-acc-kpi-val:not(.neg,.warn) {
+  color:#274156!important;
+}
+#accountingProRoot .ap-acc-kpi-grid>.ap-acc-kpi:nth-child(5):last-child {
+  grid-column:1/-1;
+}
+#apGuideOverlay>div {
+  background:#e8ecee!important;
+  color:#1b2830!important;
+  padding-top:0!important;
+  overscroll-behavior:contain;
+  max-height:86dvh!important;
+}
+#apGuideOverlay>div div,#apGuideOverlay>div :is(b,strong,i) { color:#1b2830!important }
+#apGuideOverlay>div>div:first-child {
+  position:sticky;top:0;z-index:1;
+  background:#e8ecee!important;
+  padding:10px 0;
+  border-bottom:1px solid #aebbc4;
+}
+#apGuideOverlay>div>div:nth-child(2)>div {
+  background:#f7f9fa!important;
+  border-color:#aebbc4!important;
+}
+#apGuideOverlay #apGuideCloseBtn {
+  flex:0 0 44px;
+  height:44px!important;
+  font-size:20px!important;
 }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auditpro-cache-v11.15';
+const CACHE_NAME = 'auditpro-cache-v11.16';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -48,11 +48,11 @@ const CORE_ASSETS = [
   './js-cloud-r2-files.js?v=1097',
   './js-data-guide-autobackup.js?v=1095',
   './js-app-init.js?v=1095',
-  './js-event-bindings.js?v=1104',
+  './js-event-bindings.js?v=1116',
   './css-main.css?v=1114',
   './css-findings-compact.css?v=1114',
   './design-system.css?v=1115',
-  './emerald-theme.css?v=1115',
+  './emerald-theme.css?v=1116',
   './emerald-shell.js?v=1105',
   './manifest.json',
   './og-share-tu-v921.jpg',

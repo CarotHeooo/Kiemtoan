@@ -249,11 +249,17 @@
     map["e245"] = ["click", function (event) { switchTab('scan') }];
     map["e246"] = ["click", function (event) { switchTab('findings') }];
     map["e247"] = ["click", function (event) { switchTab('more') }];
-    map["e248"] = ["click", function (event) { if(window.AccountingPro)AccountingPro.openModule('overview') }];
-    map["e249"] = ["click", function (event) { if(window.AccountingPro)AccountingPro.openModule('vouchers') }];
-    map["e250"] = ["click", function (event) { if(window.AccountingPro)AccountingPro.openModule('smart_scan') }];
-    map["e251"] = ["click", function (event) { if(window.AccountingPro)AccountingPro.openModule('journal') }];
-    map["e252"] = ["click", function (event) { if(window.AccountingPro)AccountingPro.openModule('reports') }];
+    function openAccountingTab(event) {
+      var moduleId = event.currentTarget.dataset.accBottom;
+      if (window.AccountingPro && window.AccountingPro.openModule(moduleId)) {
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      }
+    }
+    map["e248"] = ["click", openAccountingTab];
+    map["e249"] = ["click", openAccountingTab];
+    map["e250"] = ["click", openAccountingTab];
+    map["e251"] = ["click", openAccountingTab];
+    map["e252"] = ["click", openAccountingTab];
     map["e253"] = ["click", function (event) { closeModal('auditModal') }];
     map["e254"] = ["click", function (event) { deleteCurrentAudit() }];
     map["e255"] = ["click", function (event) { closeModal('auditModal') }];
