@@ -4,7 +4,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; form-action 'self'; script-src 'self' https://cdn.jsdelivr.net https://cdn.sheetjs.com blob:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; font-src 'self' data: https:; connect-src 'self' https: blob: data:; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self';">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f1f3d" />
+  <meta name="theme-color" content="#064E3B" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="AuditPro" />
@@ -43,6 +43,7 @@
   <link rel="stylesheet" href="./expert-library.css?v=1069" />
 <link rel="stylesheet" href="./css-findings-compact.css?v=1095" />
   <link rel="stylesheet" href="./design-system.css?v=1098" />
+  <link rel="stylesheet" href="./emerald-theme.css?v=1101" />
   <script defer src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.15/build/pdfmake.min.js" integrity="sha384-7Gkh7b7HLFwOMIz4IcxsLLlBl26Xip86HOSrJFNN1TdBtPvmuUxQyEhchll9jYpl" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.15/build/vfs_fonts.js" integrity="sha384-XVR3gHYz6FEUgHjf/cwpc7D8vspX/UeLi4U9tEAXKA+4cI9XqCxai33WL9TctdbG" crossorigin="anonymous"></script>
 </head>
@@ -105,6 +106,69 @@
       </form>
     </div>
   </div>
+  <!-- v11.01: Emerald & Warm Cream Desktop Sidebar (>=1024px) -->
+  <aside id="emeraldSidebar" class="em-sidebar" aria-label="Điều hướng chính">
+    <div class="em-sb-brand">
+      <div class="em-sb-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+      </div>
+      <div>
+        <div class="em-sb-title">AuditPro</div>
+        <div class="em-sb-sub">Kiểm toán thông minh</div>
+      </div>
+    </div>
+    <nav class="em-sb-nav" aria-label="Danh mục chính">
+      <button type="button" class="em-sb-item active" data-em-nav="dashboard" aria-current="page">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 10v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V10"/></svg>
+        <span>Trang chủ</span>
+      </button>
+      <button type="button" class="em-sb-item" data-em-nav="documents">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        <span>Hồ sơ</span>
+      </button>
+      <button type="button" class="em-sb-item" data-em-nav="scan">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+        <span>Smart Scan</span>
+      </button>
+      <button type="button" class="em-sb-item" data-em-nav="ai">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3Z"/></svg>
+        <span>Trợ lý AI</span>
+      </button>
+
+      <div class="em-sb-group-label">PHÂN HỆ</div>
+
+      <button type="button" class="em-sb-item" data-em-nav="accounting">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8" y2="10.01"/><line x1="12" y1="10" x2="12" y2="10.01"/><line x1="16" y1="10" x2="16" y2="10.01"/><line x1="8" y1="14" x2="8" y2="14.01"/><line x1="12" y1="14" x2="12" y2="14.01"/><line x1="16" y1="14" x2="16" y2="14.01"/><line x1="8" y1="18" x2="12" y2="18"/><line x1="16" y1="18" x2="16" y2="18.01"/></svg>
+        <span>Kế Toán</span>
+      </button>
+      <button type="button" class="em-sb-item" data-em-nav="audits">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
+        <span>Kiểm Toán</span>
+      </button>
+      <button type="button" class="em-sb-item" data-em-nav="reports">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span>Báo cáo</span>
+      </button>
+      <button type="button" class="em-sb-item" data-em-nav="tools">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+        <span>Công cụ</span>
+      </button>
+    </nav>
+    <div class="em-sb-footer">
+      <button type="button" class="em-sb-support" data-em-nav="support">
+        <span class="em-sb-support-ico" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+        </span>
+        <span>
+          <span class="em-sb-support-title">Hỗ trợ kiểm toán</span>
+          <span class="em-sb-support-desc">Luôn đồng hành cùng bạn</span>
+        </span>
+      </button>
+    </div>
+  </aside>
   <!-- Header -->
   <header class="app-header">
     <div class="header-inner">
@@ -2445,7 +2509,7 @@
   <script src="./js-ui-navigation-dashboard.js?v=1083"></script>
   <script src="./js-auditing-audits-findings.js?v=1069"></script>
   <script src="./js-smart-scan-camera.js?v=1097"></script>
-  <script src="./js-smart-scan-import-image.js?v=1097"></script>
+  <script src="./js-smart-scan-import-image.js?v=1100"></script>
   <script src="./js-smart-scan-ocr-extraction.js?v=1097"></script>
   <script src="./js-documents-documents.js?v=1069"></script>
   <script src="./js-auditing-data-quality.js?v=1069"></script>
@@ -2471,16 +2535,17 @@
   <script src="./js-auditing-enterprise-detectors.js?v=1069"></script>
   <script src="./js-auditing-intelligence.js?v=1097"></script>
   <script src="./js-auditing-traceability.js?v=1069"></script>
-  <script src="./js-cloud-cloud-core.js?v=1101"></script>
+  <script src="./js-cloud-cloud-core.js?v=1095"></script>
   <script src="./js-cloud-cloud-sync.js?v=1095"></script>
-  <script src="./js-cloud-r2-files.js?v=1101"></script>
+  <script src="./js-cloud-r2-files.js?v=1097"></script>
   <script src="./js-data-guide-autobackup.js?v=1095"></script>
   <script src="./js-app-init.js?v=1095"></script>
   <script src="./js-event-bindings.js?v=1069"></script>
   <input type="file" id="universalFileInput" multiple accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.docx,.txt,.json,.xml" class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON"  data-evid="e330"/>
-    <script src="./smart-scan-accounting.js?v=1101" defer></script>
-<script src="./accounting-pro.js?v=1101" defer></script>
-  <script src="./expert-system.js?v=1101" defer></script>
+    <script src="./smart-scan-accounting.js?v=1100" defer></script>
+<script src="./accounting-pro.js?v=1099" defer></script>
+  <script src="./expert-system.js?v=1099" defer></script>
   <script src="./expert-library.js?v=1099" defer></script>
+  <script src="./emerald-shell.js?v=1101" defer></script>
 </body>
 </html>
