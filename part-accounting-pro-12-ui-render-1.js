@@ -7,7 +7,6 @@
     if (activeModule === 'overview') {
       const diags = runDiagnostics();
       const closing = computeClosingChecklist(state.periodLabel);
-      const filteredMods = MODULES.filter((m) => m.id !== 'overview' && (!searchQuery || (m.title + ' ' + m.sub).toLowerCase().includes(searchQuery.toLowerCase())));
       return `
         <div class="ap-acc-kpi-grid">
           <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tiền mặt & NH</div><div class="ap-acc-kpi-val">${fmt(fs.cashTotal)}</div></div>
@@ -22,32 +21,25 @@
           </div>
           ${diags.map((d) => `<div class="ap-acc-note ${d.sev}">${esc(d.msg)}</div>`).join('')}
           <div class="ap-acc-drawer-grid">
-            <details class="ap-acc-drawer">
-              <summary>Xuất báo cáo &amp; Ký live ▾</summary>
-              <div class="ap-acc-actions-2col">
-                <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">In A4 ký tay &amp; Chọn định dạng</button>
-                <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-xlsx">Xuất Excel (.xlsx)</button>
-                <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-pdf">Xuất PDF (.pdf)</button>
-              </div>
-            </details>
-            <details class="ap-acc-drawer">
-              <summary>Khóa kỳ &amp; Dữ liệu ▾</summary>
-              <div class="ap-acc-actions-2col">
-                <button type="button" class="btn-secondary btn-sm ap-span-2" data-acc-act="toggle-period-lock">${isPeriodLocked(state.periodLabel) ? 'Mở kỳ ' + esc(state.periodLabel) : 'Khóa kỳ ' + esc(state.periodLabel)}</button>
-                <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">Backup JSON</button>
-                <button type="button" class="btn-secondary btn-sm" data-acc-act="import-json-btn">Nhập JSON</button>
-                <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">Xuất NKC (.csv)</button>
-                <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">Dọn dẹp</button>
-                <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">Đẩy lên Cloud</button>
-                <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">Kéo từ Cloud</button>
-                <input type="file" id="accImportJsonInput" accept="application/json,.json" style="display:none;" />
-              </div>
-            </details>
+            <details class="ap-acc-drawer" name="acc-data"><summary>Xuất báo cáo</summary><div class="ap-acc-actions-2col">
+              <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">In A4 ký tay &amp; Chọn định dạng</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-xlsx">Xuất Excel (.xlsx)</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-pdf">Xuất PDF (.pdf)</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">Xuất NKC (.csv)</button></div></details>
+<details class="ap-acc-drawer" name="acc-data"><summary>Sao lưu & dữ liệu</summary><div class="ap-acc-actions-2col">
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="auto-backup">Sao lưu ngay</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="restore-auto-backup">Khôi phục bản gần nhất</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">Xuất JSON</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="import-json-btn">Nhập JSON</button>
+              <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">Đẩy lên Cloud</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">Kéo từ Cloud</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">Dọn bản sao lưu</button></div></details>
           </div>
+          <input type="file" id="accImportJsonInput" accept="application/json,.json" hidden />
         </div>
         <details class="ap-acc-section ap-acc-collapse">
           <summary class="ap-acc-collapse-sum">
-            <span class="ap-acc-section-title">Checklist khóa sổ ${esc(state.periodLabel)}</span>
+            <span class="ap-acc-section-title">Kiểm tra & khóa sổ ${esc(state.periodLabel)}</span>
             <span class="ap-acc-tag ${closing.failCount ? 'err' : (closing.warnCount ? 'warn' : 'ok')}">Đạt ${closing.passCount} · CB ${closing.warnCount} · Lỗi ${closing.failCount}</span>
           </summary>
           <div class="ap-acc-collapse-body">
@@ -57,24 +49,14 @@
             </div>
             <div class="ap-acc-actions-2col">
               <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="mark-self-reviewed">Đánh dấu đã tự soát</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="auto-backup">Sao lưu ngay</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="restore-auto-backup">Khôi phục bản gần nhất</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">Dọn dẹp</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="open-guide">Hướng dẫn</button>
+              <button type="button" class="btn-secondary btn-sm ap-span-2" data-acc-act="toggle-period-lock">${isPeriodLocked(state.periodLabel) ? 'Mở kỳ ' + esc(state.periodLabel) : 'Khóa kỳ ' + esc(state.periodLabel)}</button>
             </div>
           </div>
         </details>
-        <div class="ap-acc-section ap-acc-modules-section">
-          <h3 class="ap-acc-section-title">14 Phân hệ nghiệp vụ kế toán</h3>
-          <div class="ap-acc-mod-grid">
-            ${filteredMods.map((m) => `<button type="button" class="ap-acc-mod-card" data-acc-nav="${m.id}">
-              <span class="ap-acc-mod-ico">${m.ico}</span>
-              <span class="ap-acc-mod-title">${esc(m.title)}</span>
-              <span class="ap-acc-mod-sub">${esc(m.sub)}</span>
-            </button>`).join('')}
-          </div>
-        </div>
-        <div class="ap-acc-note ap-acc-quick-note"><strong>Hướng dẫn nhanh:</strong> Chọn chế độ kế toán ở trên → vào <strong>Chứng từ</strong> hoặc <strong>Hạch toán Nợ/Có</strong> để nhập phát sinh → xem ngay số dư ở <strong>Sổ kế toán</strong> & <strong>BCTC</strong>. Toàn bộ dữ liệu nằm riêng ở kho kế toán, không ảnh hưởng hồ sơ AuditPro.</div>`;
+        <div class="ap-acc-section">
+          <h3 class="ap-acc-section-title">Truy cập nhanh</h3>
+          <div class="ap-quick">${['vouchers','journal','cashbank','ledgers','reports','ai'].map(moduleLink).join('')}</div>
+        </div>`;
     }
 
     if (activeModule === 'coa') {

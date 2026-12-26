@@ -470,7 +470,10 @@
     }
     if (!Number.isFinite(Number(deduction)) || Number(deduction) < 0) return { ok: false, error: 'Khoản trừ lương phải là số >= 0.' };
     const safeDed = Math.round(Number(deduction) || 0);
-    const p = agg && agg.totalIncome > 0 ? agg : computePayroll(gross, dependents, bonus, safeDed, dt);
+    if (!agg?.totalIncome && (![gross, bonus ?? 0, agg?.allowance ?? 0, agg?.insurableAllowance ?? 0, deduction, dependents ?? 0]
+      .every(v => Number.isSafeInteger(Number(v)) && Number(v) >= 0 && isSafeMoneyAmount(v)) || !Number(gross)))
+      return {ok:false,error:'Kiểm tra lương cơ bản, thưởng, phụ cấp, khoản trừ và người phụ thuộc.'};
+    const p = agg && agg.totalIncome > 0 ? agg : computePayroll(gross, dependents, bonus, safeDed, dt, agg);
     if (!p || p.totalIncome <= 0) return { ok: false, error: 'Tổng thu nhập lương phải > 0.' };
     if ([p.totalIncome, p.orgIns, p.empIns, p.pit].some((x) => !Number.isFinite(Number(x)) || Number(x) < 0)) return { ok: false, error: 'Số liệu lương/bảo hiểm/thuế không hợp lệ.' };
     const acc334 = pickLeafAccount(['3341', '334']);

@@ -10,22 +10,6 @@
       const cb = document.getElementById('fnAiChallengeBox'); if (cb) { cb.classList.add('hidden'); cb.textContent = ''; }
     };
 
-    const _v65SaveFn = saveFinding;
-    saveFinding = async function() {
-      const existingId = document.getElementById('fnId') && document.getElementById('fnId').value;
-      const rcVal = (document.getElementById('fnRootCauseCat') && document.getElementById('fnRootCauseCat').value) || '';
-      const beforeIds = new Set((APP.findings || []).map((f) => f.id));
-      await _v65SaveFn();
-      const target = existingId
-        ? (APP.findings || []).find((f) => f.id === existingId)
-        : (APP.findings || []).find((f) => !beforeIds.has(f.id));
-      if (target) {
-        target.root_cause_cat = rcVal;
-        await dbPut('findings', target);
-        if (typeof renderRootCauseSummary === 'function') renderRootCauseSummary();
-      }
-    };
-
     function renderRootCauseSummary() {
       const box = document.getElementById('rootCauseSummaryBox');
       if (!box) return;

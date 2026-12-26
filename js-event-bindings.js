@@ -31,6 +31,7 @@
     map["e27"] = ["input", function (event) { renderAudits() }];
     map["e28"] = ["change", function (event) { renderAudits() }];
     map["e29"] = ["change", function (event) { renderAudits() }];
+    map["scanCapture"] = ["click", function () { switchScanTab('capture'); }];
     map["e30"] = ["click", function (event) { switchScanTab('docs') }];
     map["e31"] = ["click", function (event) { switchScanTab('crosscheck') }];
     map["e32"] = ["click", function (event) { switchScanTab('anomaly') }];
@@ -74,7 +75,7 @@
     map["e70"] = ["input", function (event) { onScanFieldEdit('total') }];
     map["e71"] = ["input", function (event) { onScanFieldEdit('approver') }];
     map["e72"] = ["change", function (event) { onScanFieldEdit('has_signature') }];
-    map["e73"] = ["click", function (event) { saveScannedDocument() }];
+    map["e73"] = ["click", function (event) { return submitOnce(event.currentTarget, saveScannedDocument) }];
     map["e74"] = ["click", function (event) { draftFindingFromScan() }];
     map["e75"] = ["input", function (event) { renderDocs() }];
     map["e76"] = ["change", function (event) { renderDocs() }];
@@ -155,7 +156,7 @@
     map["e151"] = ["click", function (event) { cloudSyncPush() }];
     map["e152"] = ["click", function (event) { cloudSyncPull() }];
     map["e153"] = ["click", function (event) { cloudDeleteAllData() }];
-    map["e154"] = ["click", function (event) { sendTelegramReport() }];
+    map["e154"] = ["click", function (event) { return submitOnce(event.currentTarget, sendTelegramReport) }];
     map["e155"] = ["click", function (event) { uploadSelectedEvidenceToR2() }];
     map["e156"] = ["click", function (event) { savePinCode() }];
     map["e157"] = ["click", function (event) { removePinCode() }];
@@ -263,13 +264,13 @@
     map["e253"] = ["click", function (event) { closeModal('auditModal') }];
     map["e254"] = ["click", function (event) { deleteCurrentAudit() }];
     map["e255"] = ["click", function (event) { closeModal('auditModal') }];
-    map["e256"] = ["click", function (event) { saveAudit() }];
+    map["e256"] = ["click", function (event) { return submitOnce(event.currentTarget, saveAudit) }];
     map["e257"] = ["click", function (event) { closeModal('globalSearchModal') }];
     map["e258"] = ["input", function (event) { runGlobalSearch() }];
     map["e259"] = ["click", function (event) { closeModal('procModal') }];
     map["e260"] = ["click", function (event) { deleteCurrentProc() }];
     map["e261"] = ["click", function (event) { closeModal('procModal') }];
-    map["e262"] = ["click", function (event) { saveProcedure() }];
+    map["e262"] = ["click", function (event) { return submitOnce(event.currentTarget, saveProcedure) }];
     map["e263"] = ["click", function (event) { closeModal('aiProcModal') }];
     map["e264"] = ["click", function (event) { closeModal('aiProcModal') }];
     map["e265"] = ["click", function (event) { confirmAddAiProcedures() }];
@@ -286,16 +287,16 @@
     map["e276"] = ["input", function (event) { renderProjectionUI() }];
     map["e277"] = ["click", function (event) { renderProjectionUI() }];
     map["e278"] = ["click", function (event) { closeModal('samplingModal') }];
-    map["e279"] = ["click", function (event) { saveSamplingToAudit() }];
+    map["e279"] = ["click", function (event) { return submitOnce(event.currentTarget, saveSamplingToAudit) }];
     map["e280"] = ["click", function (event) { closeModal('riskModal') }];
     map["e281"] = ["change", function (event) { updateRiskScorePreview() }];
     map["e282"] = ["change", function (event) { updateRiskScorePreview() }];
     map["e283"] = ["click", function (event) { deleteCurrentRisk() }];
     map["e284"] = ["click", function (event) { closeModal('riskModal') }];
-    map["e285"] = ["click", function (event) { saveRiskItem() }];
+    map["e285"] = ["click", function (event) { return submitOnce(event.currentTarget, saveRiskItem) }];
     map["e286"] = ["click", function (event) { closeModal('taskModal') }];
     map["e287"] = ["click", function (event) { closeModal('taskModal') }];
-    map["e288"] = ["click", function (event) { saveAssignedTask() }];
+    map["e288"] = ["click", function (event) { return submitOnce(event.currentTarget, saveAssignedTask) }];
     map["e289"] = ["click", function (event) { closeModal('reviewActionModal') }];
     map["e290"] = ["click", function (event) { closeModal('reviewActionModal') }];
     map["e291"] = ["click", function (event) { submitReviewAction() }];
@@ -307,21 +308,21 @@
     map["e297"] = ["click", function (event) { closeModal('rcmModal') }];
     map["e298"] = ["click", function (event) { deleteCurrentRcm() }];
     map["e299"] = ["click", function (event) { closeModal('rcmModal') }];
-    map["e300"] = ["click", function (event) { saveRcmItem() }];
+    map["e300"] = ["click", function (event) { return submitOnce(event.currentTarget, saveRcmItem) }];
     map["e301"] = ["click", function (event) { closeModal('walkthroughModal') }];
     map["e302"] = ["click", function (event) { closeModal('walkthroughModal') }];
     map["e303"] = ["click", function (event) { closeModal('staffModal') }];
     map["e304"] = ["click", function (event) { deleteCurrentStaff() }];
     map["e305"] = ["click", function (event) { closeModal('staffModal') }];
-    map["e306"] = ["click", function (event) { saveStaff() }];
+    map["e306"] = ["click", function (event) { return submitOnce(event.currentTarget, saveStaff) }];
     map["e307"] = ["click", function (event) { closeModal('caseModal') }];
     map["e308"] = ["click", function (event) { deleteCurrentCase() }];
     map["e309"] = ["click", function (event) { closeModal('caseModal') }];
-    map["e310"] = ["click", function (event) { saveCase() }];
+    map["e310"] = ["click", function (event) { return submitOnce(event.currentTarget, saveCase) }];
     map["e311"] = ["click", function (event) { closeModal('libModal') }];
     map["e312"] = ["click", function (event) { deleteCurrentLib() }];
     map["e313"] = ["click", function (event) { closeModal('libModal') }];
-    map["e314"] = ["click", function (event) { saveLib() }];
+    map["e314"] = ["click", function (event) { return submitOnce(event.currentTarget, saveLib) }];
     map["e315"] = ["click", function (event) { closeModal('auditDetailModal') }];
     map["e316"] = ["click", function (event) { switchAuditDetailTab('overview') }];
     map["e317"] = ["click", function (event) { switchAuditDetailTab('trace') }];
@@ -332,7 +333,7 @@
     map["e322"] = ["click", function (event) { runAuditeePushbackSim() }];
     map["e323"] = ["click", function (event) { deleteCurrentFinding() }];
     map["e324"] = ["click", function (event) { closeModal('findingModal') }];
-    map["e325"] = ["click", function (event) { saveFinding() }];
+    map["e325"] = ["click", function (event) { return submitOnce(event.currentTarget, saveFinding) }];
     map["e326"] = ["click", function (event) { closeModal('docDetailModal') }];
     map["e327"] = ["click", function (event) { closeModal('docDetailModal') }];
     map["e328"] = ["click", function (event) { closeModal('confirmModal') }];
@@ -349,6 +350,20 @@
         toast('Mô-đun Báo cáo sống chưa sẵn sàng.', 'error');
       }
     }];
+    // Hold each submit until its asynchronous write finishes. Ignore detached or closed forms.
+    function submitOnce(button, save) {
+      const modal = button.closest('.modal-backdrop');
+      if (button.disabled || !button.isConnected || (modal && !modal.classList.contains('open'))) return;
+      button.disabled = true;
+      button.setAttribute('aria-busy','true');
+      return Promise.resolve().then(save).catch(err => {
+        console.error('Lỗi khi lưu', err);
+        toast('Lưu chưa hoàn tất. Kiểm tra dữ liệu trước khi thử lại.', 'error');
+      }).finally(() => {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+      });
+    }
     var els = document.querySelectorAll("[data-evid]");
     for (var i = 0; i < els.length; i++) {
       var el = els[i];

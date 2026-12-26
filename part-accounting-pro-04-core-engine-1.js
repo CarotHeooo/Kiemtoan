@@ -74,7 +74,11 @@
     if (!String(entry.desc || '').trim()) {
       errors.push('Thiếu diễn giải bút toán.');
     }
-    const lines = Array.isArray(entry.lines) ? entry.lines.filter((l) => l && (Number(l.debit) !== 0 || Number(l.credit) !== 0)) : [];
+    const validAmount = v => v == null || v === '' || typeof v === 'number' ||
+      (typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v.trim()));
+    if (Array.isArray(entry.lines) && entry.lines.some(l => !l || !validAmount(l.debit) || !validAmount(l.credit)))
+      return { ok: false, errors: ['Dữ liệu dòng Nợ/Có không hợp lệ.'], warnings };
+    const lines = Array.isArray(entry.lines) ? entry.lines.filter((l) => l && (Number(l.debit ?? 0) !== 0 || Number(l.credit ?? 0) !== 0)) : [];
     if (lines.length < 2) {
       errors.push('Bút toán kép phải có ít nhất 2 dòng Nợ/Có có giá trị > 0.');
     }
@@ -122,7 +126,7 @@
     // Check negative cash fund (TK 111*)
     let cashCreditMinor = 0, cashDebitMinor = 0;
     lines.forEach((ln) => {
-      if (String(ln.account || '').startsWith('111')) {
+      if (String(ln.account || '').trim().startsWith('111')) {
         cashDebitMinor += toMinor(ln.debit || 0);
         cashCreditMinor += toMinor(ln.credit || 0);
       }
@@ -144,22 +148,34 @@
         }
       });
       let cashAsOfMinor = openCashMinor;
+      const laterCash = new Map();
       (state.journalEntries || []).forEach((je) => {
         if (!isPostedJE(je)) return;
-        const jDate = String(je.date || '');
-        if (!dt || !jDate || jDate <= dt) {
-          (je.lines || []).forEach((ln) => {
-            if (String(ln.account || '').startsWith('111')) {
-              cashAsOfMinor += toMinor(ln.debit || 0) - toMinor(ln.credit || 0);
-            }
-          });
+        const jDate = String(je.date || '').trim();
+        if (state.periodEnd && jDate > state.periodEnd) return;
+        let net = 0;
+        for (const ln of je.lines || []) {
+          if (String(ln.account || '').trim().startsWith('111'))
+            net += toMinor(ln.debit || 0) - toMinor(ln.credit || 0);
         }
+        if (jDate <= dt) cashAsOfMinor += net;
+        else if (net) laterCash.set(jDate, (laterCash.get(jDate) || 0) + net);
       });
       const projectedMinor = curCashMinor + cashDebitMinor - cashCreditMinor;
       const projectedAsOfMinor = cashAsOfMinor + cashDebitMinor - cashCreditMinor;
       if (projectedAsOfMinor < 0) {
         errors.push(`Quỹ tiền mặt (TK 111) tại ngày ${dt} không đủ để chi: tồn đến ngày ${dt} là ${fmt(fromMinor(cashAsOfMinor))}, chi ròng ${fmt(fromMinor(cashCreditMinor - cashDebitMinor))}, sẽ âm ${fmt(fromMinor(-projectedAsOfMinor))}.`);
-      } else if (projectedMinor < 0) {
+      } else {
+        let running = projectedAsOfMinor;
+        for (const day of [...laterCash.keys()].sort()) {
+          running += laterCash.get(day);
+          if (running < 0) {
+            errors.push('Quỹ tiền mặt (TK 111) không đủ để chi: ghi lùi ngày sẽ làm âm ' + fmt(fromMinor(-running)) + ' vào cuối ngày ' + day + '.');
+            break;
+          }
+        }
+      }
+      if (projectedMinor < 0 && !errors.length) {
         errors.push(`Quỹ tiền mặt (TK 111) không đủ để chi: tồn hiện tại ${fmt(fromMinor(curCashMinor))}, chi ròng ${fmt(fromMinor(cashCreditMinor - cashDebitMinor))}, sẽ âm ${fmt(fromMinor(-projectedMinor))}.`);
       }
     }
@@ -180,11 +196,14 @@
 
   function postLinkedEntry(entry, inventoryRow, link) {
     if (!state) loadState();
+    if (entry && typeof entry === 'object') {
+      entry = { ...entry, date: String(entry.date || '').trim(), code: String(entry.code || '').trim() };
+    }
     if (entry && entry.idempotencyKey) {
       const existing = state.journalEntries.find((j) => j.idempotencyKey === entry.idempotencyKey && !j.voided && (!j.reversedById || !/^(payroll|dep):/.test(entry.idempotencyKey)));
       if (existing) return { ok: true, entry: existing, duplicate: true, warnings: ['Bút toán đã ghi trước đó (chặn ghi trùng).'] };
     }
-    if (entry && entry.code && state.journalEntries.some((j) => j.code === entry.code && !j.voided)) {
+    if (entry && entry.code && state.journalEntries.some((j) => String(j.code || '').trim() === entry.code && !j.voided)) {
       return { ok: false, errors: [`Mã bút toán "${entry.code}" đã tồn tại — không ghi trùng mã.`], warnings: [] };
     }
     const v = validateJournalEntry(entry);
@@ -285,6 +304,8 @@
       actor: String(actor || 'Người dùng').trim(),
       createdAt: new Date().toISOString()
     };
+    const reversalCheck = validateJournalEntry(rev);
+    if (!reversalCheck.ok) return {ok:false, error:reversalCheck.errors.join(" ")};
     // Reverse only a uniquely linked, unchanged subledger item. Later movements
     // can change FIFO/average cost or payment balances and require separate review.
     const stock=state.inventoryTxns.filter(x=>x.journalId===orig.id&&!x.reversedById);
@@ -775,12 +796,17 @@
 
   function parseMoneyVN(raw) {
     if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
-    let t = String(raw == null ? '' : raw).trim().replace(/\s+/g, '').replace(/đ|vnd/gi, '');
-    if (!t) return NaN;
-    let neg = false;
-    if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
-    if (t.startsWith('-')) { neg = true; t = t.slice(1); }
-    if (t.startsWith('+')) t = t.slice(1);
+    if (typeof raw !== 'string') return NaN;
+    let t = raw.trim().replace(/^(?:vnd|đ|₫)\s*|\s*(?:vnd|đ|₫)$/gi, '');
+    const parentheses = /^\(.*\)$/.test(t);
+    const neg = parentheses || t.startsWith('-');
+    t = parentheses ? t.slice(1,-1).trim() : t.replace(/^[+-]/,'');
+    if (/\s/.test(t)) {
+      if (!/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/.test(t)) return NaN;
+      t = t.replace(/\s/g,'');
+    }
+    if (t.includes('.') && t.includes(',') &&
+        !/^\d{1,3}(?:\.\d{3})+,\d+$|^\d{1,3}(?:,\d{3})+\.\d+$/.test(t)) return NaN;
     if (!/^[\d.,]+$/.test(t)) return NaN;
     if (/^[.,]|[.,]$|[.,]{2}/.test(t)) return NaN;
     if ((t.match(/\./g) || []).length > 1 && !/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return NaN;

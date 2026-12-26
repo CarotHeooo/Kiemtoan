@@ -389,7 +389,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       box.innerHTML = `<div class="alert alert-warn"><strong>Kiểm tra logic tự động:</strong><ul style="margin:4px 0 0; padding-left:18px;">${alerts.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>`;
     }
 
-    async function saveScannedDocument() {
+    async function saveScannedDocument(evidence = {}) {
       const targetAuditId = document.getElementById('fDocAudit').value;
       if (isAuditLocked(targetAuditId)) {
         return toast('Hồ sơ kiểm toán cha đang DUYỆT & KHÓA. Không thể lưu chứng từ mới.', 'error');
@@ -404,6 +404,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       if ((APP.documents||[]).some((d)=>d.audit_id===targetAuditId && String(d.doc_number).trim().toLowerCase()===_dn.toLowerCase() && d.doc_date===_dd && Math.abs((Number(d.total)||0)-_tot)<1)) return toast('Chứng từ này đã lưu rồi — chặn lưu trùng.', 'warn');
       const payEl = document.getElementById('fPayMethod');
       const doc = {
+        ...evidence,
         id: uid('doc'),
         audit_id: targetAuditId,
         doc_type: document.getElementById('fDocType').value,
@@ -435,9 +436,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
         sample_id: (APP.pendingDocLink && APP.pendingDocLink.sample_id) || null,
         created_at: new Date().toISOString()
       };
-      if (APP.pendingDocLink && APP.pendingDocLink.procedure_id) {
-        APP.pendingDocLink = null;
-      }
+      const savedLink = APP.pendingDocLink;
 
       // Log AI proposal vs user edits
       let diffs = [];
@@ -450,6 +449,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       }
 
       await dbPut('documents', doc);
+      if (savedLink?.procedure_id && APP.pendingDocLink === savedLink) APP.pendingDocLink = null;
       if (typeof cloudSyncPush === 'function' && navigator.onLine !== false) {
         try { cloudSyncPush(false).catch(() => {}); } catch (_) {}
       }

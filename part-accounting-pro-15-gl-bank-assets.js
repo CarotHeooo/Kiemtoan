@@ -19,12 +19,35 @@
   }
   function _csvTable(text) {
     const raw = String(text || '').replace(/^\uFEFF/, '');
-    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    if (!lines.length) return { headers: [], rows: [] };
-    const head = lines[0];
-    const delim = head.includes('\t') ? '\t' : ((head.split(';').length > head.split(',').length) ? ';' : ',');
-    const headers = _splitDelimitedLine(head, delim).map(_normHeader);
-    const rows = lines.slice(1).map(l => (l.match(/"/g)||[]).length%2 ? [] : _splitDelimitedLine(l,delim));
+    const head = raw.split(/[\r\n]/,1)[0];
+    const delim = head.includes('\t') ? '\t' : (head.split(';').length > head.split(',').length ? ';' : ',');
+    const invalid = { headers: [], rows: [[]] };
+    const rows = [];
+    let row = [], field = '', quoted = false, closed = false;
+    for (let i = 0; i <= raw.length; i++) {
+      const ch = raw[i] ?? '\n';
+      if (quoted) {
+        if (ch !== '"') field += ch;
+        else if (raw[i+1] === '"') { field += '"'; i++; }
+        else { quoted = false; closed = true; }
+      } else if (ch === delim || ch === '\n' || ch === '\r') {
+        row.push(field.trim());
+        field = ''; closed = false;
+        if (ch !== delim) {
+          if (row.length > 1 || row[0]) rows.push(row);
+          row = [];
+          if (ch === '\r' && raw[i+1] === '\n') i++;
+        }
+      } else if (ch === '"') {
+        if (field.trim() || closed) return invalid;
+        quoted = true;
+      } else if (closed && !/\s/.test(ch)) return invalid;
+      else field += ch;
+    }
+    if (quoted || !rows.length) return invalid;
+    const headers = rows.shift().map(_normHeader);
+    const named = headers.filter(Boolean);
+    if (new Set(named).size !== named.length) return invalid;
     return { headers, rows };
   }
   function _colIdx(headers, keys) {
@@ -36,6 +59,7 @@
     const { headers, rows } = _csvTable(text);
     const iCode = _colIdx(headers, ['mabt', 'sobt', 'code', 'sochungtu', 'chungtu']);
     const iDate = _colIdx(headers, ['ngay', 'date', 'ngayhachtoan']);
+    const iNote = _colIdx(headers, ['ghichu','note']);
     const iDesc = _colIdx(headers, ['diengiai', 'noidung', 'desc']);
     const iAcc = _colIdx(headers, ['tk', 'taikhoan', 'account', 'sotk']);
     const iDebitAcc = _colIdx(headers, ['tkno', 'taikhoanno', 'debitaccount', 'notk']);
@@ -81,7 +105,7 @@
       if (!groups.has(key)) groups.set(key, { code, date, desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', lines: [] });
       const g = groups.get(key);
       if (!g.desc && iDesc >= 0) g.desc = String(r[iDesc] || '').trim();
-      g.lines.push({ account: acc, debit: Number.isFinite(debit) ? debit : 0, credit: Number.isFinite(credit) ? credit : 0 });
+      g.lines.push({ account: acc, note: iNote >= 0 ? r[iNote] : '', debit: Number.isFinite(debit) ? debit : 0, credit: Number.isFinite(credit) ? credit : 0 });
     });
     return { entries: Array.from(groups.values()), skipped };
   }
@@ -167,11 +191,13 @@
     if (!Array.isArray(state.bankStatements)) state.bankStatements = [];
     const previous=state.bankStatements, priorRecon=state.lastBankRecon;
     state.bankStatements=previous.map(row=>({...row}));
-    const seen = new Set(state.bankStatements.map((x) => `${x.date}|${Math.round(x.amount)}|${String(x.desc || '').toLowerCase()}|${x.ref || ''}`));
+    const bankSignature = r => JSON.stringify([r.date, r.amount,
+      String(r.desc || '').trim().toLowerCase(), String(r.ref || '').trim().toLowerCase()]);
+    const seen = new Set(state.bankStatements.map(bankSignature));
     let added = 0, dupSkipped = 0;
     parsed.rows.forEach((r) => {
       if(isPeriodLocked(r.date)){parsed.skipped++;return;}
-      const sig = `${r.date}|${Math.round(r.amount)}|${String(r.desc || '').toLowerCase()}|${r.ref || ''}`;
+      const sig = bankSignature(r);
       if (seen.has(sig)) { dupSkipped++; return; }
       seen.add(sig);
       state.bankStatements.push({ id: uid('bank'), date: r.date, amount: r.amount, desc: r.desc, ref: r.ref, matched: false, reconciled: false, matchedJeCode: '', matchKind: '' });

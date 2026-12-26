@@ -29,10 +29,7 @@
     const _v3SwitchTab = switchTab;
     switchTab = function(tabName) {
       if (['programs', 'staff', 'cases', 'library', 'guide'].includes(tabName)) {
-        document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
-        document.getElementById('view-' + tabName).classList.add('active');
-        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'more'));
-        window.scrollTo({ top: 0, behavior: 'instant' });
+        _v3SwitchTab(tabName);
         if (tabName === 'programs') renderProgramLibrary();
         if (tabName === 'staff') renderStaffView();
         if (tabName === 'cases') renderCasesView();

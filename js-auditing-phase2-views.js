@@ -61,11 +61,15 @@
     /* Override switchTab to support new Phase 2 views */
     const _origSwitchTab = switchTab;
     switchTab = function(tabName) {
-      document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
       const target = document.getElementById('view-' + tabName);
-      if (target) target.classList.add('active');
+      if (!target?.classList.contains('view')) return;
+      if (tabName !== 'scan' && (APP.liveStream || document.querySelector('#btnLiveCam[aria-busy]'))) stopLiveCamera();
+      document.querySelectorAll('.view.active').forEach(v => v.classList.remove('active'));
+      target.classList.add('active');
+      document.querySelectorAll('#auditTools[open],.ap-menu[open]').forEach(el => el.open = false);
+      if (typeof closeHeaderUserMenuSafe === 'function') closeHeaderUserMenuSafe();
 
-      const tabBarKey = ['riskplan', 'reviews', 'reports', 'settings', 'more'].includes(tabName) ? 'more' : tabName;
+      const tabBarKey = ['riskplan','reviews','reports','settings','more','findings','programs','staff','cases','library','guide','rcm','intelligence'].includes(tabName) ? 'more' : tabName;
       const isAccMode = tabName === 'accounting';
       const _barAud = document.getElementById('bottomBarAudit');
       const _barAcc = document.getElementById('bottomBarAccounting');
@@ -75,7 +79,9 @@
         b.classList.toggle('active', b.dataset.tab === tabBarKey);
       });
       document.querySelectorAll('.hdr-mode-tab').forEach((b) => {
-        b.classList.toggle('active', (b.dataset.hdrMode === 'accounting') === isAccMode);
+        const selected = (b.dataset.hdrMode === 'accounting') === isAccMode;
+        b.classList.toggle('active', selected);
+        b.setAttribute('aria-selected', String(selected));
       });
       const _hdrAccGuide = document.getElementById('hdrAccGuideBtn');
       if (_hdrAccGuide) {

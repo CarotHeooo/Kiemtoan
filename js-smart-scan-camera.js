@@ -1,6 +1,9 @@
 
     /* -------------------- Camera, Preprocess & OCR -------------------- */
+    let pendingCamera = null;
+    window.addEventListener('pagehide', () => { if (APP.liveStream || pendingCamera) stopLiveCamera(); });
     async function toggleLiveCamera() {
+      if (pendingCamera) return;
       const wrap = document.getElementById('camWrap');
       const warn = document.getElementById('camPermWarn');
       warn.classList.add('hidden');
@@ -13,6 +16,10 @@
         warn.classList.remove('hidden');
         return;
       }
+      const request = {};
+      pendingCamera = request;
+      const liveButton = document.getElementById('btnLiveCam');
+      liveButton.setAttribute('aria-busy','true');
       try {
         const isPortrait = window.innerHeight >= window.innerWidth;
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -24,6 +31,10 @@
           },
           audio: false
         });
+        if (pendingCamera !== request || !document.querySelector('#view-scan.active #scantab-capture:not(.hidden)')) {
+          stream.getTracks().forEach(track => track.stop());
+          return;
+        }
         APP.liveStream = stream;
         const video = document.getElementById('camVideo');
         video.srcObject = stream;
@@ -32,12 +43,20 @@
         initCamTorchCapability(stream);
         startAutoDocDetect();
         setTimeout(() => {
+          if (APP.liveStream !== stream) return;
           wrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
           if (typeof hideTabBar === 'function') hideTabBar();
         }, 180);
       } catch (err) {
+        if (pendingCamera !== request) return;
+        stopLiveCamera();
         warn.classList.remove('hidden');
-        toast('Không mở được camera trực tiếp. Hãy kiểm tra quyền Safari.', 'warn');
+        toast('Không mở được camera. Hãy kiểm tra quyền truy cập của trình duyệt.', 'warn');
+      } finally {
+        if (pendingCamera === request) {
+          pendingCamera = null;
+          liveButton.removeAttribute('aria-busy');
+        }
       }
     }
 
@@ -403,6 +422,9 @@
     }
 
     function stopLiveCamera() {
+      pendingCamera = null;
+      document.getElementById('btnLiveCam')?.removeAttribute('aria-busy');
+      document.getElementById('camVideo').srcObject = null;
       stopAutoDocDetect();
       if (APP.liveStream) {
         APP.liveStream.getTracks().forEach((t) => t.stop());

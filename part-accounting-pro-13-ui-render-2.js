@@ -6,6 +6,36 @@
     });
   }
 
+  const moduleGroups = [
+    ['Ghi sổ', ['overview','smart_scan','vouchers','journal','ledgers']],
+    ['Quản lý', ['cashbank','arap','inventory','assets','payroll']],
+    ['Báo cáo và thuế', ['tax','costing','reports','mgmt']],
+    ['Kiểm tra và thiết lập', ['ai','auditmatrix','coa']]
+  ];
+  function moduleLink(id) {
+    const m = MODULES.find(x => x.id === id);
+    return `<button type="button" data-acc-nav="${id}" ${activeModule===id?'aria-current="page"':''}>${esc(m.title)}</button>`;
+  }
+  // Keep the journal draft in this tab only, scoped to the loaded company and period.
+  let journalDraft;
+  function draftScope() {
+    const user = global.getCloudSession?.()?.user;
+    return JSON.stringify([user?.id || user?.username || '',getActiveWorkspaceId(),state.periodLabel]);
+  }
+  function bindJournalDraft(root) {
+    if (journalDraft && (journalDraft.owner !== state || journalDraft.scope !== draftScope())) journalDraft = null;
+    if (activeModule !== 'journal') return;
+    const fields = [...root.querySelectorAll('input[id^="accJe"],select[id^="accJe"]')];
+    const remember = () => {
+      journalDraft = {owner:state, scope:draftScope(), values:Object.fromEntries(fields.map(f=>[f.id,f.value]))};
+    };
+    fields.forEach(f => {
+      if (journalDraft && Object.hasOwn(journalDraft.values,f.id)) f.value = journalDraft.values[f.id];
+      f.addEventListener('input',remember);
+      f.addEventListener('change',remember);
+    });
+  }
+
   function openModule(modId) {
     if (!MODULES.some((m) => m.id === modId)) return false;
     activeModule = modId;
@@ -23,18 +53,19 @@
         <div class="ap-acc-hero">
           <div class="ap-acc-hero-top">
             <div class="ap-acc-hero-title-row">
-              <h2>Kế Toán Tổng Hợp</h2>
+              <h2>${esc(MODULES.find(m=>m.id===activeModule)?.title || 'Kế toán')}</h2>
               <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
             </div>
-            <div class="ap-acc-hero-actions">
-              <div class="expert-slot expert-slot-acc" aria-label="Vị trí nút 8 AI Chuyên Gia"></div>
-              <button type="button" class="ap-acc-hero-ledger-btn ${activeModule === 'ledgers' ? 'active' : ''}" data-acc-nav="ledgers">📚 Sổ kế toán</button>
-            </div>
           </div>
-          <div class="ap-acc-hero-actions">
-            <button type="button" class="ap-acc-ai-hero" style="margin-top:0;min-height:42px;font-size:13.5px;padding:0 10px;" data-acc-nav="ai">AI Kế toán</button>
-            <details class="ap-acc-inline-details" ${searchQuery ? 'open' : ''}>
-              <summary class="ap-acc-hero-ledger-btn" style="height:42px;min-height:42px;box-sizing:border-box;">Hồ sơ &amp; Tìm ▾</summary>
+          <div class="ap-controls">
+            <details class="ap-menu" name="ap-controls">
+              <summary>Phân hệ</summary>
+              <div class="ap-menu-list">
+                ${moduleGroups.map(([label,ids])=>`<section><h3>${label}</h3>${ids.map(moduleLink).join('')}</section>`).join('')}
+              </div>
+            </details>
+            <details class="ap-menu ap-acc-inline-details" name="ap-controls">
+              <summary>Hồ sơ &amp; tìm</summary>
               <div class="ap-acc-inline-panel">
                 <div class="ap-acc-toolbar" style="margin:0;">
                   <select id="accWorkspaceSelect" aria-label="Chọn hồ sơ công ty">
@@ -49,14 +80,18 @@
                 </div>
               </div>
             </details>
+            <div class="expert-slot expert-slot-acc"></div>
           </div>
         </div>
-        ${activeModule === 'smart_scan' ? '' : `<div class="ap-acc-nav-strip">
-          ${MODULES.filter((m) => m.id !== 'ai' && m.id !== 'ledgers').map((m) => `<button type="button" class="ap-acc-pill ${activeModule === m.id ? 'active' : ''}" data-acc-nav="${m.id}">${m.ico} ${esc(m.title)}</button>`).join('')}
-        </div>`}
         ${renderModuleContent()}
       </div>`;
     bindEvents(root);
+    bindJournalDraft(root);
+    root.onkeydown = event => {
+      if (event.key !== 'Escape') return;
+      const menu = event.target.closest('.ap-menu[open]');
+      if (menu) {menu.open = false; menu.querySelector('summary').focus();}
+    };
     syncBottomAccBar();
     if (activeModule === 'smart_scan' && global.SmartScanAccounting) {
       const ssaHost = root.querySelector('#smartScanAccountingRoot');
@@ -121,6 +156,7 @@
       sDrop.style.display = 'block';
       sDrop.querySelectorAll('.ap-sd-item').forEach((b) => {
         b.onclick = () => {
+          searchQuery = '';
           activeModule = b.getAttribute('data-jump-mod') || 'overview';
           sDrop.style.display = 'none';
           render();
@@ -170,7 +206,10 @@
     }
 
     root.querySelectorAll('[data-acc-nav]').forEach((btn) => {
-      btn.onclick = function () { const mod = this.getAttribute('data-acc-nav'); if (mod === 'export-live-report') { const r = exportLiveSignableReport(); notify(r.ok ? (r.mode === 'window' ? 'Đã mở báo cáo A4 ở tab mới (chọn In hoặc xuất định dạng ngay).' : `Đã tải ${r.filename} — mở bằng Safari để dùng đủ nút.`) : 'Không xuất được báo cáo sống.', r.ok ? 'success' : 'error'); return; } activeModule = mod; render(); };
+      btn.onclick = function () { const mod = this.getAttribute('data-acc-nav'); if (mod === 'export-live-report') { const r = exportLiveSignableReport(); notify(r.ok ? (r.mode === 'window' ? 'Đã mở báo cáo A4 ở tab mới (chọn In hoặc xuất định dạng ngay).' : `Đã tải ${r.filename} — mở bằng Safari để dùng đủ nút.`) : 'Không xuất được báo cáo sống.', r.ok ? 'success' : 'error'); return; } if (!this.isConnected) return;
+        searchQuery = '';
+        if (openModule(mod)) global.scrollTo({top:0,behavior:'instant'});
+      };
     });
     root.querySelectorAll('[data-acc-toggle]').forEach((btn) => {
       btn.onclick = function () {
@@ -216,17 +255,60 @@
         const descEl = root.querySelector('#accJeDesc');
         if (dEl) dEl.value = p[0];
         if (cEl) cEl.value = p[1];
-        if (descEl && !descEl.value) descEl.value = p[2];
+        if (descEl && (!descEl.value || Object.values(map).some(row=>row[2] === descEl.value))) descEl.value = p[2];
+        descEl?.dispatchEvent(new Event('input',{bubbles:true}));
       };
     });
 
     root.querySelectorAll('[data-acc-act]').forEach((btn) => {
-      btn.onclick = function () { handleAction(this.getAttribute('data-acc-act'), root, this); };
+      btn.onclick = function () {
+        if (!this.isConnected || this.disabled) return;
+        const act = this.dataset.accAct;
+        if (/^r2-/.test(act)) {
+          if (root.syncPending) return;
+          root.syncPending = true;
+          this.disabled = true;
+          Promise.resolve().then(() => handleAction(act,root,this)).finally(() => {
+            this.disabled = false;
+            root.syncPending = false;
+          });
+          return;
+        }
+        if (/^(export-|auto-backup$|toggle-period-lock$|mark-self-reviewed$)/.test(act)) {
+          const now = Date.now();
+          if (root.lastAction?.key === act && now-root.lastAction.at < 550) return;
+          root.lastAction = {key:act,at:now};
+        }
+        handleAction(act,root,this);
+      };
     });
+  }
+
+  function insertAccountingRow(collection, row, action, detail) {
+    const oldRows = state[collection], oldLogs = state.logs;
+    state[collection] = collection === 'arApItems' ? [row, ...oldRows] : [...oldRows, row];
+    if (collection === 'accounts') state.accounts.sort((a,b) => a.code.localeCompare(b.code));
+    state.logs = oldLogs.slice();
+    addAccLog(action, detail);
+    if (!saveState()) {
+      state[collection] = oldRows;
+      state.logs = oldLogs;
+      return false;
+    }
+    render();
+    return true;
   }
 
   function handleAction(act, root, btn) {
     const val = (id) => { const el = root.querySelector('#' + id); return el ? el.value : ''; };
+    if (['add-acc','add-arap','add-inv','add-fa','add-pr','post-payroll'].includes(act) && isPeriodLocked(state.periodLabel))
+      return notify('Kỳ đã khóa. Không thể thay đổi dữ liệu kế toán.', 'warn');
+    if (act === 'add-pr' || act === 'post-payroll') {
+      const ids = ['accPrGross','accPrBonus','accPrAllowance','accPrInsAllowance','accPrDeduction','accPrDep'];
+      if (ids.some(id => root.querySelector('#'+id)?.validity.badInput || !Number.isSafeInteger(Number(val(id))) ||
+        Number(val(id)) < 0 || !isSafeMoneyAmount(val(id))))
+        return notify('Kiểm tra lương, phụ cấp, khoản trừ và người phụ thuộc. Cần số nguyên không âm.', 'warn');
+    }
     if (act === 'auto-backup') {
       const r = createAutoBackup('Sao lưu thủ công từ Tổng quan');
       notify(r.ok ? 'Đã sao lưu tự động trong máy (' + r.count + '/3 bản).' : r.error, r.ok ? 'success' : 'error');
@@ -358,17 +440,15 @@
     }
     if (act === 'r2-push') {
       notify('Đang đẩy dữ liệu kế toán lên Cloud…', 'info');
-      syncAccountingToR2().then((r) => notify(r.ok ? 'Đã đẩy lên Cloud (' + r.bytes + ' bytes).' : r.error, r.ok ? 'success' : 'error'))
+      return syncAccountingToR2().then((r) => notify(r.ok ? 'Đã đẩy lên Cloud (' + r.bytes + ' bytes).' : r.error, r.ok ? 'success' : 'error'))
         .catch((e) => notify('Lỗi đẩy R2: ' + (e && e.message), 'error'));
-      return;
     }
     if (act === 'r2-pull') {
       const okPull = typeof global.confirm === 'function' ? global.confirm('Kéo dữ liệu từ Cloud sẽ THAY THẾ dữ liệu kế toán hiện tại (bản hiện tại được sao lưu dự phòng trong máy). Tiếp tục?') : true;
       if (!okPull) return;
       notify('Đang kéo dữ liệu từ Cloud…', 'info');
-      restoreAccountingFromR2().then((r) => { notify(r.ok ? 'Đã khôi phục từ Cloud: ' + r.accounts + ' TK, ' + r.vouchers + ' chứng từ.' : r.error, r.ok ? 'success' : 'error'); if (r.ok) render(); })
+      return restoreAccountingFromR2().then((r) => { notify(r.ok ? 'Đã khôi phục từ Cloud: ' + r.accounts + ' TK, ' + r.vouchers + ' chứng từ.' : r.error, r.ok ? 'success' : 'error'); if (r.ok) render(); })
         .catch((e) => notify('Lỗi kéo R2: ' + (e && e.message), 'error'));
-      return;
     }
     if (act === 'change-period') {
       const ym = val('accPeriodPicker');
@@ -401,15 +481,23 @@
       const amtStr = typeof global.prompt === 'function' ? global.prompt(isSale ? 'Tổng tiền BÁN (gồm VAT, VNĐ):' : 'Tổng tiền MUA (gồm VAT, VNĐ):', '11000000') : '';
       if (!amtStr) return;
       const vatStr = typeof global.prompt === 'function' ? global.prompt('Thuế suất GTGT (%):', '10') : '10';
+      if (vatStr === null) return;
       const discStr = typeof global.prompt === 'function' ? global.prompt('Chiết khấu / giảm giá trước VAT (VNĐ):', '0') : '0';
+      if (discStr === null) return;
       const paidStr = typeof global.prompt === 'function' ? global.prompt(isSale ? 'Khách trả ngay (VNĐ):' : 'Trả ngay NCC (VNĐ):', '0') : '0';
-      const opts = { amount: parseMoneyVN(amtStr) || 0, vatRate: Number(vatStr) || 0, discount: parseMoneyVN(discStr) || 0, paidNow: parseMoneyVN(paidStr) || 0, isGross: true };
+      if (paidStr === null) return;
+      const opts = { amount: parseMoneyVN(amtStr), vatRate: Number(vatStr), discount: parseMoneyVN(discStr), paidNow: parseMoneyVN(paidStr), isGross: true };
+      if (!vatStr.trim() || !Number.isFinite(opts.vatRate) || opts.vatRate < 0 || opts.vatRate > 100 ||
+          ![opts.amount,opts.discount,opts.paidNow].every(n=>Number.isSafeInteger(n)&&n>=0&&isSafeMoneyAmount(n)) || opts.amount<=0)
+        return notify('Kiểm tra số tiền, thuế suất, chiết khấu và thanh toán.', 'warn');
       const built = isSale ? buildSaleJournalLines(opts) : buildPurchaseJournalLines(opts);
+      if (built.discountCapped || built.paidNow !== opts.paidNow)
+        return notify('Chiết khấu hoặc thanh toán vượt số tiền cho phép.', 'warn');
       const dt = val('accJeDate') || todayISO();
       const desc = val('accJeDesc').trim() || (isSale ? `Bán hàng tách VAT ${opts.vatRate}%` : `Mua hàng tách VAT ${opts.vatRate}%`);
       const res = postJournalEntry({ date: dt, desc, lines: built.lines });
       notify(res.ok ? `Đã ghi sổ ${res.entry.code} (${built.lines.length} dòng tách VAT)` : (res.errors || []).join(' | '), res.ok ? 'success' : 'error');
-      if (res.ok) render();
+      if (res.ok) { journalDraft=null; render(); }
       return;
     }
     if (act === 'inv-txn') {
@@ -462,7 +550,7 @@
       const uiDed = Math.max(0, Number(val('accPrDeduction')) || 0);
       const uiAllow = Math.max(0, Number(val('accPrAllowance')) || 0);
       const uiInsAllow = Math.max(0, Number(val('accPrInsAllowance')) || 0);
-      if (rows.length && (uiDed > 0 || bonus > 0 || uiAllow > 0 || uiInsAllow > 0)) return notify('Form đang có số thưởng/phụ cấp/khoản trừ chưa được thêm vào bảng lương. Hãy bấm "Tính & Thêm vào bảng lương" trước, hoặc xóa về 0 để ghi các dòng đã có.', 'warn');
+      if (rows.length && (gross > 0 || dep > 0 || val('accPrName').trim() || uiDed > 0 || bonus > 0 || uiAllow > 0 || uiInsAllow > 0)) return notify('Có thông tin lương chưa được thêm vào bảng lương. Hãy bấm "Tính & Thêm vào bảng lương" trước, hoặc xóa về 0 để ghi các dòng đã có.', 'warn');
       if (!rows.length && allRows.some((x) => x && !x.postedAt && x.periodLabel && x.periodLabel !== state.periodLabel)) return notify('Bảng lương có dòng thuộc kỳ khác chưa ghi. Hãy chuyển về đúng kỳ của dòng lương trước khi ghi sổ.', 'warn');
       const agg = rows.length ? rows.reduce((a, x) => {
         a.totalIncome += Number(x.totalIncome) || 0; a.orgIns += Number(x.orgIns) || 0; a.empIns += Number(x.empIns) || 0; a.pit += Number(x.pit) || 0;
@@ -477,7 +565,7 @@
       const hasBreakdown = rows.length && rows.every((x) => x.empInsBreakdown && x.orgInsBreakdown);
       if (agg && !hasBreakdown) { delete agg.empInsBreakdown; delete agg.orgInsBreakdown; }
       const totalDed = agg && agg.deductions ? agg.deductions.reduce((s, x) => s + (Number(x.amount) || 0), 0) : uiDed;
-      const directAgg = { deductions: uiDed > 0 ? [{ account: val('accPrDeductionAcc') || '3388', amount: uiDed }] : [], expenseAcc: val('accPrExpenseAcc') || (state.regime === 'TT133_2016' ? '6422' : '6421') };
+      const directAgg = { allowance: uiAllow, insurableAllowance: uiInsAllow, deductions: uiDed > 0 ? [{ account: val('accPrDeductionAcc') || '3388', amount: uiDed }] : [], expenseAcc: val('accPrExpenseAcc') || (state.regime === 'TT133_2016' ? '6422' : '6421') };
       const r = postPayrollEntry(state.periodEnd || lastDayOfMonth(state.periodLabel), gross, dep, bonus, totalDed, agg && agg.totalIncome > 0 ? agg : directAgg, rows);
       notify(r.ok ? `Đã ghi bút toán lương & BH (${r.entry.code})` : (r.error || (r.errors || []).join(' | ')), r.ok ? 'success' : 'error');
       if (r.ok) render();
@@ -519,11 +607,12 @@
       if (openD < 0 || openC < 0) return notify('Số dư đầu kỳ không được âm.', 'warn');
       if (openD > 0 && openC > 0) return notify('Một TK chỉ ghi số dư đầu kỳ một bên Nợ hoặc Có.', 'warn');
       const parentWithData = state.accounts.find((a) => a && code.startsWith(a.code) && a.code !== code && ((Number(a.openD) || 0) > 0 || (Number(a.openC) || 0) > 0));
+      if ((openD || openC) && state.accounts.some(a => a.code.startsWith(code)))
+        return notify('Chỉ nhập số dư vào tài khoản chi tiết.', 'warn');
+      if (state.journalEntries.some(j => isPostedJE(j) && j.lines.some(l => code.startsWith(l.account) && code !== l.account)))
+        return notify('Tài khoản cha đã có phát sinh. Cần chuyển số liệu trước khi mở tài khoản chi tiết.', 'warn');
       if (parentWithData) return notify(`TK tổng hợp ${parentWithData.code} đang có số dư đầu kỳ. Hãy chuyển số dư sang TK chi tiết trước để tránh cộng trùng.`, 'warn');
-      state.accounts.push({ code, name, group: code[0], level: code.length >= 4 ? 2 : 1, nature: (code[0] === '1' || code[0] === '2' || code[0] === '6' || code[0] === '8') ? 'D' : 'C', active: true, openD, openC });
-      state.accounts.sort((a, b) => a.code.localeCompare(b.code));
-      addAccLog('Thêm TK', `${code} — ${name}`);
-      saveState(); render(); notify('Đã thêm tài khoản ' + code, 'success');
+      if (!insertAccountingRow('accounts', { code, name, group: code[0], level: code.length >= 4 ? 2 : 1, nature: (code[0] === '1' || code[0] === '2' || code[0] === '6' || code[0] === '8') ? 'D' : 'C', active: true, openD, openC }, 'Thêm TK', `${code} — ${name}`)) return; notify('Đã thêm tài khoản ' + code, 'success');
     } else if (act === 'add-vc') {
       const res = addVoucher({
         type: val('accVcType'), docNo: val('accVcNo'), docDate: val('accVcDate'),
@@ -556,6 +645,7 @@
           if (box) box.innerHTML = `<div class="ap-acc-note err">${res.errors.map(esc).join('<br/>')}</div>`;
           return;
         }
+        journalDraft = null;
         render();
         notify('Đã ghi sổ ' + res.entry.code, 'success');
       }
@@ -580,9 +670,7 @@
       if (!party || amount <= 0) return notify('Nhập đủ đối tượng và số tiền > 0.', 'warn');
       if (paid < 0 || paid > amount) return notify('Đã thanh toán phải từ 0 đến số tiền công nợ; trả thừa ghi riêng khoản trả trước.', 'warn');
       if (!isValidIsoDate(val('accArDue'))) return notify('Ngày đến hạn không hợp lệ.', 'warn');
-      state.arApItems.unshift({ id: uid('ap'), kind: val('accArKind'), party, amount, paid, dueDate: val('accArDue'), docNo: val('accArDoc').trim() });
-      addAccLog('Thêm công nợ', `${party}: ${fmt(amount)}`);
-      saveState(); render();
+      if (!insertAccountingRow('arApItems', { id: uid('ap'), kind: val('accArKind'), party, amount, paid, dueDate: val('accArDue'), docNo: val('accArDoc').trim() }, 'Thêm công nợ', `${party}: ${fmt(amount)}`)) return;
     } else if (act === 'add-inv') {
       const code = val('accInvCode').trim(), name = val('accInvName').trim();
       if (!code || !name) return notify('Nhập mã và tên vật tư.', 'warn');
@@ -590,18 +678,14 @@
       const openQty = Number(val('accInvQty')) || 0, openVal = Number(val('accInvVal')) || 0;
       if (openQty < 0 || openVal < 0) return notify('Số lượng/giá trị đầu kỳ không được âm.', 'warn');
       if (openQty === 0 && openVal !== 0) return notify('Có giá trị đầu kỳ nhưng số lượng = 0 — kiểm tra lại.', 'warn');
-      state.inventoryItems.push({ id: uid('iv'), code, name, openQty, openVal });
-      addAccLog('Thêm vật tư', `${code} — ${name}`);
-      saveState(); render();
+      if (!insertAccountingRow('inventoryItems', { id: uid('iv'), code, name, openQty, openVal }, 'Thêm vật tư', `${code} — ${name}`)) return;
     } else if (act === 'add-fa') {
       const code = val('accFaCode').trim(), name = val('accFaName').trim(), cost = Number(val('accFaCost')) || 0;
       if (!code || !name || cost <= 0) return notify('Nhập mã, tên TSCĐ và nguyên giá > 0.', 'warn');
       if (state.fixedAssets.some((x) => String(x.code).toLowerCase() === code.toLowerCase())) return notify('Mã TSCĐ đã tồn tại.', 'warn');
       const lifeMonths = Number(val('accFaMonths'));
       if (!Number.isInteger(lifeMonths) || lifeMonths < 1) return notify('Số tháng sử dụng phải là số nguyên >= 1.', 'warn');
-      state.fixedAssets.push({ id: uid('fa'), code, name, cost, lifeMonths, dept: val('accFaDept').trim(), startDate: todayISO() });
-      addAccLog('Ghi tăng TSCĐ', `${code}: ${fmt(cost)}`);
-      saveState(); render();
+      if (!insertAccountingRow('fixedAssets', { id: uid('fa'), code, name, cost, lifeMonths, dept: val('accFaDept').trim(), startDate: todayISO() }, 'Ghi tăng TSCĐ', `${code}: ${fmt(cost)}`)) return;
     } else if (act === 'add-pr') {
       const name = val('accPrName').trim(), gross = Number(val('accPrGross')) || 0;
       if (!name || gross <= 0) return notify('Nhập họ tên và lương Gross > 0.', 'warn');
@@ -609,9 +693,7 @@
       if (ded < 0) return notify('Khoản trừ lương không được âm.', 'warn');
       const calc = computePayroll(gross, val('accPrDep'), val('accPrBonus'), ded, state.periodEnd || lastDayOfMonth(state.periodLabel), { allowance: Number(val('accPrAllowance')) || 0, insurableAllowance: Number(val('accPrInsAllowance')) || 0 });
       if (calc.net < 0) return notify('Thực lĩnh âm — khoản trừ vượt thu nhập sau bảo hiểm và thuế.', 'warn');
-      state.payrollRows.push(Object.assign({ id: uid('pr'), name, gross, periodLabel: state.periodLabel, expenseAcc: val('accPrExpenseAcc') || (state.regime === 'TT133_2016' ? '6422' : '6421'), deductionAcc: val('accPrDeductionAcc') || '3388', postedAt: '' }, calc));
-      addAccLog('Tính lương', `${name}: thực lĩnh ${fmt(calc.net)}`);
-      saveState(); render();
+      if (!insertAccountingRow('payrollRows', Object.assign({ id: uid('pr'), name, gross, periodLabel: state.periodLabel, expenseAcc: val('accPrExpenseAcc') || (state.regime === 'TT133_2016' ? '6422' : '6421'), deductionAcc: val('accPrDeductionAcc') || '3388', postedAt: '' }, calc), 'Tính lương', `${name}: thực lĩnh ${fmt(calc.net)}`)) return;
     } else if (act === 'calc-cost') {
       const res = computeCosting(val('accCost621'), val('accCost622'), val('accCost627'), val('accCostWipO'), val('accCostWipC'), val('accCostQty'), val('accCostMethod'), { wipCloseQty: Number(val('accCostWipQty')) || 0, equivPct: Number(val('accCostEquivPct')) || 0 });
       const box = root.querySelector('#accCostResult');

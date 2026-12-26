@@ -130,6 +130,7 @@
       const item = {
         ...(prev || {}),
         remediation_note: remVal2,
+        root_cause_cat: document.getElementById('fnRootCauseCat')?.value ?? prev?.root_cause_cat ?? '',
         id: existingId || uid('fn'),
         audit_id: document.getElementById('fnAuditId').value,
         title,
@@ -158,6 +159,7 @@
 
       await dbPut('findings', item);
       await addLog(existingId ? 'Cập nhật phát hiện' : 'Tạo phát hiện', `${item.risk} [${item.evidence_basis}]: ${item.title} (${item.doc_refs.length} bằng chứng)`);
+      if (typeof renderRootCauseSummary === 'function') renderRootCauseSummary();
       closeModal('findingModal');
       renderAll();
       toast(warnings.length ? `Đã lưu (lưu ý: ${warnings.join(', ')})` : 'Đã lưu phát hiện kiểm toán', warnings.length ? 'warn' : 'success');

@@ -9,10 +9,7 @@
     const _v2SwitchTab = switchTab;
     switchTab = function(tabName) {
       if (tabName === 'rcm') {
-        document.querySelectorAll('.view').forEach((v) => v.classList.remove('active'));
-        document.getElementById('view-rcm').classList.add('active');
-        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'more'));
-        window.scrollTo({ top: 0, behavior: 'instant' });
+        _v2SwitchTab(tabName);
         populateRcmAuditSelects();
         renderRcmView();
         return;
@@ -24,6 +21,7 @@
     // Extend switchScanTab for 'analytics'
     const _v2SwitchScanTab = switchScanTab;
     switchScanTab = function(sub) {
+      if (sub !== 'capture' && (APP.liveStream || document.querySelector('#btnLiveCam[aria-busy]'))) stopLiveCamera();
       ['capture', 'docs', 'crosscheck', 'anomaly', 'analytics', 'summarize', 'assistant'].forEach((t) => {
         const el = document.getElementById('scantab-' + t);
         if (el) el.classList.toggle('hidden', t !== sub);
@@ -403,15 +401,8 @@
         try { evHash = await sha256Hex(page.curDataUrl); shaScope = 'single_page'; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-auditing-analytics-rcm]', e && e.message ? e.message : e); }
       }
       const evCode = `EV-${String(APP.documents.length + 1).padStart(3, '0')}`;
-      await _v2SaveScannedDoc();
-      const newest = APP.documents[APP.documents.length - 1];
-      if (newest && !newest.ev_code) {
-        newest.ev_code = evCode;
-        newest.sha256 = evHash;
-        newest.sha256_scope = shaScope;
-        newest.sha256_page_count = allPages.length || (evHash ? 1 : 0);
-        await dbPut('documents', newest);
-      }
+      return _v2SaveScannedDoc({ev_code:evCode,sha256:evHash,sha256_scope:shaScope,
+        sha256_page_count:allPages.length || (evHash ? 1 : 0)});
     };
 
     const _v2OpenDocDetail = openDocDetail;

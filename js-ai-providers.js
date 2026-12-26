@@ -87,6 +87,7 @@
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi Anthropic (${res.status})`); e.status = res.status; throw e; }
+          if (data.stop_reason === "max_tokens") throw new Error("AI bị cắt do giới hạn token. Hãy chia nhỏ dữ liệu.");
           const _txt=(data.content || []).map((c) => c.text || '').join('\n'); if(!_txt.trim()) throw new Error('AI trả về rỗng'); return _txt;
         }
         if (provider === 'gemini') {
@@ -102,6 +103,7 @@
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi Gemini (${res.status})`); e.status = res.status; throw e; }
+          if (data.candidates?.[0]?.finishReason === "MAX_TOKENS") throw new Error("AI bị cắt do giới hạn token. Hãy chia nhỏ dữ liệu.");
           const _gTxt = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts || []).filter((x) => x && !x.thought && x.text).map((x) => x.text).join('\n').trim(); if (!_gTxt) throw new Error('AI trả về rỗng'); return _gTxt;
         }
         if (!['openai','groq','openrouter'].includes(provider)) throw new Error('Nhà cung cấp AI không hợp lệ: ' + provider + ' — không gửi API key đi nơi khác.');
@@ -124,7 +126,8 @@
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi ${provider} (${res.status})`); e.status = res.status; throw e; }
-        const _txt2=data.choices && data.choices[0] ? data.choices[0].message.content : ''; if(!String(_txt2||'').trim()) throw new Error('AI trả về rỗng'); return _txt2;
+        if (data.choices?.[0]?.finish_reason === "length") throw new Error("AI bị cắt do giới hạn token. Hãy chia nhỏ dữ liệu.");
+          const _txt2=data.choices && data.choices[0] ? data.choices[0].message?.content : ''; if(!String(_txt2||'').trim()) throw new Error('AI trả về rỗng'); return _txt2;
       } catch (err) {
         if (err.name === 'AbortError') { const e = new Error(`Quá thời gian chờ (${provider}, ${Math.ceil(timeoutMs/1000)}s).`); e.status = 504; throw e; }
         throw err;

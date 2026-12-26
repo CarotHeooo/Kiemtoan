@@ -112,16 +112,12 @@
     }
     if (window.AccountingPro && typeof window.AccountingPro.openModule === 'function') {
       try {
-        window.AccountingPro.openModule('home');
+        window.AccountingPro.openModule('overview');
       } catch (_) {}
     }
   }
 
   function openAuditMode(targetTab) {
-    var auditBtn = document.querySelector('.hdr-mode-tab[data-hdr-mode="audit"]');
-    if (auditBtn && !auditBtn.classList.contains('active')) {
-      auditBtn.click();
-    }
     if (targetTab) safeSwitchTab(targetTab);
   }
 
@@ -135,9 +131,7 @@
   }
 
   function openToolsMenu() {
-    if (clickIfExists('#hdrAccGuideBtn')) return;
-    if (clickIfExists('#bottomBarAudit [data-action="more"]')) return;
-    safeSwitchTab('guide');
+    safeSwitchTab('more');
   }
 
   function setActiveSidebarItem(key) {
@@ -175,7 +169,8 @@
       'tab-scan': 'scan',
       'view-assistant': 'ai',
       'tab-assistant': 'ai',
-      'view-audits': 'audits',
+      'view-audits': 'documents',
+      'view-more': 'tools',
       'tab-audits': 'audits',
       'view-findings': 'audits',
       'view-reports': 'reports',
@@ -213,7 +208,7 @@
         openAuditMode('dashboard');
         break;
       case 'documents':
-        openAuditMode('documents');
+        openAuditMode('audits');
         break;
       case 'scan':
         openAuditMode('scan');
@@ -225,7 +220,7 @@
         openAccountingMode();
         break;
       case 'audits':
-        openAuditMode('audits');
+        openAuditMode('findings');
         break;
       case 'reports':
         openAuditMode('reports');
@@ -378,3 +373,10 @@
     initEmeraldShell();
   }
 })();
+
+// Keep the disclosure menus local to the current task.
+document.addEventListener('click', function(event) {
+  document.querySelectorAll('.ap-menu[open], #auditTools[open]').forEach(function(menu) {
+    if (!menu.contains(event.target)) menu.open = false;
+  });
+});

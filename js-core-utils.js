@@ -62,6 +62,8 @@
       const el = document.createElement('div');
       el.className = 'toast ' + (type === 'error' ? 'err' : type === 'success' ? 'ok' : type === 'warn' ? 'warn' : '');
       el.textContent = msg;
+      if (wrap.lastElementChild?.textContent === msg && wrap.lastElementChild.className === el.className) return;
+      while (wrap.childElementCount >= 3) wrap.firstElementChild.remove();
       wrap.appendChild(el);
       setTimeout(() => {
         el.style.opacity = '0';
@@ -75,6 +77,7 @@
       document.getElementById('confirmMessage').textContent = message;
       const btn = document.getElementById('confirmOkBtn');
       btn.onclick = () => {
+        btn.onclick = null;
         closeModal('confirmModal');
         if (onOk) onOk();
       };

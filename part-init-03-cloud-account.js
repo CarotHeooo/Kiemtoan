@@ -134,15 +134,6 @@
       try { sessionStorage.setItem('auditpro_settings_tab', key); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
     }
     if (typeof window !== 'undefined') window.switchSettingsTab = switchSettingsTab;
-    if (typeof document !== 'undefined') {
-      document.addEventListener('click', (ev) => {
-        const btn = ev.target && ev.target.closest ? ev.target.closest('.settings-tab-btn') : null;
-        if (!btn) return;
-        const tabKey = btn.getAttribute('data-settings-tab');
-        if (tabKey) switchSettingsTab(tabKey);
-      });
-    }
-
     function openCloudAccountPanel() {
       const ses = getCloudSession();
       if (!ses || !ses.user) {

@@ -2920,6 +2920,9 @@
     const o = opts || {};
     if (_smartCamOpening) return;
     _smartCamOpening = true;
+    const profile=currentProfileId(),queue=store,id=activeRecordId;
+    const current=()=>queue===store && profile===currentProfileId() && id===activeRecordId &&
+      (!o.fallbackInput || (o.fallbackInput.isConnected && o.fallbackInput.closest('.view.active')));
     try {
       if (_smartCamCleanup) _smartCamCleanup();
       document.querySelectorAll('#ssaLiveCamOverlay').forEach((el) => el.remove());
@@ -2937,14 +2940,15 @@
       });
     } catch (_) {
       _smartCamOpening = false;
+      if(!current())return;
       statusMessage = 'Không mở được camera trực tiếp (hãy kiểm tra quyền Safari → Camera). Đã chuyển sang camera iPhone gốc.';
-      render();
       if (o.fallbackInput) o.fallbackInput.click();
       return;
     }
     _smartCamOpening = false;
 
-    const rec = ensureActiveRecord();
+    if(!current()){stream.getTracks().forEach(t=>t.stop());return;}
+    const rec = store.records.find(r=>r.id===activeRecordId);
     const sessionPages = [];
     const sessionHashes = [];
     let autoCapture = true;
@@ -3091,9 +3095,9 @@
       try { stream.getTracks().forEach((t) => t.stop()); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', _ && _.message ? _.message : _); }
       overlay.remove();
       _smartCamCleanup = null;
-      if (commit && sessionPages.length) {
-        ingestPhotos(sessionPages,rec).catch(e=>{statusMessage='CẦN XÁC NHẬN · '+e.message;render();});
-      } else if (!rec.pages.length) {
+      if (commit && sessionPages.length && current()) {
+        ingestPhotos(sessionPages,ensureActiveRecord()).catch(e=>{statusMessage='CẦN XÁC NHẬN · '+e.message;render();});
+      } else if (!rec || !rec.pages.length) {
         uiView = 'home';
         render();
       }
@@ -3211,8 +3215,10 @@
         if (!file) return;
         statusMessage = 'Đang nhận diện mép, hiệu chỉnh phối cảnh & tạo bản quét...';
         render();
-        const rec = ensureActiveRecord();
-        try{const page=await processImageFileToPage(file);await ingestPhotos([page],rec);}
+        const profile=currentProfileId(),queue=store,id=activeRecordId;
+        try{const page=await processImageFileToPage(file);
+          if(queue!==store||profile!==currentProfileId()||id!==activeRecordId)return;
+          await ingestPhotos([page],ensureActiveRecord());}
         catch(e){statusMessage='CẦN XÁC NHẬN · '+e.message;render();}
       });
     }
@@ -3224,7 +3230,7 @@
         if (!files.length) return;
         statusMessage = `Đang xử lý ${files.length} trang...`;
         render();
-        let rec = ensureActiveRecord();
+        let rec;
         const imported=[];
         const profile=currentProfileId(),queue=store;
         const BLOCKED_EXT = new Set(['svg', 'html', 'htm', 'xhtml', 'js', 'mjs', 'cjs', 'php', 'exe', 'bat', 'cmd', 'sh', 'scr', 'msi', 'vbs']);
@@ -3241,6 +3247,7 @@
             continue;
           }
           if(queue!==store||currentProfileId()!==profile){statusMessage='Đã đổi công ty. Dừng nhập.';render();return;}
+          if(!rec) rec=ensureActiveRecord();
           if(imported.length || rec.rawText || rec.pages.length || rec.batchSource || rec.linkedJournalId){
             rec=newScanRecord(name);store.records.unshift(rec);activeRecordId=rec.id;
           }
@@ -3403,15 +3410,13 @@
         const act = btn.dataset.ssaAct;
         if (act === 'capture-single') {
           activeRecordId = null;
-          ensureActiveRecord();
           openSmartLiveCamera({ continuous: true, fallbackInput: camInput });
         } else if (act === 'open-smart-cam') {
-          ensureActiveRecord();
           openSmartLiveCamera({ continuous: true, fallbackInput: camInput });
         } else if (act === 'run-ai-vision') {
           await runSmartAiVision();
         } else if (act === 'capture-multi' || act === 'upload-device') {
-          if (act === 'upload-device') { activeRecordId = null; ensureActiveRecord(); }
+          if (act === 'upload-device') activeRecordId = null;
           if (multiInput) multiInput.click();
         } else if (act === 'view-history') { uiView = 'history'; render(); focusScanView(); }
         else if (act === 'view-review') { uiView='review'; render(); focusScanView(); }

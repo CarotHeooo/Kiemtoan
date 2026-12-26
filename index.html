@@ -37,14 +37,14 @@
   <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" integrity="sha384-+mbV2IY1Zk/X1p/nWllGySJSUN8uMs+gUAN10Or95UBH0fpj6GfKgPmgC5EXieXG" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js" integrity="sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e" crossorigin="anonymous"></script>
-  <link rel="stylesheet" href="./css-main.css?v=1203" />
+  <link rel="stylesheet" href="./css-main.css?v=1207" />
   <link rel="stylesheet" href="./accounting-pro.css?v=1203" />
   <link rel="stylesheet" href="./smart-scan-accounting.css?v=1203" />
   <link rel="stylesheet" href="./expert-system.css?v=1203" />
   <link rel="stylesheet" href="./expert-library.css?v=1203" />
 <link rel="stylesheet" href="./css-findings-compact.css?v=1203" />
   <link rel="stylesheet" href="./design-system.css?v=1203" />
-  <link rel="stylesheet" href="./emerald-theme.css?v=1206" />
+  <link rel="stylesheet" href="./emerald-theme.css?v=1210" />
   <script defer src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.15/build/pdfmake.min.js" integrity="sha384-7Gkh7b7HLFwOMIz4IcxsLLlBl26Xip86HOSrJFNN1TdBtPvmuUxQyEhchll9jYpl" crossorigin="anonymous"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/pdfmake@0.2.15/build/vfs_fonts.js" integrity="sha384-XVR3gHYz6FEUgHjf/cwpc7D8vspX/UeLi4U9tEAXKA+4cI9XqCxai33WL9TctdbG" crossorigin="anonymous"></script>
 </head>
@@ -147,7 +147,7 @@
       </button>
       <button type="button" class="em-sb-item" data-em-nav="audits">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
-        <span>Kiểm Toán</span>
+        <span>Phát hiện</span>
       </button>
       <button type="button" class="em-sb-item" data-em-nav="reports">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
@@ -158,17 +158,6 @@
         <span>Công cụ</span>
       </button>
     </nav>
-    <div class="em-sb-footer">
-      <button type="button" class="em-sb-support" data-em-nav="support">
-        <span class="em-sb-support-ico" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z"/><path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
-        </span>
-        <span>
-          <span class="em-sb-support-title">Hỗ trợ kiểm toán</span>
-          <span class="em-sb-support-desc">Luôn đồng hành cùng bạn</span>
-        </span>
-      </button>
-    </div>
   </aside>
   <!-- Header -->
   <header class="app-header">
@@ -338,6 +327,7 @@
       </div>
 
       <div class="seg-tabs" role="tablist">
+        <button type="button" class="seg-tab active" data-scantab="capture" data-evid="scanCapture">Quét chứng từ</button>
         <button class="seg-tab" data-scantab="docs" data-evid="e30">🗂 Chứng từ đã lưu (<span id="docCountBadge">0</span>)</button>
         <button class="seg-tab" data-scantab="crosscheck" data-evid="e31">🔁 Đối chiếu chéo</button>
         <button class="seg-tab" data-scantab="anomaly" data-evid="e32">⚠️ Bất thường</button>
@@ -1328,105 +1318,110 @@
 
     <!-- ==================== 9. MENU THÊM (Giai đoạn 2 + Cài đặt) ==================== -->
     <section id="view-more" class="view">
-      <div class="section-head">
-        <div>
-          <h1 class="section-title">Báo cáo &amp; Quản lý</h1>
-          <p class="section-desc">Trung tâm kiểm toán nâng cao, hồ sơ, báo cáo, nhân sự và cài đặt</p>
-        </div>
-      </div>
-      <div class="menu-grid">
-        <button class="menu-tile" style="border-color:var(--accent);" data-evid="e187">
-          <div class="menu-tile-icon">📖</div>
-          <div>
-            <strong>Hướng dẫn sử dụng</strong>
-            <span>Quy trình từng bước: kiểm toán, quét chứng từ, kế toán, khóa sổ, sao lưu</span>
-          </div>
-        </button>
-        <button class="menu-tile" style="border-color:var(--accent);" data-evid="e188">
-          <div class="menu-tile-icon">🧠</div>
-          <div>
-            <strong>AuditPro Intelligence (3 Module)</strong>
-            <span>Risk Intelligence • Evidence Intelligence • Root Cause Analysis</span>
-          </div>
-        </button>
-        <button class="menu-tile" data-evid="e189">
-          <div class="menu-tile-icon">🛡️</div>
-          <div>
-            <strong>Ma trận Rủi ro – Kiểm soát (RCM)</strong>
-            <span>Đánh giá thiết kế (TOD) & vận hành (TOE) chuẩn IIA</span>
-          </div>
-        </button>
-        <button class="menu-tile" data-evid="e190">
+      <div class="section-head"><h1 class="section-title">Công cụ</h1></div>
+      <details class="tool-group" open><summary>Kiểm toán và soát xét</summary>
+        <div class="menu-grid">
+          <button class="menu-tile" data-evid="e190">
           <div class="menu-tile-icon">🎯</div>
           <div>
-            <strong>Rủi ro & Kế hoạch năm</strong>
+            <strong>Rủi ro và kế hoạch năm</strong>
             <span>Ma trận nhiệt 5×5, xếp hạng ưu tiên, kế hoạch quý</span>
           </div>
         </button>
-        <button class="menu-tile" data-evid="e191">
+          <button class="menu-tile" data-evid="e189">
+          <div class="menu-tile-icon">🛡️</div>
+          <div>
+            <strong>Ma trận rủi ro và kiểm soát</strong>
+            <span>Đánh giá thiết kế (TOD) & vận hành (TOE) chuẩn IIA</span>
+          </div>
+        </button>
+          <button class="menu-tile" data-evid="e191">
           <div class="menu-tile-icon">✅</div>
           <div>
-            <strong>Soát xét & Giao việc</strong>
+            <strong>Soát xét và giao việc</strong>
             <span>Phân công KTV, duyệt/trả lại, mở lại hồ sơ đã khóa</span>
           </div>
         </button>
-        <button class="menu-tile" data-evid="e192">
+          <button class="menu-tile" data-evid="e192">
           <div class="menu-tile-icon">📄</div>
           <div>
-            <strong>Báo cáo & Xuất PDF / Word</strong>
+            <strong>Báo cáo và xuất file</strong>
             <span>Báo cáo cuộc kiểm toán & tổng hợp UBKT, in A4</span>
           </div>
         </button>
-        <button class="menu-tile" data-evid="e193">
-          <div class="menu-tile-icon">⚙️</div>
+          <button class="menu-tile" data-evid="e198">
+          <div class="menu-tile-icon">🕵️</div>
           <div>
-            <strong>Cài đặt & Bảo mật</strong>
-            <span>API key, vai trò, hạn mức, mã PIN, sao lưu JSON</span>
+            <strong>Điều tra gian lận</strong>
+            <span>Hồ sơ vụ việc, dấu hiệu, bảo toàn bằng chứng</span>
           </div>
         </button>
-        <button class="menu-tile" data-evid="e194">
+        </div>
+      </details>
+      <details class="tool-group"><summary>Phân tích và tra cứu</summary>
+        <div class="menu-grid">
+          <button class="menu-tile" style="border-color:var(--accent);" data-evid="e188">
+          <div class="menu-tile-icon">🧠</div>
+          <div>
+            <strong>Phân tích kiểm toán</strong>
+            <span>Risk Intelligence • Evidence Intelligence • Root Cause Analysis</span>
+          </div>
+        </button>
+          <button class="menu-tile" data-evid="e195">
+          <div class="menu-tile-icon">📑</div>
+          <div>
+            <strong>Tóm tắt tài liệu</strong>
+            <span>AI trích xuất điều khoản chính và nghĩa vụ cần kiểm tra</span>
+          </div>
+        </button>
+          <button class="menu-tile" data-evid="e194">
           <div class="menu-tile-icon">🔍</div>
           <div>
             <strong>Tìm kiếm toàn cục</strong>
             <span>Quét nhanh cuộc kiểm toán, thủ tục, phát hiện, chứng từ</span>
           </div>
         </button>
-        <button class="menu-tile" data-evid="e195">
-          <div class="menu-tile-icon">📑</div>
-          <div>
-            <strong>Tóm tắt Hợp đồng / Quy chế</strong>
-            <span>AI trích xuất điều khoản chính và nghĩa vụ cần kiểm tra</span>
-          </div>
-        </button>
-        <button class="menu-tile" data-evid="e196">
+          <button class="menu-tile" data-evid="e196">
           <div class="menu-tile-icon">📚</div>
           <div>
-            <strong>Thư viện 18 chuyên đề</strong>
+            <strong>Chương trình kiểm toán</strong>
             <span>Chương trình kiểm toán tài chính tiêu dùng mẫu</span>
           </div>
         </button>
-        <button class="menu-tile" data-evid="e197">
-          <div class="menu-tile-icon">👥</div>
-          <div>
-            <strong>Nhân sự & Tải công việc</strong>
-            <span>Hồ sơ KTV, chuyên môn, xung đột lợi ích</span>
-          </div>
-        </button>
-        <button class="menu-tile" data-evid="e198">
-          <div class="menu-tile-icon">🕵️</div>
-          <div>
-            <strong>Điều tra Gian lận</strong>
-            <span>Hồ sơ vụ việc, dấu hiệu, bảo toàn bằng chứng</span>
-          </div>
-        </button>
-        <button class="menu-tile" data-evid="e199">
+          <button class="menu-tile" data-evid="e199">
           <div class="menu-tile-icon">⚖️</div>
           <div>
-            <strong>Thư viện Pháp lý & Chuẩn mực</strong>
+            <strong>Thư viện pháp lý</strong>
             <span>NĐ 05/2019, Luật TCTD, IIA GIAS 2024, PDPL</span>
           </div>
         </button>
-      </div>
+        </div>
+      </details>
+      <details class="tool-group"><summary>Hệ thống và hỗ trợ</summary>
+        <div class="menu-grid">
+          <button class="menu-tile" data-evid="e193">
+          <div class="menu-tile-icon">⚙️</div>
+          <div>
+            <strong>Cài đặt và bảo mật</strong>
+            <span>API key, vai trò, hạn mức, mã PIN, sao lưu JSON</span>
+          </div>
+        </button>
+          <button class="menu-tile" data-evid="e197">
+          <div class="menu-tile-icon">👥</div>
+          <div>
+            <strong>Nhân sự và khối lượng việc</strong>
+            <span>Hồ sơ KTV, chuyên môn, xung đột lợi ích</span>
+          </div>
+        </button>
+          <button class="menu-tile" style="border-color:var(--accent);" data-evid="e187">
+          <div class="menu-tile-icon">📖</div>
+          <div>
+            <strong>Hướng dẫn sử dụng</strong>
+            <span>Quy trình từng bước: kiểm toán, quét chứng từ, kế toán, khóa sổ, sao lưu</span>
+          </div>
+        </button>
+        </div>
+      </details>
     </section>
 
     <!-- ==================== AUDITPRO INTELLIGENCE (v8.0) ==================== -->
@@ -1732,23 +1727,23 @@
     <div class="tab-bar-inner" id="bottomBarAccounting" data-mode="accounting" style="display:none">
       <button type="button" class="tab-btn active" data-acc-bottom="overview" data-evid="e248">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
-        Trang chủ
+        Tổng quan
       </button>
       <button type="button" class="tab-btn" data-acc-bottom="vouchers" data-evid="e249">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>
-        Hồ sơ
+        Chứng từ
       </button>
       <button type="button" class="tab-btn" data-acc-bottom="smart_scan" data-evid="e250">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         Smart Scan
       </button>
       <button type="button" class="tab-btn" data-acc-bottom="journal" data-evid="e251">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3C11 10 10 11 3 12c7 1 8 2 9 9 1-7 2-8 9-9-7-1-8-2-9-9Z"/><path d="M19 2v6M16 5h6"/></svg>
-        Trợ lý AI
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4"/></svg>
+        Ghi sổ
       </button>
       <button type="button" class="tab-btn" data-acc-bottom="reports" data-evid="e252">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
-        Thêm
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 3v18h18 M8 16V9 M13 16V5 M18 16v-4"/></svg>
+        Báo cáo
       </button>
     </div>
   </nav>
@@ -1981,7 +1976,7 @@
           <div class="form-grid form-grid-2">
             <div class="field">
               <label for="projSampleError">Tổng sai sót trong mẫu (VNĐ)</label>
-              <input type="number" id="projSampleError" inputmode="numeric" placeholder="VD: 15000000" min="0"  data-evid="e274"/>
+              <input type="number" id="projSampleError" inputmode="numeric" placeholder="VD: 15000000"  data-evid="e274"/>
             </div>
             <div class="field">
               <label for="projSampleValue">Tổng giá trị mẫu đã chọn (VNĐ)</label>
@@ -2504,33 +2499,33 @@
   </div>
 
   <script src="./js-core-state.js?v=1097"></script>
-  <script src="./js-core-utils.js?v=1097"></script>
+  <script src="./js-core-utils.js?v=1210"></script>
   <script src="./js-data-db.js?v=1097"></script>
   <script src="./js-data-sample-data.js?v=1097"></script>
   <script src="./js-ui-navigation-dashboard.js?v=1083"></script>
-  <script src="./js-auditing-audits-findings.js?v=1069"></script>
-  <script src="./js-smart-scan-camera.js?v=1097"></script>
+  <script src="./js-auditing-audits-findings.js?v=1210"></script>
+  <script src="./js-smart-scan-camera.js?v=1210"></script>
   <script src="./js-smart-scan-import-image.js?v=1100"></script>
-  <script src="./js-smart-scan-ocr-extraction.js?v=1104"></script>
+  <script src="./js-smart-scan-ocr-extraction.js?v=1210"></script>
   <script src="./js-documents-documents.js?v=1104"></script>
   <script src="./js-auditing-data-quality.js?v=1069"></script>
   <script src="./js-auditing-anomaly.js?v=1069"></script>
   <script src="./js-ai-assistant.js?v=1069"></script>
   <script src="./js-ui-settings.js?v=1097"></script>
-  <script src="./js-auditing-phase2-views.js?v=1069"></script>
+  <script src="./js-auditing-phase2-views.js?v=1210"></script>
   <script src="./js-auditing-procedures.js?v=1069"></script>
-  <script src="./js-auditing-sampling.js?v=1069"></script>
+  <script src="./js-auditing-sampling.js?v=1207"></script>
   <script src="./js-reports-reviews-reports.js?v=1069"></script>
   <script src="./js-auditing-risk-planning.js?v=1069"></script>
   <script src="./js-documents-contract-crop-search.js?v=1069"></script>
   <script src="./js-security-pin-roles.js?v=1095"></script>
-  <script src="./js-auditing-finding-qa.js?v=1097"></script>
-  <script src="./js-auditing-analytics-rcm.js?v=1097"></script>
-  <script src="./js-modules-programs-staff-cases-library.js?v=1097"></script>
-  <script src="./js-ai-providers.js?v=1097"></script>
+  <script src="./js-auditing-finding-qa.js?v=1210"></script>
+  <script src="./js-auditing-analytics-rcm.js?v=1210"></script>
+  <script src="./js-modules-programs-staff-cases-library.js?v=1210"></script>
+  <script src="./js-ai-providers.js?v=1207"></script>
   <script src="./js-data-excel-backup.js?v=1097"></script>
   <script src="./js-documents-pdf-zip-sla.js?v=1069"></script>
-  <script src="./js-auditing-rootcause-minutes.js?v=1069"></script>
+  <script src="./js-auditing-rootcause-minutes.js?v=1210"></script>
   <script src="./js-data-legal-library.js?v=1069"></script>
   <script src="./js-ui-smart-alerts-tabbar.js?v=1097"></script>
   <script src="./js-auditing-enterprise-detectors.js?v=1069"></script>
@@ -2538,15 +2533,15 @@
   <script src="./js-auditing-traceability.js?v=1069"></script>
   <script src="./js-cloud-cloud-core.js?v=1095"></script>
   <script src="./js-cloud-cloud-sync.js?v=1206"></script>
-  <script src="./js-cloud-r2-files.js?v=1097"></script>
+  <script src="./js-cloud-r2-files.js?v=1207"></script>
   <script src="./js-data-guide-autobackup.js?v=1095"></script>
-  <script src="./js-app-init.js?v=1095"></script>
-  <script src="./js-event-bindings.js?v=1104"></script>
+  <script src="./js-app-init.js?v=1210"></script>
+  <script src="./js-event-bindings.js?v=1210"></script>
   <input type="file" id="universalFileInput" multiple accept="image/*,application/pdf,.pdf,.xlsx,.xls,.csv,.docx,.txt,.json,.xml" class="ios-file-input" aria-label="Chọn tệp Ảnh, PDF, Excel, CSV, Word hoặc JSON"  data-evid="e330"/>
-    <script src="./smart-scan-accounting.js?v=1206" defer></script>
-<script src="./accounting-pro.js?v=1099" defer></script>
+    <script src="./smart-scan-accounting.js?v=1211" defer></script>
+<script src="./accounting-pro.js?v=1210" defer></script>
   <script src="./expert-system.js?v=1108" defer></script>
   <script src="./expert-library.js?v=1099" defer></script>
-  <script src="./emerald-shell.js?v=1105" defer></script>
+  <script src="./emerald-shell.js?v=1210" defer></script>
 </body>
 </html>

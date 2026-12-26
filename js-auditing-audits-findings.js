@@ -93,6 +93,7 @@
         ]
       };
       await dbPut('audits', item);
+      document.getElementById('aId').value = item.id;
       await addLog(existingId ? 'Cập nhật cuộc kiểm toán' : 'Tạo cuộc kiểm toán', `${item.code} — ${item.name} (${item.status})`);
       closeModal('auditModal');
       renderAll();

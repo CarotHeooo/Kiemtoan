@@ -358,6 +358,12 @@
     function renderProjectionUI() {
       const box = document.getElementById('projResultBox');
       if (!box || typeof projectMisstatement !== 'function') return null;
+      const errorField = document.getElementById("projSampleError");
+      if (!errorField?.value.trim()) {
+        box.className = "alert alert-info text-xs mt-2";
+        box.textContent = "Nhập sai sót mẫu (nhập 0 nếu không phát hiện sai sót).";
+        return null;
+      }
       const errVal = Number((document.getElementById('projSampleError') || {}).value) || 0;
       const smpVal = Number((document.getElementById('projSampleValue') || {}).value) || 0;
       const popVal = Number((document.getElementById('smpPopValue') || {}).value) || 0;
@@ -375,7 +381,7 @@
       const res = projectMisstatement(errVal, smpVal, popVal, method, pmVal || null);
       const money = (typeof fmtMoney === 'function') ? fmtMoney : (n) => `${Math.round(Number(n) || 0).toLocaleString('vi-VN')}đ`;
       box.className = 'alert text-xs mt-2 ' + (res.exceeds_pm === true ? 'alert-danger' : (res.projected_error !== null ? 'alert-success' : 'alert-info'));
-      const projText = res.projected_error !== null ? money(res.projected_error) : 'Chưa đủ dữ liệu';
+      const projText = method === 'top_value' ? 'Không áp dụng' : res.projected_error !== null ? money(res.projected_error) : 'Chưa đủ dữ liệu';
       const pmText = pmVal > 0 ? money(pmVal) : 'Chưa đặt PM';
       const flagText = res.exceeds_pm === true ? '⚠ VƯỢT/BẰNG PM' : (res.exceeds_pm === false ? '✓ Dưới PM' : '—');
       box.innerHTML = `<div><strong>Sai sót đã biết:</strong> ${money(res.known_error)} &nbsp;|&nbsp; <strong>Sai sót ngoại suy:</strong> ${projText}</div>
