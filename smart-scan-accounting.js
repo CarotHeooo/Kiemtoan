@@ -1700,7 +1700,7 @@
     const total = parseNumberVN(getFieldVal(candidate, 'total'));
 
     for (const r of list) {
-      if (r.id === candidate.id || r.replacedBy || (r.profileId && candidate.profileId && r.profileId!==candidate.profileId)) continue;
+      if (r.deletedAt || r.id === candidate.id || r.replacedBy || (r.profileId && candidate.profileId && r.profileId!==candidate.profileId)) continue;
       if (candidate.batchSource && r.batchSource && caseRole(candidate)!==caseRole(r)) continue;
       if (candidate.batchSource && candidate.fileHash && candidate.fileHash===r.fileHash && candidate.createdAt<=r.createdAt && !r.linkedJournalId) continue;
       const reasons = [];
@@ -2112,7 +2112,7 @@
   }
 
   function confirmAndPostToAccounting(rec, opts) {
-    if (!rec) return { ok: false, error: 'Không có bản ghi scan.' };
+    if (!rec || rec.deletedAt) return { ok: false, error: 'Không có bản ghi scan hoặc đã xóa.' };
     if(['viewer','readonly','read_only'].includes(global.getCloudSession?.()?.user?.role))
       return {ok:false,error:'Tài khoản chỉ có quyền xem.'};
     if(store&&!store.records.includes(rec)&&draftQueues.get(rec)!==store)return {ok:false,error:'Phiên Smart Scan đã thay đổi. Mở lại hồ sơ.'};
@@ -2252,7 +2252,7 @@
 
   function ensureActiveRecord() {
     if (!store) loadStore();
-    let rec = store.records.find((r) => r.id === activeRecordId && (!r.profileId || r.profileId===currentProfileId()));
+    let rec = store.records.find((r) => r.id === activeRecordId && !r.deletedAt && (!r.profileId || r.profileId===currentProfileId()));
     if (!rec) {
       rec = newScanRecord('Chứng từ #' + (store.records.length + 1));
       store.records.unshift(rec);
@@ -2439,14 +2439,14 @@
     hostEl?.querySelector(selector)?.scrollIntoView?.({block:'start',behavior:'instant'});
   }
   function openTask(id){
-    const r=store?.records.find(x=>x.id===id&&x.profileId===currentProfileId());
+    const r=store?.records.find(x=>x.id===id&&!x.deletedAt&&x.profileId===currentProfileId());
     if(!r||!hostEl||!scanIsCurrent())return false;
     activeRecordId=id;uiView='scan';selectedFieldKey=null;render();focusScanView();
     hydrateRecordImages(r).then(ch=>{if(ch&&activeRecordId===id)render();});
     return true;
   }
   function renderHome() {
-    const recs = (store.records || []).filter(r=>!r.profileId||r.profileId===currentProfileId());
+    const recs = (store.records || []).filter(r=>!r.deletedAt&&(!r.profileId||r.profileId===currentProfileId()));
     const scannedCnt = recs.length;
     const pendingCnt = recs.filter((r) => r.status === 'pending' || r.status === 'draft').length;
     const needReviewCnt = recs.filter(needsReview).length;
@@ -2488,7 +2488,7 @@
   }
 
   function renderRecordList(filterMode) {
-    let list = (store.records || []).filter(r=>!r.profileId||r.profileId===currentProfileId());
+    let list = (store.records || []).filter(r=>!r.deletedAt&&(!r.profileId||r.profileId===currentProfileId()));
     let title = 'Lịch sử quét';
     if (filterMode === 'pending') {
       list = list.filter((r) => r.status === 'pending' || r.status === 'draft');
@@ -3651,7 +3651,7 @@
     const n=Number(v.replace(/[., ]/g,''));
     return Number.isSafeInteger(n)?n:null;
   };
-  const caseRecords = (owner=currentProfileId()) => (store.records||[]).filter(r=>r.profileId===owner && r.batchSource);
+  const caseRecords = (owner=currentProfileId()) => (store.records||[]).filter(r=>r.profileId===owner && r.batchSource && !r.deletedAt);
   const refNo = r => refKey(cf(r,'invoiceRef'));
   const evidenceLabel = r => r ? [r.title,cf(r,'docNo'),r.id].filter(Boolean).join(' · ') : 'CẦN XÁC NHẬN';
   const invoiceNumber = r => refKey(cf(r,'docNo'));
@@ -4153,8 +4153,8 @@
   function caseHtml(set,interactive){
     const button=(id,label)=>interactive?'<button type="button" class="ssa-btn" data-ssa-open="'+esc(id)+'">'+esc(label)+'</button>':'';
     const details=d=>[['Số HĐ',caseRole(d)==='invoice'?cf(d,'docNo'):refNo(d)],['HĐKT',cf(d,'contractRef')],['MST',cf(d,'partnerTax')||[cf(d,'sellerMst'),cf(d,'buyerMst')].filter(Boolean).join(' / ')],['Tiền hàng',cf(d,'subtotal')],['VAT',cf(d,'vatAmount')]].filter(x=>x[1]).map(x=>esc(x.join(' '))).join(' · ');
-    const line=d=>'<li><b>'+esc(d.docTypeName)+'</b> '+esc(evidenceLabel(d))+' · '+esc(cf(d,'docDate')||'CẦN XÁC NHẬN')+' · '+esc(cf(d,'total')||'CẦN XÁC NHẬN')+' VND · '+details(d)+' '+button(d.id,'Mở')+
-      (interactive?'<button type="button" class="ssa-btn" data-original="'+esc(d.id)+'">Tệp gốc</button>':'<small> · SHA-256 '+esc(d.fileHash||'CẦN XÁC NHẬN')+'</small>')+'</li>';
+    const line=(d,allowDelete=false)=>'<li><b>'+esc(d.docTypeName)+'</b> '+esc(evidenceLabel(d))+' · '+esc(cf(d,'docDate')||'CẦN XÁC NHẬN')+' · '+esc(cf(d,'total')||'CẦN XÁC NHẬN')+' VND · '+details(d)+' '+button(d.id,'Mở')+
+      (interactive?'<button type="button" class="ssa-btn" data-original="'+esc(d.id)+'">Tệp gốc</button>':'<small> · SHA-256 '+esc(d.fileHash||'CẦN XÁC NHẬN')+'</small>')+(interactive&&allowDelete?'<button type="button" class="ssa-btn ssa-delete-case" data-delete-case="'+esc(d.id)+'">Xóa</button>':'')+'</li>';
     const risk=i=>i.impact>0||/MST|trùng|Định khoản|Dùng lại|sau đối chiếu/.test(i.field)?'Cao':'Cần kiểm tra';
     const finding=i=>'<li><b>'+risk(i)+' · '+esc(i.field)+'</b> · '+esc(i.source)+'<br>'+esc(i.actual)+' → '+esc(i.expected)+
       ' · <b>'+(i.impact===null?'Ảnh hưởng CẦN XÁC NHẬN':esc(fmt(i.impact)))+'</b><br>'+esc(i.action)+'</li>';
@@ -4170,12 +4170,12 @@
       return '<section><h3>Hóa đơn '+esc(cf(c.root,'docNo')||c.root.id)+' · '+(!c.closed&&h.some(x=>x.closed)?'MỞ LẠI · ':'')+esc(c.decision)+'</h3>'+follow+learned+
         '<p><b>Kế toán</b> · '+esc(c.voucher||'Chưa liên kết')+' → '+esc(c.je||'Chưa ghi sổ')+esc(trace)+' · '+esc(cf(c.root,'total')||'—')+' VND</p>'+
         '<p>Đề xuất '+esc(c.expected.map(l=>(l.debit?'Nợ ':'Có ')+l.account+' '+fmt(l.debit||l.credit)).join(' · '))+'</p>'+
-        '<ul>'+c.docs.map(line).join('')+'</ul><b>Kiểm toán · '+c.issues.length+' điểm cần xử lý</b><ol>'+c.issues.map(finding).join('')+'</ol>'+
+        '<ul>'+c.docs.map(d=>line(d)).join('')+'</ul><b>Kiểm toán · '+c.issues.length+' điểm cần xử lý</b><ol>'+c.issues.map(finding).join('')+'</ol>'+
         (h.length?'<details><summary>Lịch sử đối chiếu ('+h.length+')</summary>'+h.map(x=>'<p>'+esc(x.at)+' · '+esc(x.actor||'—')+' · '+esc(x.state)+' · '+esc(x.ids.join(', '))+'</p><ul>'+x.issues.map(finding).join('')+'</ul>').join('')+'</details>':'')+'</section>';
     }).join('')+
     (set.unmatched.length?'<h4>CẦN XÁC NHẬN · Chưa ghép được</h4><ul>'+set.unmatched.map(d=>{
       const choices=set.options.get(d.id);
-      return line(d)+(set.allocations.has(d.id)?'<li><b>'+esc(set.allocations.get(d.id))+'</b></li>':'')+(choices?'<li><b>CẦN XÁC NHẬN · Đối chiếu tham chiếu và phân bổ trước khi ghép</b><ul>'+choices.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></li>':'');
+      return line(d,true)+(set.allocations.has(d.id)?'<li><b>'+esc(set.allocations.get(d.id))+'</b></li>':'')+(choices?'<li><b>CẦN XÁC NHẬN · Đối chiếu tham chiếu và phân bổ trước khi ghép</b><ul>'+choices.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></li>':'');
     }).join('')+'</ul>':'')+
     set.copies.map(([d,x])=>'<p><b>Trùng tệp, chỉ tính một lần</b> · '+esc(evidenceLabel(d))+' = '+esc(evidenceLabel(x))+'</p>').join('')+
     set.replaced.map(d=>'<p>Đã thay thế · '+esc(evidenceLabel(d))+' → '+esc(d.replacedBy)+' '+button(d.id,'Xem')+'</p>').join('');
@@ -4376,7 +4376,37 @@
       cf(r,'docNo') && invoiceNumber(d)===invoiceNumber(r) && refNo(d)===refNo(r) && d.fileHash!==r.fileHash && d.createdAt<r.createdAt);
     return html+old.map(d=>'<button type="button" class="ssa-btn" data-replace="'+esc(d.id)+'">Dùng bản này thay '+esc(d.title)+' · '+esc(d.id)+'</button>').join('');
   }
+  function deleteUnmatchedCase(id, confirmDelete){
+    const user=global.getCloudSession?.()?.user, api=global.AccountingPro;
+    const fail=error=>({ok:false,error});
+    if(caseBusy||deferScanSave||!scanIsCurrent()||store.recoveryNotice||['viewer','readonly','read_only'].includes(user?.role))return fail('Không có quyền hoặc dữ liệu đã thay đổi.');
+    const r=caseRecords().find(x=>x.id===id);
+    if(!r||!api?.ledgerIsCurrent?.()||!caseGroups().unmatched.includes(r))return fail('Chứng từ không còn thuộc danh sách chưa ghép hoặc sổ đã thay đổi.');
+    const ledger=api.getState(),ref='smartscan:'+id;
+    if(!ledger||!Array.isArray(ledger.vouchers)||!Array.isArray(ledger.journalEntries)||r.linkedJournalId||r.linkedVoucherId||r.status==='posted'||r.replacedBy||r.caseHistory?.length||r.remediation?.length||ledger.vouchers.some(v=>v.sourceRef===ref)||ledger.journalEntries.some(j=>j.sourceRef===ref)||store.records.some(x=>x.replacedBy===id||x.caseHistory?.some(h=>h.ids?.includes(id))))return fail('Chứng từ đã có liên kết hoặc lịch sử nghiệp vụ. Không thể xóa.');
+    if(!confirmDelete())return fail('Đã hủy xóa.');
+    if(!scanIsCurrent()||!api.ledgerIsCurrent()||r.profileId!==currentProfileId())return fail('Dữ liệu đã thay đổi.');
+    const oldStamp=r.updatedAt,oldLog=store.auditLog.slice(),oldUpdated=store.updated_at;
+    r.deletedAt=r.updatedAt=new Date().toISOString();
+    r.deletedBy=user?.id||'local';
+    if(!logAudit('delete_unmatched_scan',id,'Xóa khỏi danh sách; giữ bản gốc.')){
+      delete r.deletedAt;delete r.deletedBy;r.updatedAt=oldStamp;store.auditLog=oldLog;store.updated_at=oldUpdated;
+      return fail('Không lưu được thao tác xóa.');
+    }
+    if(activeRecordId===id)activeRecordId=null;
+    verifiedSources.delete(id);
+    return {ok:true};
+  }
   function bindCaseControls(){
+    hostEl.querySelectorAll('[data-delete-case]').forEach(b=>b.onclick=async()=>{
+      b.disabled=true;
+      const result=deleteUnmatchedCase(b.dataset.deleteCase,()=>global.confirm('Xóa chứng từ chưa ghép khỏi danh sách? Bản gốc vẫn được lưu để truy vết.'));
+      statusMessage=result.ok?'Đã xóa chứng từ khỏi danh sách.':result.error;
+      render();
+      if(result.ok&&global.getCloudSession?.()?.user&&global.navigator?.onLine!==false&&global.AuditProCloudSyncPush){
+        try{const sync=await global.AuditProCloudSyncPush();if(!sync?.ok||sync.conflicts?.length)throw Error('Cloud chưa xác nhận');}catch(e){statusMessage='Đã xóa trên máy. Chưa đồng bộ Cloud.';render();}
+      }
+    });
     hostEl.querySelectorAll('[data-follow]').forEach(b=>b.onclick=()=>{
       const r=caseRecords().find(d=>d.id===b.dataset.follow),user=global.getCloudSession?.()?.user;
       if(!r||['viewer','readonly','read_only'].includes(user?.role)||!scanIsCurrent())return;

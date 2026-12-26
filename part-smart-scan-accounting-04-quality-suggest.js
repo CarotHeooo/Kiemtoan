@@ -241,7 +241,7 @@
     const total = parseNumberVN(getFieldVal(candidate, 'total'));
 
     for (const r of list) {
-      if (r.id === candidate.id || r.replacedBy || (r.profileId && candidate.profileId && r.profileId!==candidate.profileId)) continue;
+      if (r.deletedAt || r.id === candidate.id || r.replacedBy || (r.profileId && candidate.profileId && r.profileId!==candidate.profileId)) continue;
       if (candidate.batchSource && r.batchSource && caseRole(candidate)!==caseRole(r)) continue;
       if (candidate.batchSource && candidate.fileHash && candidate.fileHash===r.fileHash && candidate.createdAt<=r.createdAt && !r.linkedJournalId) continue;
       const reasons = [];

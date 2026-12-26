@@ -16,14 +16,14 @@
     hostEl?.querySelector(selector)?.scrollIntoView?.({block:'start',behavior:'instant'});
   }
   function openTask(id){
-    const r=store?.records.find(x=>x.id===id&&x.profileId===currentProfileId());
+    const r=store?.records.find(x=>x.id===id&&!x.deletedAt&&x.profileId===currentProfileId());
     if(!r||!hostEl||!scanIsCurrent())return false;
     activeRecordId=id;uiView='scan';selectedFieldKey=null;render();focusScanView();
     hydrateRecordImages(r).then(ch=>{if(ch&&activeRecordId===id)render();});
     return true;
   }
   function renderHome() {
-    const recs = (store.records || []).filter(r=>!r.profileId||r.profileId===currentProfileId());
+    const recs = (store.records || []).filter(r=>!r.deletedAt&&(!r.profileId||r.profileId===currentProfileId()));
     const scannedCnt = recs.length;
     const pendingCnt = recs.filter((r) => r.status === 'pending' || r.status === 'draft').length;
     const needReviewCnt = recs.filter(needsReview).length;
@@ -65,7 +65,7 @@
   }
 
   function renderRecordList(filterMode) {
-    let list = (store.records || []).filter(r=>!r.profileId||r.profileId===currentProfileId());
+    let list = (store.records || []).filter(r=>!r.deletedAt&&(!r.profileId||r.profileId===currentProfileId()));
     let title = 'Lịch sử quét';
     if (filterMode === 'pending') {
       list = list.filter((r) => r.status === 'pending' || r.status === 'draft');

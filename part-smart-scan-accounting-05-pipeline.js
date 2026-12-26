@@ -230,7 +230,7 @@
   }
 
   function confirmAndPostToAccounting(rec, opts) {
-    if (!rec) return { ok: false, error: 'Không có bản ghi scan.' };
+    if (!rec || rec.deletedAt) return { ok: false, error: 'Không có bản ghi scan hoặc đã xóa.' };
     if(['viewer','readonly','read_only'].includes(global.getCloudSession?.()?.user?.role))
       return {ok:false,error:'Tài khoản chỉ có quyền xem.'};
     if(store&&!store.records.includes(rec)&&draftQueues.get(rec)!==store)return {ok:false,error:'Phiên Smart Scan đã thay đổi. Mở lại hồ sơ.'};
@@ -370,7 +370,7 @@
 
   function ensureActiveRecord() {
     if (!store) loadStore();
-    let rec = store.records.find((r) => r.id === activeRecordId && (!r.profileId || r.profileId===currentProfileId()));
+    let rec = store.records.find((r) => r.id === activeRecordId && !r.deletedAt && (!r.profileId || r.profileId===currentProfileId()));
     if (!rec) {
       rec = newScanRecord('Chứng từ #' + (store.records.length + 1));
       store.records.unshift(rec);

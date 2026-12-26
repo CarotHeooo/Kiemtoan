@@ -12,7 +12,7 @@
   --primary: #285B4C;
   --primary-dark: #20483C;
   --bg: #E0E4E8;
-  --surface: #FFFFFF;
+  --surface: #DCE1E5;
   --text: #252D35;
   --text-muted: #505A65;
   --border: #A7AFB8;
@@ -773,3 +773,15 @@ html body #view-dashboard .home-head .icon-btn { color: #F0F2F4 !important; }
 html body .ap-acc-root > :is(h1,h2,h3,.text-muted) { color: #F0F2F4 !important; }
 html body :is(.ap-acc-card,.ap-acc-hero,.ap-acc-kpi,.card,.kpi,.panel) { box-shadow: none !important; border-radius: 8px !important; }
 html body :is(.ap-acc-root,.view) table { font-variant-numeric: tabular-nums; }
+
+/* Titanium surfaces and readable navigation. */
+html body :is(.card,.kpi,.panel,.ap-acc-card,.ap-acc-kpi,.ssa-card) { background: var(--surface) !important; }
+html body #view-dashboard .kpi-label { color: #505A65 !important; }
+html body #bottomBarAudit .tab-btn,
+html body #bottomBarAccounting .tab-btn,
+html body .tab-bar .tab-btn { color: #D1D5DB !important; opacity: 1; }
+html body #bottomBarAudit .tab-btn.active,
+html body #bottomBarAccounting .tab-btn.active,
+html body .tab-bar .tab-btn.active { background: var(--graphite-active) !important; color: #FFFFFF !important; }
+
+.ssa-btn.ssa-delete-case { color:#991b1b !important; background:#fce8e8 !important; border:1px solid #b97b7b !important; min-height:44px; margin:4px; }

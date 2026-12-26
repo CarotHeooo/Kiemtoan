@@ -1,11 +1,11 @@
-const CACHE_NAME = 'auditpro-cache-v12.03';
+const CACHE_NAME = 'auditpro-cache-v12.05';
 const CORE_ASSETS = [
   './',
   './index.html',
   './accounting-pro.css?v=1203',
   './accounting-pro.js?v=1099',
   './smart-scan-accounting.css?v=1203',
-  './smart-scan-accounting.js?v=1202',
+  './smart-scan-accounting.js?v=1205',
   './expert-system.css?v=1203',
   './expert-system.js?v=1108',
   './expert-library.css?v=1203',
@@ -44,7 +44,7 @@ const CORE_ASSETS = [
   './js-auditing-intelligence.js?v=1202',
   './js-auditing-traceability.js?v=1069',
   './js-cloud-cloud-core.js?v=1095',
-  './js-cloud-cloud-sync.js?v=1095',
+  './js-cloud-cloud-sync.js?v=1205',
   './js-cloud-r2-files.js?v=1097',
   './js-data-guide-autobackup.js?v=1095',
   './js-app-init.js?v=1095',
@@ -52,7 +52,7 @@ const CORE_ASSETS = [
   './css-main.css?v=1203',
   './css-findings-compact.css?v=1203',
   './design-system.css?v=1203',
-  './emerald-theme.css?v=1203',
+  './emerald-theme.css?v=1205',
   './emerald-shell.js?v=1105',
   './manifest.json',
   './og-share-tu-v921.jpg',

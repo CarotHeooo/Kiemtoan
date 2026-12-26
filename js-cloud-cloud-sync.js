@@ -192,7 +192,8 @@
             const prev = mapById.get(r.id);
             if(prev&&((prev.profileId||'default')!==(r.profileId||'default')||
               (prev.linkedJournalId&&prev.linkedJournalId!==r.linkedJournalId)))throw Error('Xung đột liên kết Smart Scan. Giữ bản trên máy.');
-            if (!prev || String(r.updatedAt || '') > String(prev.updatedAt || '')) mapById.set(r.id, r);
+            if(prev?.deletedAt && (r.linkedJournalId||r.linkedVoucherId||r.status==='posted') || r.deletedAt && (prev?.linkedJournalId||prev?.linkedVoucherId||prev?.status==='posted')) throw Error('Xung đột xóa và ghi sổ Smart Scan.');
+            if (!prev || (r.deletedAt && !prev.deletedAt) || (!!r.deletedAt===!!prev.deletedAt && String(r.updatedAt || '') > String(prev.updatedAt || ''))) mapById.set(r.id, r);
           });
           finalVal = JSON.stringify(Object.assign({}, localObj, incomingObj, { records: Array.from(mapById.values()) }));
         } else {
