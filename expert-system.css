@@ -2,7 +2,7 @@
 .expert-slot{display:flex;align-items:stretch;min-width:0}
 .expert-slot-audit{flex:0 0 154px}
 .expert-slot-acc{flex:1 1 auto;justify-content:center;padding:0 2px}
-#expertFab{display:none;width:100%;min-width:0;overflow:hidden;height:44px;min-height:44px;border:0;border-radius:13px;padding:4px 8px;background:#c2d3dc;color:#fff;font-weight:800;font-size:13.5px;line-height:1.08;letter-spacing:-.01em;box-shadow:0 8px 22px rgba(37,99,235,.38);align-items:center;justify-content:center;gap:5px;white-space:nowrap;cursor:pointer}
+#expertFab{display:none;width:100%;min-width:0;overflow:hidden;height:44px;min-height:44px;border:0;border-radius:13px;padding:4px 8px;background:#1E4E6E;color:#fff;font-weight:800;font-size:13.5px;line-height:1.08;letter-spacing:-.01em;box-shadow:0 8px 22px rgba(37,99,235,.38);align-items:center;justify-content:center;gap:5px;white-space:nowrap;cursor:pointer}
 #expertFab:active{transform:scale(.985)}
 #expertFab .ef-main{display:block;font-size:11.5px;font-weight:700;letter-spacing:0;opacity:.92;line-height:1.15}
 #expertFab .ef-sub{display:block;font-size:16px;font-weight:800;letter-spacing:.01em;line-height:1.12}
@@ -28,26 +28,26 @@
  .dash-head-tools #expertFab .ef-sub{font-size:clamp(13px,4vw,15px)}
 }
 
-#expertSheet{position:fixed;inset:0;width:100%;max-width:100vw;box-sizing:border-box;overflow-x:hidden;z-index:9985;background:#01273f;color:#c2d3dc;transform:translateY(105%);transition:transform .25s ease;display:flex;flex-direction:column}
+#expertSheet{position:fixed;inset:0;width:100%;max-width:100vw;box-sizing:border-box;overflow-x:hidden;z-index:9985;background:#FFFFFF;color:#1B2A38;transform:translateY(105%);transition:transform .25s ease;display:flex;flex-direction:column}
 #expertSheet.open{transform:none}
-.expert-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:calc(14px + env(safe-area-inset-top)) 16px 12px;color:#01273f;background:#c2d3dc;border-bottom:1px solid rgba(148,163,184,.25)}
-.expert-sub{font-size:12px;color:#c2d3dc;margin-top:3px;line-height:1.4}
-.expert-close{border:1px solid rgba(255,254,250,0.35);background:rgba(255,254,250,0.16);color:#01273f;border-radius:10px;width:38px;height:38px;font-size:18px}
+.expert-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:calc(14px + env(safe-area-inset-top)) 16px 12px;color:#FFFFFF;background:#1E4E6E;border-bottom:1px solid #153952}
+.expert-sub{font-size:12px;color:#1B2A38;margin-top:3px;line-height:1.4}
+.expert-close{border:1px solid rgba(255,254,250,0.35);background:rgba(255,254,250,0.16);color:#FFFFFF;border-radius:10px;width:38px;height:38px;font-size:18px}
 .expert-body{overflow-y:auto;overflow-x:hidden;box-sizing:border-box;max-width:100%;padding:14px 14px calc(30px + env(safe-area-inset-bottom));-webkit-overflow-scrolling:touch}
 .expert-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:14px}
-.expert-card{background:#01273f;border:1px solid rgba(148,163,184,.22);border-radius:14px;padding:11px;display:flex;flex-direction:column;gap:4px}
-.expert-card b{font-size:13px}.expert-card span{font-size:11.5px;color:#c2d3dc;line-height:1.35}.expert-icon{font-size:22px}
+.expert-card{background:#FFFFFF;border:1px solid rgba(148,163,184,.22);border-radius:14px;padding:11px;display:flex;flex-direction:column;gap:4px}
+.expert-card b{font-size:13px}.expert-card span{font-size:11.5px;color:#1B2A38;line-height:1.35}.expert-icon{font-size:22px}
 .expert-label{font-weight:800;font-size:13px}
-#expertQuestion{width:100%;box-sizing:border-box;margin:8px 0 10px;border-radius:12px;border:1px solid #c2d3dc;background:#01273f;color:#c2d3dc;padding:12px;font-size:15px}
+#expertQuestion{width:100%;box-sizing:border-box;margin:8px 0 10px;border-radius:12px;border:1px solid #D9E4EC;background:#FFFFFF;color:#1B2A38;padding:12px;font-size:15px}
 .expert-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
-.expert-actions button{border:1px solid #c2d3dc;background:#01273f;color:#c2d3dc;border-radius:11px;padding:11px 13px;font-weight:700}
-.expert-actions .expert-primary{background:#c2d3dc;border:0;flex:1}
-.expert-progress{font-size:13px;color:#c2d3dc;min-height:20px;margin:6px 0}
-.expert-out{background:#01273f;border:1px solid #c2d3dc;border-radius:14px;padding:12px;margin:10px 0;color:#c2d3dc}
-.expert-out h4{margin:0 0 8px}.expert-out small{color:#c2d3dc}
+.expert-actions button{border:1px solid #D9E4EC;background:#FFFFFF;color:#1B2A38;border-radius:11px;padding:11px 13px;font-weight:700}
+.expert-actions .expert-primary{background:#1E4E6E;border:0;flex:1}
+.expert-progress{font-size:13px;color:#1B2A38;min-height:20px;margin:6px 0}
+.expert-out{background:#FFFFFF;border:1px solid #D9E4EC;border-radius:14px;padding:12px;margin:10px 0;color:#1B2A38}
+.expert-out h4{margin:0 0 8px}.expert-out small{color:#1B2A38}
 .expert-result pre{white-space:pre-wrap;word-break:break-word;font:13px/1.55 system-ui;margin:0}
 .expert-cases{display:flex;flex-direction:column;gap:7px}
-.expert-case{text-align:left;border:1px solid #c2d3dc;background:#01273f;color:#c2d3dc;border-radius:11px;padding:11px;font-size:13px}
+.expert-case{text-align:left;border:1px solid #D9E4EC;background:#FFFFFF;color:#1B2A38;border-radius:11px;padding:11px;font-size:13px}
 @media(min-width:760px){.expert-grid{grid-template-columns:repeat(4,1fr)}#expertSheet{left:auto;width:min(760px,100vw);box-shadow:-20px 0 60px rgba(0,0,0,.5)}}
 
 /* v9.72: hai dong can doi dong deu, Chuyen Gia to hon 8 AI */
@@ -59,7 +59,7 @@
 .expert-body{padding-top:10px}
 .expert-label{display:block;font-size:15.5px;margin:2px 0 0}
 #expertQuestion{min-height:196px;margin:9px 0 12px;border-radius:15px;padding:15px;font-size:16.5px;line-height:1.55}
-#expertQuestion::placeholder{color:#c2d3dc}
+#expertQuestion::placeholder{color:#1B2A38}
 .expert-run-actions{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;gap:10px;margin:0 0 12px}
 .expert-run-actions button{height:52px;min-height:52px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:14px;padding:0 10px;font-size:15px;line-height:1.2;text-align:center}
 .expert-run-actions .expert-primary{font-size:15.5px}
@@ -72,36 +72,36 @@
 #expertSheet .expert-run-actions{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;gap:10px}
 #expertRun,#expertLocal{height:52px!important;min-height:52px!important;max-height:52px!important;margin:0!important;padding:0 10px!important;box-sizing:border-box!important;display:flex!important;align-items:center!important;justify-content:center!important;align-self:stretch!important;white-space:nowrap!important}
 
-.expert-chat-box{background:#01273f;border:1px solid #c2d3dc;border-radius:16px;padding:10px;margin:0 0 10px;display:flex;flex-direction:column;gap:8px}
-.expert-chat-box #expertQuestion{min-height:50px!important;max-height:92px!important;margin:0!important;background:#01273f!important;border:1px solid #c2d3dc!important;border-radius:12px!important;padding:10px 12px!important;font-size:16px!important;line-height:1.4!important;color:#c2d3dc!important}
+.expert-chat-box{background:#FFFFFF;border:1px solid #D9E4EC;border-radius:16px;padding:10px;margin:0 0 10px;display:flex;flex-direction:column;gap:8px}
+.expert-chat-box #expertQuestion{min-height:50px!important;max-height:92px!important;margin:0!important;background:#FFFFFF!important;border:1px solid #D9E4EC!important;border-radius:12px!important;padding:10px 12px!important;font-size:16px!important;line-height:1.4!important;color:#1B2A38!important}
 .expert-chat-answer{display:none;flex-direction:column;gap:7px;max-height:420px;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 0}
 .expert-chat-answer.has-msg{display:flex}
-.ec-msg-user{align-self:flex-end;max-width:90%;background:#DCE9E1;color:#c2d3dc;border:1px solid #c2d3dc;border-radius:14px 14px 4px 14px;padding:8px 11px;font-size:13.5px;line-height:1.38}
-.ec-msg-ai{align-self:stretch;background:#01273f;border:1px solid #c2d3dc;border-left:3px solid #c2d3dc;border-radius:6px 14px 14px 14px;padding:10px 11px;display:flex;flex-direction:column;gap:7px}
-.ec-row{display:flex;flex-direction:column;gap:2px;font-size:13.5px;line-height:1.4;color:#c2d3dc}
+.ec-msg-user{align-self:flex-end;max-width:90%;background:#E3EEF5;color:#1B2A38;border:1px solid #D9E4EC;border-radius:14px 14px 4px 14px;padding:8px 11px;font-size:13.5px;line-height:1.38}
+.ec-msg-ai{align-self:stretch;background:#FFFFFF;border:1px solid #D9E4EC;border-left:3px solid #D9E4EC;border-radius:6px 14px 14px 14px;padding:10px 11px;display:flex;flex-direction:column;gap:7px}
+.ec-row{display:flex;flex-direction:column;gap:2px;font-size:13.5px;line-height:1.4;color:#1B2A38}
 .ec-tag{font-size:10.5px;font-weight:800;letter-spacing:.04em}
-.ec-concl .ec-tag{color:#c2d3dc}
+.ec-concl .ec-tag{color:#1B2A38}
 .ec-focus .ec-tag{color:#5B6B73}
 .ec-law .ec-tag{color:#6B5B73}
-.ec-note{background:rgba(144,180,212,.16);border:1px solid rgba(144,180,212,.38);border-radius:10px;padding:7px 9px;font-size:13px;line-height:1.38;color:#c2d3dc;font-weight:600}
-.ec-note b{color:#c2d3dc}
+.ec-note{background:rgba(144,180,212,.16);border:1px solid rgba(144,180,212,.38);border-radius:10px;padding:7px 9px;font-size:13px;line-height:1.38;color:#1B2A38;font-weight:600}
+.ec-note b{color:#1B2A38}
 
 .expert-input-row{display:flex;align-items:flex-end;gap:8px}
 .expert-input-row #expertQuestion{flex:1;min-width:0}
-.expert-attach-btn{flex:0 0 44px;width:44px;height:50px;border-radius:12px;border:1px solid #c2d3dc;background:#01273f;color:#c2d3dc;font-size:20px;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+.expert-attach-btn{flex:0 0 44px;width:44px;height:50px;border-radius:12px;border:1px solid #D9E4EC;background:#FFFFFF;color:#1B2A38;font-size:20px;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
 .expert-attach-preview{display:none;flex-wrap:wrap;gap:6px}
 .expert-attach-preview.has-items{display:flex}
-.eap-chip{display:flex;align-items:center;gap:5px;background:#DCE9E1;border:1px solid #c2d3dc;border-radius:9px;padding:4px 7px;font-size:12px;color:#c2d3dc;max-width:100%}
+.eap-chip{display:flex;align-items:center;gap:5px;background:#E3EEF5;border:1px solid #D9E4EC;border-radius:9px;padding:4px 7px;font-size:12px;color:#1E4E6E;max-width:100%}
 .eap-chip img{width:24px;height:24px;object-fit:cover;border-radius:5px}
-.eap-chip button{border:0;background:transparent;color:#c2d3dc;font-size:15px;padding:0 2px;line-height:1;cursor:pointer}
+.eap-chip button{border:0;background:transparent;color:#1B2A38;font-size:15px;padding:0 2px;line-height:1;cursor:pointer}
 .ec-atts{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
-.ec-att-img{display:flex;flex-direction:column;gap:3px;max-width:140px;font-size:11px;color:#c2d3dc}
-.ec-att-img img{width:140px;max-height:110px;object-fit:cover;border-radius:8px;border:1px solid #c2d3dc}
-.ec-att-file{background:#01273f;border:1px solid #c2d3dc;border-radius:8px;padding:4px 8px;font-size:12px;color:#c2d3dc}
+.ec-att-img{display:flex;flex-direction:column;gap:3px;max-width:140px;font-size:11px;color:#1B2A38}
+.ec-att-img img{width:140px;max-height:110px;object-fit:cover;border-radius:8px;border:1px solid #D9E4EC}
+.ec-att-file{background:#FFFFFF;border:1px solid #D9E4EC;border-radius:8px;padding:4px 8px;font-size:12px;color:#1B2A38}
 
-.expert-collapse{margin:12px 0;background:#01273f;border:1px solid #c2d3dc;border-radius:14px;padding:0 12px}
-.expert-collapse>summary{list-style:none;cursor:pointer;padding:12px 2px;font-size:15px;font-weight:700;color:#c2d3dc;display:flex;align-items:center;justify-content:space-between}
+.expert-collapse{margin:12px 0;background:#FFFFFF;border:1px solid #D9E4EC;border-radius:14px;padding:0 12px}
+.expert-collapse>summary{list-style:none;cursor:pointer;padding:12px 2px;font-size:15px;font-weight:700;color:#1B2A38;display:flex;align-items:center;justify-content:space-between}
 .expert-collapse>summary::-webkit-details-marker{display:none}
-.expert-collapse>summary::after{content:"▾";color:#c2d3dc;font-size:14px;transition:transform .18s ease}
+.expert-collapse>summary::after{content:"▾";color:#1B2A38;font-size:14px;transition:transform .18s ease}
 .expert-collapse[open]>summary::after{transform:rotate(180deg)}
 .expert-collapse[open]{padding-bottom:12px}

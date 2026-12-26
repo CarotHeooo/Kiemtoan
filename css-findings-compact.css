@@ -15,23 +15,23 @@
       max-width: 175px;
       white-space: nowrap;
       cursor: pointer;
-      border: 1px solid rgba(148,163,184,0.35);
-      background: rgba(255,255,255,0.07);
-      color: var(--text);
+      border:1px solid rgba(148,163,184,0.35);
+      background:rgba(255,255,255,0.07);
+      color:var(--text);
       font-weight: 700;
       font-size: 12px;
       padding: 3px 10px 3px 4px;
-      border-radius: 999px;
+      border-radius:999px;
       line-height: 1.2;
     }
     .header-user-pill .hdr-avatar {
       width: 26px;
       height: 26px;
-      border-radius: 50%;
+      border-radius:50%;
       object-fit: cover;
       flex-shrink: 0;
       display: block;
-      border: 1.5px solid rgba(255,255,255,0.65);
+      border:1.5px solid rgba(255,255,255,0.65);
     }
     .header-user-pill #headerUserName {
       overflow: hidden;
@@ -54,12 +54,12 @@
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
       overscroll-behavior: contain;
-      background: #01273f;
-      border: 1px solid rgba(56,189,248,0.45);
-      border-radius: 14px;
+      background:#FFFFFF;
+      border:1px solid rgba(56,189,248,0.45);
+      border-radius:14px;
       padding: 12px;
       box-shadow: 0 20px 50px rgba(0,0,0,0.72);
-      color: #f1f5f9;
+      color:#1B2A38;
       z-index: 9990;
       display: none;
     }
@@ -70,16 +70,16 @@
       align-items: center;
       gap: 10px;
       padding-bottom: 10px;
-      border-bottom: 1px solid rgba(148,163,184,0.2);
+      border-bottom:1px solid rgba(148,163,184,0.2);
       margin-bottom: 9px;
     }
     .hud-top img {
       width: 44px;
       height: 44px;
-      border-radius: 50%;
+      border-radius:50%;
       object-fit: cover;
       flex-shrink: 0;
-      border: 2px solid #38bdf8;
+      border:2px solid #38bdf8;
     }
     .hud-row {
       display: flex;
@@ -88,11 +88,11 @@
       gap: 8px;
       font-size: 12px;
       padding: 4px 0;
-      border-bottom: 1px dashed rgba(148,163,184,0.14);
+      border-bottom:1px dashed rgba(148,163,184,0.14);
     }
-    .hud-row:last-of-type { border-bottom: none; }
-    .hud-label { color: #94a3b8; }
-    .hud-val { font-weight: 700; text-align: right; color: #f8fafc; }
+    .hud-row:last-of-type { border-bottom:none; }
+    .hud-label { color:#94a3b8; }
+    .hud-val { font-weight: 700; text-align: right; color:#1B2A38; }
     .hud-actions {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -121,7 +121,7 @@
       align-items: center;
       justify-content: center;
       padding: 20px;
-      background: rgba(6, 78, 59, 0.34);
+      background:rgba(6, 78, 59, 0.34);
       overflow-y: auto;
     }
     .auth-gate-overlay.open {
@@ -130,12 +130,12 @@
     .auth-gate-card {
       width: 100%;
       max-width: 400px;
-      background: #01273f;
-      border: 1px solid rgba(148, 163, 184, 0.25);
-      border-radius: 18px;
+      background:#FFFFFF;
+      border:1px solid rgba(148, 163, 184, 0.25);
+      border-radius:18px;
       padding: 22px 20px;
       box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-      color: #f1f5f9;
+      color:#1B2A38;
     }
     .auth-gate-brand {
       display: flex;
@@ -146,14 +146,14 @@
     .auth-gate-logo {
       width: 40px;
       height: 40px;
-      border-radius: 12px;
+      border-radius:12px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background: #c2d3dc;
+      background:#1E4E6E;
       font-size: 20px;
       font-weight: 800;
-      color: #fff;
+      color:#fff;
       flex-shrink: 0;
     }
     @media print {
@@ -193,7 +193,7 @@
       .tab-bar {
         -webkit-backdrop-filter: none !important;
         backdrop-filter: none !important;
-        background: var(--surface, #01273f) !important;
+        background:var(--surface, #FFFFFF) !important;
         opacity: 0.985;
       }
       .hdr-mode-tabs, .header-user-pill, .settings-tab-bar, .settings-tab-btn {
