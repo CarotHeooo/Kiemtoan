@@ -33,9 +33,9 @@
     const prefs = (global.APP && global.APP.prefs) ? global.APP.prefs : null;
     /* Key chinh nam o localStorage qua getApiKey(), APP.prefs KHONG chua apiKey */
     let mainKey = '';
-    try { mainKey = typeof global.getApiKey === 'function' ? String(global.getApiKey() || '') : ''; } catch (e) {}
+    try { mainKey = typeof global.getApiKey === 'function' ? String(global.getApiKey() || '') : ''; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-11-ai-chat]', e && e.message ? e.message : e); }
     let mainModel = '';
-    try { mainModel = typeof global.getEffectiveModel === 'function' ? String(global.getEffectiveModel() || '') : ''; } catch (e) {}
+    try { mainModel = typeof global.getEffectiveModel === 'function' ? String(global.getEffectiveModel() || '') : ''; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-11-ai-chat]', e && e.message ? e.message : e); }
     if (prefs && mainKey) push(prefs.provider || 'openai', mainModel || prefs.model, mainKey, `${prefs.provider || 'openai'}/${mainModel || prefs.model || 'default'}`);
     try {
       const pool = typeof global.getAiPool === 'function'
@@ -46,7 +46,7 @@
           if (it && it.key) push(it.provider, it.model, it.key, `dự phòng #${idx + 1} (${it.provider})`);
         });
       }
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-11-ai-chat]', e && e.message ? e.message : e); }
     return out;
   }
 

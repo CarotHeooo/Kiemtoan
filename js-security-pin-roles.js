@@ -17,7 +17,7 @@
       const sEl = document.getElementById('setSplitThreshold');
       if (sEl) sEl.value = APP.prefs.splitThreshold || 20000000;
       let hasPin = false;
-      try { hasPin = !!localStorage.getItem(LS_PIN_HASH); } catch (e) {}
+      try { hasPin = !!localStorage.getItem(LS_PIN_HASH); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-security-pin-roles]', e && e.message ? e.message : e); }
       const ps = document.getElementById('pinStatusText');
       if (ps) ps.textContent = hasPin ? 'Trạng thái: Đang bật khóa PIN (lưu ý: chỉ khóa giao diện, dữ liệu cục bộ chưa mã hóa at-rest — hãy dùng Sao lưu mã hóa AES-GCM).' : 'Trạng thái: Chưa bật khóa PIN (dữ liệu cục bộ chưa mã hóa at-rest).';
     }
@@ -93,7 +93,7 @@
       const pin = document.getElementById('setNewPin').value.trim();
       if (!/^\d{4,8}$/.test(pin)) return toast('Mã PIN phải gồm 4 đến 8 chữ số', 'warn');
       const h = await hashPinPbkdf2(pin);
-      try { localStorage.setItem(LS_PIN_HASH, h); } catch (e) {}
+      try { localStorage.setItem(LS_PIN_HASH, h); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-security-pin-roles]', e && e.message ? e.message : e); }
       document.getElementById('setNewPin').value = '';
       renderPhase2Settings();
       await addLog('Bảo mật PIN', 'Đã bật/cập nhật mã PIN (PBKDF2-SHA256, 100.000 vòng + salt ngẫu nhiên).');
@@ -101,14 +101,14 @@
     }
 
     function removePinCode() {
-      try { localStorage.removeItem(LS_PIN_HASH); } catch (e) {}
+      try { localStorage.removeItem(LS_PIN_HASH); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-security-pin-roles]', e && e.message ? e.message : e); }
       renderPhase2Settings();
       toast('Đã tắt khóa PIN', 'info');
     }
 
     function checkPinOnStart() {
       let hash = '';
-      try { hash = localStorage.getItem(LS_PIN_HASH) || ''; } catch (e) {}
+      try { hash = localStorage.getItem(LS_PIN_HASH) || ''; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-security-pin-roles]', e && e.message ? e.message : e); }
       if (hash) document.getElementById('pinOverlay').classList.remove('hidden');
     }
 
@@ -117,7 +117,7 @@
       try { return JSON.parse(localStorage.getItem(LS_PIN_LOCK_STATE) || '{"fails":0,"lockUntil":0}') || { fails: 0, lockUntil: 0 }; } catch (e) { return { fails: 0, lockUntil: 0 }; }
     }
     function _savePinLockState(st) {
-      try { localStorage.setItem(LS_PIN_LOCK_STATE, JSON.stringify(st)); } catch (e) {}
+      try { localStorage.setItem(LS_PIN_LOCK_STATE, JSON.stringify(st)); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-security-pin-roles]', e && e.message ? e.message : e); }
     }
     async function unlockWithPin() {
       const errEl = document.getElementById('pinUnlockErr');
@@ -130,7 +130,7 @@
       }
       const pin = document.getElementById('pinUnlockInput').value.trim();
       let saved = '';
-      try { saved = localStorage.getItem(LS_PIN_HASH) || ''; } catch (e) {}
+      try { saved = localStorage.getItem(LS_PIN_HASH) || ''; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-security-pin-roles]', e && e.message ? e.message : e); }
       const res = await verifyPinHash(pin, saved);
       if (res.ok) {
         _savePinLockState({ fails: 0, lockUntil: 0 });
@@ -139,7 +139,7 @@
           try {
             const upgraded = await hashPinPbkdf2(pin);
             localStorage.setItem(LS_PIN_HASH, upgraded);
-          } catch (e) {}
+          } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-security-pin-roles]', e && e.message ? e.message : e); }
         }
         document.getElementById('pinOverlay').classList.add('hidden');
         document.getElementById('pinUnlockInput').value = '';

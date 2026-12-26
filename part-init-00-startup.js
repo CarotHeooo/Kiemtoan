@@ -28,7 +28,7 @@
         const _bk = listAuditAutoBackups();
         const _age = _bk.length ? Date.now() - new Date(_bk[0].at).getTime() : Infinity;
         if (_age > 86400000) createAuditAutoBackup('Tự động khi mở app (bản cũ hơn 1 ngày)', false);
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-00-startup]', e && e.message ? e.message : e); }
       const _lib90 = Array.isArray(APP.library) ? APP.library.find((x) => x.id === 'lib_90_2026_ttbtc') : null;
       if (!isSampleSeedSkipped() && (!APP.library || APP.library.length === 0 || !_lib90 || !String(_lib90.notes || '').includes('52 biểu mẫu'))) { await seedLegalLibrary(false); }
       populateSingleAuditSelect();
@@ -54,7 +54,7 @@
             _swReloaded = true;
             sessionStorage.setItem('ap_sw_reloaded_v955', '1');
             location.reload();
-          } catch (e) {}
+          } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-00-startup]', e && e.message ? e.message : e); }
         });
       }
 

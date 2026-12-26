@@ -3786,7 +3786,8 @@
     if(account?.taxCode && taxKey(account.taxCode)!==own)need(r,'Công ty','MST trong hồ sơ kế toán khớp Smart Scan');
     if(account && (date<account.periodStart || date>account.periodEnd || (!r.linkedJournalId && global.AccountingPro.isPeriodLocked(date))))
       need(r,'Kỳ kế toán','Mở đúng kỳ của hóa đơn');
-    if(rate===8 && date>='2027-01-01')need(r,'Thuế suất 8%','Kiểm tra hiệu lực theo ngày lập');
+    if(rate===8 && date>='2026-12-25' && date<='2026-12-31')need(r,'Thuế suất 8% giao thời','NQ 204/2025/QH15 hết hạn 31/12/2026; CV 20931/BTC-CST (22/12/2026) không gia hạn');
+    if(rate===8 && date>='2027-01-01')need(r,'Thuế suất 8% hết hạn','Hết hạn 31/12/2026 (CV 20931/BTC-CST ngày 22/12/2026) — áp 10% theo Luật GTGT 48/2024/QH15');
     if(caseRole(r)==='invoice' && (r.quality?.checks||[]).some(x=>x.status==='fail'))
       for(const x of r.quality.checks.filter(x=>x.status==='fail'))flag(r,x.name,x.msg,'Kiểm tra đạt','Đối chiếu bản gốc.');
     for(const [i,line] of (r.lineItems||[]).entries()){
@@ -4354,8 +4355,11 @@
     if (!docNo) warnings.push('Thiếu số hóa đơn (SHDon).');
     if (!sellerTax) warnings.push('Thiếu MST người bán (NBan/MST).');
     const _has8PctXml = Number(vatRate) === 8 || (Array.isArray(taxBreakdown) && taxBreakdown.some((t) => Number(t.rate) === 8));
+    if (_has8PctXml && docDate && String(docDate) >= '2026-12-25' && String(docDate) <= '2026-12-31') {
+      warnings.push('CẢNH BÁO GIAO THỜI · Hóa đơn XML áp 8% theo NQ 204/2025/QH15 (hết hạn 31/12/2026). CV 20931/BTC-CST (22/12/2026) không gia hạn năm 2027; từ 01/01/2027 quay về 10% (Luật Thuế GTGT 48/2024/QH15).');
+    }
     if (_has8PctXml && docDate && String(docDate) >= '2027-01-01') {
-      warnings.push('Thuế suất 8% từ 01/01/2027 · CẦN KIỂM CHỨNG văn bản có hiệu lực theo ngày giao dịch.');
+      warnings.push('Thuế suất 8% từ 01/01/2027 đã hết hiệu lực sau 31/12/2026 (NQ 204/2025/QH15; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn) — từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15.');
     }
     if (_isCashXml && total >= 5000000) {
       warnings.push(`Thanh toán tiền mặt (${total.toLocaleString('vi-VN')}đ) >= 5.000.000đ — rủi ro không đủ điều kiện khấu trừ GTGT (NĐ 181/2025).`);

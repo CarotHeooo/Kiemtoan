@@ -43,7 +43,7 @@
         const snap = { at: new Date().toISOString(), reason: String(reason || 'Tự động'), checksum, payload };
         const list = [snap].concat(listAuditAutoBackups()).slice(0, 3);
         localStorage.setItem(LS_AUDIT_AUTO_BACKUPS, JSON.stringify(list));
-        try { localStorage.setItem(LS_LAST_BACKUP, snap.at); } catch (e) {}
+        try { localStorage.setItem(LS_LAST_BACKUP, snap.at); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', e && e.message ? e.message : e); }
         renderAuditAutoBackupStatus();
         renderSelfReviewCard();
         if (showToast) toast('Đã sao lưu tự động trong máy (' + list.length + '/3 bản)', 'success');
@@ -138,18 +138,18 @@
       const list = listAuditAutoBackups();
       const items = list.map((x, i) => {
         let kb = 0;
-        try { kb = Math.max(1, Math.round(JSON.stringify(x).length / 1024)); } catch (_) {}
+        try { kb = Math.max(1, Math.round(JSON.stringify(x).length / 1024)); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
         return { kind: 'auto', idx: i, label: `Bản sao lưu #${i + 1}: ${new Date(x.at).toLocaleString('vi-VN')}`, sub: `${x.reason || 'Tự động'} • ~${kb} KB`, kb };
       });
       let scanKb = 0;
       try {
         const rawScan = localStorage.getItem('auditpro_smart_scan_acc_v1') || '';
         if (rawScan) scanKb = Math.max(1, Math.round(rawScan.length / 1024));
-      } catch (_) {}
+      } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
       let cacheKeys = [];
       try {
         if (typeof caches !== 'undefined' && caches.keys) cacheKeys = await caches.keys();
-      } catch (_) {}
+      } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
       const logCount = (typeof APP !== 'undefined' && APP && Array.isArray(APP.logs)) ? APP.logs.length : 0;
 
       const overlay = document.createElement('div');
@@ -245,13 +245,13 @@
           localStorage.setItem(LS_AUDIT_AUTO_BACKUPS, JSON.stringify(kept));
         }
         if (sel.some((c) => c.dataset.kind === 'smart_scan')) {
-          try { localStorage.removeItem('auditpro_smart_scan_acc_v1'); } catch (_) {}
+          try { localStorage.removeItem('auditpro_smart_scan_acc_v1'); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
         }
         if (sel.some((c) => c.dataset.kind === 'sw_cache') && typeof caches !== 'undefined' && caches.keys) {
           try {
             const ks = await caches.keys();
             await Promise.all(ks.map((k) => caches.delete(k)));
-          } catch (_) {}
+          } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
         }
         if (sel.some((c) => c.dataset.kind === 'trim_logs') && typeof APP !== 'undefined' && APP && Array.isArray(APP.logs) && APP.logs.length > 20) {
           const keptLogs = APP.logs.slice(0, 20);
@@ -261,10 +261,10 @@
               await dbClear('logs');
               for (const lg of keptLogs) await dbPut('logs', lg);
             }
-          } catch (_) {}
+          } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
         }
         if (typeof renderAuditAutoBackupStatus === 'function') renderAuditAutoBackupStatus();
-        if (typeof checkStorageQuota === 'function') { try { await checkStorageQuota(); } catch (_) {} }
+        if (typeof checkStorageQuota === 'function') { try { await checkStorageQuota(); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); } }
         if (typeof toast === 'function') toast(`Đã dọn dẹp ${sel.length} mục đã chọn.`, 'success');
         close();
       });

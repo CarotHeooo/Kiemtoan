@@ -125,6 +125,7 @@
     const _seenInv = new Set();
     const duplicateVouchers = [];
     const expired8PctVouchers = [];
+    const transition8PctVouchers = [];
     const unusualRateVouchers = [];
     let duplicateVatIn = 0, duplicateVatOut = 0, nonDeductibleCashVatIn = 0, pendingPaymentVatIn = 0;
     const nonDeductibleCashVouchers = [], pendingPaymentVouchers = [];
@@ -144,6 +145,7 @@
       if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra' && !isSaleAdj && !isBuyAdj) { if (r > 0) ignoredTypeCount += 1; return; }
       const key = (r === 0 || r === 5 || r === 8 || r === 10) ? `${r}%` : 'Khác';
       if (r === 8 && v.docDate >= '2027-01-01') { expired8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
+      if (r === 8 && v.docDate >= '2026-12-25' && v.docDate <= '2026-12-31') { transition8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
       if (r !== 0 && r !== 5 && r !== 8 && r !== 10) { unusualRateVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, vatRate: r }); }
       const hasExVat = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number.isFinite(Number(v.amountExVat));
       const hasVatAmt = v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number.isFinite(Number(v.vatAmount)) && Number(v.vatAmount) >= 0;
@@ -222,7 +224,7 @@
       vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt;
     }
     const balance = vatOut - vatIn - openingVatCredit;
-    return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, unusualRateVouchers, nonDeductibleCashVatIn, nonDeductibleCashCount: nonDeductibleCashVouchers.length, nonDeductibleCashVouchers, pendingPaymentVatIn, pendingPaymentCount: pendingPaymentVouchers.length, pendingPaymentVouchers };
+    return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, transition8PctVouchers, unusualRateVouchers, nonDeductibleCashVatIn, nonDeductibleCashCount: nonDeductibleCashVouchers.length, nonDeductibleCashVouchers, pendingPaymentVatIn, pendingPaymentCount: pendingPaymentVouchers.length, pendingPaymentVouchers };
   }
 
   function computeTaxCompliance() {
@@ -297,7 +299,17 @@
         ? '20% (phổ thông — chưa nhập doanh thu kỳ tính thuế liền trước)'
         : (citRatePct === 15 ? '15% ước tính (DT năm trước > 1–3 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' :
           (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`)));
-    const estimatedCit = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
+    const citBeforeReduction = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
+    const citReductionEligibleYear = (_periodYear === 2026 || _periodYear === 2027);
+    const isCit30Eligible = Boolean(citReductionEligibleYear && hasPrevRev && prevRev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
+    const citReduction30 = isCit30Eligible ? Math.round(citBeforeReduction * 0.30) : 0;
+    const citAfterReduction = citBeforeReduction - citReduction30;
+    const estimatedCit = citAfterReduction;
+    const citLegalBasis = isCit30Eligible
+      ? 'Nghị định 398/2026/NĐ-CP (Điều 3, hiệu lực 29/10/2026) — giảm 30% thuế TNDN cho DT ≤ 10 tỷ đồng, kỳ 2026–2027'
+      : (_isCitExempt2026 && citRatePct === 0
+        ? 'Nghị định 141/2026/NĐ-CP (hiệu lực 01/01/2026) — miễn thuế TNDN (0%) cho DT năm trước ≤ 1 tỷ đồng'
+        : 'Luật Thuế TNDN 67/2025/QH15');
     const risks = [];
     if (!hasPrevRev && policyRate === 20) {
       risks.push({
@@ -336,11 +348,25 @@
         msg: 'Đang áp miễn thuế TNDN 0% (DT năm trước ≤ 1 tỷ — NĐ 141/2026/NĐ-CP, hiệu lực 01/01/2026). Lưu ý loại trừ: không áp dụng nếu là công ty con hoặc có quan hệ liên kết với DN không đáp ứng điều kiện miễn thuế.'
       });
     }
+    if (isCit30Eligible) {
+      risks.push({
+        sev: 'info',
+        code: 'CIT_ND398_REDUCTION_APPLIED',
+        msg: `Đã áp giảm 30% thuế TNDN theo Nghị định 398/2026/NĐ-CP (Điều 3, kỳ ${_periodYear}, DT ≤ 10 tỷ): trước giảm ${fmt(citBeforeReduction)}, số giảm ${fmt(citReduction30)}, sau giảm ${fmt(citAfterReduction)}.`
+      });
+    }
+    if (Array.isArray(tax.transition8PctVouchers) && tax.transition8PctVouchers.length) {
+      risks.push({
+        sev: 'info',
+        code: 'VAT_RATE_TRANSITION_8PCT',
+        msg: `${tax.transition8PctVouchers.length} hóa đơn giai đoạn giao thời 25–31/12/2026 đang áp 8% (NQ 204/2025/QH15 hết hạn 31/12/2026; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn). Từ 01/01/2027 quay về 10% (Luật GTGT 48/2024/QH15).`
+      });
+    }
     if (Array.isArray(tax.expired8PctVouchers) && tax.expired8PctVouchers.length) {
       risks.push({
         sev: 'warn',
         code: 'VAT_RATE_EXPIRED_8PCT',
-        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8%. CẦN KIỂM CHỨNG căn cứ áp dụng theo ngày chứng từ.`
+        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8%. Hết hạn 31/12/2026 theo CV 20931/BTC-CST (22/12/2026) — từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15.`
       });
     }
     if (Array.isArray(tax.unusualRateVouchers) && tax.unusualRateVouchers.length) {
@@ -361,7 +387,7 @@
       dupVatExcluded,
       dupVatInExcluded,
       dupVatOutExcluded,
-      cit: { revenue: rev, prevYearRevenue: prevRev, hasPrevYearRevenue: hasPrevRev, profitBeforeTax, citRatePct, citTierLabel, estimatedCit },
+      cit: { revenue: rev, prevYearRevenue: prevRev, hasPrevYearRevenue: hasPrevRev, periodYear: _periodYear, profitBeforeTax, citRatePct, citTierLabel, citBeforeReduction, citReduction30, citAfterReduction, isCit30Eligible, citLegalBasis, estimatedCit },
       risks
     };
   }
@@ -434,7 +460,7 @@
       const _invChk = (state && typeof computeInventorySummary === 'function') ? computeInventorySummary() : [];
       const _negItems = _invChk.filter((it) => it && (it.negative || it.negativeValue));
       if (_negItems.length) warnings.push(`Cảnh báo tồn kho âm ở ${_negItems.length} mã vật tư/thành phẩm (${_negItems.map((x) => x.code || x.name).slice(0, 5).join(', ')}) — cần kiểm tra lại trước khi chốt giá thành.`);
-    } catch (_) {}
+    } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-05-core-engine-2]', _ && _.message ? _.message : _); }
     const unitCost = q > 0 && z >= 0 ? Math.round(z / q) : 0;
     return { ok: warnings.length === 0, warnings, method: m, totalCost: Math.round(totalCost), totalZ: z, qty: q, unitCost };
   }

@@ -50,8 +50,10 @@
       top: calc(var(--safe-top, 0px) + var(--header-height, 58px) + 6px);
       right: max(12px, var(--safe-right, 0px));
       width: min(310px, calc(100vw - 24px));
-      max-height: calc(100vh - 96px);
+      max-height: min(calc(100vh - 96px), calc(100dvh - 16px));
       overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
       background: #0f1c34;
       border: 1px solid rgba(56,189,248,0.45);
       border-radius: 14px;
@@ -209,3 +211,13 @@
       .header-user-pill #headerUserName { max-width: 86px; font-size: 11.5px; }
       .app-header { padding-left: max(10px, var(--safe-left)); padding-right: max(10px, var(--safe-right)); }
     }
+
+/* BUG-UI-ADMIN-LANDSCAPE-01: allow scrolling Admin popup on short landscape viewports */
+@media (orientation: landscape) and (max-height: 520px) {
+  .header-user-dropdown {
+    top: max(8px, var(--safe-top, 0px));
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}

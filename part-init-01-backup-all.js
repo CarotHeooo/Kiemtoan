@@ -84,7 +84,7 @@
         a.href = url; a.download = fileName;
         document.body.appendChild(a); a.click(); a.remove();
         URL.revokeObjectURL(url);
-        try { localStorage.setItem('auditpro_last_backup_v1', new Date().toISOString()); } catch (e) {}
+        try { localStorage.setItem('auditpro_last_backup_v1', new Date().toISOString()); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-01-backup-all]', e && e.message ? e.message : e); }
         await addLog(isEnc ? 'Sao lưu All-in-One mã hóa' : 'Sao lưu All-in-One', `Kiểm toán + Kế toán + Smart Scan • SHA-256: ${checksum.slice(0, 16)}...`, '');
         toast(isEnc ? 'Đã xuất sao lưu All-in-One (mã hóa AES-GCM)' : 'Đã xuất sao lưu All-in-One (Kiểm toán + Kế toán + Smart Scan)', 'success');
       } catch (err) {

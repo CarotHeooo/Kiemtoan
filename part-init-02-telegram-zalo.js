@@ -66,7 +66,7 @@
           toast('Đã copy báo cáo tóm tắt — dán vào Zalo hoặc Telegram', 'success');
           return { ok: true, text };
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-02-telegram-zalo]', e && e.message ? e.message : e); }
       if (typeof setCloudSyncStatus === 'function') setCloudSyncStatus(text, 'info');
       toast('Đã tạo báo cáo tóm tắt (không truy cập được clipboard)', 'warn');
       return { ok: false, text };

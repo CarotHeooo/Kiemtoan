@@ -304,7 +304,8 @@
     if(account?.taxCode && taxKey(account.taxCode)!==own)need(r,'Công ty','MST trong hồ sơ kế toán khớp Smart Scan');
     if(account && (date<account.periodStart || date>account.periodEnd || (!r.linkedJournalId && global.AccountingPro.isPeriodLocked(date))))
       need(r,'Kỳ kế toán','Mở đúng kỳ của hóa đơn');
-    if(rate===8 && date>='2027-01-01')need(r,'Thuế suất 8%','Kiểm tra hiệu lực theo ngày lập');
+    if(rate===8 && date>='2026-12-25' && date<='2026-12-31')need(r,'Thuế suất 8% giao thời','NQ 204/2025/QH15 hết hạn 31/12/2026; CV 20931/BTC-CST (22/12/2026) không gia hạn');
+    if(rate===8 && date>='2027-01-01')need(r,'Thuế suất 8% hết hạn','Hết hạn 31/12/2026 (CV 20931/BTC-CST ngày 22/12/2026) — áp 10% theo Luật GTGT 48/2024/QH15');
     if(caseRole(r)==='invoice' && (r.quality?.checks||[]).some(x=>x.status==='fail'))
       for(const x of r.quality.checks.filter(x=>x.status==='fail'))flag(r,x.name,x.msg,'Kiểm tra đạt','Đối chiếu bản gốc.');
     for(const [i,line] of (r.lineItems||[]).entries()){

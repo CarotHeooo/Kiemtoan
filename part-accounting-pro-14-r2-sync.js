@@ -12,7 +12,7 @@
           return { apiUrl: c.url || c.apiUrl, authToken: c.token || c.authToken };
         }
       }
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
     return null;
   }
 
@@ -67,7 +67,7 @@
     try {
       const ls0 = getStorage();
       if (ls0) ls0.setItem('auditpro_acc_r2_lastkey_ws_' + safeWs, savedKey);
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
     return { ok: true, key: savedKey, workspaceId: wsId, bytes: payload.length };
   }
 
@@ -83,7 +83,7 @@
       const ls0 = getStorage();
       const cached = ls0 && ls0.getItem('auditpro_acc_r2_lastkey_ws_' + safeWs);
       if (cached) r2Key = cached;
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
     const force = !!(opts && opts.force);
     const base = String(cfg.apiUrl).replace(/\/+$/, '');
     let key = encodeURIComponent(r2Key);
@@ -117,11 +117,11 @@
               try {
                 const ls1 = getStorage();
                 if (ls1) ls1.setItem('auditpro_acc_r2_lastkey_ws_' + safeWs, r2Key);
-              } catch (_) {}
+              } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', _ && _.message ? _.message : _); }
             }
           }
         }
-      } catch (_) {}
+      } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', _ && _.message ? _.message : _); }
     }
     if (!res.ok) return { ok: false, error: 'Chưa có bản sao lưu trên R2 cho hồ sơ này hoặc lỗi HTTP ' + res.status };
     const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
@@ -170,7 +170,7 @@
     createAutoBackup('Trước khi kéo dữ liệu từ Cloud');
     try {
       const ls0 = getStorage(); if (ls0) ls0.setItem(storageKeyForWorkspace(wsId) + '_pre_restore_backup', JSON.stringify(prevState));
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
     state = migrateState(Object.assign(defaultState(), data));
     if (!saveState()) { state = prevState; return { ok: false, error: 'Không lưu được dữ liệu khôi phục (bộ nhớ đầy) — đã giữ nguyên dữ liệu hiện tại.' }; }
     render();

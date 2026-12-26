@@ -240,7 +240,7 @@
       const rowsHtml = list.length
         ? list.map((x, i) => {
           let kb = 0;
-          try { kb = Math.max(1, Math.round(JSON.stringify(x).length / 1024)); } catch (_) {}
+          try { kb = Math.max(1, Math.round(JSON.stringify(x).length / 1024)); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-13-ui-render-2]', _ && _.message ? _.message : _); }
           return `<label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
             <input type="checkbox" class="ap-cl-chk" data-kind="auto" data-idx="${i}" data-kb="${kb}" style="margin-top:2px;width:16px;height:16px;" />
             <span style="flex:1;min-width:0;">

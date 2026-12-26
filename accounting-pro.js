@@ -33,7 +33,7 @@
         if (!arr.some((w) => w && w.id === 'default')) arr.unshift({ id: 'default', name: 'Hồ sơ mặc định' });
         return arr;
       }
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-00-workspaces]', e && e.message ? e.message : e); }
     return [{ id: 'default', name: 'Hồ sơ mặc định' }];
   }
 
@@ -41,7 +41,7 @@
     try {
       const ls = getStorage();
       if (ls) ls.setItem(WS_LIST_KEY, JSON.stringify(list));
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-00-workspaces]', e && e.message ? e.message : e); }
   }
 
   function createWorkspace(name) {
@@ -86,7 +86,7 @@
         ls.setItem(WS_TOMBSTONES_KEY, JSON.stringify(tombs));
         ls.removeItem(storageKeyForWorkspace(id));
       }
-    } catch (_) {}
+    } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-00-workspaces]', _ && _.message ? _.message : _); }
     render();
     return { ok: true, deletedId: id };
   }
@@ -522,7 +522,7 @@
       const have = new Set((st.accounts || []).map((a) => a && a.code));
       seed.forEach((a) => { if (!have.has(a.code)) st.accounts.push(a); });
       st.accounts.sort((a, b) => String(a.code).localeCompare(String(b.code)));
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-02-helpers]', e && e.message ? e.message : e); }
     // Cập nhật giảm trừ gia cảnh mặc định cũ (11tr/4,4tr) sang mức 2026 nếu người dùng chưa tự sửa
     const pp = st.payrollPolicy;
     if (pp && !(Number(pp.insCapBhxhBhyt) > 0)) pp.insCapBhxhBhyt = 50600000;
@@ -542,7 +542,7 @@
     ledgerKey=storageKeyForWorkspace(getActiveWorkspaceId());
     ledgerSnapshot=undefined;
     let raw = null;
-    try { const ls = getStorage(); raw = ls.getItem(ledgerKey); ledgerSnapshot=raw??null; } catch (e) {}
+    try { const ls = getStorage(); raw = ls.getItem(ledgerKey); ledgerSnapshot=raw??null; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-02-helpers]', e && e.message ? e.message : e); }
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
@@ -1180,13 +1180,16 @@
       (v.originalDate && isValidIsoDate(v.originalDate) && String(v.originalDate) <= '2026-12-31') ||
       (v.isAdjustment && /2026/.test(String(v.adjustmentNote || v.desc || '')))
     );
+    if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2026-12-25' && String(v.docDate) <= '2026-12-31') {
+      warnings.push(`CẢNH BÁO GIAO THỜI · Hóa đơn ngày ${v.docDate} áp 8% theo NQ 204/2025/QH15 (hết hạn 31/12/2026). Theo CV 20931/BTC-CST (22/12/2026), Bộ Tài chính KHÔNG gia hạn năm 2027; từ 01/01/2027 quay về 10% (Luật Thuế GTGT 48/2024/QH15).`);
+    }
     if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2027-01-01') {
       if (_isAdj2026) {
         warnings.push('Hóa đơn ngày từ 01/01/2027 áp dụng 8% theo diện điều chỉnh/thay thế cho giao dịch năm 2026 — lưu hồ sơ gốc kèm theo.');
       } else if (v.confirmExpired8Pct === true) {
-        warnings.push('Đã xác nhận ngoại lệ 8%. Cần lưu căn cứ áp dụng theo ngày chứng từ.');
+        warnings.push('Đã xác nhận ngoại lệ 8% sau 31/12/2026. Cần lưu hồ sơ căn cứ pháp lý (CV 20931/BTC-CST ngày 22/12/2026 không gia hạn giảm 2% GTGT năm 2027).');
       } else {
-        errors.push(`CẦN XÁC NHẬN · Thuế suất GTGT 8% ngày ${v.docDate} ngoài kỳ đã cấu hình. Kiểm tra văn bản áp dụng trước khi ghi.`);
+        errors.push(`CẦN XÁC NHẬN · Thuế suất GTGT 8% ngày ${v.docDate} đã hết hiệu lực sau 31/12/2026 (NQ 204/2025/QH15; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn). Từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15 (trừ hóa đơn điều chỉnh/thay thế giao dịch 2026).`);
       }
     }
     if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
@@ -1371,7 +1374,7 @@
     if(o.metaOnly && ['vatAmount','amountExVat'].some(k=>p[k]!==undefined&&String(p[k])!==String(v[k]??'')))
       errors.push('Không thay đổi số tiền bằng cập nhật thông tin phụ.');
     if(!o.metaOnly&&next.vatRate===8&&next.docDate>='2027-01-01'&&(next.docDate!==v.docDate||next.vatRate!==v.vatRate)&&p.confirmExpired8Pct!==true)
-      errors.push('CẦN XÁC NHẬN · Kiểm tra căn cứ áp dụng 8% theo ngày chứng từ.');
+      errors.push('CẦN XÁC NHẬN · Thuế suất GTGT 8% đã hết hiệu lực sau 31/12/2026 (NQ 204/2025/QH15; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn). Từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15 (trừ hóa đơn điều chỉnh/thay thế giao dịch 2026).');
     if(!o.metaOnly&&next.amountExVat!=null&&next.vatAmount!=null&&next.vatRate!=null&&
       Math.round(next.amountExVat*next.vatRate/100)!==next.vatAmount&&!String(p.vatMismatchReason||'').trim())
       errors.push('Tiền thuế không khớp. Đối chiếu từng dòng và căn cứ điều chỉnh.');
@@ -1481,7 +1484,7 @@
           dupBank: dupBank.length, invalidRows: invalidRows.length
         };
       }
-    } catch (_) {}
+    } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-04-core-engine-1]', _ && _.message ? _.message : _); }
     return reconResult;
   }
 
@@ -1749,6 +1752,7 @@
     const _seenInv = new Set();
     const duplicateVouchers = [];
     const expired8PctVouchers = [];
+    const transition8PctVouchers = [];
     const unusualRateVouchers = [];
     let duplicateVatIn = 0, duplicateVatOut = 0, nonDeductibleCashVatIn = 0, pendingPaymentVatIn = 0;
     const nonDeductibleCashVouchers = [], pendingPaymentVouchers = [];
@@ -1768,6 +1772,7 @@
       if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra' && !isSaleAdj && !isBuyAdj) { if (r > 0) ignoredTypeCount += 1; return; }
       const key = (r === 0 || r === 5 || r === 8 || r === 10) ? `${r}%` : 'Khác';
       if (r === 8 && v.docDate >= '2027-01-01') { expired8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
+      if (r === 8 && v.docDate >= '2026-12-25' && v.docDate <= '2026-12-31') { transition8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
       if (r !== 0 && r !== 5 && r !== 8 && r !== 10) { unusualRateVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, vatRate: r }); }
       const hasExVat = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number.isFinite(Number(v.amountExVat));
       const hasVatAmt = v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number.isFinite(Number(v.vatAmount)) && Number(v.vatAmount) >= 0;
@@ -1846,7 +1851,7 @@
       vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt;
     }
     const balance = vatOut - vatIn - openingVatCredit;
-    return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, unusualRateVouchers, nonDeductibleCashVatIn, nonDeductibleCashCount: nonDeductibleCashVouchers.length, nonDeductibleCashVouchers, pendingPaymentVatIn, pendingPaymentCount: pendingPaymentVouchers.length, pendingPaymentVouchers };
+    return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, transition8PctVouchers, unusualRateVouchers, nonDeductibleCashVatIn, nonDeductibleCashCount: nonDeductibleCashVouchers.length, nonDeductibleCashVouchers, pendingPaymentVatIn, pendingPaymentCount: pendingPaymentVouchers.length, pendingPaymentVouchers };
   }
 
   function computeTaxCompliance() {
@@ -1921,7 +1926,17 @@
         ? '20% (phổ thông — chưa nhập doanh thu kỳ tính thuế liền trước)'
         : (citRatePct === 15 ? '15% ước tính (DT năm trước > 1–3 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' :
           (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`)));
-    const estimatedCit = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
+    const citBeforeReduction = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
+    const citReductionEligibleYear = (_periodYear === 2026 || _periodYear === 2027);
+    const isCit30Eligible = Boolean(citReductionEligibleYear && hasPrevRev && prevRev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
+    const citReduction30 = isCit30Eligible ? Math.round(citBeforeReduction * 0.30) : 0;
+    const citAfterReduction = citBeforeReduction - citReduction30;
+    const estimatedCit = citAfterReduction;
+    const citLegalBasis = isCit30Eligible
+      ? 'Nghị định 398/2026/NĐ-CP (Điều 3, hiệu lực 29/10/2026) — giảm 30% thuế TNDN cho DT ≤ 10 tỷ đồng, kỳ 2026–2027'
+      : (_isCitExempt2026 && citRatePct === 0
+        ? 'Nghị định 141/2026/NĐ-CP (hiệu lực 01/01/2026) — miễn thuế TNDN (0%) cho DT năm trước ≤ 1 tỷ đồng'
+        : 'Luật Thuế TNDN 67/2025/QH15');
     const risks = [];
     if (!hasPrevRev && policyRate === 20) {
       risks.push({
@@ -1960,11 +1975,25 @@
         msg: 'Đang áp miễn thuế TNDN 0% (DT năm trước ≤ 1 tỷ — NĐ 141/2026/NĐ-CP, hiệu lực 01/01/2026). Lưu ý loại trừ: không áp dụng nếu là công ty con hoặc có quan hệ liên kết với DN không đáp ứng điều kiện miễn thuế.'
       });
     }
+    if (isCit30Eligible) {
+      risks.push({
+        sev: 'info',
+        code: 'CIT_ND398_REDUCTION_APPLIED',
+        msg: `Đã áp giảm 30% thuế TNDN theo Nghị định 398/2026/NĐ-CP (Điều 3, kỳ ${_periodYear}, DT ≤ 10 tỷ): trước giảm ${fmt(citBeforeReduction)}, số giảm ${fmt(citReduction30)}, sau giảm ${fmt(citAfterReduction)}.`
+      });
+    }
+    if (Array.isArray(tax.transition8PctVouchers) && tax.transition8PctVouchers.length) {
+      risks.push({
+        sev: 'info',
+        code: 'VAT_RATE_TRANSITION_8PCT',
+        msg: `${tax.transition8PctVouchers.length} hóa đơn giai đoạn giao thời 25–31/12/2026 đang áp 8% (NQ 204/2025/QH15 hết hạn 31/12/2026; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn). Từ 01/01/2027 quay về 10% (Luật GTGT 48/2024/QH15).`
+      });
+    }
     if (Array.isArray(tax.expired8PctVouchers) && tax.expired8PctVouchers.length) {
       risks.push({
         sev: 'warn',
         code: 'VAT_RATE_EXPIRED_8PCT',
-        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8%. CẦN KIỂM CHỨNG căn cứ áp dụng theo ngày chứng từ.`
+        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8%. Hết hạn 31/12/2026 theo CV 20931/BTC-CST (22/12/2026) — từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15.`
       });
     }
     if (Array.isArray(tax.unusualRateVouchers) && tax.unusualRateVouchers.length) {
@@ -1985,7 +2014,7 @@
       dupVatExcluded,
       dupVatInExcluded,
       dupVatOutExcluded,
-      cit: { revenue: rev, prevYearRevenue: prevRev, hasPrevYearRevenue: hasPrevRev, profitBeforeTax, citRatePct, citTierLabel, estimatedCit },
+      cit: { revenue: rev, prevYearRevenue: prevRev, hasPrevYearRevenue: hasPrevRev, periodYear: _periodYear, profitBeforeTax, citRatePct, citTierLabel, citBeforeReduction, citReduction30, citAfterReduction, isCit30Eligible, citLegalBasis, estimatedCit },
       risks
     };
   }
@@ -2058,7 +2087,7 @@
       const _invChk = (state && typeof computeInventorySummary === 'function') ? computeInventorySummary() : [];
       const _negItems = _invChk.filter((it) => it && (it.negative || it.negativeValue));
       if (_negItems.length) warnings.push(`Cảnh báo tồn kho âm ở ${_negItems.length} mã vật tư/thành phẩm (${_negItems.map((x) => x.code || x.name).slice(0, 5).join(', ')}) — cần kiểm tra lại trước khi chốt giá thành.`);
-    } catch (_) {}
+    } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-05-core-engine-2]', _ && _.message ? _.message : _); }
     const unitCost = q > 0 && z >= 0 ? Math.round(z / q) : 0;
     return { ok: warnings.length === 0, warnings, method: m, totalCost: Math.round(totalCost), totalZ: z, qty: q, unitCost };
   }
@@ -4574,7 +4603,7 @@
         try {
           var resp = await fetch(clonedScript.getAttribute('src'));
           if (resp.ok) inlineCode = await resp.text();
-        } catch (err) {}
+        } catch (err) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', err && err.message ? err.message : err); }
       }
       if (inlineCode) {
         clonedScript.removeAttribute('src');
@@ -4763,21 +4792,21 @@
           win.document.open();
           win.document.write(htmlForWin);
           if (scriptCode) {
-            try { win.__AP_LIVE_REPORT_SCRIPT__ = scriptCode; } catch (e) {}
+            try { win.__AP_LIVE_REPORT_SCRIPT__ = scriptCode; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
           }
           win.document.close();
           if (scriptUrl) {
             try {
               win.addEventListener('beforeunload', () => {
-                try { URL.revokeObjectURL(scriptUrl); } catch (e) {}
+                try { URL.revokeObjectURL(scriptUrl); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
               });
-            } catch (e) {}
-            setTimeout(() => { try { URL.revokeObjectURL(scriptUrl); } catch (e) {} }, 10 * 60 * 1000);
+            } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
+            setTimeout(() => { try { URL.revokeObjectURL(scriptUrl); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); } }, 10 * 60 * 1000);
           }
           mode = 'window';
           return { ok: true, mode, filename, bytes: html.length, html };
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
     }
     if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
@@ -5106,9 +5135,9 @@
     const prefs = (global.APP && global.APP.prefs) ? global.APP.prefs : null;
     /* Key chinh nam o localStorage qua getApiKey(), APP.prefs KHONG chua apiKey */
     let mainKey = '';
-    try { mainKey = typeof global.getApiKey === 'function' ? String(global.getApiKey() || '') : ''; } catch (e) {}
+    try { mainKey = typeof global.getApiKey === 'function' ? String(global.getApiKey() || '') : ''; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-11-ai-chat]', e && e.message ? e.message : e); }
     let mainModel = '';
-    try { mainModel = typeof global.getEffectiveModel === 'function' ? String(global.getEffectiveModel() || '') : ''; } catch (e) {}
+    try { mainModel = typeof global.getEffectiveModel === 'function' ? String(global.getEffectiveModel() || '') : ''; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-11-ai-chat]', e && e.message ? e.message : e); }
     if (prefs && mainKey) push(prefs.provider || 'openai', mainModel || prefs.model, mainKey, `${prefs.provider || 'openai'}/${mainModel || prefs.model || 'default'}`);
     try {
       const pool = typeof global.getAiPool === 'function'
@@ -5119,7 +5148,7 @@
           if (it && it.key) push(it.provider, it.model, it.key, `dự phòng #${idx + 1} (${it.provider})`);
         });
       }
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-11-ai-chat]', e && e.message ? e.message : e); }
     return out;
   }
 
@@ -6050,13 +6079,15 @@
           <div class="ap-acc-kpi-grid" style="margin-top:10px;">
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">LN trước thuế tạm tính</div><div class="ap-acc-kpi-val">${fmt(tc.cit.profitBeforeTax)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Thuế suất TNDN áp dụng</div><div class="ap-acc-kpi-val">${tc.cit.citRatePct}%</div></div>
-            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">TNDN tạm tính</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">TNDN trước giảm</div><div class="ap-acc-kpi-val">${fmt(tc.cit.citBeforeReduction != null ? tc.cit.citBeforeReduction : tc.cit.estimatedCit)}</div></div>
+            ${tc.cit.isCit30Eligible ? `<div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Giảm 30% (NĐ 398/2026)</div><div class="ap-acc-kpi-val pos">-${fmt(tc.cit.citReduction30)}</div></div>` : ''}
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">${tc.cit.isCit30Eligible ? 'TNDN sau giảm' : 'TNDN tạm tính'}</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT rủi ro (HĐ ≥ 5tr)</div><div class="ap-acc-kpi-val ${tc.vatAtRisk ? 'neg' : 'pos'}">${fmt(tc.vatAtRisk)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT nghi trùng tạm loại</div><div class="ap-acc-kpi-val ${tc.dupVatExcluded ? 'warn' : 'pos'}">${fmt(tc.dupVatExcluded || 0)}</div></div>
           </div>
           ${tc.risks.length ? `<div class="ap-acc-note" style="margin-top:10px;"><strong>Cảnh báo rủi ro Thuế tự động (0 token):</strong><br/>${tc.risks.map((r) => `• ${esc(r.msg)}`).join('<br/>')}</div>` : `<div class="ap-acc-note" style="margin-top:10px;"><strong>Kiểm tra rủi ro Thuế (0 token):</strong> Chưa phát hiện HĐ đầu vào ≥ 5.000.000đ trả tiền mặt hay chứng từ thuế lỗi trong kỳ.</div>`}
           <div class="ap-acc-note" style="margin-top:8px;"><strong>Căn cứ & Giới hạn:</strong><br/>
-          • <em>TNDN:</em> ${esc(tc.cit.citTierLabel)} — chưa loại chi phí không được trừ & chưa tính ưu đãi.<br/>
+          • <em>TNDN:</em> ${esc(tc.cit.citTierLabel)} — ${esc(tc.cit.citLegalBasis || 'Luật Thuế TNDN 67/2025/QH15')}${tc.cit.isCit30Eligible ? ` (Trước giảm: ${fmt(tc.cit.citBeforeReduction)} • Giảm 30%: ${fmt(tc.cit.citReduction30)} • Sau giảm: ${fmt(tc.cit.citAfterReduction)})` : ''} — chưa loại chi phí không được trừ.<br/>
           • <em>GTGT (NĐ 181/2025):</em> Cần chứng từ thanh toán không dùng tiền mặt cho hóa đơn mua vào ≥ 5.000.000đ (gồm VAT).<br/>
           • <em>Lưu ý:</em> Số liệu tạm tính để rà soát nội bộ; chuyên gia/kế toán trưởng cần chốt trước khi nộp tờ khai.</div>
           <div class="ap-acc-card" style="margin-top:12px;">
@@ -6593,7 +6624,7 @@
       const rowsHtml = list.length
         ? list.map((x, i) => {
           let kb = 0;
-          try { kb = Math.max(1, Math.round(JSON.stringify(x).length / 1024)); } catch (_) {}
+          try { kb = Math.max(1, Math.round(JSON.stringify(x).length / 1024)); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-13-ui-render-2]', _ && _.message ? _.message : _); }
           return `<label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
             <input type="checkbox" class="ap-cl-chk" data-kind="auto" data-idx="${i}" data-kb="${kb}" style="margin-top:2px;width:16px;height:16px;" />
             <span style="flex:1;min-width:0;">
@@ -7134,7 +7165,7 @@
           return { apiUrl: c.url || c.apiUrl, authToken: c.token || c.authToken };
         }
       }
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
     return null;
   }
 
@@ -7189,7 +7220,7 @@
     try {
       const ls0 = getStorage();
       if (ls0) ls0.setItem('auditpro_acc_r2_lastkey_ws_' + safeWs, savedKey);
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
     return { ok: true, key: savedKey, workspaceId: wsId, bytes: payload.length };
   }
 
@@ -7205,7 +7236,7 @@
       const ls0 = getStorage();
       const cached = ls0 && ls0.getItem('auditpro_acc_r2_lastkey_ws_' + safeWs);
       if (cached) r2Key = cached;
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
     const force = !!(opts && opts.force);
     const base = String(cfg.apiUrl).replace(/\/+$/, '');
     let key = encodeURIComponent(r2Key);
@@ -7239,11 +7270,11 @@
               try {
                 const ls1 = getStorage();
                 if (ls1) ls1.setItem('auditpro_acc_r2_lastkey_ws_' + safeWs, r2Key);
-              } catch (_) {}
+              } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', _ && _.message ? _.message : _); }
             }
           }
         }
-      } catch (_) {}
+      } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', _ && _.message ? _.message : _); }
     }
     if (!res.ok) return { ok: false, error: 'Chưa có bản sao lưu trên R2 cho hồ sơ này hoặc lỗi HTTP ' + res.status };
     const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
@@ -7292,7 +7323,7 @@
     createAutoBackup('Trước khi kéo dữ liệu từ Cloud');
     try {
       const ls0 = getStorage(); if (ls0) ls0.setItem(storageKeyForWorkspace(wsId) + '_pre_restore_backup', JSON.stringify(prevState));
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
     state = migrateState(Object.assign(defaultState(), data));
     if (!saveState()) { state = prevState; return { ok: false, error: 'Không lưu được dữ liệu khôi phục (bộ nhớ đầy) — đã giữ nguyên dữ liệu hiện tại.' }; }
     render();

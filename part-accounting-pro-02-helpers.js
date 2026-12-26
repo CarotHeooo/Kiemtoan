@@ -82,7 +82,7 @@
       const have = new Set((st.accounts || []).map((a) => a && a.code));
       seed.forEach((a) => { if (!have.has(a.code)) st.accounts.push(a); });
       st.accounts.sort((a, b) => String(a.code).localeCompare(String(b.code)));
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-02-helpers]', e && e.message ? e.message : e); }
     // Cập nhật giảm trừ gia cảnh mặc định cũ (11tr/4,4tr) sang mức 2026 nếu người dùng chưa tự sửa
     const pp = st.payrollPolicy;
     if (pp && !(Number(pp.insCapBhxhBhyt) > 0)) pp.insCapBhxhBhyt = 50600000;
@@ -102,7 +102,7 @@
     ledgerKey=storageKeyForWorkspace(getActiveWorkspaceId());
     ledgerSnapshot=undefined;
     let raw = null;
-    try { const ls = getStorage(); raw = ls.getItem(ledgerKey); ledgerSnapshot=raw??null; } catch (e) {}
+    try { const ls = getStorage(); raw = ls.getItem(ledgerKey); ledgerSnapshot=raw??null; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-02-helpers]', e && e.message ? e.message : e); }
     if (raw) {
       try {
         const parsed = JSON.parse(raw);

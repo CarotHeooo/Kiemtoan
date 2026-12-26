@@ -418,13 +418,15 @@
           <div class="ap-acc-kpi-grid" style="margin-top:10px;">
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">LN trước thuế tạm tính</div><div class="ap-acc-kpi-val">${fmt(tc.cit.profitBeforeTax)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Thuế suất TNDN áp dụng</div><div class="ap-acc-kpi-val">${tc.cit.citRatePct}%</div></div>
-            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">TNDN tạm tính</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">TNDN trước giảm</div><div class="ap-acc-kpi-val">${fmt(tc.cit.citBeforeReduction != null ? tc.cit.citBeforeReduction : tc.cit.estimatedCit)}</div></div>
+            ${tc.cit.isCit30Eligible ? `<div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Giảm 30% (NĐ 398/2026)</div><div class="ap-acc-kpi-val pos">-${fmt(tc.cit.citReduction30)}</div></div>` : ''}
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">${tc.cit.isCit30Eligible ? 'TNDN sau giảm' : 'TNDN tạm tính'}</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT rủi ro (HĐ ≥ 5tr)</div><div class="ap-acc-kpi-val ${tc.vatAtRisk ? 'neg' : 'pos'}">${fmt(tc.vatAtRisk)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT nghi trùng tạm loại</div><div class="ap-acc-kpi-val ${tc.dupVatExcluded ? 'warn' : 'pos'}">${fmt(tc.dupVatExcluded || 0)}</div></div>
           </div>
           ${tc.risks.length ? `<div class="ap-acc-note" style="margin-top:10px;"><strong>Cảnh báo rủi ro Thuế tự động (0 token):</strong><br/>${tc.risks.map((r) => `• ${esc(r.msg)}`).join('<br/>')}</div>` : `<div class="ap-acc-note" style="margin-top:10px;"><strong>Kiểm tra rủi ro Thuế (0 token):</strong> Chưa phát hiện HĐ đầu vào ≥ 5.000.000đ trả tiền mặt hay chứng từ thuế lỗi trong kỳ.</div>`}
           <div class="ap-acc-note" style="margin-top:8px;"><strong>Căn cứ & Giới hạn:</strong><br/>
-          • <em>TNDN:</em> ${esc(tc.cit.citTierLabel)} — chưa loại chi phí không được trừ & chưa tính ưu đãi.<br/>
+          • <em>TNDN:</em> ${esc(tc.cit.citTierLabel)} — ${esc(tc.cit.citLegalBasis || 'Luật Thuế TNDN 67/2025/QH15')}${tc.cit.isCit30Eligible ? ` (Trước giảm: ${fmt(tc.cit.citBeforeReduction)} • Giảm 30%: ${fmt(tc.cit.citReduction30)} • Sau giảm: ${fmt(tc.cit.citAfterReduction)})` : ''} — chưa loại chi phí không được trừ.<br/>
           • <em>GTGT (NĐ 181/2025):</em> Cần chứng từ thanh toán không dùng tiền mặt cho hóa đơn mua vào ≥ 5.000.000đ (gồm VAT).<br/>
           • <em>Lưu ý:</em> Số liệu tạm tính để rà soát nội bộ; chuyên gia/kế toán trưởng cần chốt trước khi nộp tờ khai.</div>
           <div class="ap-acc-card" style="margin-top:12px;">

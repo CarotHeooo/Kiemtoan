@@ -33,7 +33,7 @@
         if (!arr.some((w) => w && w.id === 'default')) arr.unshift({ id: 'default', name: 'Hồ sơ mặc định' });
         return arr;
       }
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-00-workspaces]', e && e.message ? e.message : e); }
     return [{ id: 'default', name: 'Hồ sơ mặc định' }];
   }
 
@@ -41,7 +41,7 @@
     try {
       const ls = getStorage();
       if (ls) ls.setItem(WS_LIST_KEY, JSON.stringify(list));
-    } catch (e) {}
+    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-00-workspaces]', e && e.message ? e.message : e); }
   }
 
   function createWorkspace(name) {
@@ -86,7 +86,7 @@
         ls.setItem(WS_TOMBSTONES_KEY, JSON.stringify(tombs));
         ls.removeItem(storageKeyForWorkspace(id));
       }
-    } catch (_) {}
+    } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-00-workspaces]', _ && _.message ? _.message : _); }
     render();
     return { ok: true, deletedId: id };
   }

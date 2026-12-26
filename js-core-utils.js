@@ -90,7 +90,7 @@
       try {
         const raw = localStorage.getItem(LS_PREFS);
         if (raw) APP.prefs = Object.assign(APP.prefs, JSON.parse(raw));
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-core-utils]', e && e.message ? e.message : e); }
       // Auto-migrate retired Gemini model IDs stored in old localStorage
       if (APP.prefs.provider === 'gemini' && (APP.prefs.model === 'gemini-2.0-flash' || APP.prefs.model === 'gemini-1.5-pro')) {
         APP.prefs.model = 'gemini-3.8-flash';
@@ -104,7 +104,7 @@
     function savePrefsLocal() {
       try {
         localStorage.setItem(LS_PREFS, JSON.stringify(APP.prefs));
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-core-utils]', e && e.message ? e.message : e); }
     }
     /* Bao mat API key: KHONG luu chu thuong trong localStorage.
      * Mac dinh giu trong sessionStorage (xoa khi dong tab).
@@ -121,7 +121,7 @@
         } else {
           _memApiKey = sessionStorage.getItem(LS_API_KEY) || '';
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-core-utils]', e && e.message ? e.message : e); }
     })();
     function getApiKey() {
       try { return _memApiKey || sessionStorage.getItem(LS_API_KEY) || ''; } catch (e) { return _memApiKey || ''; }
@@ -133,7 +133,7 @@
         localStorage.removeItem(LS_API_KEY); // Khong bao gio ghi plaintext vao localStorage
         if (val) sessionStorage.setItem(LS_API_KEY, val);
         else sessionStorage.removeItem(LS_API_KEY);
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-core-utils]', e && e.message ? e.message : e); }
       if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
     }
     const AuditProKeyVault = (function () {
@@ -161,7 +161,7 @@
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const key = await deriveKey(passphrase, salt);
         let pool = [];
-        try { pool = JSON.parse(sessionStorage.getItem('auditpro_ai_pool_v1') || '[]'); } catch (e) {}
+        try { pool = JSON.parse(sessionStorage.getItem('auditpro_ai_pool_v1') || '[]'); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-core-utils]', e && e.message ? e.message : e); }
         const payload = JSON.stringify({ apiKey: getApiKey(), pool });
         const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(payload));
         const record = { alg: 'AES-GCM', iter: ITER, salt: toB64(salt), iv: toB64(iv), ct: toB64(ct) };
@@ -179,13 +179,13 @@
         const data = JSON.parse(new TextDecoder().decode(pt));
         if (data.apiKey) setApiKey(data.apiKey);
         if (Array.isArray(data.pool)) {
-          try { sessionStorage.setItem('auditpro_ai_pool_v1', JSON.stringify(data.pool)); } catch (e) {}
+          try { sessionStorage.setItem('auditpro_ai_pool_v1', JSON.stringify(data.pool)); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-core-utils]', e && e.message ? e.message : e); }
           localStorage.removeItem('auditpro_ai_pool_v1');
         }
         return { ok: true, hasKey: Boolean(data.apiKey), poolCount: Array.isArray(data.pool) ? data.pool.length : 0 };
       }
       function hasVault() { try { return Boolean(localStorage.getItem(LS_KEY_VAULT)); } catch (e) { return false; } }
-      function clearVault() { try { localStorage.removeItem(LS_KEY_VAULT); } catch (e) {} }
+      function clearVault() { try { localStorage.removeItem(LS_KEY_VAULT); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-core-utils]', e && e.message ? e.message : e); } }
       return { encryptAndSave, unlock, hasVault, clearVault };
     })();
     if (typeof window !== 'undefined') window.AuditProKeyVault = AuditProKeyVault;

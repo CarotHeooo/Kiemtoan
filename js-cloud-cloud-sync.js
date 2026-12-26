@@ -14,7 +14,7 @@
           }
           const actRaw = localStorage.getItem('auditpro_acc_active_ws_v1');
           if (actRaw && /^[a-zA-Z0-9_-]{1,48}$/.test(actRaw)) activeWorkspaceId = actRaw;
-        } catch (e) {}
+        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
         const states = {};
         const stateUpdatedAt = {};
         let newestTs = '';
@@ -33,7 +33,7 @@
               stateUpdatedAt[safeId] = ts;
               if (!newestTs || ts > newestTs) newestTs = ts;
               hasAnyState = true;
-            } catch (e) {}
+            } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
           }
         });
         if (hasAnyState) {
@@ -58,7 +58,7 @@
             deleted: false
           });
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
       try {
         const ssaRaw = localStorage.getItem('auditpro_smart_scan_v1');
         if (ssaRaw) {
@@ -77,7 +77,7 @@
             deleted: false
           });
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
       return out;
     }
 
@@ -150,7 +150,7 @@
         }
         if (Array.isArray(d.workspaces) && d.workspaces.length) {
           let curWs = [];
-          try { curWs = JSON.parse(localStorage.getItem('auditpro_acc_workspaces_v1') || '[]') || []; } catch (e) {}
+          try { curWs = JSON.parse(localStorage.getItem('auditpro_acc_workspaces_v1') || '[]') || []; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
           const mergedMap = new Map();
           curWs.concat(d.workspaces).forEach((w) => { if (w && validCloudWorkspace(w.id)) mergedMap.set(w.id, w); });
           localStorage.setItem('auditpro_acc_workspaces_v1', JSON.stringify(Array.from(mergedMap.values())));
@@ -175,7 +175,7 @@
         }
         const curRaw = localStorage.getItem('auditpro_smart_scan_v1');
         if (curRaw) {
-          try { localStorage.setItem('auditpro_smart_scan_backup_prev', curRaw); } catch (_) {}
+          try { localStorage.setItem('auditpro_smart_scan_backup_prev', curRaw); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', _ && _.message ? _.message : _); }
         }
         let incomingObj = it.data.queue;
         if (typeof incomingObj === 'string') { try { incomingObj = JSON.parse(incomingObj); } catch (_) { incomingObj = null; } }
@@ -213,7 +213,7 @@
             try {
               const tx = APP.db.transaction(ALL_AUDITPRO_STORES, 'readwrite');
               ALL_AUDITPRO_STORES.forEach((s) => {
-                try { tx.objectStore(s).clear(); } catch (e) {}
+                try { tx.objectStore(s).clear(); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
               });
               tx.oncomplete = () => resolve();
               tx.onerror = () => reject(tx.error || new Error('Không xóa được IndexedDB'));
@@ -221,7 +221,7 @@
             } catch (e) { resolve(); }
           });
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
       ALL_AUDITPRO_STORES.forEach((s) => { APP[s] = []; });
       try {
         const toRemove = [];
@@ -266,24 +266,24 @@
         }
         // Xóa blob ảnh Smart Scan trong IndexedDB
         if (typeof indexedDB !== 'undefined' && indexedDB.deleteDatabase) {
-          try { indexedDB.deleteDatabase('auditpro_smart_scan_blobs_v1'); } catch (e) {}
+          try { indexedDB.deleteDatabase('auditpro_smart_scan_blobs_v1'); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
       try {
         window.SmartScanAccounting?.resetAccountView?.();
         const cfg = getCloudSyncConfig();
         cfg.lastPullAt = '';
         cfg.lastSyncAt = '';
         persistCloudSyncConfig(cfg);
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
       if (window.AccountingPro) {
         try {
           if (typeof window.AccountingPro.loadState === 'function') window.AccountingPro.loadState();
           if (typeof window.AccountingPro.render === 'function') window.AccountingPro.render();
-        } catch (e) {}
+        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
       }
       if (typeof renderAll === 'function') {
-        try { renderAll(); } catch (e) {}
+        try { renderAll(); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
       }
     }
 
@@ -298,7 +298,7 @@
       } catch (e) { return {}; }
     }
     function saveCloudTombstones(map) {
-      try { localStorage.setItem(LS_CLOUD_TOMBSTONES, JSON.stringify(map || {})); } catch (e) {}
+      try { localStorage.setItem(LS_CLOUD_TOMBSTONES, JSON.stringify(map || {})); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
     }
     function recordCloudTombstone(store, id) {
       if (!store || !id) return;
@@ -314,7 +314,7 @@
       } catch (e) { return {}; }
     }
     function saveCloudBaseTsMap(map) {
-      try { localStorage.setItem(LS_CLOUD_BASE_TS, JSON.stringify(map || {})); } catch (e) {}
+      try { localStorage.setItem(LS_CLOUD_BASE_TS, JSON.stringify(map || {})); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
     }
 
     function guardCloudOwner(){
@@ -428,7 +428,7 @@
         sentTombKeys.forEach((k) => { if (!conflictKeySet.has(k)) delete tombstones[k]; });
         saveCloudTombstones(tombstones);
         saveCloudBaseTsMap(baseTsMap);
-        try { localStorage.setItem(hashKeyLS, JSON.stringify(baseHashMap)); } catch (e) {}
+        try { localStorage.setItem(hashKeyLS, JSON.stringify(baseHashMap)); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
         const cfg = getCloudSyncConfig();
         cfg.lastSyncAt = lastServerTime;
         persistCloudSyncConfig(cfg);
@@ -518,7 +518,7 @@
               const cMap = JSON.parse(localStorage.getItem(cKey) || '{}') || {};
               cMap[kRec] = { store: it.store, id: String(it.id), localTs, remoteTs, remoteData: it.data, detectedAt: new Date().toISOString() };
               localStorage.setItem(cKey, JSON.stringify(cMap));
-            } catch (e) {}
+            } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
             continue;
           }
           const rec = (it.data && typeof it.data === 'object') ? Object.assign({}, it.data, { id: String(it.id) }) : null;

@@ -1047,7 +1047,7 @@
         try {
           var resp = await fetch(clonedScript.getAttribute('src'));
           if (resp.ok) inlineCode = await resp.text();
-        } catch (err) {}
+        } catch (err) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', err && err.message ? err.message : err); }
       }
       if (inlineCode) {
         clonedScript.removeAttribute('src');
@@ -1236,21 +1236,21 @@
           win.document.open();
           win.document.write(htmlForWin);
           if (scriptCode) {
-            try { win.__AP_LIVE_REPORT_SCRIPT__ = scriptCode; } catch (e) {}
+            try { win.__AP_LIVE_REPORT_SCRIPT__ = scriptCode; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
           }
           win.document.close();
           if (scriptUrl) {
             try {
               win.addEventListener('beforeunload', () => {
-                try { URL.revokeObjectURL(scriptUrl); } catch (e) {}
+                try { URL.revokeObjectURL(scriptUrl); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
               });
-            } catch (e) {}
-            setTimeout(() => { try { URL.revokeObjectURL(scriptUrl); } catch (e) {} }, 10 * 60 * 1000);
+            } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
+            setTimeout(() => { try { URL.revokeObjectURL(scriptUrl); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); } }, 10 * 60 * 1000);
           }
           mode = 'window';
           return { ok: true, mode, filename, bytes: html.length, html };
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
     }
     if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
       const blob = new Blob([html], { type: 'text/html;charset=utf-8' });

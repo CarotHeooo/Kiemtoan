@@ -20,7 +20,7 @@
     }
 
     function setCloudRememberPref(remember) {
-      try { localStorage.setItem(LS_CLOUD_REMEMBER, remember ? '1' : '0'); } catch (e) {}
+      try { localStorage.setItem(LS_CLOUD_REMEMBER, remember ? '1' : '0'); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', e && e.message ? e.message : e); }
     }
 
     function getCloudSession() {
@@ -37,7 +37,7 @@
           }
           return parsed;
         } catch (e) {
-          try { st.removeItem(LS_CLOUD_SESSION); } catch (_) {}
+          try { st.removeItem(LS_CLOUD_SESSION); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', _ && _.message ? _.message : _); }
           return null;
         }
       };
@@ -67,7 +67,7 @@
           if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(LS_CLOUD_SESSION, payload);
           if (typeof localStorage !== 'undefined') localStorage.removeItem(LS_CLOUD_SESSION);
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', e && e.message ? e.message : e); }
     }
 
     function toggleCloudPassVisibility() {
@@ -93,7 +93,7 @@
             cfg.lastSyncAt = String(parsed.lastSyncAt || '');
           }
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', e && e.message ? e.message : e); }
       if (!cfg.token && globalThis._ephemeralAuthToken) cfg.token = String(globalThis._ephemeralAuthToken).trim();
       const ses = getCloudSession();
       if (ses && ses.token) cfg.token = String(ses.token).trim();
@@ -108,7 +108,7 @@
           lastPullAt: String(cfg.lastPullAt || ''),
           lastSyncAt: String(cfg.lastSyncAt || '')
         }));
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', e && e.message ? e.message : e); }
     }
 
     function setCloudSyncStatus(msg, level) {
@@ -126,11 +126,22 @@
       if (tokEl) tokEl.value = cfg.token || '';
       if (typeof renderCloudAccountUI === 'function') renderCloudAccountUI();
       const activeSes = getCloudSession();
+      const _fmtLastSync = (ts) => {
+        if (typeof formatCloudSyncTime === 'function') {
+          const v = formatCloudSyncTime(ts);
+          return v === 'Chưa lưu' ? '' : v;
+        }
+        const s = String(ts || '').trim();
+        if (!s || s === '0' || /^1970-01-01/.test(s)) return '';
+        const ms = /^\d+$/.test(s) ? Number(s) : Date.parse(s);
+        return (Number.isFinite(ms) && ms > 86400000) ? s.slice(0, 19).replace('T', ' ') : '';
+      };
+      const _lastSyncFormatted = _fmtLastSync(cfg.lastSyncAt);
       if (activeSes && activeSes.user) {
-        const last = cfg.lastSyncAt ? ` • Đồng bộ gần nhất: ${cfg.lastSyncAt.slice(0, 19).replace('T', ' ')}` : '';
+        const last = _lastSyncFormatted ? ` • Đồng bộ gần nhất: ${_lastSyncFormatted}` : ' • Chưa lưu Cloud';
         setCloudSyncStatus(`Đã đăng nhập @${activeSes.user.username} (${activeSes.user.role}) • ${cfg.url}${last}`, 'ok');
       } else if (cfg.url && cfg.token) {
-        const last = cfg.lastSyncAt ? ` • Đồng bộ gần nhất: ${cfg.lastSyncAt.slice(0, 19).replace('T', ' ')}` : '';
+        const last = _lastSyncFormatted ? ` • Đồng bộ gần nhất: ${_lastSyncFormatted}` : ' • Chưa lưu Cloud';
         setCloudSyncStatus(`Đã cấu hình URL: ${cfg.url}${last} — hãy đăng nhập tài khoản để dùng Backend v2.`, 'info');
       } else {
         setCloudSyncStatus('Hãy đăng nhập bằng tài khoản AuditPro (tên đăng nhập & mật khẩu) ở khung trên.', 'info');
@@ -196,7 +207,7 @@
         if (timer) clearTimeout(timer);
       }
       let data = null;
-      try { data = await resp.json(); } catch (_) {}
+      try { data = await resp.json(); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', _ && _.message ? _.message : _); }
       if (!resp.ok) {
         const msg = (data && data.error) ? data.error : `HTTP ${resp.status}`;
         if (resp.status === 401) throw new Error(`Chưa đăng nhập hoặc phiên đã hết hạn (401): ${msg}`);
@@ -371,7 +382,7 @@
           await new Promise((resolve, reject) => {
             try {
               const tx = APP.db.transaction(Array.from(storesInBackup), 'readwrite');
-              storesInBackup.forEach((s) => { try { tx.objectStore(s).clear(); } catch (e) {} });
+              storesInBackup.forEach((s) => { try { tx.objectStore(s).clear(); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', e && e.message ? e.message : e); } });
               tx.oncomplete = () => resolve();
               tx.onerror = () => reject(tx.error || new Error('Không xóa được kho cũ trước khi khôi phục quay lui.'));
             } catch (e) { resolve(); }
@@ -388,7 +399,7 @@
             try {
               const rSt = applyAppStateItemFromCloud({ store: 'app_state', id: stItem.id, data: stItem.data || stItem, updated_at: stItem.updated_at || '' }, true);
               if (rSt && rSt.applied) restored += rSt.applied;
-            } catch (e) {}
+            } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', e && e.message ? e.message : e); }
           }
         }
         await refreshAppFromIndexedDB();
@@ -434,7 +445,7 @@
         setCloudSyncStatus(note, 'ok');
         if (typeof addLog === 'function') await addLog('Xóa dữ liệu Cloud', note, '');
         if (typeof toast === 'function') toast(note, 'success');
-        if (typeof loadCloudBackupsList === 'function') { try { await loadCloudBackupsList(); } catch (_) {} }
+        if (typeof loadCloudBackupsList === 'function') { try { await loadCloudBackupsList(); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', _ && _.message ? _.message : _); } }
         return true;
       } catch (err) {
         const msg = 'Xóa dữ liệu Cloud thất bại: ' + (err && err.message ? err.message : String(err));

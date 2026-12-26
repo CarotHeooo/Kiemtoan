@@ -446,13 +446,16 @@
       (v.originalDate && isValidIsoDate(v.originalDate) && String(v.originalDate) <= '2026-12-31') ||
       (v.isAdjustment && /2026/.test(String(v.adjustmentNote || v.desc || '')))
     );
+    if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2026-12-25' && String(v.docDate) <= '2026-12-31') {
+      warnings.push(`CẢNH BÁO GIAO THỜI · Hóa đơn ngày ${v.docDate} áp 8% theo NQ 204/2025/QH15 (hết hạn 31/12/2026). Theo CV 20931/BTC-CST (22/12/2026), Bộ Tài chính KHÔNG gia hạn năm 2027; từ 01/01/2027 quay về 10% (Luật Thuế GTGT 48/2024/QH15).`);
+    }
     if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2027-01-01') {
       if (_isAdj2026) {
         warnings.push('Hóa đơn ngày từ 01/01/2027 áp dụng 8% theo diện điều chỉnh/thay thế cho giao dịch năm 2026 — lưu hồ sơ gốc kèm theo.');
       } else if (v.confirmExpired8Pct === true) {
-        warnings.push('Đã xác nhận ngoại lệ 8%. Cần lưu căn cứ áp dụng theo ngày chứng từ.');
+        warnings.push('Đã xác nhận ngoại lệ 8% sau 31/12/2026. Cần lưu hồ sơ căn cứ pháp lý (CV 20931/BTC-CST ngày 22/12/2026 không gia hạn giảm 2% GTGT năm 2027).');
       } else {
-        errors.push(`CẦN XÁC NHẬN · Thuế suất GTGT 8% ngày ${v.docDate} ngoài kỳ đã cấu hình. Kiểm tra văn bản áp dụng trước khi ghi.`);
+        errors.push(`CẦN XÁC NHẬN · Thuế suất GTGT 8% ngày ${v.docDate} đã hết hiệu lực sau 31/12/2026 (NQ 204/2025/QH15; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn). Từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15 (trừ hóa đơn điều chỉnh/thay thế giao dịch 2026).`);
       }
     }
     if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
@@ -637,7 +640,7 @@
     if(o.metaOnly && ['vatAmount','amountExVat'].some(k=>p[k]!==undefined&&String(p[k])!==String(v[k]??'')))
       errors.push('Không thay đổi số tiền bằng cập nhật thông tin phụ.');
     if(!o.metaOnly&&next.vatRate===8&&next.docDate>='2027-01-01'&&(next.docDate!==v.docDate||next.vatRate!==v.vatRate)&&p.confirmExpired8Pct!==true)
-      errors.push('CẦN XÁC NHẬN · Kiểm tra căn cứ áp dụng 8% theo ngày chứng từ.');
+      errors.push('CẦN XÁC NHẬN · Thuế suất GTGT 8% đã hết hiệu lực sau 31/12/2026 (NQ 204/2025/QH15; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn). Từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15 (trừ hóa đơn điều chỉnh/thay thế giao dịch 2026).');
     if(!o.metaOnly&&next.amountExVat!=null&&next.vatAmount!=null&&next.vatRate!=null&&
       Math.round(next.amountExVat*next.vatRate/100)!==next.vatAmount&&!String(p.vatMismatchReason||'').trim())
       errors.push('Tiền thuế không khớp. Đối chiếu từng dòng và căn cứ điều chỉnh.');
@@ -747,7 +750,7 @@
           dupBank: dupBank.length, invalidRows: invalidRows.length
         };
       }
-    } catch (_) {}
+    } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-04-core-engine-1]', _ && _.message ? _.message : _); }
     return reconResult;
   }
 

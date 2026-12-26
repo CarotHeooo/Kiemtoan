@@ -28,7 +28,7 @@
         const _bk = listAuditAutoBackups();
         const _age = _bk.length ? Date.now() - new Date(_bk[0].at).getTime() : Infinity;
         if (_age > 86400000) createAuditAutoBackup('Tự động khi mở app (bản cũ hơn 1 ngày)', false);
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-00-startup]', e && e.message ? e.message : e); }
       const _lib90 = Array.isArray(APP.library) ? APP.library.find((x) => x.id === 'lib_90_2026_ttbtc') : null;
       if (!isSampleSeedSkipped() && (!APP.library || APP.library.length === 0 || !_lib90 || !String(_lib90.notes || '').includes('52 biểu mẫu'))) { await seedLegalLibrary(false); }
       populateSingleAuditSelect();
@@ -54,7 +54,7 @@
             _swReloaded = true;
             sessionStorage.setItem('ap_sw_reloaded_v955', '1');
             location.reload();
-          } catch (e) {}
+          } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-00-startup]', e && e.message ? e.message : e); }
         });
       }
 
@@ -144,7 +144,7 @@
         a.href = url; a.download = fileName;
         document.body.appendChild(a); a.click(); a.remove();
         URL.revokeObjectURL(url);
-        try { localStorage.setItem('auditpro_last_backup_v1', new Date().toISOString()); } catch (e) {}
+        try { localStorage.setItem('auditpro_last_backup_v1', new Date().toISOString()); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-01-backup-all]', e && e.message ? e.message : e); }
         await addLog(isEnc ? 'Sao lưu All-in-One mã hóa' : 'Sao lưu All-in-One', `Kiểm toán + Kế toán + Smart Scan • SHA-256: ${checksum.slice(0, 16)}...`, '');
         toast(isEnc ? 'Đã xuất sao lưu All-in-One (mã hóa AES-GCM)' : 'Đã xuất sao lưu All-in-One (Kiểm toán + Kế toán + Smart Scan)', 'success');
       } catch (err) {
@@ -222,7 +222,7 @@
           toast('Đã copy báo cáo tóm tắt — dán vào Zalo hoặc Telegram', 'success');
           return { ok: true, text };
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-02-telegram-zalo]', e && e.message ? e.message : e); }
       if (typeof setCloudSyncStatus === 'function') setCloudSyncStatus(text, 'info');
       toast('Đã tạo báo cáo tóm tắt (không truy cập được clipboard)', 'warn');
       return { ok: false, text };
@@ -299,6 +299,17 @@
     function escCloud(s) {
       return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/`/g, '&#96;');
     }
+    function formatCloudSyncTime(ts) {
+      if (ts === null || ts === undefined || ts === '' || ts === 0 || ts === '0') return 'Chưa lưu';
+      const s = String(ts).trim();
+      if (!s || /^1970-01-01/.test(s)) return 'Chưa lưu';
+      const ms = /^\d+$/.test(s) ? Number(s) : Date.parse(s);
+      if (!Number.isFinite(ms) || ms <= 0) return 'Chưa lưu';
+      const d = new Date(ms);
+      if (d.getUTCFullYear() <= 1970 && ms < 86400000) return 'Chưa lưu';
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
 
     function updateHeaderUserBadge(ses) {
       const nameEl = document.getElementById('headerUserName');
@@ -349,13 +360,13 @@
           const st = window.AccountingPro.getState() || {};
           accCount = (Array.isArray(st.journalEntries) ? st.journalEntries.length : 0) + (Array.isArray(st.vouchers) ? st.vouchers.length : 0);
         }
-      } catch (e) {}
+      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
       const cfg = getCloudSyncConfig();
-      const lastSync = cfg.lastSyncAt ? cfg.lastSyncAt.slice(0, 19).replace('T', ' ') : 'Chưa đồng bộ';
+      const lastSync = formatCloudSyncTime(cfg.lastSyncAt);
       detEl.innerHTML = [
         `<div class="hud-row"><span class="hud-label">Quyền</span><span class="hud-val">${escCloud(roleLabel)}</span></div>`,
-        `<div class="hud-row"><span class="hud-label">Telegram</span><span class="hud-val">${tgLabel}</span></div>`,
-        `<div class="hud-row"><span class="hud-label">Đang mở</span><span class="hud-val">${activeModeLabel}</span></div>`,
+        `<div class="hud-row"><span class="hud-label">Telegram</span><span class="hud-val">${escCloud(tgLabel)}</span></div>`,
+        `<div class="hud-row"><span class="hud-label">Đang mở</span><span class="hud-val">${escCloud(activeModeLabel)}</span></div>`,
         `<div class="hud-row"><span class="hud-label">Dữ liệu Kiểm toán</span><span class="hud-val">${audCount} KT • ${fndCount} PH • ${docCount} TL</span></div>`,
         `<div class="hud-row"><span class="hud-label">Dữ liệu Kế toán</span><span class="hud-val">${accCount} chứng từ / bút toán</span></div>`,
         `<div class="hud-row"><span class="hud-label">Cloud gần nhất</span><span class="hud-val">${escCloud(lastSync)}</span></div>`,
@@ -417,7 +428,7 @@
       document.querySelectorAll('.settings-tab-panel').forEach((p) => {
         p.classList.toggle('active', p.dataset.settingsPanel === key);
       });
-      try { sessionStorage.setItem('auditpro_settings_tab', key); } catch (e) {}
+      try { sessionStorage.setItem('auditpro_settings_tab', key); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
     }
     if (typeof window !== 'undefined') window.switchSettingsTab = switchSettingsTab;
     if (typeof document !== 'undefined') {
@@ -456,7 +467,7 @@
         try {
           const savedU = localStorage.getItem(LS_CLOUD_SAVED_USER) || '';
           if (savedU) uEl.value = savedU;
-        } catch (e) {}
+        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
       }
     }
 
@@ -509,12 +520,12 @@
         if (newUserId && prevUserId !== newUserId && typeof clearLocalDataForAccountSwitch === 'function') {
           await clearLocalDataForAccountSwitch();
         }
-        try { if (newUserId) localStorage.setItem(LS_ACTIVE_CLOUD_USER, newUserId); } catch (e) {}
+        try { if (newUserId) localStorage.setItem(LS_ACTIVE_CLOUD_USER, newUserId); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
         setCloudRememberPref(remember);
         try {
           if (remember && username) localStorage.setItem(LS_CLOUD_SAVED_USER, username);
           else localStorage.removeItem(LS_CLOUD_SAVED_USER);
-        } catch (e) {}
+        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
         setCloudSession({ token: data.token, expires_at: data.expires_at, user: data.user, telegram_linked: false }, remember);
         if (pEl) { pEl.value = ''; pEl.type = 'password'; }
         const tgBtn = document.getElementById('gateLoginPassToggle');
@@ -571,7 +582,7 @@
           try {
             const savedU = localStorage.getItem(LS_CLOUD_SAVED_USER) || '';
             if (savedU) userEl.value = savedU;
-          } catch (e) {}
+          } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
         }
         return;
       }
@@ -618,14 +629,14 @@
         if (switchedAccount) {
           await clearLocalDataForAccountSwitch();
         }
-        try { if (newUserId) localStorage.setItem(LS_ACTIVE_CLOUD_USER, newUserId); } catch (e) {}
+        try { if (newUserId) localStorage.setItem(LS_ACTIVE_CLOUD_USER, newUserId); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
         const remEl = document.getElementById('cloudRememberMe');
         const remember = remEl ? Boolean(remEl.checked) : getCloudRememberPref();
         setCloudRememberPref(remember);
         try {
           if (remember && username) localStorage.setItem(LS_CLOUD_SAVED_USER, username);
           else localStorage.removeItem(LS_CLOUD_SAVED_USER);
-        } catch (e) {}
+        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
         setCloudSession({ token: data.token, expires_at: data.expires_at, user: data.user, telegram_linked: false }, remember);
         if (passEl) { passEl.value = ''; passEl.type = 'password'; }
         const tgBtn = document.getElementById('cloudLoginPassToggle');
@@ -669,9 +680,9 @@
 
     async function cloudLogoutAccount() {
       const doLogout = async () => {
-        try { await cloudApiFetch('/api/auth/logout', { method: 'POST' }); } catch (e) {}
+        try { await cloudApiFetch('/api/auth/logout', { method: 'POST' }); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
         setCloudSession(null);
-        try { localStorage.removeItem(LS_ACTIVE_CLOUD_USER); } catch (e) {}
+        try { localStorage.removeItem(LS_ACTIVE_CLOUD_USER); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
         await clearLocalDataForAccountSwitch();
         const resEl = document.getElementById('cloudTgLinkResult');
         if (resEl) { resEl.style.display = 'none'; resEl.innerHTML = ''; }
@@ -905,9 +916,9 @@
     }
     if (typeof document !== 'undefined') {
       if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => { try { initCloudAuthGate(); } catch (e) {} });
+        document.addEventListener('DOMContentLoaded', () => { try { initCloudAuthGate(); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); } });
       } else {
-        try { initCloudAuthGate(); } catch (e) {}
+        try { initCloudAuthGate(); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
       }
     }
     window.clearLocalDataForAccountSwitch = clearLocalDataForAccountSwitch;
