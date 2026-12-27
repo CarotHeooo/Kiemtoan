@@ -184,3 +184,48 @@ test('Auto backup and JSON import must not silently remove a local period lock',
  ok(A.unlockPeriod('2026-12','KTT','Khôi phục số liệu sau đối chiếu'));
  ok(A.importJsonBackup(backup(pre)));
 });
+
+function bill(docNo, paymentMethod, props={}) {
+  return {id:docNo,docNo,party:'ABC',docDate:'2026-12-05',type:'Hóa đơn đầu vào',amount:11000000,vatRate:10,paymentMethod,...props};
+}
+for(const [name,rows,field,expected] of [
+  ['TK 1121',[bill('A','1121')],'vatIn',1000000],
+  ['Cộng ngày TK 1111',['A','B'].map(x=>bill(x,'1111',{amount:3300000})),'nonDeductibleCashVatIn',600000],
+  ['Phủ định CK',[bill('A','chua chuyen khoan')],'pendingPaymentVatIn',1000000],
+  ['Loại bản trùng trước khi cộng ngày',['A','A'].map((x,i)=>bill(x,'TM',{id:i+1,amount:3300000})),'vatAtRisk',0],
+  ['Ngưỡng gồm thuế',[bill('A','TM',{amount:4800000,vatIncluded:false})],'vatAtRisk',480000]
+])test(name,()=>{
+  const a=fresh();a.getState().vouchers=rows;
+  assert.equal((field==='vatAtRisk'?a.computeTaxCompliance():a.computeTaxSummary())[field],expected);
+});
+test('Kho tại ngày cuối kỳ',()=>{
+ const a=fresh(),s=a.getState();s.inventoryItems=[{id:'i',openVal:50,openQty:1}];
+ s.inventoryTxns=['2026-11-01','2027-01-01'].map(date=>({date,dir:'IN',itemId:'i',qty:10,unitCost:100}));
+ assert.equal(a.computeInventorySummary()[0].value,1050);
+});
+test('Trả thừa dù ngày hạn sai',()=>{
+ const a=fresh();a.getState().arApItems=[{id:'1',kind:'AR',dueDate:'2026-02-30',amount:100,paid:150}];
+ assert.equal(a.computeAging('AR','2026-12-31').buckets.overpaid,50);
+});
+for(const [label,mutate] of [
+ ['Ngày bút toán sai',s=>s.journalEntries[0].date='2026-02-30'],
+ ['Trùng ID chứng từ',s=>s.vouchers=[bill('A','TM'),bill('A','TM')]],
+ ['Sai trạng thái',s=>s.journalEntries[0].status='postedx']
+])test('Khôi phục '+label,()=>{
+ const a=scenario(),before=plain(a.getState()),data=plain(before);mutate(data);
+ assert.equal(a.importJsonBackup({data,checksum:a.checksumString(JSON.stringify(data))}).ok,false);
+ assert.deepEqual(plain(a.getState()),before);
+});
+for(const [label,opts] of [['Rủi ro sai',{riskLevel:'hgh'}],['Khoảng chọn mẫu bằng 0',{populationValue:100,tolerableMisstatement:1,riskLevel:'high'}],['Tổng thể vô hạn',{populationValue:Infinity}]])
+ test('Chọn mẫu '+label,()=>{
+ const s=fresh().computeVsa530SampleSize({populationValue:10000,tolerableMisstatement:200,...opts});
+ assert.equal(s.ok,false);
+});
+test('AI tra TK tổng hợp',()=>assert.match(scenario().queryAiLocal('TK 112').text,/495.000.000/));
+test('AI bỏ bút toán hủy và ngoài kỳ',()=>{
+ const a=scenario(),j=a.getState().journalEntries;
+ j.unshift({...j[0],voided:true,desc:'HUY_BT'},{...j[0],date:'2027-01-01',desc:'SAU_KY'});
+ assert.doesNotMatch(a.queryAiLocal('bút toán').text,/HUY_BT|SAU_KY/);
+});
+for(const [q,re] of [['2 người phụ thuộc lương 25 triệu',/25.000.000/],['lương 25.000.000 đồng',/25.000.000/],['trọng yếu theo doanh thu',/Chọn mẫu/],['tiền thuế GTGT',/GTGT đầu vào/]])
+ test('AI '+q,()=>assert.match(fresh().queryAiLocal(q).text,re));

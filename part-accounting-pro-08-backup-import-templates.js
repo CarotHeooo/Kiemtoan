@@ -32,12 +32,24 @@
     }
     const codes=new Set(rawData.accounts.map(a=>a?.code));
     if(!codes.size||codes.size!==rawData.accounts.length||[...codes].some(c=>!c))return {ok:false,error:'Thiếu hoặc trùng mã tài khoản.'};
+    const voucherIds=new Set();
+    for(const v of rawData.vouchers||[]){
+      if(!v || typeof v!=='object'||Array.isArray(v))return {ok:false,error:'Chứng từ sai cấu trúc.'};
+      if(v.id==null || v.id==='')continue; // legacy backups
+      const id=String(v.id).trim();
+      if(!id || voucherIds.has(id))return {ok:false,error:'Trùng hoặc sai mã chứng từ '+id};
+      voucherIds.add(id);
+    }
     const ids=new Set();
     for (let i = 0; i < rawData.journalEntries.length; i++) {
       const je = rawData.journalEntries[i];
       if (!je || typeof je !== 'object') return { ok: false, error: `Bút toán thứ ${i + 1} trong backup không hợp lệ.` };
       if(!je.id||ids.has(je.id))return {ok:false,error:'Thiếu hoặc trùng mã bút toán.'};
       ids.add(je.id);
+      if(je.status!=null && !['','posted','draft','void'].includes(je.status))
+        return {ok:false,error:'Trạng thái bút toán không hợp lệ '+je.id};
+      if(isPostedJE(je)&&!isValidIsoDate(je.date))
+        return {ok:false,error:'Ngày ghi sổ không hợp lệ '+je.id};
       if (!je.voided && String(je.status || 'posted') !== 'void') {
         if (!Array.isArray(je.lines) || je.lines.length < 2) {
           return { ok: false, error: `Bút toán "${je.code || je.id || i + 1}" trong backup phải có ít nhất 2 dòng Nợ/Có.` };

@@ -859,6 +859,7 @@
       if (!isValidIsoDate(dueStr)) {
         const remain0 = Math.max(0, amt - paid);
         buckets.invalid += remain0;
+        buckets.overpaid += Math.max(0, paid - amt);
         buckets.total += remain0;
         return Object.assign({}, x, { remain: remain0, overpaid: Math.max(0, paid - amt), daysOver: null, invalid: true, bucketLabel: 'Ngày đến hạn không hợp lệ' });
       }
@@ -886,7 +887,8 @@
     if (!state) loadState();
     const activeMethod = methodOverride || state.invMethod;
     return state.inventoryItems.map((it) =>
-      valueInventory(it, state.inventoryTxns.filter((t) => t.itemId === it.id && !t.reversedById), activeMethod));
+      valueInventory(it, state.inventoryTxns.filter((t) => t.itemId === it.id && !t.reversedById && !t.voided &&
+        (!state.periodEnd || !isValidIsoDate(t.date) || t.date <= state.periodEnd)), activeMethod));
   }
 
   // The ledger and stock report must consume the same ordered stock layers.

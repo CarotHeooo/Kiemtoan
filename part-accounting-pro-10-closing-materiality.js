@@ -1324,12 +1324,16 @@
     const tm = Math.max(0, Number(o.tolerableMisstatement) || 0);
     const risk = String(o.riskLevel || 'medium').toLowerCase();
     const confidenceFactor = risk === 'high' ? 3.0 : (risk === 'low' ? 1.0 : 1.6);
+    if(!['low','medium','high'].includes(risk)|| !Number.isFinite(pop)|| !Number.isFinite(tm))
+      return {ok:false,error:'Kiểm tra mức rủi ro và số tiền hữu hạn.',sampleSize:0,samplingInterval:0};
     if (!pop || !tm) {
       return { ok: false, error: 'Cần nhập giá trị tổng thể và sai sót có thể bỏ qua (PM/TM > 0).', sampleSize: 0, samplingInterval: 0, confidenceFactor, risk };
     }
     const rawSize = (pop / tm) * confidenceFactor;
     const sampleSize = Math.max(1, Math.ceil(rawSize));
     const samplingInterval = Math.round(pop / sampleSize);
+    if (!Number.isSafeInteger(sampleSize) || !Number.isSafeInteger(samplingInterval) || samplingInterval < 1)
+      return {ok:false,error:'Khoảng chọn mẫu không biểu diễn được bằng đồng. Kiểm tra TM hoặc kiểm tra toàn bộ tổng thể.',sampleSize:0,samplingInterval:0};
     return {
       ok: true,
       standard: 'VSA 530 (MUS — Lấy mẫu theo đơn vị tiền tệ)',

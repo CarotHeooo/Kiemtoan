@@ -50,12 +50,21 @@
     return out;
   }
 
+  function aiInPeriod(date) {
+    return isValidIsoDate(date) && (!state.periodStart || date>=state.periodStart) && (!state.periodEnd || date<=state.periodEnd);
+  }
+  function aiJournals() {
+    return (state.journalEntries||[]).filter(j=>isPostedJE(j)&&aiInPeriod(j.date)).sort((a,b)=>b.date.localeCompare(a.date));
+  }
+  function aiVouchers() {
+    return (state.vouchers||[]).filter(v=>v&&!v.voided&&aiInPeriod(v.docDate)).sort((a,b)=>b.docDate.localeCompare(a.docDate));
+  }
   function buildAccountingAiContext() {
     if (!state) loadState();
     const fs = computeFinancialStatements();
     const tax = computeTaxSummary();
-    const ar = computeAging('AR');
-    const ap = computeAging('AP');
+    const ar = computeAging('AR',state.periodEnd);
+    const ap = computeAging('AP',state.periodEnd);
     const invArr = computeInventorySummary();
     const invList = Array.isArray(invArr) ? invArr : [];
     const invTotalVal = invList.reduce((s, it) => s + (Number(it.value) || 0), 0);
@@ -71,11 +80,11 @@
       .filter((a) => a && (a.openD || a.openC || a.perD || a.perC || a.closeD || a.closeC))
       .slice(0, 40)
       .map((a) => `${a.code} (${a.name}): Dư Nợ ${Math.round(a.closeD)} / Dư Có ${Math.round(a.closeC)}`);
-    const recentJes = (state.journalEntries || []).slice(0, 12).map((j) => {
+    const recentJes = aiJournals().slice(0, 12).map((j) => {
       const lines = (j.lines || []).map((l) => `TK ${l.account}: Nợ ${l.debit || 0}/Có ${l.credit || 0}`).join('; ');
       return `${j.code || j.id} | ${j.date} | ${j.desc || ''} | ${lines}${j.reversedById ? ' [ĐÃ ĐẢO]' : ''}`;
     });
-    const recentVcs = (state.vouchers || []).slice(0, 12).map((v) =>
+    const recentVcs = aiVouchers().slice(0, 12).map((v) =>
       `${v.type} | ${v.docNo} | ${v.docDate} | ${v.party || ''} | ${Math.round(v.amount || 0)}đ | VAT ${v.vatRate || 0}%`
     );
     const auditCount = (global.APP && Array.isArray(global.APP.audits)) ? global.APP.audits.length : 0;
@@ -92,15 +101,15 @@
       `CHECKLIST KHÓA SỔ: Đạt ${checklist.passCount} • Cảnh báo ${checklist.warnCount} • Lỗi ${checklist.failCount}`,
       `CHẨN ĐOÁN (${diags.length}): ${diags.map((d) => `[${d.sev}] ${d.msg}`).join(' | ') || 'Không có cảnh báo'}`,
       `SỐ DƯ TK PHÁT SINH (${activeAccs.length}): ${activeAccs.join(' ; ') || 'Chưa có phát sinh'}`,
-      `BÚT TOÁN GẦN NHẤT (${(state.journalEntries || []).length} tổng): ${recentJes.join(' || ') || 'Chưa có bút toán'}`,
-      `CHỨNG TỪ GẦN NHẤT (${(state.vouchers || []).length} tổng): ${recentVcs.join(' || ') || 'Chưa có chứng từ'}`,
+      `BÚT TOÁN GẦN NHẤT (${aiJournals().length} tổng): ${recentJes.join(' || ') || 'Chưa có bút toán'}`,
+      `CHỨNG TỪ GẦN NHẤT (${aiVouchers().length} tổng): ${recentVcs.join(' || ') || 'Chưa có chứng từ'}`,
       `CẦU NỐI AUDITPRO (chỉ đọc): ${auditCount} cuộc kiểm toán | ${findCount} phát hiện | ${docCount} chứng từ kiểm toán`
     ].join('\n');
   }
 
   function parseVnMoneyFromText(raw) {
     const s = String(raw || '').toLowerCase().replace(/,/g, '.');
-    const m = s.match(/(\d+(?:\.\d+)?)\s*(tỷ|ty|triệu|trieu|tr|củ|cu|nghìn|nghin|k)?\b/);
+    const m = s.match(/(\d+(?:\.\d+)?)\s*(tỷ|ty|triệu|trieu|tr|củ|cu|nghìn|nghin|k)?(?!\p{L})/u);
     if (!m) return 0;
     const num = parseFloat(m[1]);
     if (!isFinite(num) || num <= 0) return 0;
@@ -123,9 +132,9 @@
 
     // 1. Live PIT / Payroll calculator in chat
     if (/(lương|luong|tncn|thu nhập cá nhân|người phụ thuộc|npt)/.test(q) && /\d/.test(q)) {
-      const grossMatch = q.match(/(?:lương|luong|gross|tncn)?\s*(\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|tỷ|ty|k)?)\b/);
+      const amounts = q.match(/\d{1,3}(?:[., ]\d{3}){2,}|\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|tỷ|ty|k)(?!\p{L})|\d{7,}/gu)||[];
       const depMatch = q.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt|con)/);
-      const gross = grossMatch ? parseVnMoneyFromText(grossMatch[1]) : 0;
+      const gross = amounts.length===1 ? parseVnMoneyFromText(amounts[0].replace(/^(?:\d{1,3})(?:[., ]\d{3}){2,}$/,m=>m.replace(/\D/g,''))) : 0;
       const deps = depMatch ? Math.min(20, Math.max(0, parseInt(depMatch[1], 10))) : 0;
       if (gross >= 1000000) {
         const pr = computePayroll(gross, deps, 0, 0);
@@ -145,18 +154,47 @@
       }
     }
 
+    // 4b. Materiality & audit sampling queries (avoid dumping recent JEs)
+    if (/(trọng yếu|trong yeu|materiality|cỡ mẫu|co mau|chọn mẫu|chon mau|sample size)/.test(q)) {
+      parts.push(
+        `📐 Trọng yếu & Chọn mẫu kiểm toán (truy vấn cục bộ):`,
+        `• Chưa đủ thông tin để tự chốt con số. Để tính mức trọng yếu (OM/PM/AMPT), cần xác định: tiêu chí gốc (Doanh thu, Tổng tài sản hoặc LNTT) và tỷ lệ % áp dụng theo đánh giá rủi ro (VD: PM thường 50%–75% OM).`,
+        `• Để tính cỡ mẫu kiểm toán, cần biết: tổng thể (N hoặc tổng giá trị), mức sai sót có thể chấp nhận được (TM), rủi ro sai sót trọng yếu và độ tin cậy mong muốn.`,
+        `• Lưu ý: AI chỉ hỗ trợ tính toán theo giả định bạn cung cấp; mức trọng yếu và cỡ mẫu phải do Kiểm toán viên có thẩm quyền phê duyệt.`
+      );
+      links.push({ label: 'Mở Tổng quan →', mod: 'overview' }, { label: 'Mở BCTC →', mod: 'reports' }, { label: '📄 Xuất Báo cáo sống →', mod: 'export-live-report' });
+      return { text: parts.join('\n'), mode: 'local', source: 'Hướng dẫn nghiệp vụ kiểm toán (thiếu tham số)', links };
+    }
+
+    // 4c. Ambiguous / missing-info journal entry question (avoid misrouting "hóa đơn" to VAT summary)
+    if (/(định khoản|dinh khoan|hạch toán|hach toan)/.test(q) && /(vào tk nào|vao tk nao|tk nào|tk nao|như thế nào|nhu the nao|ra sao)/.test(q)) {
+      parts.push(
+        `⚠️ Chưa đủ dữ kiện để xác định bút toán định khoản chính xác:`,
+        `• Cần bổ sung tối thiểu: (1) Giao dịch mua vào hay bán ra; (2) Nội dung hàng hóa/dịch vụ/TSCĐ/chi phí; (3) Số tiền & giá đã gồm hay chưa gồm VAT (và thuế suất); (4) Thanh toán ngay (111/112) hay công nợ (131/331); (5) Chế độ kế toán đang áp dụng (${REGIMES[state.regime].label}).`,
+        `• Nguyên tắc an toàn: không tự chọn tài khoản hay tự ghi sổ khi chứng từ gốc chưa rõ bản chất nghiệp vụ.`
+      );
+      links.push({ label: 'Mở Chứng từ →', mod: 'vouchers' }, { label: 'Mở Tài khoản (CoA) →', mod: 'coa' });
+      return { text: parts.join('\n'), mode: 'local', source: 'Kiểm tra đủ dữ kiện định khoản', links };
+    }
+
     // 2. Account code lookup (e.g., "tk 111", "tài khoản 131")
     const accMatch = q.match(/(?:tk|tài khoản|tai khoan)\s*(\d{3,4})\b/) || q.match(/^\s*(\d{3,4})\s*$/);
     if (accMatch) {
       const code = accMatch[1];
       const bal = computeAccountBalances();
       const balArr = Array.isArray(bal) ? bal : Object.values(bal);
-      const info = balArr.find((a) => a && String(a.code) === code);
+      const matches = balArr.filter(a=>a&&String(a.code).startsWith(code));
+      const info = matches.length ? {name:matches.find(a=>String(a.code)===code)?.name || 'Nhóm tài khoản'} : null;
+      if(info){
+        for(const key of ['openD','openC','perD','perC','closeD','closeC'])
+          info[key]=matches.reduce((sum,a)=>sum+Number(a[key]||0),0);
+        if(matches.length>1)info.name+=' (gồm tiểu khoản, trình bày riêng Nợ và Có)';
+      }
       if (!info) {
         parts.push(`Không tìm thấy TK ${code} trong hệ thống tài khoản ${REGIMES[state.regime].label}.`);
       } else {
-        const related = (state.journalEntries || []).filter((j) =>
-          (j.lines || []).some((l) => String(l.account) === code)
+        const related = aiJournals().filter((j) =>
+          (j.lines || []).some((l) => String(l.account).startsWith(code))
         ).slice(0, 5);
         parts.push(
           `📘 Tài khoản ${code} — ${info.name}:`,
@@ -173,9 +211,9 @@
     }
 
     // 3. Cash, bank, AR/AP & aging
-    if (/(tiền|ngân hàng|sao kê|công nợ|phải thu|phải trả|quá hạn|131|331|111|112)/.test(q)) {
-      const ar = computeAging('AR');
-      const ap = computeAging('AP');
+    if (!/(thuế|gtgt|vat|tndn|tncn)/.test(q) && /(tiền|ngân hàng|sao kê|công nợ|phải thu|phải trả|quá hạn|131|331|111|112)/.test(q)) {
+      const ar = computeAging('AR',state.periodEnd);
+      const ap = computeAging('AP',state.periodEnd);
       const arB = (ar && ar.buckets) || {};
       const apB = (ap && ap.buckets) || {};
       const arOver = (Number(arB.d1) || 0) + (Number(arB.d2) || 0) + (Number(arB.d3) || 0) + (Number(arB.over) || 0);
@@ -202,29 +240,6 @@
       );
       links.push({ label: 'Mở BCTC →', mod: 'reports' }, { label: '📄 Xuất Báo cáo sống →', mod: 'export-live-report' }, { label: 'Mở Hạch toán →', mod: 'journal' });
       return { text: parts.join('\n'), mode: 'local', source: 'BCTC tính trực tiếp từ bút toán', links };
-    }
-
-    // 4b. Materiality & audit sampling queries (avoid dumping recent JEs)
-    if (/(trọng yếu|trong yeu|materiality|cỡ mẫu|co mau|chọn mẫu|chon mau|sample size)/.test(q)) {
-      parts.push(
-        `📐 Trọng yếu & Chọn mẫu kiểm toán (truy vấn cục bộ):`,
-        `• Chưa đủ thông tin để tự chốt con số. Để tính mức trọng yếu (OM/PM/AMPT), cần xác định: tiêu chí gốc (Doanh thu, Tổng tài sản hoặc LNTT) và tỷ lệ % áp dụng theo đánh giá rủi ro (VD: PM thường 50%–75% OM).`,
-        `• Để tính cỡ mẫu kiểm toán, cần biết: tổng thể (N hoặc tổng giá trị), mức sai sót có thể chấp nhận được (TM), rủi ro sai sót trọng yếu và độ tin cậy mong muốn.`,
-        `• Lưu ý: AI chỉ hỗ trợ tính toán theo giả định bạn cung cấp; mức trọng yếu và cỡ mẫu phải do Kiểm toán viên có thẩm quyền phê duyệt.`
-      );
-      links.push({ label: 'Mở Tổng quan →', mod: 'overview' }, { label: 'Mở BCTC →', mod: 'reports' }, { label: '📄 Xuất Báo cáo sống →', mod: 'export-live-report' });
-      return { text: parts.join('\n'), mode: 'local', source: 'Hướng dẫn nghiệp vụ kiểm toán (thiếu tham số)', links };
-    }
-
-    // 4c. Ambiguous / missing-info journal entry question (avoid misrouting "hóa đơn" to VAT summary)
-    if (/(định khoản|dinh khoan|hạch toán|hach toan)/.test(q) && /(vào tk nào|vao tk nao|tk nào|tk nao|như thế nào|nhu the nao|ra sao)/.test(q)) {
-      parts.push(
-        `⚠️ Chưa đủ dữ kiện để xác định bút toán định khoản chính xác:`,
-        `• Cần bổ sung tối thiểu: (1) Giao dịch mua vào hay bán ra; (2) Nội dung hàng hóa/dịch vụ/TSCĐ/chi phí; (3) Số tiền & giá đã gồm hay chưa gồm VAT (và thuế suất); (4) Thanh toán ngay (111/112) hay công nợ (131/331); (5) Chế độ kế toán đang áp dụng (${REGIMES[state.regime].label}).`,
-        `• Nguyên tắc an toàn: không tự chọn tài khoản hay tự ghi sổ khi chứng từ gốc chưa rõ bản chất nghiệp vụ.`
-      );
-      links.push({ label: 'Mở Chứng từ →', mod: 'vouchers' }, { label: 'Mở Tài khoản (CoA) →', mod: 'coa' });
-      return { text: parts.join('\n'), mode: 'local', source: 'Kiểm tra đủ dữ kiện định khoản', links };
     }
 
     // 5. Tax queries
@@ -275,8 +290,8 @@
 
     // 8. Journal entries, vouchers & AuditPro bridge
     if (/(bút toán|but toan|nkc|chứng từ|chung tu|kiểm toán|audit|phát hiện|finding|bt-)/.test(q)) {
-      const jes = state.journalEntries || [];
-      const vcs = state.vouchers || [];
+      const jes = aiJournals();
+      const vcs = aiVouchers();
       const recent = jes.slice(0, 5);
       const aCount = (global.APP && Array.isArray(global.APP.audits)) ? global.APP.audits.length : 0;
       const fCount = (global.APP && Array.isArray(global.APP.findings)) ? global.APP.findings.length : 0;
@@ -294,10 +309,10 @@
     // 9. Keyword search inside vouchers & journal entries
     const kw = q.replace(/[?!.,;:]/g, '').trim();
     if (kw.length >= 2) {
-      const matchedVc = (state.vouchers || []).filter((v) =>
+      const matchedVc = aiVouchers().filter((v) =>
         `${v.docNo} ${v.party} ${v.desc} ${v.type}`.toLowerCase().includes(kw)
       ).slice(0, 5);
-      const matchedJe = (state.journalEntries || []).filter((j) =>
+      const matchedJe = aiJournals().filter((j) =>
         `${j.code} ${j.desc}`.toLowerCase().includes(kw)
       ).slice(0, 5);
       if (matchedVc.length || matchedJe.length) {

@@ -130,6 +130,14 @@
     return summarizeVat(state.vouchers, computeVatCarryForward(), state.periodStart, state.periodEnd);
   }
 
+  function vatPaymentKind(method) {
+    const s = String(method || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+    if (/\b(chua|khong|not|unpaid)\b/.test(s)) return 'pending';
+    const bank = /^(?:tk\s*)?112\d*$|chuyen\s*khoan|ngan\s*hang|\bbank\b|\bck\b/.test(s);
+    const cash = /^(?:tk\s*)?111\d*$|\btm\b|tien\s*mat|\bcash\b/.test(s);
+    return bank === cash ? 'pending' : bank ? 'bank' : 'cash';
+  }
+
   function summarizeVat(vouchers, openingVatCredit, start, end, schedule) {
     let vatIn = 0, vatOut = 0, invalidCount = 0, ignoredTypeCount = 0, outOfPeriodCount = 0;
     // BUG-TAX-01 (v9.73): khử trùng hóa đơn theo (loại + đối tác + số HĐ) khi tính
@@ -204,12 +212,9 @@
           if(row)Object.assign(row,{included:0,status:'CẦN XÁC NHẬN · Thuế suất chưa được tính'});
           return;
         }
-        const pmRaw = String(v.paymentMethod || v.payMethod || '').trim();
-        const pmLow = pmRaw.toLowerCase();
-        const isAmbig = /tm\s*\/\s*ck|tm\s*hoặc\s*ck|tien\s*mat\s*\/\s*chuyen\s*khoan|tiền\s*mặt\s*\/\s*chuyển\s*khoản/.test(pmLow);
-        const isNegBank = /chưa\s*(chuyển khoản|chuyen khoan|ck|thanh toán)/.test(pmLow);
-        const isBank = !isAmbig && !isNegBank && (pmLow === '112' || pmLow.includes('chuyển khoản') || pmLow.includes('chuyen khoan') || pmLow.includes('ngân hàng') || pmLow.includes('bank') || /^ck\b|\bck$/.test(pmLow));
-        const isCash = !isBank && !isAmbig && (pmLow === '111' || pmLow === 'tm' || pmLow.includes('tiền mặt') || pmLow.includes('tien mat') || pmLow === 'cash');
+        const pmRaw = String(v.paymentMethod || v.payMethod || v.paymentType || '').trim();
+        const kind = vatPaymentKind(pmRaw);
+        const isBank = kind==='bank', isCash = kind==='cash';
         const day = isCash && _invParty ? _invParty + '|' + v.docDate : '';
         const gross = (v.vatIncluded === false || v.amountIncludesVat === false) ? amt + vatAmt : amt;
         if (day) cashByDay.set(day, (cashByDay.get(day) || 0) + gross);
@@ -223,7 +228,7 @@
         if(row)Object.assign(row,{included:0,
           status:isCash?'Đã loại khỏi VAT khấu trừ':'Chờ xác nhận thanh toán, chưa tính khấu trừ',
           note:day&&gross<5000000?'Cộng tiền mặt cùng ngày và nhà cung cấp từ 5tr':'HĐ >= 5tr trả tiền mặt/chưa rõ CK'});
-        const detail = { id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, amount: Math.round(amt), vatAmt, paymentMethod: pmRaw };
+        const detail = { id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, amount: Math.round(amt), vatAmt, vatRate:Number(v.vatRate), paymentMethod: pmRaw, payLabel:pmRaw || "Chưa ghi hình thức TT" };
         if (isCash) {
           nonDeductibleCashVatIn += vatAmt;
           nonDeductibleCashVouchers.push(detail);
@@ -244,53 +249,9 @@
     const tax = computeTaxSummary();
     const fs = computeFinancialStatements();
     const NON_CASH_THRESHOLD = 5000000; // NĐ 181/2025: HĐ mua vào >= 5.000.000đ (gồm VAT)
-    const cashRiskVouchers = [];
-    let vatAtRisk = 0;
-    const isAmbiguousTmCk = (m) => {
-      const s = String(m || '').trim().toLowerCase();
-      return /tm\s*\/\s*ck|tm\s*hoặc\s*ck|tien\s*mat\s*\/\s*chuyen\s*khoan|tiền\s*mặt\s*\/\s*chuyển\s*khoản/.test(s);
-    };
-    const isCashMethod = (m) => {
-      const s = String(m || '').trim().toLowerCase();
-      return !s || isAmbiguousTmCk(s) || s === '111' || s === 'tm' || s.includes('tiền mặt') || s.includes('tien mat') || s === 'cash';
-    };
-    const isBankMethod = (m) => {
-      const s = String(m || '').trim().toLowerCase();
-      if (isAmbiguousTmCk(s)) return false;
-      return s === '112' || s.includes('chuyển khoản') || s.includes('chuyen khoan') || s.includes('ngân hàng') || s.includes('bank') || /^ck\b|\bck$/.test(s);
-    };
-    const _normSellerDay = (v) => {
-      const p = String(v.sellerMst || v.taxCode || v.party || v.partner || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
-      return (p && isValidIsoDate(v.docDate)) ? `${p}|${v.docDate}` : '';
-    };
-    const _dayCashTotals = new Map();
-    const _inPeriodInputs = (state.vouchers || []).filter((v) => v && !v.voided && v.type === 'Hóa đơn đầu vào' && !(state.periodStart && state.periodEnd && isValidIsoDate(v.docDate) && (v.docDate < state.periodStart || v.docDate > state.periodEnd)));
-    _inPeriodInputs.forEach((v) => {
-      const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
-      if (!isBankMethod(pay) && isCashMethod(pay)) {
-        const dk = _normSellerDay(v);
-        if (dk) _dayCashTotals.set(dk, (_dayCashTotals.get(dk) || 0) + (Number(v.amount) || 0));
-      }
-    });
-    _inPeriodInputs.forEach((v) => {
-      const amt = Number(v.amount) || 0;
-      const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
-      const dk = _normSellerDay(v);
-      const dayTotal = dk ? (_dayCashTotals.get(dk) || 0) : amt;
-      if ((amt >= NON_CASH_THRESHOLD || dayTotal >= NON_CASH_THRESHOLD) && r > 0) {
-        const pay = v.paymentMethod || v.payMethod || v.paymentType || '';
-        if (!isBankMethod(pay) && isCashMethod(pay)) {
-          const _hasEx = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number.isFinite(Number(v.amountExVat));
-          const vatAmt = (v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number(v.vatAmount) >= 0) ? Math.round(Number(v.vatAmount)) : (_hasEx ? Math.round((Number(v.amountExVat) * r) / 100) : ((v.vatIncluded === false || v.amountIncludesVat === false) ? Math.round((amt * r) / 100) : Math.round((amt * r) / (100 + r))));
-          vatAtRisk += vatAmt;
-          const aggNote = (amt < NON_CASH_THRESHOLD && dayTotal >= NON_CASH_THRESHOLD) ? ` (gộp trong ngày: ${fmt(Math.round(dayTotal))})` : '';
-          cashRiskVouchers.push({
-            id: v.id, code: v.code || v.id, docDate: v.docDate || '', amount: Math.round(amt),
-            vatRate: r, vatAmt, payLabel: (pay ? String(pay) : 'Chưa ghi hình thức TT') + aggNote
-          });
-        }
-      }
-    });
+    // Reuse the schedule after deduplication and aggregation of VAT-inclusive totals.
+    const cashRiskVouchers = [...tax.nonDeductibleCashVouchers, ...tax.pendingPaymentVouchers].filter(v=>v.vatRate>0);
+    const vatAtRisk = cashRiskVouchers.reduce((sum,v)=>sum+v.vatAmt,0);
     const rev = Math.max(0, Math.round(Number(fs.revenue) || 0));
     const _cit821 = (state.journalEntries || []).filter((e) => isPostedJE(e) && !(e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd))).reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
     const profitBeforeTax = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
