@@ -68,6 +68,13 @@
     const iDebit = _colIdx(headers, ['no', 'debit', 'psno', 'phatsinhno']);
     const iCredit = _colIdx(headers, ['co', 'credit', 'psco', 'phatsinhco']);
     const isSingleLineFormat = (iDebitAcc >= 0 && iCreditAcc >= 0 && iAmount >= 0);
+    const metaCols={
+      invoice:['sohd','sohoadon','invoice','invoiceno'],party:['madoituong','mancckh','mancc','makh','partnerid'],
+      original:['sohdgoc','sohoadongoc'],delivery:['ngaybangiao','ngaybangiaothucte'],
+      sku:['mahang','sku'],open:['tondau','tondauky'],inQty:['slnhap'],outQty:['slxuat'],expected:['giavonchuan']
+    };
+    const metaIndexes=Object.entries(metaCols).map(([k,names])=>[k,names.map(n=>headers.indexOf(n)).filter(i=>i>=0)]);
+    const meta=new Map();
     const groups = new Map();
     const seen = new Set();
     let skipped = 0;
@@ -77,6 +84,16 @@
       seen.add(signature);
       const code = String(r[iCode]).trim();
       const date = _normalizeImportDate(iDate >= 0 ? r[iDate] : '');
+      const infoKey=code+'|'+date;
+      if(!meta.has(infoKey))meta.set(infoKey,{});
+      const info=meta.get(infoKey);
+      for(const [k,cols] of metaIndexes)for(const i of cols){
+        if(!r[i])continue;
+        const value=k==='delivery'?_normalizeImportDate(r[i]):['open','inQty','outQty','expected'].includes(k)?parseMoneyVN(r[i]):r[i];
+        if((k==='delivery'&&!isValidIsoDate(value))||(typeof value==='number'&&(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER||(k!=='open'&&value<0)))||
+           (info[k]!==undefined&&info[k]!==value)){skipped++;return;}
+        info[k]=value;
+      }
       if (isSingleLineFormat) {
         const dAcc = String(r[iDebitAcc] || '').trim();
         const cAcc = String(r[iCreditAcc] || '').trim();
@@ -107,6 +124,7 @@
       if (!g.desc && iDesc >= 0) g.desc = String(r[iDesc] || '').trim();
       g.lines.push({ account: acc, note: iNote >= 0 ? r[iNote] : '', debit: Number.isFinite(debit) ? debit : 0, credit: Number.isFinite(credit) ? credit : 0 });
     });
+    for(const [key,g] of groups)if(Object.keys(meta.get(key)).length)g.glInfo=meta.get(key);
     return { entries: Array.from(groups.values()), skipped };
   }
 
@@ -124,8 +142,12 @@
     try {
       state={...state, journalEntries:state.journalEntries.slice(), logs:(state.logs||[]).slice()};
       stagingScan=true;
+      const batch={codes:new Set(),signatures:new Map()};
+      const index=j=>{batch.codes.add(String(j.code||'').trim());batch.signatures.set(journalSignature(j),j);};
+      for(const j of state.journalEntries)if(!j.voided)index(j);
       for (const e of parsed.entries) {
-        const res=postJournalEntry({...e,desc:e.desc || ('Nhập GL '+e.code)});
+        const res=postLinkedEntry({...e,desc:e.desc || ('Nhập GL '+e.code)},null,null,batch);
+        if(res.ok)index(res.entry);
         if (!res.ok) return reject(e.code+' · '+res.errors.join(' '));
       }
       stagingScan=false;
@@ -135,6 +157,7 @@
       stagingScan=false;
       if (!committed) state=previous;
     }
+    aiExFilter='ALL';
     render();
     notify('Đã ghi sổ '+parsed.entries.length+' bút toán.', 'success');
     return {added:parsed.entries.length,failed:0,skipped:0,errors:[]};
@@ -143,7 +166,7 @@
 
   const CSV_TEMPLATES = {
     invoices: 'code,docDate,type,partner,amount,vatRate,paymentMethod,desc\nHD-001,2026-12-01,Hóa đơn đầu vào,Công ty ABC,110000000,10,Chuyển khoản,Mua hàng hóa\nHD-002,2026-12-02,Hóa đơn đầu ra,Khách hàng XYZ,220000000,10,Chuyển khoản,Bán hàng hóa\n',
-    journal: 'MaBT,Ngay,DienGiai,TK,No,Co\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,1121,110000000,0\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,511,0,100000000\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,3331,0,10000000\nBT-002,2026-12-01,Giá vốn hàng bán,632,70000000,0\nBT-002,2026-12-01,Giá vốn hàng bán,156,0,70000000\n',
+    journal: 'MaBT,Ngay,DienGiai,TK,No,Co,MaHang,MaDoiTuong,SoHD,SoHDGoc,NgayBanGiao,TonDau,SLNhap,SLXuat,GiaVonChuan\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,1121,110000000,0,,KH01,HD001,,2026-12-01,,,,\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,511,0,100000000,,,,,,,,,\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,3331,0,10000000,,,,,,,,,\nBT-002,2026-12-01,Giá vốn hàng bán,632,70000000,0,SP01,KH01,HD001,,,10,,1,70000000\nBT-002,2026-12-01,Giá vốn hàng bán,156,0,70000000,,,,,,,,,\n',
     bank: 'Ngay,DienGiai,No,Co,SoDu,ThamChieu\n2026-12-01,Khach hang XYZ chuyen khoan,0,110000000,500000000,FT26120001\n2026-12-02,Phi dich vu ngan hang,110000,0,499890000,FT26120002\n'
   };
   function downloadCsvTemplate(kind) {
@@ -566,6 +589,7 @@
     unlockPeriod,
     reverseJournalEntry,
     runFourLayerReview,
+    inspectCsv,
     runProactiveAuditPipeline,
     parseBulkInvoicesCsv,
     importBulkInvoicesCsv,
@@ -639,8 +663,8 @@
     deleteArApItem,
     queryAiLocal: answerAccountingQueryLocal,
     askAi: sendAccountingAiChat,
-    getAiChatHistory: function () { return aiChatHistory.slice(); },
-    clearAiChat: function () { aiChatHistory = []; aiChatBusy = false; render(); },
+    getAiChatHistory: function () { syncChatOwner(); return aiChatHistory.slice(); },
+    clearAiChat: function () { aiChatReqSeq++; aiChatHistory = []; aiChatBusy = false; render(); },
     openModule,
     getActiveModule: function () { return activeModule; },
     render

@@ -615,6 +615,7 @@
         try { initCloudAuthGate(); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-03-cloud-account]', e && e.message ? e.message : e); }
       }
     }
+    Object.assign(window,{renderCloudAccountUI,formatCloudSyncTime,closeHeaderUserMenuSafe});
     window.clearLocalDataForAccountSwitch = clearLocalDataForAccountSwitch;
     window.collectAppStateItemsForCloud = collectAppStateItemsForCloud;
     window.applyAppStateItemFromCloud = applyAppStateItemFromCloud;

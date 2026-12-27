@@ -807,6 +807,13 @@
       multiInput.addEventListener('change', async () => {
         const files = Array.from(multiInput.files || []);
         if (!files.length) return;
+        if(files.some(f=>/\.(csv|tsv)$/i.test(f.name)||/^text\/(csv|tab-separated-values)/i.test(f.type))){
+          multiInput.value='';
+          statusMessage='CSV/TSV là bảng dữ liệu. Chưa nhập tệp nào. Mở Kế toán → phân hệ AI → Nhập CSV hóa đơn hoặc bút toán (GL).';
+          render();
+          if(typeof global.toast==='function')global.toast(statusMessage,'warn');
+          return;
+        }
         statusMessage = `Đang xử lý ${files.length} trang...`;
         render();
         let rec;

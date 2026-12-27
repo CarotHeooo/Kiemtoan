@@ -3231,6 +3231,13 @@
       multiInput.addEventListener('change', async () => {
         const files = Array.from(multiInput.files || []);
         if (!files.length) return;
+        if(files.some(f=>/\.(csv|tsv)$/i.test(f.name)||/^text\/(csv|tab-separated-values)/i.test(f.type))){
+          multiInput.value='';
+          statusMessage='CSV/TSV là bảng dữ liệu. Chưa nhập tệp nào. Mở Kế toán → phân hệ AI → Nhập CSV hóa đơn hoặc bút toán (GL).';
+          render();
+          if(typeof global.toast==='function')global.toast(statusMessage,'warn');
+          return;
+        }
         statusMessage = `Đang xử lý ${files.length} trang...`;
         render();
         let rec;
@@ -4665,7 +4672,7 @@
       sellerName, sellerTax, sellerAddr,
       vatRate, vatRateLabel, hasMixedRates, taxBreakdown,
       buyerName, buyerTax,
-      subTotal, vatAmount, total, vatRate, itemCount, paymentMethod,
+      subTotal, vatAmount, total, itemCount, paymentMethod,
       invoiceDirection: (() => {
         try {
           const ownMst = String((window.AccountingPro && window.AccountingPro.getState && (window.AccountingPro.getState().companyTaxCode || window.AccountingPro.getState().taxCode)) || '').replace(/[^\d]/g, '');

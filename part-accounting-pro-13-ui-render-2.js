@@ -47,6 +47,7 @@
     const root = global.document && global.document.getElementById('accountingProRoot');
     if (!root) return;
     if (!state) loadState();
+    syncChatOwner();
     const regimeOpts = Object.values(REGIMES).map((r) => `<option value="${r.id}" ${state.regime === r.id ? 'selected' : ''}>${esc(r.label)}</option>`).join('');
     root.innerHTML = `
       <div class="ap-acc-root">
@@ -182,8 +183,6 @@
         }
       };
     }
-    const aiMsgsBox = root.querySelector('#accAiChatMsgs');
-    if (aiMsgsBox && aiChatHistory.length) aiMsgsBox.scrollTop = aiMsgsBox.scrollHeight;
     const wsSel = root.querySelector('#accWorkspaceSelect');
     if (wsSel) {
       wsSel.onchange = function () {
@@ -718,7 +717,9 @@
       if (inp) inp.value = '';
       sendAccountingAiChat(txt);
     } else if (act === 'ai-ex-filter') {
-      aiExFilter = btn.getAttribute('data-ex-sev') || 'ALL';
+      const nextFilter=btn.getAttribute('data-ex-sev')||'ALL';
+      if(aiExFilter===nextFilter)return;
+      aiExFilter=nextFilter;
       render();
     } else if (act === 'ai-export-exceptions') {
       exportExceptionsCsv();
@@ -738,9 +739,7 @@
       if (!res.ok) return notify(res.error, 'warn');
       render(); notify('Đã ký soát xét: ' + res.workingPaper.status, 'success');
     } else if (act === 'ai-explain-exceptions') {
-      const p = runProactiveAuditPipeline();
-      if (!p.exceptions.length) return notify('Không có sai lệch P0/P1 nào cần giải thích.', 'info');
-      sendAccountingAiChat(`Hãy phân tích ngắn gọn nguyên nhân gốc, căn cứ pháp lý Việt Nam và thứ tự xử lý cho các sai lệch sau:\n${p.aiPromptCompact}`);
+      explainPriority();
     } else if (act === 'ai-chip') {
       const q = btn.getAttribute('data-ai-q') || '';
       if (q) sendAccountingAiChat(q);
@@ -767,7 +766,7 @@
       const m = aiChatHistory[idx];
       if (m && m.text) {
         if (global.navigator && global.navigator.clipboard && global.navigator.clipboard.writeText) {
-          global.navigator.clipboard.writeText(m.text).then(() => notify('Đã sao chép trả lời AI', 'success')).catch(() => notify('Không sao chép được tự động', 'warn'));
+          global.navigator.clipboard.writeText(m.mode==='live'?'AI trực tiếp · Cần kiểm chứng với hồ sơ gốc\n'+m.text:m.text).then(() => notify('Đã sao chép trả lời AI', 'success')).catch(() => notify('Không sao chép được tự động', 'warn'));
         } else {
           notify('Trình duyệt không hỗ trợ copy tự động', 'info');
         }

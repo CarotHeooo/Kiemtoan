@@ -1448,3 +1448,37 @@ html body #auditTools button.ap-pop-close:active,
 html body .ap-pop-close:active {
   background: #e3eef5 !important;
 }
+/* Kế toán · chat uses the page's scroll, including on small screens. */
+#accountingProRoot .ap-ai-chips {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));
+  overflow:visible; gap:8px;
+}
+#accountingProRoot .ap-ai-chip {
+  min-width:0; white-space:normal; border-radius:10px; padding:8px 4px;
+  color:#184e7f!important; background:#f3f7fb!important; border-color:#cbd9e7!important;
+}
+#accountingProRoot .ap-ai-msgs {
+  max-height:none; overflow:visible; padding:0; border:0; background:transparent;
+}
+#accountingProRoot .ap-ai-msg {
+  min-width:0; box-sizing:border-box; overflow-wrap:anywhere;
+  scroll-margin-top:calc(80px + env(safe-area-inset-top)); font-size:15px; line-height:1.55;
+}
+#accountingProRoot .ap-ai-msg.user, #accountingProRoot .ap-ai-send {
+  background:#205b91!important; color:white!important; -webkit-text-fill-color:white;
+}
+#accountingProRoot .ap-ai-msg.assistant {
+  width:100%; max-width:none; color:#1c3249!important; background:white!important; padding:14px;
+}
+#accountingProRoot .ap-chat-heading { color:#184e7f; font-size:1.04em }
+#accountingProRoot .ap-chat-warning { display:block; color:#774300; margin-bottom:10px }
+#accountingProRoot .ap-chat-past[open] { display:flex; flex-direction:column; gap:10px }
+#accountingProRoot .ap-chat-past summary { padding:12px 0; color:#205b91; cursor:pointer }
+#accountingProRoot .ap-chat-past .ap-ai-msg { margin-block:8px }
+#accountingProRoot .ap-chat-past .user { margin-left:auto }
+#accountingProRoot .ap-ai-msg-meta { white-space:normal; flex-wrap:wrap }
+#accountingProRoot .ap-ai-composer textarea { min-width:0; font-size:16px }
+@media(max-width:540px) {
+  #accountingProRoot .ap-ai-chips { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #accountingProRoot .ap-ai-chip { font-size:13px!important }
+}

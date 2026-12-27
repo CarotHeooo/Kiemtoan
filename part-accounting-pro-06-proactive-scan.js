@@ -1,3 +1,119 @@
+  // Screening only. Exposure is never included in confirmed or projected misstatements.
+  function screenJournal(entries,start,end) {
+    const hits=[],cashRisks=new Set(),seen=new Map(),groups=new Map(),originals=new Set(),stocks=new Map();
+    const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'D').toUpperCase().replace(/\s+/g,' ').trim();
+    const list=entries.filter(j=>isPostedJE(j)&&!j.isClosing&&!j.reversesId&&!j.reversedById&&
+      isValidIsoDate(j.date)&&(!start||j.date>=start)&&(!end||j.date<=end)).map(j=>{
+      const m={...j.glInfo},d=norm([j.desc,...(j.lines||[]).map(l=>l.note)].join(' '));
+      const documentRef=(d.match(/\(((?:HD|MV|INV)[A-Z0-9_/-]*\d)\)$/)||[])[1];
+      const inv=norm(m.invoice)||documentRef||(d.match(/\b(?:HOA DON|HD|INV(?:OICE)?)\s*(?:SO\s*)?[:#_-]?\s*([A-Z]{0,6}[-_]?\d+[A-Z0-9_/-]*)\b/)||[])[1]||'';
+      const party=norm(m.party)||(d.match(/\b(?:NCC|KHACH HANG|NHA CUNG CAP|KH|VENDOR)\s*[:#-]?\s*([A-Z0-9_-]+(?: [A-Z]+){0,3}?)(?=\s+(?:HD|HOA DON|DOT|LAN|SO|NGAY|PHAN)|[,.;|/]|$)/)||[])[1]||'';
+      const sum=(re,k)=>j.lines.reduce((s,l)=>s+(re.test(String(l.account))?Number(l[k]||0):0),0);
+      const dr=re=>sum(re,'debit'),cr=re=>sum(re,'credit');
+      const deliveryHint=d.match(/\bBAN GIAO(?: THUC TE)?(?: NGAY)?\s*[:]?\s*(\d{4}-\d\d-\d\d|\d{1,2}\/\d{1,2}\/\d{4})\b/);
+      if(!m.delivery&&deliveryHint){
+        const date=_normalizeImportDate(deliveryHint[1]);
+        if(isValidIsoDate(date))m.delivery=date;
+      }
+      const cash=cr(/^111/),paid=Math.min(dr(/^331/),cr(/^11[12]/)),total=dr(/./);
+      const adj=!!m.original||/\b(DIEU CHINH|THAY THE|GIAM GIA|TRA LAI)\b/.test(d);
+      if(inv&&!adj&&!paid&&!dr(/^632/)&&!cr(/^131/))originals.add(JSON.stringify([party,inv]));
+      return {j,m,d,inv,party,dr,cr,cash,paid,total,adj};
+    }).sort((a,b)=>a.j.date.localeCompare(b.j.date)||String(a.j.code).localeCompare(String(b.j.code)));
+    const add=(x,code,title,amount,why,action,related=[])=>{
+      const {j,party,inv}=x;
+      const refs=[j.code,...related].filter(Boolean);
+      hits.push({code,sev:'P1',title,amount:0,exposure:amount,journal:j.code,date:j.date,party,refs,
+        why:[j.code,j.date,party,inv?'HĐ '+inv:'',fmt(amount),why].filter(Boolean).join(' · '),action});
+    };
+    const sales=new Set(list.filter(x=>x.inv&&x.cr(/^511/)&&!x.adj).map(x=>x.inv));
+    for(const x of list){
+      const {j,m,d,inv,party,dr,cr,cash,paid,total,adj}=x;
+      const expense=dr(/^(15|21|24|6|8)/);
+      if(dr(/^6427/)&&/\b(QDVP\w*|PHAT (?:VI PHAM|HANH CHINH)|XU PHAT)\b/.test(d))
+        add(x,'NON_DEDUCT_EXP','Phạt ghi vào chi phí quản lý',dr(/^6427/),'Nợ 6427','Kiểm tra quyết định xử phạt, phân biệt phạt hợp đồng và phạt hành chính.');
+      else if(cash>=5000000&&inv&&(expense||paid)){
+        cashRisks.add(j.code);
+        add(x,'NON_DEDUCT_EXP','Thanh toán tiền mặt cần kiểm tra',cash,'Có 111 · ngưỡng sàng lọc 5 triệu','Xác minh hóa đơn, quy định tại ngày chi, ngoại lệ và chứng từ thanh toán. Chưa kết luận chi phí bị loại.');
+      }
+      if(cash>0&&cash<20000000&&(party||inv||/CHIA NHO|CUNG NGAY/.test(d))&&!/\b(LUONG|NOP TIEN VAO|RUT TIEN)\b/.test(d)){
+        const band=cash>=18000000?20000000:cash>=4500000&&cash<5000000?5000000:0;
+        if(band){
+          const purpose=d.split(/\b(?:DOT|LAN|HOA DON|HD|INV)\b/)[0].replace(/[^A-Z0-9 ]/g,'').trim();
+          const key=JSON.stringify([j.date,band,party||purpose||j.code]);
+          if(!groups.has(key))groups.set(key,[]);
+          groups.get(key).push(x);
+        }
+      }
+      const part=/\b(TRA GOP|TUNG PHAN|TRA DAN|DOT \d+|MOT PHAN)\b/.test(d);
+      if(inv&&!adj&&!part&&(paid||(!dr(/^131/)&&!cr(/^131/)&&expense&&!dr(/^632/))||cr(/^511/))){
+        const code=paid?'DOUBLE_PAY_NEG_AP':'DUP_INV',amount=paid||total;
+        const key=JSON.stringify([code,party,inv,amount,!!cr(/^511/)]);
+        const prev=seen.get(key);
+        if(prev)add(x,code,paid?'Nghi thanh toán trùng TK 331':'Nghi trùng hóa đơn',amount,
+          'Cùng số và tiền với '+prev.code+' ngày '+prev.date+(party?'':' · thiếu mã đối tác'),
+          paid?'Kiểm tra lịch trả từng đợt, sao kê và dư chi tiết 331. Chưa xác định dư âm.':'Đối chiếu MST, ký hiệu, bản thay thế và hóa đơn gốc.',[prev.code]);
+        else seen.set(key,j);
+      }
+      const nature=[
+        [/\b(?:TSCD|TAI SAN CO DINH)\b/,dr(/^6427/),'TSCĐ · Nợ 6427'],
+        [/\b(?:GOC (?:KHOAN )?VAY|NO GOC|TRA GOC|HOAN GOC)\b/,dr(/^635/),'Gốc vay · Nợ 635'],
+        [/\b(?:DAT COC|TIEN COC|NHAN COC|UNG TRUOC)\b/,cr(/^511/),'Đặt cọc · Có 511'],
+        [/\bTAM UNG\b/,dr(/^6427/),'Tạm ứng · Nợ 6427']
+      ];
+      for(const [pattern,amt,label] of nature)if(amt&&pattern.test(d)&&!/(QUYET TOAN TAM UNG|HOAN UNG|KHAU HAO|SUA CHUA|THANH LY)/.test(d))
+        add(x,'WRONG_NATURE','Nghi sai bản chất hạch toán',amt,label+' · '+j.desc,'Đối chiếu hợp đồng, biên bản, điều kiện ghi nhận và tài khoản đối ứng.');
+      if(m.delivery&&cr(/^511/)&&j.date.slice(0,7)!==m.delivery.slice(0,7))
+        add(x,'CUTOFF_REV','Doanh thu và bàn giao khác kỳ',cr(/^511/),'Bàn giao '+m.delivery,'Kiểm tra thời điểm chuyển quyền và nghiệm thu.');
+      if(m.expected!==undefined&&dr(/^632/)!==m.expected)
+        add(x,'WRONG_COGS','Giá vốn khác giá trị đối chiếu',Math.abs(dr(/^632/)-m.expected),'Nợ 632 '+fmt(dr(/^632/))+' · tham chiếu '+fmt(m.expected),'Tính lại giá xuất theo chính sách kho.');
+      if(adj&&(inv||m.original||/HOA DON|\bHD\b/.test(d))){
+        const decrease=/DIEU CHINH GIAM|GIAM GIA HANG BAN/.test(d)&&cr(/^511/)>0;
+        const original=m.original||(d.match(/\b(?:CHO|GOC)\s+((?:HD|MV)\d+)/)||[])[1];
+        if(decrease||!original||norm(original)===inv||!originals.has(JSON.stringify([party,norm(original)])))
+          add(x,'ADJ_INV','Kiểm tra hóa đơn điều chỉnh',total,
+            (decrease?'Diễn giải giảm nhưng Có 511 '+fmt(cr(/^511/))+' · ':'')+(original?'Tham chiếu '+original:'Thiếu số HĐ gốc'),
+            'Đối chiếu bản gốc, chiều điều chỉnh và thuế. Kiểm tra cả kỳ trước.');
+      }
+      if((!m.sku||!m.outQty)&&dr(/^632/)&&cr(/^15/)&&/CHUA CO PHIEU NHAP|CHUA NHAP KHO|XUAT TRUOC NHAP/.test(d))
+        add(x,'NEG_INV','Cần kiểm tra thứ tự nhập xuất',dr(/^632/),j.desc,'Diễn giải gợi ý thiếu phiếu nhập. Chưa đủ số lượng và tồn đầu để kết luận âm kho.');
+      if(m.expected===undefined&&dr(/^632/)&&cr(/^15/)&&/GIA VON/.test(d)&&inv&&!sales.has(inv))
+        add(x,'WRONG_COGS','Giá vốn chưa ghép được doanh thu',dr(/^632/),'Không thấy Có 511 cùng số hóa đơn trong phạm vi quét','Đối chiếu kỳ bán, thẻ kho và đơn giá. Chưa xác định số tiền sai.');
+      if(m.sku&&(m.open!==undefined||m.inQty||m.outQty)){
+        const k=JSON.stringify([m.sku,j.date]);
+        if(!stocks.has(k))stocks.set(k,{sku:m.sku,delta:0});
+        const row=stocks.get(k);
+        row.delta+=(m.inQty||0)-(m.outQty||0);
+        if(m.open!==undefined)row.open=m.open;
+        if(m.outQty)row.source=x;
+      }
+    }
+    for(const items of groups.values()){
+      if(items.length<2)continue;
+      const total=items.reduce((s,x)=>s+x.cash,0);
+      const refs=items.map(x=>x.j.code);
+      for(const x of items)add(x,'SPLIT_TX','Cụm chi sát ngưỡng',x.cash,
+        items.length+' khoản cùng ngày · tổng '+fmt(total)+' · '+refs.slice(0,8).join(', ')+(x.party?'':' · chưa xác định cùng bên nhận'),
+        'Đối chiếu người nhận, đơn hàng, hợp đồng và các lần chi.',refs.slice(0,8).filter(v=>v!==x.j.code));
+    }
+    const balances=new Map();
+    for(const row of stocks.values()){
+      if(!balances.has(row.sku)&&row.open===undefined)continue;
+      const bal=(balances.get(row.sku)??row.open)+row.delta;
+      balances.set(row.sku,bal);
+      if(bal< -1e-8&&row.source)add(row.source,'NEG_INV','Tồn cuối ngày âm',row.source.total,row.sku+' · tồn '+bal,'Đối chiếu tồn đầu kỳ và toàn bộ nhập xuất của mã hàng.');
+    }
+    // Keep one review item for a cash instalment, including both reasons.
+    const split=new Map(hits.filter(h=>h.code==='SPLIT_TX').map(h=>[h.journal,h]));
+    return hits.filter(h=>{
+      if(h.code!=='NON_DEDUCT_EXP'||!split.has(h.journal)||!cashRisks.has(h.journal))return true;
+      const item=split.get(h.journal);
+      item.why+=' · chi tiền mặt từ 5 triệu';
+      item.action+=' Kiểm tra điều kiện thanh toán và ngoại lệ.';
+      return false;
+    });
+  }
+
   /* ==================== v9.61: QUÉT CHỦ ĐỘNG 6 BƯỚC (0 TOKEN + 5.000+ HĐ) ==================== */
   function runProactiveAuditPipeline() {
     if (!state) loadState();
@@ -131,7 +247,8 @@
     const multiFlagCount = Array.from(flagCountById.values()).filter((c) => c >= 2).length;
 
     // Bước 6: Tổng hợp danh sách sai lệch thực sự cần chú ý
-    const exceptions = [];
+    const glHits=screenJournal(postedJEs,state.periodStart,state.periodEnd);
+    const exceptions = [...glHits];
     if (!fs.balancedTB) {
       exceptions.push({
         sev: 'P0', code: 'TB_UNBALANCED', amount: Math.abs((fs.totals.totalCloseD || 0) - (fs.totals.totalCloseC || 0)),
@@ -154,7 +271,12 @@
           sev: 'P0', code: `SUB_${m.key}`, amount: Math.abs(m.diff),
           title: `Lệch sổ chi tiết ↔ sổ cái: ${m.label}`,
           why: `Sổ chi tiết ${fmt(m.sub)} nhưng sổ cái ${fmt(m.gl)} (chênh ${fmt(m.diff)}).`,
-          action: 'Rà soát chứng từ nhập/xuất, số dư đầu kỳ và các bút toán ghi thẳng vào TK tổng hợp.'
+          action: ({
+            INV_15x:'Đối chiếu số dư đầu kỳ, thẻ kho và phiếu nhập xuất theo từng mã hàng.',
+            AP_331:'Đối chiếu số dư đầu kỳ, hóa đơn mua và khoản đã trả theo nhà cung cấp.',
+            AR_131:'Đối chiếu số dư đầu kỳ, hóa đơn bán và khoản đã thu theo khách hàng.',
+            FA_214:'Đối chiếu thẻ tài sản, hao mòn đầu kỳ và bảng khấu hao.'
+          })[m.key] || 'Đối chiếu số dư đầu kỳ và chứng từ gốc.'
         });
       });
     }
@@ -228,11 +350,11 @@
       });
     }
     exceptions.forEach((e) => {
-      e.misstatementType = /^(TB_UNBALANCED|JE_UNBALANCED|SUB_)/.test(e.code) ? 'factual' : 'judgmental';
-      e.misstatementLabel = e.misstatementType === 'factual' ? 'Sai sót chắc chắn (factual)' : 'Nghi vấn cần xác minh (judgmental)';
+      e.misstatementType = /^(TB_UNBALANCED|JE_UNBALANCED)/.test(e.code) ? 'factual' : 'judgmental';
+      e.misstatementLabel = e.code.startsWith('SUB_') ? 'Chênh lệch cần đối chiếu' : e.misstatementType === 'factual' ? 'Sai sót chắc chắn (factual)' : 'Nghi vấn cần xác minh (judgmental)';
     });
     const sevOrder = { P0: 0, P1: 1, P2: 2 };
-    exceptions.sort((a, b) => (sevOrder[a.sev] - sevOrder[b.sev]) || (b.amount - a.amount));
+    exceptions.sort((a, b) => (sevOrder[a.sev] - sevOrder[b.sev]) || ((b.exposure??b.amount) - (a.exposure??a.amount)));
 
     const t1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     const durationMs = Math.max(0, Math.round(t1 - t0));
@@ -246,7 +368,7 @@
       stages: [
         { step: 1, name: 'AI 1 — Đọc & phân loại', status: 'DONE', summary: `${inPeriod.length} CT trong kỳ (${counts.inInv} mua vào, ${counts.outInv} bán ra, ${counts.other} khác), ${invalidVouchers.length} lỗi, ${outOfPeriod.length} ngoài kỳ.` },
         { step: 2, name: 'AI 2 — Đối chiếu chứng từ ↔ sổ', status: unpostedInvoices.length ? 'WARN' : 'DONE', summary: `${postedJEs.length} bút toán đã ghi sổ • ${unpostedInvoices.length} hóa đơn chưa khớp sổ.` },
-        { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr chưa rõ thanh toán qua NH • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
+        { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (glHits.length || cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${glHits.length} cảnh báo GL • ${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr chưa rõ thanh toán qua NH • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
         { step: 4, name: 'AI 4 — Bản chất & căn cứ KT', status: (!fs.balancedTB || (xchk.mismatches && xchk.mismatches.length)) ? 'ERR' : (sensitiveCit.length ? 'WARN' : 'DONE'), summary: `CĐPS ${fs.balancedTB ? 'cân' : 'LỆCH'} • ${(xchk.mismatches || []).length} lệch sổ chi tiết ↔ sổ cái • ${sensitiveCit.length} CP nhạy cảm TNDN.` },
         { step: 5, name: 'AI 5 — Kiểm tra chéo', status: multiFlagCount ? 'WARN' : 'DONE', summary: `${multiFlagCount} chứng từ dính từ 2 cờ rủi ro trở lên (đã ưu tiên rà soát).` },
         { step: 6, name: 'AI 6 — Tổng hợp & kết luận', status: exceptions.some((e) => e.sev === 'P0') ? 'ERR' : (exceptions.length ? 'WARN' : 'DONE'), summary: `${exceptions.filter((e) => e.sev === 'P0').length} P0 • ${exceptions.filter((e) => e.sev === 'P1').length} P1 • ${exceptions.filter((e) => e.sev === 'P2').length} P2 (${durationMs}ms, 0 token).` }
@@ -258,7 +380,7 @@
           const v = voucherById.get(id) || {};
           return { id, code: v.code || id, docDate: v.docDate || '', partner: v.partner || '', amount: Math.round(Number(v.amount) || 0), flagCount: cnt, reasons: flagReasonsById.get(id) || [] };
         })
-        .sort((a, b) => (b.flagCount - a.flagCount) || (b.amount - a.amount))
+        .sort((a, b) => (b.flagCount - a.flagCount) || ((b.exposure??b.amount) - (a.exposure??a.amount)))
         .slice(0, 15),
       flaggedItems: Array.from(flagCountById.entries())
         .map(([id, cnt]) => {
@@ -267,7 +389,7 @@
           const sev = (cnt >= 2 || reasons.some((r) => r.includes('Trùng'))) ? 'P0' : (reasons.some((r) => r.includes('chuyển khoản') || r.includes('Chưa khớp') || r.includes('TNDN')) ? 'P1' : 'P2');
           return { id, sev, code: v.code || id, docDate: v.docDate || '', partner: v.partner || '', amount: Math.round(Number(v.amount) || 0), flagCount: cnt, reasons };
         })
-        .sort((a, b) => ({ P0: 0, P1: 1, P2: 2 }[a.sev] - { P0: 0, P1: 1, P2: 2 }[b.sev]) || (b.flagCount - a.flagCount) || (b.amount - a.amount)),
+        .sort((a, b) => ({ P0: 0, P1: 1, P2: 2 }[a.sev] - { P0: 0, P1: 1, P2: 2 }[b.sev]) || (b.flagCount - a.flagCount) || ((b.exposure??b.amount) - (a.exposure??a.amount))),
       exceptions,
       aiPromptCompact
     };

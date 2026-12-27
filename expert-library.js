@@ -190,7 +190,7 @@ function generateCases() {
 var _cases = null;
 function allCases() { if (!_cases) _cases = generateCases(); return _cases; }
 function norm(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd'); }
-var _LIB_STOPWORDS = {'la':1,'gi':1,'the':1,'nao':1,'cua':1,'va':1,'cho':1,'voi':1,'khi':1,'co':1,'khong':1,'thi':1,'bi':1,'nhu':1,'nay':1,'do':1,'trong':1,'bao':1,'nhieu':1,'cac':1,'mot':1,'duoc':1,'tu':1,'den':1,'ve':1,'ra':1,'lam':1,'sao':1,'can':1,'phai':1,'neu':1,'hoac':1,'hay':1,'tai':1,'ma':1,'theo':1,'de':1,'neu':1,'co':1,'nha':1,'em':1,'anh':1,'chi':1,'ban':1,'minh':1,'toi':1,'hoi':1,'xem':1,'kiem':1,'tra':1};
+var _LIB_STOPWORDS = {'la':1,'gi':1,'the':1,'nao':1,'cua':1,'va':1,'cho':1,'voi':1,'khi':1,'co':1,'khong':1,'thi':1,'bi':1,'nhu':1,'nay':1,'do':1,'trong':1,'bao':1,'nhieu':1,'cac':1,'mot':1,'duoc':1,'tu':1,'den':1,'ve':1,'ra':1,'lam':1,'sao':1,'can':1,'phai':1,'neu':1,'hoac':1,'hay':1,'tai':1,'ma':1,'theo':1,'de':1,'nha':1,'em':1,'anh':1,'chi':1,'ban':1,'minh':1,'toi':1,'hoi':1,'xem':1,'kiem':1,'tra':1};
 function _tokenizeLib(s) {
   return norm(s).replace(/[^a-z0-9/\-]+/g, ' ').trim().split(/\s+/).filter(function (w) {
     return w.length >= 2 && !_LIB_STOPWORDS[w];

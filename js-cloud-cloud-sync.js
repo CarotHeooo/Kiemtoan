@@ -323,7 +323,46 @@
       const start=owner();
       return ()=>{if(owner()!==start)throw Error('Tài khoản đã đổi. Dừng đồng bộ.');};
     }
-    async function cloudSyncPush(fullPush) {
+        const cloudRecordHash = (str) => {
+          let h = 2166136261;
+          for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+          return (h >>> 0).toString(16) + '_' + str.length;
+        };
+    let cloudRunning=false;
+    async function exclusiveCloud(task){
+      const busy=()=>({ok:false,error:'Đang đồng bộ, hãy chờ hoàn tất.'});
+      if(cloudRunning)return busy();
+      cloudRunning=true;
+      try{
+        if(globalThis.navigator?.locks?.request)
+          return await navigator.locks.request('auditpro-cloud-sync',{ifAvailable:true},lock=>lock?task():busy());
+        return await task();
+      }finally{cloudRunning=false;}
+    }
+    function cloudSyncPush(fullPush){return exclusiveCloud(()=>pushCloudChanges(fullPush));}
+    async function cloudSyncPull(forceFull, opts){return exclusiveCloud(()=>pullCloudChanges(forceFull,opts));}
+
+    function cloudBatches(items){
+      const enc=new TextEncoder(),batches=[];
+      let bytes=12,batch=[];
+      for(const it of items){
+        const size=enc.encode(JSON.stringify(it)).length+1;
+        if(size>1950000)throw Error('Bản ghi '+it.id+' vượt ngưỡng an toàn D1. Chưa gửi dữ liệu. Hãy sao lưu trước khi xử lý.');
+        if(batch.length&&(batch.length>=Math.min(35,CLOUD_SYNC_BATCH_SIZE)||bytes+size>4800000||it.id==='accounting_state_v1')){
+          batches.push(batch);batch=[];bytes=12;
+        }
+        batch.push(it);bytes+=size;
+      }
+      if(batch.length)batches.push(batch);
+      return batches;
+    }
+    const cloudHashKey='auditpro_cloud_base_hashes_v1';
+    function appRecordHash(it){
+      const data=it.data;
+      if(it.id==='accounting_state_v1')return cloudRecordHash(JSON.stringify({activeWorkspaceId:data.activeWorkspaceId,workspaces:data.workspaces}));
+      return cloudRecordHash(JSON.stringify(data.state??data.queue??{...data,updated_at:undefined,stateUpdatedAt:undefined,states:undefined}));
+    }
+    async function pushCloudChanges(fullPush) {
       const guard=guardCloudOwner();
       setCloudSyncStatus('Đang chuẩn bị dữ liệu đẩy lên D1...', 'info');
       try {
@@ -333,11 +372,6 @@
         const hashKeyLS = 'auditpro_cloud_base_hashes_v1';
         let baseHashMap = {};
         try { baseHashMap = JSON.parse(localStorage.getItem(hashKeyLS) || '{}') || {}; } catch (e) { baseHashMap = {}; }
-        const quickHash = (str) => {
-          let h = 2166136261;
-          for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
-          return (h >>> 0).toString(16) + '_' + str.length;
-        };
         const pendingHashes = {};
         const tombstones = getCloudTombstones();
         const pushedKeys = new Set();
@@ -351,11 +385,11 @@
             const recTs = String(rec.updated_at || rec.created_at || fallbackTs);
             const baseTs = baseTsMap[k] ? String(baseTsMap[k]) : '';
             // AP-10: So sánh hash nội dung thay vì chỉ dựa đồng hồ thiết bị (tránh sót sửa khi đồng hồ iPhone chạy chậm)
-            const curHash = quickHash(JSON.stringify(rec));
+            const curHash = cloudRecordHash(JSON.stringify(rec));
             const prevHash = baseHashMap[k] ? String(baseHashMap[k]) : '';
             if (!fullPush && baseTs && lastSyncAt && !rec._deleted) {
               if (prevHash && curHash === prevHash) continue;
-              if (!prevHash && recTs <= baseTs) continue;
+
             }
             pendingHashes[k] = curHash;
             items.push({
@@ -370,7 +404,7 @@
           }
         }
         // Push pending local delete tombstones
-        const sentTombKeys = [];
+
         Object.keys(tombstones).forEach((k) => {
           const tb = tombstones[k];
           if (!tb || !tb.store || !tb.id || pushedKeys.has(k)) return;
@@ -383,12 +417,16 @@
             base_updated_at: baseTs || undefined,
             deleted: true
           });
-          sentTombKeys.push(k);
+
         });
         const appStateItems = collectAppStateItemsForCloud(fallbackTs);
         appStateItems.forEach((x) => {
           const k = 'app_state:' + String(x.id);
           const baseTs = baseTsMap[k] ? String(baseTsMap[k]) : '';
+          // Only the sync payload is compact. Full backups still contain the books.
+          if(x.id==='accounting_state_v1')x.data={...x.data,states:{},dedicated:true};
+          pendingHashes[k]=appRecordHash(x);
+          if(!fullPush&&baseTs&&baseHashMap[k]===pendingHashes[k])return;
           if (baseTs) x.base_updated_at = baseTs;
           items.push(x);
         });
@@ -400,9 +438,11 @@
         let lastServerTime = fallbackTs;
         const allConflicts = [];
         const conflictKeySet = new Set();
-        for (let i = 0; i < items.length; i += CLOUD_SYNC_BATCH_SIZE) {
-          const batch = items.slice(i, i + CLOUD_SYNC_BATCH_SIZE);
+        for(const batch of cloudBatches(items)){
           guard();
+          if(batch.some(it=>it.id==='accounting_state_v1')&&allConflicts.some(c=>c.store==='app_state'&&String(c.id).startsWith('accounting_state_ws_'))){
+            throw Error('Có xung đột sổ công ty. Giữ nguyên danh sách công ty trên Cloud để đối chiếu.');
+          }
           const res = await cloudApiFetch('/api/sync/push', {
             method: 'POST',
             body: JSON.stringify({ items: batch })
@@ -424,12 +464,17 @@
             if (pendingHashes[k]) baseHashMap[k] = pendingHashes[k];
           });
           total+=res.upserted;
+          const latest=getCloudTombstones();
+          for(const it of batch){
+            const k=it.store+':'+it.id;
+            if(it.deleted&&!conflictKeySet.has(k)&&latest[k]&&latest[k].updated_at===tombstones[k]?.updated_at){
+              delete latest[k];delete baseHashMap[k];
+            }
+          }
+          localStorage.setItem(hashKeyLS,JSON.stringify(baseHashMap));
           saveCloudBaseTsMap(baseTsMap);
+          saveCloudTombstones(latest);
         }
-        sentTombKeys.forEach((k) => { if (!conflictKeySet.has(k)) delete tombstones[k]; });
-        saveCloudTombstones(tombstones);
-        saveCloudBaseTsMap(baseTsMap);
-        try { localStorage.setItem(hashKeyLS, JSON.stringify(baseHashMap)); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
         const cfg = getCloudSyncConfig();
         cfg.lastSyncAt = lastServerTime;
         persistCloudSyncConfig(cfg);
@@ -444,13 +489,38 @@
       }
     }
 
-    async function cloudSyncPull(forceFull, opts) {
+    // Compare and write in one IndexedDB transaction. A concurrent edit must win.
+    async function applyCloudRecord(store,id,expected,next){
+      const key=String(id);
+      if(typeof APP==='undefined'||!APP.db||APP.memMode){
+        if(next)await dbPut(store,next,true);else await dbDelete(store,key,true);
+        return true;
+      }
+      return new Promise((resolve,reject)=>{
+        const tx=APP.db.transaction(store,'readwrite'),table=tx.objectStore(store);
+        const read=table.get(key);
+        let changed=false;
+        read.onsuccess=()=>{
+          if(JSON.stringify(read.result)!==JSON.stringify(expected)||getCloudTombstones()[store+':'+key])return;
+          if(next)table.put(next);else table.delete(key);
+          changed=true;
+        };
+        tx.oncomplete=()=>resolve(changed);
+        tx.onabort=()=>reject(tx.error||Error('Không thể lưu Cloud vào máy.'));
+      });
+    }
+    async function pullCloudChanges(forceFull, opts) {
       const guard=guardCloudOwner();
       const forceOverwrite = Boolean(opts && opts.forceOverwrite);
       setCloudSyncStatus('Đang kéo thay đổi mới từ Cloud...', 'info');
       try {
         const cfg = getCloudSyncConfig();
         let since = (!forceFull && cfg.lastPullAt) ? cfg.lastPullAt : '1970-01-01T00:00:00.000Z';
+        // Replay the tail once per pull to cover writes from older Workers.
+        if(!forceFull&&cfg.lastPullAt){
+          const t=Date.parse(since.split('|')[0]);
+          if(Number.isFinite(t))since=new Date(Math.max(0,t-60000)).toISOString();
+        }
         const items = [];
         let res = null;
         for (let page = 0; page < 200; page++) {
@@ -471,14 +541,28 @@
         let skippedOlder = 0;
         const localCache = {};
         const baseTsMap = getCloudBaseTsMap();
-        const tombstones = getCloudTombstones();
+        const baseHashes=JSON.parse(localStorage.getItem(cloudHashKey)||'{}');
+        const conflicts=JSON.parse(localStorage.getItem('auditpro_cloud_conflicts_v1')||'{}');
+        const saveConflict=(key,it,reason)=>{
+          skippedOlder++;
+          conflicts[key]={store:it.store,id:it.id,remoteTs:it.updated_at,deleted:!!it.deleted,reason,detectedAt:new Date().toISOString()};
+          localStorage.setItem('auditpro_cloud_conflicts_v1',JSON.stringify(conflicts));
+        };
         const dedicated=new Set(items.filter(x=>x?.store==='app_state'&&!x.deleted&&String(x.id).startsWith('accounting_state_ws_')).map(x=>x.id.slice('accounting_state_ws_'.length)));
+        const prefix='app_state:accounting_state_ws_';
+        for(const k of Object.keys(baseTsMap))if(k.startsWith(prefix))dedicated.add(k.slice(prefix.length));
         let appStateApplied = 0;
         for (const it of items) {
           guard();
           if (it && it.store === 'app_state' && !it.deleted) {
-            const resState = applyAppStateItemFromCloud(it, forceOverwrite,dedicated);
             const kApp = 'app_state:' + String(it.id);
+            if(!forceOverwrite&&baseTsMap[kApp]&&it.updated_at<=baseTsMap[kApp])continue;
+            const current=collectAppStateItemsForCloud(it.updated_at).find(x=>x.id===it.id);
+            if(!forceOverwrite&&current&&baseHashes[kApp]&&appRecordHash(current)!==baseHashes[kApp]&&appRecordHash(current)!==appRecordHash(it)){
+              saveConflict(kApp,it,'local_edit');continue;
+            }
+            const resState = applyAppStateItemFromCloud(it, forceOverwrite,dedicated);
+            if(!resState.skippedOlder){baseHashes[kApp]=appRecordHash(it);delete conflicts[kApp];}
             if (it.updated_at&&!resState.skippedOlder) baseTsMap[kApp] = String(it.updated_at);
             if (resState && typeof resState === 'object') {
               if (resState.applied > 0) appStateApplied += resState.applied;
@@ -497,53 +581,43 @@
           }
           const existing = localCache[it.store].get(String(it.id));
           const remoteTs = String(it.updated_at || '');
-          const localTs = existing ? String(existing.updated_at || existing.created_at || '') : '';
-          if (it.deleted) {
-            if (!forceOverwrite && existing && localTs && remoteTs && remoteTs < localTs) {
-              skippedOlder++;
-              continue;
-            }
-            if (existing) {
-              await dbDelete(it.store, String(it.id), true);
-              localCache[it.store].delete(String(it.id));
-              deletedApplied++;
-            }
-            delete tombstones[kRec];
-            if (remoteTs) baseTsMap[kRec] = remoteTs;
-            continue;
+  
+          const rec=it.data&&typeof it.data==='object'?{...it.data,id:String(it.id)}:null;
+          if(!it.deleted&&!rec)throw Error('Cloud thiếu nội dung bản ghi '+it.id);
+          const localHash=existing?cloudRecordHash(JSON.stringify(existing)):'';
+          const remoteHash=it.deleted?'':cloudRecordHash(JSON.stringify(rec));
+          const tomb=getCloudTombstones()[kRec];
+          if(!forceOverwrite&&baseTsMap[kRec]&&remoteTs<=baseTsMap[kRec])continue;
+          if(tomb&&!it.deleted){saveConflict(kRec,it,'pending_delete');continue;}
+          if(!forceOverwrite&&existing&&localHash!==remoteHash&&(!baseHashes[kRec]||baseHashes[kRec]!==localHash)){
+            saveConflict(kRec,it,'local_edit');continue;
           }
-          if (!forceOverwrite && existing && localTs && remoteTs && remoteTs < localTs) {
-            skippedOlder++;
-            try {
-              const cKey = 'auditpro_cloud_conflicts_v1';
-              const cMap = JSON.parse(localStorage.getItem(cKey) || '{}') || {};
-              cMap[kRec] = { store: it.store, id: String(it.id), localTs, remoteTs, remoteData: it.data, detectedAt: new Date().toISOString() };
-              localStorage.setItem(cKey, JSON.stringify(cMap));
-            } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
-            continue;
+          if(it.deleted&&existing){
+            if(!await applyCloudRecord(it.store,it.id,existing,null)){saveConflict(kRec,it,'changed_during_pull');continue;}
+            localCache[it.store].delete(String(it.id));deletedApplied++;
+          }else if(!it.deleted&&localHash!==remoteHash){
+            if(!await applyCloudRecord(it.store,it.id,existing,rec)){saveConflict(kRec,it,'changed_during_pull');continue;}
+            localCache[it.store].set(String(it.id),rec);applied++;
           }
-          const rec = (it.data && typeof it.data === 'object') ? Object.assign({}, it.data, { id: String(it.id) }) : null;
-          if (rec) {
-            await dbPut(it.store, rec, true);
-            localCache[it.store].set(String(it.id), rec);
-            delete tombstones[kRec];
-            if (remoteTs) baseTsMap[kRec] = remoteTs;
-            applied++;
-          }
+          guard();
+          if(remoteTs)baseTsMap[kRec]=remoteTs;
+          if(it.deleted)delete baseHashes[kRec];else baseHashes[kRec]=remoteHash;
+          delete conflicts[kRec];
         }
         guard();
+        localStorage.setItem(cloudHashKey,JSON.stringify(baseHashes));
+        localStorage.setItem('auditpro_cloud_conflicts_v1',JSON.stringify(conflicts));
         saveCloudBaseTsMap(baseTsMap);
-        saveCloudTombstones(tombstones);
         if (applied > 0 || deletedApplied > 0) await refreshAppFromIndexedDB();
         applied += appStateApplied;
         const newCfg = getCloudSyncConfig();
         if (skippedOlder === 0) {
           newCfg.lastPullAt = (res && (res.next_since || res.server_time)) ? (res.next_since || res.server_time) : new Date().toISOString();
-          newCfg.lastSyncAt = newCfg.lastPullAt;
+          newCfg.lastSyncAt = res?.server_time||newCfg.lastPullAt.split('|')[0];
         }
         persistCloudSyncConfig(newCfg);
-        setCloudSyncStatus(`Đã tải trên Cloud: áp dụng ${applied} bản ghi mới${skippedOlder ? `, bỏ qua ${skippedOlder} bản cũ hơn` : ''}.`, 'ok');
-        if (typeof toast === 'function') toast(`Đã kéo ${applied} bản ghi từ Cloud`, 'success');
+        setCloudSyncStatus(`Đã tải trên Cloud: áp dụng ${applied} bản ghi mới${skippedOlder ? `, giữ ${skippedOlder} bản trên máy do xung đột` : ''}.`, skippedOlder?'err':'ok');
+        if (typeof toast === 'function') toast(skippedOlder?`Giữ ${skippedOlder} bản xung đột trên máy.`:`Đã kéo ${applied} bản ghi từ Cloud`,skippedOlder?'warn':'success');
         return { ok: true, applied, skippedOlder, count: items.length };
       } catch (err) {
         setCloudSyncStatus('Kéo dữ liệu thất bại: ' + (err && err.message ? err.message : String(err)), 'err');

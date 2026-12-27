@@ -1346,7 +1346,7 @@
   function buildManagementLetterHtml(customMeta) {
     if (!state) loadState();
     const data = buildLiveSignableReportData();
-    const diags = typeof diagnoseData === 'function' ? (diagnoseData() || []) : [];
+    const diags = runDiagnostics();
     const company = (customMeta && customMeta.companyName) || data.meta.companyName || '……………………………………';
     const taxCode = (customMeta && customMeta.taxCode) || data.meta.taxCode || '…………………………';
     const escH = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

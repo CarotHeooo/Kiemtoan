@@ -35,7 +35,7 @@ const mainScript = /function\s+isSignedDoc\s*\(/.test(inlineScript)
   ? inlineScript
   : splitJsFiles.filter((f) => !f.startsWith('part-')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n')
     + '\n' + fs.readFileSync(path.join(dir, 'js-app-init.js'), 'utf8');
-const workerPath = ['../auditpro-api/worker.js', '../auditpro-api-main/worker.js', 'auditpro-api/worker.js']
+const workerPath = ['../auditpro-api-main/worker.js','../auditpro-api/worker.js','auditpro-api-main/worker.js','auditpro-api/worker.js']
   .map(file => path.join(dir, file)).find(file => fs.existsSync(file)) || path.join(dir, 'auditpro-api/worker.js');
 const fullSrc = html + '\n' + allJsText + '\n' + allCssText;
 
@@ -165,7 +165,7 @@ function makeCloudSandbox(mockFetchImpl, initialStoreData = {}) {
   };
   const ctx = {
     console,
-    Math, Date, JSON, Array, Object, Number, String, Boolean, Map, Set, RegExp, Error, Promise, encodeURIComponent,
+    TextEncoder, Math, Date, JSON, Array, Object, Number, String, Boolean, Map, Set, RegExp, Error, Promise, encodeURIComponent,
     ALL_AUDITPRO_STORES: stores,
     DATA_SCHEMA_VERSION: 4,
     APP: Object.fromEntries(stores.map((s) => [s, []])),
@@ -251,7 +251,7 @@ await runTest('T7', 'testCloudSyncConnection() & cloudBackupNow() gửi đúng B
   return 'Bearer OK, đủ 13 kho, không rò AUTH_TOKEN, bắt lỗi 401';
 });
 
-await runTest('T8', 'cloudSyncPush() chia batch <= 400 (650 bản ghi -> 2 lượt)', async () => {
+await runTest('T8', 'cloudSyncPush() chia batch <= 400 (650 bản ghi, giới hạn theo byte và D1)', async () => {
   const pushBatches = [];
   const docs = Array.from({ length: 650 }, (_, i) => ({ id: `doc_${i}`, title: `CT ${i}`, updated_at: '2026-12-21T01:00:00Z' }));
   const sbx = makeCloudSandbox(async (url, opts) => {
@@ -269,7 +269,7 @@ await runTest('T8', 'cloudSyncPush() chia batch <= 400 (650 bản ghi -> 2 lư�
   assert.equal(res.ok, true, res.error || 'push failed');
   assert.equal(res.upserted, 650);
   assert.ok(pushBatches.every((n) => n > 0 && n <= 400) && pushBatches.reduce((a, b) => a + b, 0) === 650);
-  return '650 bản ghi -> 2 batch [400, 250]';
+  return '650 bản ghi, số gói: '+pushBatches.length;
 });
 
 await runTest('T9', 'cloudSyncPull() gộp bản mới hơn, bỏ qua bản cũ hơn & bỏ qua deleted', async () => {
@@ -2088,7 +2088,7 @@ await runTest('T125', 'v9.67: worker.js v2.1.0 vá trọn bộ Bảo mật #4-#1
   assert.ok(w.includes("tglink:") && w.includes('>= 5'), '#6: thiếu rate-limit /link');
   assert.ok(w.includes('function verifyUploadBytes('), '#7: thiếu kiểm tra magic bytes upload');
   assert.ok(w.includes("'Content-Disposition': `attachment;") && w.includes("'X-Content-Type-Options': 'nosniff'"), '#8: thiếu header tải R2 an toàn');
-  assert.ok(w.includes('const serverUpdatedAt = now;'), '#9: thiếu server timestamp');
+  assert.ok(w.includes('SELECT stamp FROM sync_clock') && w.includes('account.id,nowISO()') && w.includes('env.DB.batch([clock,...stmts])'), '#9: thiếu server timestamp');
   assert.ok(w.includes('__bodyTooLarge'), '#10: thiếu streaming JSON size limit');
   return 'worker.js v2.1.0 security #4-#11 OK';
 });
@@ -2481,7 +2481,7 @@ await runTest('T156', 'v9.67: Đồng bộ base_updated_at + tombstone xóa + á
   assert.ok(html.includes('auditpro_cloud_base_ts_v1'), 'Thiếu kho base_updated_at');
   assert.ok(html.includes('base_updated_at: baseTs || undefined'), 'cloudSyncPush phải gửi base_updated_at');
   assert.ok(html.includes('recordCloudTombstone(store, id)'), 'dbDelete phải tạo tombstone khi xóa cục bộ');
-  assert.ok(html.includes('await dbDelete(it.store, String(it.id), true)'), 'cloudSyncPull phải xóa bản ghi khi server báo deleted=true');
+  assert.ok(html.includes('applyCloudRecord(it.store,it.id,existing,null)') && html.includes('table.delete(key)'), 'cloudSyncPull phải xóa bản ghi khi server báo deleted=true');
   assert.ok(html.includes('allConflicts.length'), 'cloudSyncPush phải báo xung đột từ server');
   return 'base_updated_at + tombstone + incremental push OK';
 });
@@ -2514,7 +2514,7 @@ await runTest('T159', 'v9.67: Không lưu AUTH_TOKEN vào localStorage (chỉ gi
 
 await runTest('T160', 'v9.67: worker.js v2.3.0 chặn cài webhook khi thiếu TELEGRAM_WEBHOOK_SECRET & chống trùng update_id', () => {
   const wk = fs.readFileSync(workerPath, 'utf8');
-  assert.ok(wk.includes('isDuplicateTgUpdate(update.update_id)'), 'Thiếu chống trùng update_id Telegram');
+  assert.ok(wk.includes('await isDuplicateTgUpdate(env.DB,update.update_id)') && wk.includes('INSERT OR IGNORE INTO telegram_updates'), 'Thiếu chống trùng update_id Telegram');
   assert.ok((wk.match(/if \(!secret\)/g) || []).length >= 3, 'Cả handleTelegram, setupTelegram và set-webhook phải chặn thiếu secret');
   return 'Webhook secret guard + update_id dedup OK';
 });
@@ -3055,6 +3055,57 @@ await runTest('T208','AI không được biến tham khảo hay mã đúng thàn
   if(mode==='ok')assert(r.outputs.every(x=>x.action==='Kiểm tra bản gốc'&&x.text.includes('PC1')));
   else assert.match(r.summary.headline,/CẦN XÁC NHẬN/);
  }
+});
+function cloudFixture(rows=[]){
+ const pushed=[];
+ let remote=[],time=0;
+ const ctx=makeCloudSandbox(async(url,options)=>{
+   let data={ok:true};
+   if(url.includes('/sync/push')){
+    const items=JSON.parse(options.body).items;
+    pushed.push(items);
+    data={ok:true,upserted:items.length,conflicts:[],server_time:new Date(Date.UTC(2026,0,1,0,0,++time)).toISOString()};
+   }else if(url.includes('/sync/pull'))data={ok:true,items:remote,server_time:'2026-01-02T00:00:00.000Z'};
+   else if(!url.includes('cloud-data'))throw Error(url);
+   return {ok:true,status:200,json:async()=>data};
+ },{documents:rows});
+ ctx.window=ctx;
+ ctx.__getEl('cloudWorkerUrl').value='https://auditpro-api.maxtnoob.workers.dev';
+ ctx.__getEl('cloudAuthToken').value='tok-test';ctx.saveCloudSyncConfig();
+ ctx.dbDelete=async(store,id)=>ctx.__dbMap.set(store,ctx.__dbMap.get(store).filter(r=>r.id!==id));
+ return {ctx,pushed,set:r=>{remote=r;}};
+}
+await runTest('T209','Cloud · giữ sửa đổi và xóa cục bộ khi Cloud mới hơn', async()=>{
+ const {ctx,set}=cloudFixture([{id:'a'},{id:'b'},{id:'c'},{id:'d'}]);
+ assert.equal((await ctx.cloudSyncPush()).upserted,4);
+ const rows=ctx.__dbMap.get('documents');
+ rows[0].note='dirty';rows.splice(1,1);ctx.recordCloudTombstone('documents','b');
+ set(['a','b','c','d'].map(id=>({store:'documents',id,data:{id,note:'remote'},deleted:id==='c',updated_at:'2026-01-02T00:00:00.000Z'})));
+ const pull=await ctx.cloudSyncPull(true);
+ assert.equal(pull.skippedOlder,2);
+ const local=ctx.__dbMap.get('documents');
+ assert.equal(local.find(x=>x.id==='a').note,'dirty');assert(!local.some(x=>['b','c'].includes(x.id)));
+ assert.equal(local.find(x=>x.id==='d').note,'remote');
+ assert(ctx.getCloudTombstones()['documents:b']);
+ assert.equal(Object.keys(JSON.parse(ctx.localStorage.getItem('auditpro_cloud_conflicts_v1'))).length,2);
+});
+await runTest('T210','Cloud · xóa thành công rồi đẩy lại cả bản ghi không đổi',async()=>{
+ const {ctx,pushed}=cloudFixture([{id:'a'}]);
+ await ctx.cloudSyncPush();assert.equal((await ctx.cloudSyncPush()).upserted,0);
+ assert.equal(await ctx.cloudDeleteAllData(),true);
+ assert.equal(ctx.getCloudSyncConfig().lastSyncAt,'');
+ assert.equal((await ctx.cloudSyncPush()).upserted,1);
+ assert.equal(pushed[1][0].base_updated_at,undefined);
+});
+await runTest('T211','Cloud · chia UTF-8 theo byte, sao lưu đủ, đồng bộ không lặp sổ',async()=>{
+ const {ctx,pushed}=cloudFixture([1,2,3,4].map(id=>({id:String(id),text:'ế'.repeat(600000)})));
+ ctx.localStorage.setItem('auditpro_accounting_v1',JSON.stringify({journalEntries:[],updatedAt:'2026-01-01'}));
+ assert((await ctx.cloudSyncPush()).ok);
+ assert(pushed.every(items=>Buffer.byteLength(JSON.stringify({items}))<=4800000));
+ const all=pushed.flat();
+ assert.equal(all.filter(x=>x.data.state).length,1);
+ assert.deepEqual(all.find(x=>x.id==='accounting_state_v1').data.states,{});
+ assert(ctx.collectAppStateItemsForCloud('2026-01-01').find(x=>x.id==='accounting_state_v1').data.states.default);
 });
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);

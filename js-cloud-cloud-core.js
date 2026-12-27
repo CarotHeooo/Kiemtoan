@@ -471,7 +471,9 @@
       }
     }
 
-    async function cloudDeleteAllData() {
+    async function cloudDeleteAllData(){return exclusiveCloud(deleteCloudData);}
+    async function deleteCloudData() {
+      const guard=guardCloudOwner();
       const ok = window.confirm(
         'Xóa dữ liệu đồng bộ & file chứng từ trên Cloud của tài khoản hiện tại?\n\n' +
         'Lưu ý: Các bản sao lưu kế toán trên R2 (accounting_*) mặc định ĐƯỢC GIỮ LẠI để an toàn. ' +
@@ -487,6 +489,10 @@
       try {
         setCloudSyncStatus('Đang xóa dữ liệu trên Cloud...', 'info');
         const res = await cloudApiFetch(endpoint, { method: 'DELETE' });
+        guard();
+        if(!res?.ok)throw Error('Máy chủ chưa xác nhận xóa.');
+        for(const key of [LS_CLOUD_BASE_TS,cloudHashKey,'auditpro_cloud_conflicts_v1'])localStorage.removeItem(key);
+        persistCloudSyncConfig({...getCloudSyncConfig(),lastSyncAt:'',lastPullAt:''});
         const delRec = Number((res && res.deleted_records) || 0);
         const delFiles = Number((res && res.deleted_files) || 0);
         const keptAcct = Number((res && res.preserved_accounting_files) || 0);

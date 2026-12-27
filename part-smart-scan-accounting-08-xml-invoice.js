@@ -170,7 +170,7 @@
       sellerName, sellerTax, sellerAddr,
       vatRate, vatRateLabel, hasMixedRates, taxBreakdown,
       buyerName, buyerTax,
-      subTotal, vatAmount, total, vatRate, itemCount, paymentMethod,
+      subTotal, vatAmount, total, itemCount, paymentMethod,
       invoiceDirection: (() => {
         try {
           const ownMst = String((window.AccountingPro && window.AccountingPro.getState && (window.AccountingPro.getState().companyTaxCode || window.AccountingPro.getState().taxCode)) || '').replace(/[^\d]/g, '');

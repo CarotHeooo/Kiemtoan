@@ -55,7 +55,9 @@
     return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code));
   }
 
-  function validateJournalEntry(entry) {
+  // Batch indexes are private to a synchronous import. The same validations apply.
+  const journalSignature=j=>[j.date,toMinor(j.totalDebit||0),String(j.desc||'').trim().toLowerCase()].join('|');
+  function validateJournalEntry(entry, batch) {
     if (!state) loadState();
     const errors = [];
     const warnings = [];
@@ -121,7 +123,7 @@
     }
     // Check duplicate journal entry
     const sig = `${dt}|${sumDMinor}|${String(entry.desc || '').trim().toLowerCase()}`;
-    const dup = state.journalEntries.find((j) => !j.voided && `${j.date}|${toMinor(j.totalDebit || 0)}|${String(j.desc || '').trim().toLowerCase()}` === sig);
+    const dup = batch?.signatures instanceof Map ? batch.signatures.get(sig) : state.journalEntries.find(j=>!j.voided&&journalSignature(j)===sig);
     if (dup) warnings.push(`Cảnh báo: có thể trùng bút toán ${dup.code || dup.id} (cùng ngày, số tiền và diễn giải).`);
     // Check negative cash fund (TK 111*)
     let cashCreditMinor = 0, cashDebitMinor = 0;
@@ -194,7 +196,7 @@
     return postLinkedEntry(entry, null);
   }
 
-  function postLinkedEntry(entry, inventoryRow, link) {
+  function postLinkedEntry(entry, inventoryRow, link, batch) {
     if (!state) loadState();
     if (entry && typeof entry === 'object') {
       entry = { ...entry, date: String(entry.date || '').trim(), code: String(entry.code || '').trim() };
@@ -203,13 +205,14 @@
       const existing = state.journalEntries.find((j) => j.idempotencyKey === entry.idempotencyKey && !j.voided && (!j.reversedById || !/^(payroll|dep):/.test(entry.idempotencyKey)));
       if (existing) return { ok: true, entry: existing, duplicate: true, warnings: ['Bút toán đã ghi trước đó (chặn ghi trùng).'] };
     }
-    if (entry && entry.code && state.journalEntries.some((j) => String(j.code || '').trim() === entry.code && !j.voided)) {
+    if (entry && entry.code && (batch ? batch.codes.has(entry.code) : state.journalEntries.some((j) => String(j.code || '').trim() === entry.code && !j.voided))) {
       return { ok: false, errors: [`Mã bút toán "${entry.code}" đã tồn tại — không ghi trùng mã.`], warnings: [] };
     }
-    const v = validateJournalEntry(entry);
+    const v = validateJournalEntry(entry,batch);
     if (!v.ok) return { ok: false, errors: v.errors, warnings: v.warnings };
     const je = {
       id: uid('je'),
+      ...(entry.glInfo?{glInfo:{...entry.glInfo}}:{}),
       code: entry.code || nextJeCode('BT-'),
       idempotencyKey: entry.idempotencyKey || '',
       depPlan: Array.isArray(entry.depPlan) ? entry.depPlan : undefined,

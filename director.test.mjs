@@ -167,3 +167,49 @@ test('Lock requires same month and full range',()=>{
  s.periodStart='2026-12-02';assert.equal(A.lockPeriod('2026-12','A','test').ok,false);
  assert.equal(s.lockedPeriods.length,0);
 });
+
+test('GL legacy screening uses the posting, not just invoice text',()=>{
+ const A=fresh();
+ const csv=['MaBT,Ngay,DienGiai,TKNo,TKCo,SoTien',
+ 'CAP,2026-12-01,Vốn,1111,411,100000000',
+ 'A,2026-12-03,Mua HĐ MV012,6427,1111,21000000',
+ 'B,2026-12-03,Mua HĐ MV012,6427,1111,21000000',
+ 'C,2026-12-04,Nộp phạt QDVP004,6427,1121,100000',
+ 'D,2026-12-05,Trả gốc vay,635,1121,250000',
+ 'E,2026-12-06,Trả HĐ MV013,331,1121,300000',
+ 'F,2026-12-07,Trả HĐ MV013 lần 2,331,1121,300000',
+ 'G,2026-12-08,Mua đợt 1 HĐ MV014,6427,1111,4800000',
+ 'H,2026-12-08,Mua đợt 2 HĐ MV015,6427,1111,4900000'].join('\n');
+ assert.equal(A.importBulkJournalCsv(csv).added,9);
+ const before=JSON.stringify(A.getState());
+ const hits=A.runProactiveAuditPipeline().exceptions.filter(x=>x.journal);
+ assert.deepEqual(plain(hits.map(x=>x.code).sort()),['DOUBLE_PAY_NEG_AP','DUP_INV','NON_DEDUCT_EXP','NON_DEDUCT_EXP','NON_DEDUCT_EXP','SPLIT_TX','SPLIT_TX','WRONG_NATURE']);
+ assert(hits.every(x=>x.amount===0&&x.exposure>0&&x.why.includes(x.journal)));
+ assert.equal(A.importBulkJournalCsv(csv).added,0);
+ assert.equal(JSON.stringify(A.getState()),before);
+});
+test('GL false positives: different counterparties, agreed instalments, reversed and out-of-period',()=>{
+ const A=fresh();
+ const csv=['MaBT,Ngay,DienGiai,TKNo,TKCo,SoTien,MaDoiTuong,SoHD',
+ 'A,2026-12-01,Mua,6427,331,10000,X,001',
+ 'B,2026-12-01,Mua,6427,331,10000,Y,001',
+ 'C,2026-12-02,Trả góp,331,1121,5000,X,001',
+ 'D,2026-12-03,Trả góp,331,1121,5000,X,001'].join('\n');
+ assert.equal(A.importBulkJournalCsv(csv).added,4);
+ const rows=A.getState().journalEntries;
+ rows.push({...rows[3],code:'R',reversedById:'S'},{...rows[3],code:'S',reversesId:'R'},{...rows[3],code:'T',date:'2026-11-30'});
+ assert(!A.runProactiveAuditPipeline().exceptions.some(x=>x.journal));
+});
+test('GL supplemental fields: delivery, stock, expected cost, adjustments, invalid dates',()=>{
+ const A=fresh(),header='MaBT,Ngay,DienGiai,TKNo,TKCo,SoTien,MaHang,MaDoiTuong,SoHD,SoHDGoc,NgayBanGiao,TonDau,SLNhap,SLXuat,GiaVonChuan';
+ const csv=[header,'A,2026-12-31,Bán,131,511,9000,,C,H01,,01/01/2027,,,,',
+ 'B,2026-12-31,Xuất,632,156,6000,SP,C,H01,,,1,0,2,5000',
+ 'C,2026-12-31,Điều chỉnh giảm,131,511,500,,C,H02,H01,,,,,'].join('\n');
+ assert.equal(A.importBulkJournalCsv(csv.replace('01/01/2027','31/02/2027')).added,0);
+ assert.equal(A.importBulkJournalCsv(csv).added,3);
+ assert.deepEqual(plain(A.runProactiveAuditPipeline().exceptions.filter(x=>x.journal).map(x=>x.code).sort()),['ADJ_INV','CUTOFF_REV','NEG_INV','WRONG_COGS']);
+ assert.equal(A.getState().journalEntries.find(j=>j.code==='A').glInfo.delivery,'2027-01-01');
+ assert.match(A.inspectCsv('code,date\nA,2026-01-01'),/thiếu cột/);
+ assert.equal(A.importBulkInvoicesCsv(csv).added,0);
+ assert.equal(A.getState().vouchers.length,0);
+});

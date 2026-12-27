@@ -38,7 +38,7 @@
     const headLine = lines[0];
     const delim = headLine.includes('\t') ? '\t' : ((headLine.split(';').length > headLine.split(',').length) ? ';' : ',');
     const headers = _splitDelimitedLine(headLine, delim).map((h) => h.toLowerCase().trim());
-    const findIdx = (keys) => headers.findIndex((h) => keys.some((k) => h === k));
+    const findIdx = keys => headers.findIndex(h=>keys.some(k=>_normHeader(h)===_normHeader(k)));
     const idxCode = findIdx(['code', 'số hđ', 'so hd', 'số hóa đơn', 'so hoa don', 'mã ct', 'ma ct', 'invoice']);
     const idxDate = findIdx(['docdate', 'date', 'ngày', 'ngay']);
     const idxType = findIdx(['type', 'loại', 'loai']);
@@ -52,6 +52,11 @@
     const vouchers = [];
     let skipped = 0;
     const stamp = Date.now();
+    const types = new Map([
+        ['Hóa đơn đầu vào',['hoa don dau vao','dau vao','vao','in','input','mua','mua hang','purchase']],
+        ['Hóa đơn đầu ra',['hoa don dau ra','dau ra','ra','out','output','ban','ban hang','sale']],
+        ['Phiếu chi',['phieu chi','chi']],['Phiếu thu',['phieu thu','thu']]
+      ]);
     for (let i = startRow; i < lines.length; i++) {
       const cols = _splitDelimitedLine(lines[i], delim);
       if (cols.length !== headers.length || (lines[i].match(/"/g)||[]).length % 2) { skipped++; continue; }
@@ -62,11 +67,6 @@
       const partner = String(get(idxPartner, 3)).trim();
       const amount = _parseVnMoney(get(idxAmt, 4));
       if (!code && !amount) { skipped++; continue; }
-      const types = new Map([
-        ['Hóa đơn đầu vào',['hoa don dau vao','dau vao','vao','in','input','mua','mua hang','purchase']],
-        ['Hóa đơn đầu ra',['hoa don dau ra','dau ra','ra','out','output','ban','ban hang','sale']],
-        ['Phiếu chi',['phieu chi','chi']],['Phiếu thu',['phieu thu','thu']]
-      ]);
       const type = [...types].find(([,names])=>names.some(n=>_normHeader(n)===_normHeader(rawType)))?.[0];
       const vatRaw = String(get(idxVat,5)).trim().replace(/%$/, '').trim().replace(',', '.');
       if (!type || !code || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(amount) ||
@@ -92,11 +92,44 @@
     return { vouchers, skipped };
   }
 
+  function isJournalHeader(headers){
+    const has=keys=>keys.some(k=>headers.includes(k));
+    return has(['mabt','sobt','tkno','tkco','taikhoanno','taikhoanco','debitaccount','creditaccount'])||
+      (has(['tk','taikhoan','account'])&&has(['no','debit','psno'])&&has(['co','credit','psco']));
+  }
+
+  function inspectCsv(text){
+    const {headers,rows}=_csvTable(text);
+    if(!headers.length)return 'CSV trống hoặc tiêu đề, dấu ngoặc kép không hợp lệ.';
+    if(!rows.length)return 'CSV chỉ có tiêu đề, chưa có giao dịch.';
+    if(isJournalHeader(headers)){
+      const parsed=parseBulkJournalCsv(text);
+      if(parsed.skipped||!parsed.entries.length)return 'Tệp GL · '+parsed.skipped+' dòng lỗi. Kiểm tra MaBT, Ngay, DienGiai, TK, No, Co và dữ liệu bổ sung.';
+      const invalid=parsed.entries.filter(j=>{
+        const total=k=>j.lines.reduce((s,l)=>s+toMinor(l[k]),0);
+        return !total('debit')||total('debit')!==total('credit')||j.lines.some(l=>l.debit<0||l.credit<0||l.debit&&l.credit);
+      });
+      if(invalid.length)return 'GL · '+invalid.length+' bút toán sai Nợ/Có. Kiểm tra '+invalid[0].code+'.';
+      const hits=screenJournal(parsed.entries);
+      return 'GL · '+parsed.entries.length+' bút toán · '+hits.length+' cảnh báo sơ bộ trong tệp. '+hits.slice(0,3).map(e=>e.journal+' · '+e.title).join(' / ')+' Xem chi tiết tại Kế toán → Nhập GL.';
+    }
+    const parsed=parseBulkInvoicesCsv(text);
+    if(parsed.vouchers.length)return 'CSV chứng từ · '+parsed.vouchers.length+' dòng nhận dạng được · '+parsed.skipped+' dòng bỏ qua. Kiểm tra tại Kế toán → Nhập CSV hóa đơn.';
+    const missing=[['code','sohd','sohoadon','mact','invoice'],['docdate','date','ngay'],['type','loai'],['amount','sotien','tongtien','thanhtien','total']].filter(keys=>!keys.some(k=>headers.includes(k))).map(keys=>keys[0]);
+    if(missing.length)return 'CSV thiếu cột hoặc sai tên: '+missing.join(', ')+'. Mẫu hóa đơn: code, docDate, type, partner, amount, vatRate.';
+    return rows.length+' dòng · Chưa nhận diện mẫu. Cột đầu tệp: '+headers.slice(0,6).join(', ')+'. Mẫu hóa đơn: code, docDate, type, partner, amount, vatRate. Kiểm tra ngày, loại và số tiền.';
+  }
+
   function importBulkInvoicesCsv(text) {
     if (!state) loadState();
+    const head=_csvTable(String(text).split(/[\r\n]/,1)[0]).headers;
+    if(isJournalHeader(head)){
+      notify('Đây là sổ GL. Chọn Nhập CSV bút toán (GL), không dùng Nhập hóa đơn.', 'warn');
+      return {added:0, skipped:0, pipeline:null};
+    }
     const parsed = parseBulkInvoicesCsv(text);
     if (!parsed.vouchers.length) {
-      notify('Không đọc được dòng hóa đơn hợp lệ nào từ file CSV.', 'warn');
+      notify(inspectCsv(text), 'warn');
       return { added: 0, skipped: parsed.skipped, pipeline: null };
     }
     if (!Array.isArray(state.vouchers)) state.vouchers = [];
@@ -123,6 +156,7 @@
       state.vouchers = previous;
       return {added:0, skipped:parsed.skipped+parsed.vouchers.length, pipeline:null, error:'Chưa lưu'};
     }
+    aiExFilter='ALL';
     const pipeline = runProactiveAuditPipeline();
     if (typeof render === 'function') render();
     notify(`Đã nhập ${accepted.length} chứng từ. Bỏ qua ${parsed.skipped} dòng thiếu hoặc sai dữ liệu.${rejected.length ? `, TỪ CHỐI ${rejected.length}: ${rejected.slice(0, 5).join('; ')}` : ''}.`, rejected.length || parsed.skipped ? 'warn' : 'success');
@@ -146,7 +180,7 @@
       let summary='';
       if (apply===importBulkJournalCsv) {
         const parsed=parseBulkJournalCsv(text);
-        if (!parsed.entries.length || parsed.skipped) return notify('Không ghi GL. Kiểm tra mã, cột và dòng trùng hoặc sai ('+parsed.skipped+').', 'warn');
+        if (!parsed.entries.length || parsed.skipped) return notify('Không ghi GL. Kiểm tra MaBT, Ngay, DienGiai, TK, No, Co, dòng trùng và cột bổ sung theo từng mã BT ('+parsed.skipped+').', 'warn');
         const total=side=>parsed.entries.reduce((n,e)=>n+e.lines.reduce((sum,l)=>sum+toMinor(l[side]),0),0);
         const dr=total('debit'),cr=total('credit');
         if (dr!==cr || !Number.isSafeInteger(dr)) return notify('Không ghi GL. Tổng Nợ/Có lệch hoặc vượt ngưỡng an toàn.', 'error');
@@ -168,18 +202,17 @@
       if (/^[\s]*[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t.trim())) t = "'" + t;
       return '"' + t.replace(/"/g, '""') + '"';
     };
-    const header = ['MucDo', 'LoaiSaiSot', 'MaChungTu', 'Ngay', 'DoiTac', 'SoTien', 'SoCoRuiRo', 'LyDoViSaoCoLoi', 'HuongXuLy'];
+    const header = ['MucDo', 'LoaiSaiSot', 'MaChungTu', 'Ngay', 'DoiTac', 'SoTien', 'SoCoRuiRo', 'LyDoViSaoCoLoi', 'HuongXuLy', 'TrangThai', 'MaLienQuan'];
     const rows = [header];
     if (p.flaggedItems && p.flaggedItems.length) {
       p.flaggedItems.forEach((it) => {
         const action = it.sev === 'P0' ? 'Kiểm tra chứng từ gốc trước khi điều chỉnh' : (it.sev === 'P1' ? 'Bổ sung hồ sơ/ủy nhiệm chi/hạch toán đầy đủ' : 'Chọn mẫu xác minh thực tế giao dịch');
-        rows.push([it.sev, 'CẦN XÁC NHẬN', it.code, it.docDate, it.partner, it.amount, it.flagCount, (it.reasons || []).join('; '), action]);
-      });
-    } else {
-      p.exceptions.forEach((e) => {
-        rows.push([e.sev, e.misstatementLabel || 'Nghi van can xac minh (judgmental)', e.code, '', '', e.amount || 0, 1, e.why, e.action]);
+        rows.push([it.sev, 'CẦN XÁC NHẬN', it.code, it.docDate, it.partner, it.amount, it.flagCount, (it.reasons || []).join('; '), action,'Cần xác nhận','']);
       });
     }
+    p.exceptions.forEach((e) => {
+      rows.push([e.sev, e.journal?e.code:e.misstatementLabel, e.journal||e.code,e.date||'',e.party||'', e.exposure??e.amount??0,1,e.why,e.action,e.misstatementLabel,(e.refs||[]).slice(1).join(' / ')]);
+    });
     const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);

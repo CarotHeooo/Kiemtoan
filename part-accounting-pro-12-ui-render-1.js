@@ -679,7 +679,7 @@
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-export-exceptions">↓ Xuất sai lệch (.csv)</button>
                 <label class="btn-secondary btn-sm" style="cursor:pointer; display:flex; align-items:center; justify-content:center; margin:0; text-align:center;">
                   <input type="file" accept=".csv,.tsv,.txt" style="display:none;" data-ap-chg="apImportJe" />
-                  📒 Nhập CSV sổ chi tiết/bút toán (GL)
+                  📒 Nhập CSV bút toán (GL)
                 </label>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-template-invoices">⬇ Mẫu CSV hóa đơn</button>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-template-journal">⬇ Mẫu CSV bút toán (GL)</button>
@@ -692,8 +692,10 @@
                 <button type="button" ${pillStyle('P2')} data-acc-act="ai-ex-filter" data-ex-sev="P2">P2 (${p2})</button>
               </div>
               ${filteredEx.length ? `<div style="margin-top:6px;"><strong>Vấn đề cần chú ý trước:</strong><br/>${filteredEx.slice(0, 8).map((e) => `• <strong>[${esc(e.sev)}] ${esc(e.title)}</strong> — ${esc(e.why)} <em>(Xử lý: ${esc(e.action)})</em>`).join('<br/>')}</div>` : '<div style="margin-top:6px;"><em>Không có sai lệch nào ở bộ lọc này.</em></div>'}
+              ${filteredEx.length>8?`<details><summary>Xem thêm ${filteredEx.length-8} cảnh báo</summary>${filteredEx.slice(8).map(e=>`<p><strong>[${esc(e.sev)}] ${esc(e.title)}</strong><br>${esc(e.why)}<br>${esc(e.action)}</p>`).join('')}</details>`:''}
+              <details><summary>Hướng dẫn nhập GL</summary><p>Mỗi MaBT và Ngay là một bút toán. Sáu cột cũ vẫn dùng được. Cột bổ sung ghi một lần cho mỗi bút toán, tách mã bút toán khi khác mặt hàng hoặc đối tác. TonDau là số lượng đầu kỳ, SLNhap và SLXuat là số lượng phát sinh, GiaVonChuan là tổng giá vốn đối chiếu. Không tự tạo thẻ kho hoặc sổ công nợ.</p><p>Cảnh báo GL là dấu hiệu cần xác minh. Số tiền liên quan không phải số tiền sai. Không cộng các cảnh báo để tính thiệt hại.</p></details>
               ${mf.length ? `<div style="margin-top:6px; padding-top:6px; border-top:1px solid rgba(255,255,255,0.12);"><strong>AI 5 — Chứng từ dính nhiều cờ nhất (ưu tiên số 1):</strong><br/>${mf.slice(0, 5).map((it) => `• <strong>${esc(it.code)}</strong> (${esc(it.docDate)} • ${fmt(it.amount)}) — ${esc(it.reasons.join(', '))}`).join('<br/>')}</div>` : ''}
-              ${p.exceptions.length ? `<div class="ap-acc-actions" style="margin-top:8px;"><button type="button" class="btn-primary btn-sm" style="width:100%;" data-acc-act="ai-explain-exceptions">✨ Nhờ AI giải thích P0/P1 (1 lượt ngắn)</button></div>` : ''}
+              ${p0+p1 ? `<div class="ap-acc-actions" style="margin-top:8px;"><button type="button" class="btn-primary btn-sm" style="width:100%;" data-acc-act="ai-explain-exceptions">Giải thích P0/P1 tại máy</button></div>` : ''}
             </div>`;
           })()}
           ${renderAiChatHtml()}
