@@ -704,7 +704,7 @@
       if (calc.net < 0) return notify('Thực lĩnh âm — khoản trừ vượt thu nhập sau bảo hiểm và thuế.', 'warn');
       if (!insertAccountingRow('payrollRows', Object.assign({ id: uid('pr'), name, gross, periodLabel: state.periodLabel, expenseAcc: val('accPrExpenseAcc') || (state.regime === 'TT133_2016' ? '6422' : '6421'), deductionAcc: val('accPrDeductionAcc') || '3388', postedAt: '' }, calc), 'Tính lương', `${name}: thực lĩnh ${fmt(calc.net)}`)) return;
     } else if (act === 'calc-cost') {
-      const res = computeCosting(val('accCost621'), val('accCost622'), val('accCost627'), val('accCostWipO'), val('accCostWipC'), val('accCostQty'), val('accCostMethod'), { wipCloseQty: Number(val('accCostWipQty')) || 0, equivPct: Number(val('accCostEquivPct')) || 0 });
+      const res = computeCosting(val('accCost621'), val('accCost622'), val('accCost627'), val('accCostWipO'), val('accCostWipC'), val('accCostQty'), val('accCostMethod'), { wipCloseQty: val('accCostWipQty'), equivPct: val('accCostEquivPct') });
       const box = root.querySelector('#accCostResult');
       if (box) box.innerHTML = `<div class="ap-acc-note ${res.ok ? 'ok' : 'err'}">${res.warnings && res.warnings.length ? esc(res.warnings.join(' ')) + '<br/>' : ''}Phương pháp: <strong>${esc(res.method)}</strong> • Tổng CP trong kỳ: <strong>${fmt(res.totalCost)}</strong> • Tổng giá thành Z = WIPđk + CP − WIPck = <strong>${fmt(res.totalZ)}</strong> • Giá thành đơn vị: <strong>${fmt(res.unitCost)}</strong>.</div>`;
     } else if (act === 'calc-bep') {

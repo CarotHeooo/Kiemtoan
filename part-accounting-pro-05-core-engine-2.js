@@ -438,9 +438,9 @@
 
   function computeCosting(mat, labor, overhead, wipOpen, wipClose, qty, method, opts) {
     const values=[mat,labor,overhead,wipOpen,wipClose,qty];
-    const inputs=values.map(x=>Number(x??0));
+    const inputs=values.map(x=>x==null||String(x).trim()===''?NaN:Number(x));
     const warnings = [];
-    if(inputs.some(x=>!Number.isFinite(x)))return {ok:false,warnings:['Chi phí hoặc số lượng sai định dạng.'],totalCost:0,totalZ:0,qty:0,unitCost:0};
+    if(inputs.some(x=>!Number.isFinite(x)))return {ok:false,warnings:['Cần nhập đủ chi phí và số lượng. Nhập 0 nếu không phát sinh.'],totalCost:0,totalZ:0,qty:0,unitCost:0};
     if (inputs.some((x) => x < 0)) warnings.push('Có chi phí/sản lượng âm — kiểm tra lại số nhập.');
     const m = String(method || 'Giản đơn');
     const isAvg = /avg|bình quân|binh quan|gia quyền|gia quyen/i.test(m);
@@ -627,6 +627,16 @@
     };
   }
 
+function beUnitsExact(f,p,v) {
+  // Compare in integer decimal units to avoid a spurious extra unit at an exact boundary.
+  const parts=[f,p,v].map(n=>Number(n).toString().split('e')).map(([str,e])=>{
+    const [whole,frac='']=str.split('.');
+    return {n:BigInt(whole+frac),scale:frac.length-Number(e||0)};
+  });
+  const scale=Math.max(...parts.map(x=>x.scale));
+  const [cost,price,variable]=parts.map(x=>x.n*10n**BigInt(scale-x.scale));
+  return Number((cost+price-variable-1n)/(price-variable));
+}
   function computeBreakEven(fixedCost, unitPrice, unitVarCost) {
     if([fixedCost,unitPrice,unitVarCost].some(x=>x==null||!String(x).trim()||!Number.isFinite(Number(x))))
       return {ok:false,note:'Cần nhập đủ ba số hợp lệ. Nhập 0 nếu không phát sinh chi phí.'};
@@ -638,7 +648,7 @@
     const vc = Math.max(0, Number(unitVarCost) || 0);
     const cm = p - vc;
     if (cm <= 0) return { ok: false, note: 'Giá bán phải lớn hơn biến phí đơn vị để đạt điểm hòa vốn.' };
-    const qty = Math.ceil(fc / cm);
+    const qty = beUnitsExact(fc,p,vc);
     const rev = Math.round(qty * p);
     const cmRatio = Number(((cm / p) * 100).toFixed(1));
     return { ok: true, cm, cmRatio, bepQty: qty, bepRevenue: rev };

@@ -25,6 +25,10 @@
     const idxDesc = findIdx(['desc', 'diễn giải', 'dien giai', 'nội dung', 'noi dung', 'note']);
 
     const startRow = (idxCode >= 0 || idxDate >= 0 || idxAmt >= 0) ? 1 : 0;
+    if(startRow){
+      const names=headers.map(_normHeader).filter(Boolean);
+      if(new Set(names).size!==names.length)return {vouchers:[],skipped:lines.length-1,warning:'Trùng tên cột. Kiểm tra lại tiêu đề CSV.'};
+    }
     const vouchers = [];
     let skipped = 0, fractional = 0;
     const stamp = Date.now();
@@ -46,7 +50,7 @@
       if (!code && !amount) { skipped++; continue; }
       const type = [...types].find(([,names])=>names.some(n=>_normHeader(n)===_normHeader(rawType)))?.[0];
       const vatRaw = String(get(idxVat,5)).trim().replace(/%$/, '').trim().replace(',', '.');
-      if (!type || !code || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(amount) ||
+      if (!isValidIsoDate(docDate)|| !type || !code || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(amount) ||
           (type.startsWith('Hóa đơn') && (!partner || !vatRaw)) ||
           (vatRaw && (!/^\d+(\.\d{1,2})?$/.test(vatRaw) || Number(vatRaw)>100))) { skipped++; continue; }
       const vatRate = vatRaw ? Number(vatRaw) : null;

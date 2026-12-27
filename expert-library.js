@@ -323,13 +323,23 @@ function calcPit2026(monthlyIncome, dependents, insurance) {
   }
   return { taxable: taxable, tax: Math.round(tax), basis: 'Luật TNCN 109/2025/QH15, biểu 5 bậc, giảm trừ 15,5 triệu và 6,2 triệu/người phụ thuộc, áp dụng kỳ tính thuế 2026' };
 }
+function beUnitsExact(f,p,v) {
+  // Compare in integer decimal units to avoid a spurious extra unit at an exact boundary.
+  const parts=[f,p,v].map(n=>Number(n).toString().split('e')).map(([str,e])=>{
+    const [whole,frac='']=str.split('.');
+    return {n:BigInt(whole+frac),scale:frac.length-Number(e||0)};
+  });
+  const scale=Math.max(...parts.map(x=>x.scale));
+  const [cost,price,variable]=parts.map(x=>x.n*10n**BigInt(scale-x.scale));
+  return Number((cost+price-variable-1n)/(price-variable));
+}
 function calcBreakEven(fixedCost, price, variableCost) {
   if(![fixedCost,price,variableCost].every(validCalc))return {error:'Kiểm tra dữ liệu số và các trường bắt buộc.'};
 
   if ((Number(fixedCost)||0) < 0 || (Number(price)||0) < 0 || (Number(variableCost)||0) < 0) return { error: 'Định phí, giá bán, biến phí không được âm' };
   var margin = (Number(price) || 0) - (Number(variableCost) || 0);
   if (margin <= 0) return { error: 'Giá bán phải lớn hơn biến phí đơn vị' };
-  var units = Math.ceil((Number(fixedCost) || 0) / margin);
+  var units = beUnitsExact(fixedCost,price,variableCost);
   return { units: units, revenue: units * (Number(price) || 0), marginPerUnit: margin };
 }
 function calcFifo(layers, outQty) {
@@ -337,12 +347,13 @@ function calcFifo(layers, outQty) {
 
   var remain = Number(outQty) || 0; if (remain < 0 || !Array.isArray(layers) || layers.some(function(l){return (Number(l[0])||0)<0||(Number(l[1])||0)<0;})) return { error: 'Số lượng xuất và lớp tồn kho không được âm' }; var cost = 0; var left = [];
   var totalQty = layers.reduce(function (s, l) { return s + (Number(l[0]) || 0); }, 0);
-  if (remain > totalQty) return { error: 'Số lượng xuất vượt tồn kho' };
+  const tolerance = Number.EPSILON*Math.max(remain,totalQty)*Math.max(1,layers.length);
+  if (remain > totalQty+tolerance) return { error: 'Số lượng xuất vượt tồn kho' };
   layers.forEach(function (l) {
     var q = Number(l[0]) || 0; var p = Number(l[1]) || 0;
     var take = Math.min(q, remain);
     cost += take * p; remain -= take;
-    if (q - take > 0) left.push([q - take, p]);
+    if (q - take > Number.EPSILON*q*Math.max(1,layers.length)) left.push([q - take, p]);
   });
   var remainValue = left.reduce(function (s, l) { return s + l[0] * l[1]; }, 0);
   return { cost: cost, remainLayers: left, remainValue: remainValue };
@@ -368,7 +379,7 @@ function calcDepreciation(cost, salvage, years) {
 function calcLatePayment(taxAmount, days) {
   if(![taxAmount,days].every(validCalc))return {error:'Kiểm tra dữ liệu số và các trường bắt buộc.'};
  if ((Number(taxAmount)||0)<0 || !Number.isInteger(Number(days)||0) || (Number(days)||0)<0) return { error: 'Số thuế và số ngày chậm nộp (số nguyên >= 0) không hợp lệ' };
-  return { amount: Math.round((Number(taxAmount) || 0) * 0.0003 * (Number(days) || 0)), ratePerDay: '0,03%/ngày', basis: 'Luật Quản lý thuế 38/2019/QH14' };
+  return { amount: Math.round(Number(taxAmount) * 3 * Number(days) / 10000), ratePerDay: '0,03%/ngày', basis: 'Luật Quản lý thuế 38/2019/QH14' };
 }
 
 function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
@@ -559,7 +570,7 @@ function buildLibraryUI() {
   };
   document.getElementById('cFifoBtn').onclick = function () {
     var layers = document.getElementById('cFifoLayers').value.split(',').map(function (s) {
-      var p = s.trim().split(/[xX*]/); return [parseMoney(p[0]), parseMoney(p[1])];
+      var p = s.trim().split(/[xX*]/); return p.length===2?[parseMoney(p[0]), parseMoney(p[1])]:null;
     });
     var r = calcFifo(layers, val('cFifoOut'));
     document.getElementById('cFifoOutBox').textContent = r.error || ('Giá vốn xuất: ' + fmt(r.cost) + ' • Tồn còn: ' + r.remainLayers.map(function (l) { return l[0] + ' x ' + fmt(l[1]); }).join(', ') + ' = ' + fmt(r.remainValue));

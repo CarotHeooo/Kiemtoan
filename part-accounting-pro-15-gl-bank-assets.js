@@ -39,16 +39,16 @@
           if (ch === '\r' && raw[i+1] === '\n') i++;
         }
       } else if (ch === '"') {
-        if (field.trim() || closed) return invalid;
+        if (field.trim() || closed) return rawRows?null:invalid;
         quoted = true;
-      } else if (closed && !/\s/.test(ch)) return invalid;
+      } else if (closed && !/\s/.test(ch)) return rawRows?null:invalid;
       else field += ch;
     }
     if(rawRows)return quoted?null:rows;
-    if (quoted || !rows.length) return invalid;
+    if (quoted || !rows.length) return rawRows?null:invalid;
     const headers = rows.shift().map(_normHeader);
     const named = headers.filter(Boolean);
-    if (new Set(named).size !== named.length) return invalid;
+    if (new Set(named).size !== named.length) return rawRows?null:invalid;
     return { headers, rows };
   }
   function _colIdx(headers, keys) {
@@ -69,6 +69,7 @@
     const iDebit = _colIdx(headers, ['no', 'debit', 'psno', 'phatsinhno']);
     const iCredit = _colIdx(headers, ['co', 'credit', 'psco', 'phatsinhco']);
     const isSingleLineFormat = (iDebitAcc >= 0 && iCreditAcc >= 0 && iAmount >= 0);
+    if(isSingleLineFormat && (iAcc>=0||iDebit>=0||iCredit>=0))return {entries:[],skipped:rows.length};
     const metaCols={
       invoice:['sohd','sohoadon','invoice','invoiceno'],party:['madoituong','mancckh','mancc','makh','partnerid'],
       original:['sohdgoc','sohoadongoc'],delivery:['ngaybangiao','ngaybangiaothucte'],
@@ -105,8 +106,9 @@
         if (!groups.has(key)) groups.set(key, { code, date, desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', lines: [] });
         const g = groups.get(key);
         if (!g.desc && iDesc >= 0) g.desc = String(r[iDesc] || '').trim();
-        g.lines.push({ account: dAcc, debit: amt, credit: 0 });
-        g.lines.push({ account: cAcc, debit: 0, credit: amt });
+        const note=iNote>=0?r[iNote]:'';
+        g.lines.push({ account: dAcc, note, debit: amt, credit: 0 });
+        g.lines.push({ account: cAcc, note, debit: 0, credit: amt });
         return;
       }
       const acc = iAcc >= 0 ? String(r[iAcc] || '').trim() : '';
@@ -599,6 +601,7 @@
     updateVoucher,
     reconcileBank,
     parseMoneyVN,
+    csvRows: text => _csvTable(text,true),
     computeAging, debtsAt,
     computeInventorySummary,
     computeMonthlyDepreciation,

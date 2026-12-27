@@ -34,32 +34,14 @@
 
     /* ---- 1. Full-Population Data Analytics & Benford's Law ---- */
     function parseDelimitedText(text) {
-      const clean = String(text || '').replace(/^\ufeff/, '').trim();
-      if (!clean) return [];
-      const lines = clean.split(/\r?\n/).filter((l) => l.trim());
-      if (lines.length < 2) return [];
-      const sample = lines[0];
-      const delim = sample.includes('\t') ? '\t' : (sample.split(';').length > sample.split(',').length ? ';' : ',');
-      const splitLine = (ln) => {
-        const out = []; let cur = '', inQ = false;
-        for (let i = 0; i < ln.length; i++) {
-          const ch = ln[i];
-          if (inQ) {
-            if (ch === '"' && ln[i + 1] === '"') { cur += '"'; i++; }
-            else if (ch === '"') inQ = false;
-            else cur += ch;
-          } else if (ch === '"') inQ = true;
-          else if (ch === delim) { out.push(cur.trim()); cur = ''; }
-          else cur += ch;
-        }
-        out.push(cur.trim());
-        return out;
-      };
+      const lines=window.AccountingPro.csvRows(text);
+      if(!lines||lines.length<2)return [];
       const _normHdr = (h) => String(h || '').toLowerCase()
         .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .replace(/đ/g, 'd').replace(/[\s\-]+/g, '_').replace(/[^a-z0-9_]/g, '').trim();
-      const headers = splitLine(lines[0]).map(_normHdr);
-      const findIdx = (exactKws, partialKws, excludeKws, fallback) => {
+      const headers = lines[0].map(_normHdr);
+      if(new Set(headers.filter(Boolean)).size!==headers.filter(Boolean).length)return [];
+      const findIdx = (exactKws, partialKws, excludeKws) => {
         const ex = excludeKws || [];
         const isExcl = (h) => ex.some((x) => h.includes(x));
         for (const k of exactKws) {
@@ -70,41 +52,20 @@
           const i = headers.findIndex((h) => h.includes(k) && !isExcl(h));
           if (i >= 0) return i;
         }
-        return fallback;
+        return -1;
       };
-      const iRef = findIdx(['ma_gd', 'so_ct', 'so_chung_tu', 'ma_chung_tu', 'so_hd', 'ref', 'doc_no', 'id'], ['so_ct', 'so_chung_tu', 'ma_gd', 'chung_tu', 'ref', 'doc'], ['ma_so_thue', 'mst', 'ma_hang', 'ma_vt', 'ma_tk'], 0);
-      const iDate = findIdx(['ngay_ct', 'ngay_lap', 'ngay', 'date'], ['ngay', 'date'], [], 1);
-      const iVendor = findIdx(['doi_tac', 'ten_ncc', 'ncc', 'vendor', 'khach_hang', 'ten_don_vi'], ['doi_tac', 'ncc', 'vendor', 'khach', 'ten_'], ['ten_hang', 'ten_vt'], 2);
-      const iAmt = findIdx(['tong_tien', 'tong_thanh_toan', 'so_tien', 'amount', 'total', 'gia_tri'], ['tong_tien', 'so_tien', 'thanh_toan', 'amount', 'total', 'gia_tri', 'tien'], ['tien_thue', 'thue', 'vat', 'chiet_khau'], 3);
-      const iAppr = findIdx(['nguoi_duyet', 'approver', 'approved_by'], ['nguoi_duyet', 'duyet', 'approver'], ['nguoi_lap', 'nguoi_mua', 'nguoi_ban', 'nguoi_nop', 'nguoi_nhan'], 4);
+      const iRef = findIdx(['ma_gd', 'so_ct', 'so_chung_tu', 'ma_chung_tu', 'so_hd', 'ref', 'doc_no', 'id'], ['so_ct', 'so_chung_tu', 'ma_gd', 'chung_tu', 'ref', 'doc'], ['ma_so_thue', 'mst', 'ma_hang', 'ma_vt', 'ma_tk']);
+      const iDate = findIdx(['ngay_ct', 'ngay_lap', 'ngay', 'date'], ['ngay', 'date'], []);
+      const iVendor = findIdx(['doi_tac', 'ten_ncc', 'ncc', 'vendor', 'khach_hang', 'ten_don_vi'], ['doi_tac', 'ncc', 'vendor', 'khach', 'ten_'], ['ten_hang', 'ten_vt']);
+      const iAmt = findIdx(['tong_tien', 'tong_thanh_toan', 'so_tien', 'amount', 'total', 'gia_tri'], ['tong_tien', 'so_tien', 'amount', 'total', 'gia_tri'], ['tien_thue', 'thue', 'vat', 'chiet_khau','subtotal','sub_total','don_gia']);
+      const iAppr = findIdx(['nguoi_duyet', 'approver', 'approved_by'], ['nguoi_duyet','approver_name'], ['nguoi_lap', 'nguoi_mua', 'nguoi_ban', 'nguoi_nop', 'nguoi_nhan']);
       const rows = [];
       const invalidAmounts = [];
       for (let i = 1; i < lines.length; i++) {
-        const cols = splitLine(lines[i]);
-        const _parseAmtFlex = (raw) => {
-          let t = String(raw == null ? '' : raw).trim().replace(/\s+/g, '').replace(/^(vnd|vnđ|đ|usd|₫)+|(vnd|vnđ|đ|usd|₫)+$/gi, '');
-          if (!t) return NaN;
-          let neg = false;
-          if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
-          if (t.startsWith('-')) { neg = true; t = t.slice(1); }
-          if (t.startsWith('+')) t = t.slice(1);
-          if (/[a-zA-Z]/.test(t) || !/^[\d.,]+$/.test(t)) return NaN;
-          if (/^[.,]|[.,]$|[.,]{2}/.test(t)) return NaN;
-          if (t.includes(',') && t.includes('.')) {
-            if (t.lastIndexOf('.') > t.lastIndexOf(',')) t = t.replace(/,/g, '');
-            else t = t.replace(/\./g, '').replace(',', '.');
-          } else if (t.includes(',')) {
-            if ((t.match(/,/g) || []).length > 1 || /^[1-9]\d{0,2}(,\d{3})+$/.test(t)) t = t.replace(/,/g, '');
-            else t = t.replace(',', '.');
-          } else if ((t.match(/\./g) || []).length > 1 || /^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) {
-            t = t.replace(/\./g, '');
-          }
-          const n = Number(t);
-          return Number.isFinite(n) ? (neg ? -n : n) : NaN;
-        };
+        const cols = lines[i];
         const rawAmt = cols[iAmt];
-        const _parsedAmt = _parseAmtFlex(rawAmt);
-        const amtValid = Number.isFinite(_parsedAmt);
+        const _parsedAmt = window.AccountingPro.parseMoneyVN(rawAmt);
+        const amtValid = cols.length===headers.length && Number.isSafeInteger(_parsedAmt);
         const amt = amtValid ? _parsedAmt : null;
         if (!amtValid) {
           invalidAmounts.push({ row: i + 1, ref: cols[iRef] || `ROW-${i}`, raw: String(rawAmt == null ? '' : rawAmt) });
@@ -112,10 +73,11 @@
         let dstr = String(cols[iDate] || '').trim();
         const dm = dstr.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
         if (dm) dstr = dm[3] + '-' + dm[2].padStart(2, '0') + '-' + dm[1].padStart(2, '0');
+        if(!/^\d{4}-\d{2}-\d{2}$/.test(dstr)||!Number.isFinite(Date.parse(dstr))||new Date(dstr).toISOString().slice(0,10)!==dstr)dstr='';
         rows.push({
           ref: cols[iRef] || `ROW-${i}`,
           date: dstr,
-          vendor: cols[iVendor] || 'Không rõ',
+          vendor: cols[iVendor] || '',
           amount: amt,
           amountInvalid: !amtValid,
           rawAmount: amtValid ? undefined : String(rawAmt == null ? '' : rawAmt),
@@ -138,6 +100,7 @@
     }
 
     function loadSampleAnalyticsCsv() {
+      clearAnalyticsResults();
       document.getElementById('anaCsvInput').value = [
         'ma_gd,ngay,doi_tac,so_tien,nguoi_duyet',
         'GD-001,2026-11-02,Cty Vat Tu A,18500000,Le Hoang',
@@ -179,10 +142,18 @@
       return { n, actual, expected, mad };
     }
 
+    function clearAnalyticsResults(){
+      APP.analyticsRows=[];APP.analyticsAnomalies=[];
+      for(const id of ['anaSummaryCard','anaBenfordCard','anaAnomaliesCard'])document.getElementById(id).classList.add('hidden');
+      document.getElementById('anaAnomaliesList').textContent='';
+    }
+    document.getElementById('anaCsvInput')?.addEventListener('input',clearAnalyticsResults);
+    document.getElementById('anaWindowDays')?.addEventListener('change',clearAnalyticsResults);
     function runFullPopulationAnalytics() {
       const raw = document.getElementById('anaCsvInput').value;
       const rows = parseDelimitedText(raw);
-      if (!rows.length) return toast('Chưa có dữ liệu hợp lệ (cần ít nhất dòng tiêu đề + 1 dòng dữ liệu).', 'warn');
+      clearAnalyticsResults();
+      if (!rows.length) return toast('Kiểm tra tên cột trùng, dấu nháy và ít nhất một dòng dữ liệu.', 'warn');
       APP.analyticsRows = rows;
       const thr = Number(APP.prefs.splitThreshold) || 20000000;
       const winDays = Number(document.getElementById('anaWindowDays').value) || 7;
@@ -194,11 +165,13 @@
         anomalies.push({ level: 'Cao', type: 'Số tiền CSV lỗi', desc: `${rows.invalidAmounts.length} dòng có số tiền không hợp lệ (không tự quy về 0): ` + rows.invalidAmounts.slice(0, 5).map((x) => `dòng ${x.row} "${x.raw}"`).join(', ') });
       }
       rows.forEach((r) => {
+        if(!r.approver)anomalies.push({level:'Cao',type:'Thiếu người duyệt',desc:r.ref+' để trống cột người duyệt.'});
+        if(!r.date||!r.vendor)anomalies.push({level:'Trung bình',type:'Thiếu dữ liệu đối chiếu',desc:r.ref+' thiếu đối tác hoặc ngày hợp lệ.'});
         if (r.amountInvalid || r.amount === null) return;
-        const k = `${r.vendor.toLowerCase()}|${r.amount}|${r.date}`;
-        if (seen[k]) anomalies.push({ level: 'Cao', type: 'Trùng lặp giao dịch', desc: `${r.ref} trùng với ${seen[k].ref}: ${r.vendor} • ${fmtMoney(r.amount)} ngày ${r.date}` });
+        const k = JSON.stringify([r.vendor.toLowerCase(),r.amount,r.date]);
+        if (r.vendor && r.date && seen[k]) anomalies.push({ level: 'Cao', type: 'Trùng lặp giao dịch', desc: `${r.ref} trùng với ${seen[k].ref}: ${r.vendor} • ${fmtMoney(r.amount)} ngày ${r.date}` });
         else seen[k] = r;
-        if (!r.approver) anomalies.push({ level: 'Cao', type: 'Thiếu người duyệt', desc: `${r.ref} (${r.vendor}, ${fmtMoney(r.amount)}) để trống cột người duyệt.` });
+
         if (r.amount >= 10000000 && r.amount % 1000000 === 0) anomalies.push({ level: 'Thấp', type: 'Số tiền tròn', desc: `${r.ref} (${r.vendor}) có số tiền tròn ${fmtMoney(r.amount)}.` });
         if (r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) {
           const day = new Date(r.date + 'T00:00:00').getDay();
@@ -207,10 +180,10 @@
       });
 
       // 2. Multi-day rolling window split transactions
-      const byVendor = {};
+      const byVendor = Object.create(null);
       rows.forEach((r) => {
-        if (!r.date || r.amount === null || r.amountInvalid || r.amount >= thr) return;
-        const k = r.vendor.toLowerCase();
+        if (!r.date || !r.vendor || !(r.amount>0) || r.amountInvalid || r.amount >= thr) return;
+        const k = r.vendor.toLowerCase().replace(/\s+/g,' ');
         (byVendor[k] = byVendor[k] || []).push(r);
       });
       const flaggedGroups = new Set();
@@ -222,11 +195,12 @@
           const grp = [list[i]];
           for (let j = i + 1; j < list.length; j++) {
             const tj = new Date(list[j].date + 'T00:00:00').getTime();
-            if (!isNaN(tj) && tj >= t0 && (tj - t0) / 86400000 < winDays) grp.push(list[j]);
+            if (tj-t0>=winDays*86400000) break;
+            if (tj>=t0) grp.push(list[j]);
           }
           const sum = grp.reduce((s, x) => s + x.amount, 0);
           if (grp.length >= 2 && sum >= thr) {
-            const sig = grp.map((x) => x.ref).sort().join('|');
+            const sig = JSON.stringify([grp[0].vendor,grp.map(x=>[x.ref,x.amount,x.date])]);
             if (!flaggedGroups.has(sig)) {
               flaggedGroups.add(sig);
               anomalies.push({ level: 'Cao', type: `Chia nhỏ ${winDays} ngày`, desc: `${grp[0].vendor}: ${grp.length} GD dưới ${fmtMoney(thr)} (${grp.map((x) => x.ref).join(', ')}) cộng dồn ${fmtMoney(sum)}.` });
@@ -242,7 +216,7 @@
       sumCard.innerHTML = `<div class="card-title">Tổng quan tổng thể đã phân tích</div>
         <div class="grid-kpi mb-0" style="margin-bottom:0;">
           <div class="kpi navy"><div class="kpi-label">Số dòng</div><div class="kpi-val">${rows.length}</div></div>
-          <div class="kpi success"><div class="kpi-label">Tổng giá trị</div><div class="kpi-val" style="font-size:18px;">${fmtMoney(totalAmt)}</div></div>
+          <div class="kpi success"><div class="kpi-label">Tổng giá trị</div><div class="kpi-val" style="font-size:18px;">${fmtMoney(totalAmt)}${rows.invalidAmounts?.length?" (chưa đủ)":""}</div></div>
           <div class="kpi danger"><div class="kpi-label">Bất thường</div><div class="kpi-val">${anomalies.length}</div></div>
           <div class="kpi warning"><div class="kpi-label">Cửa sổ</div><div class="kpi-val">${winDays}d</div></div>
         </div>`;

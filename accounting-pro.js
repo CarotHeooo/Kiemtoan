@@ -2237,9 +2237,9 @@ function protectedRows(book,months) {
 
   function computeCosting(mat, labor, overhead, wipOpen, wipClose, qty, method, opts) {
     const values=[mat,labor,overhead,wipOpen,wipClose,qty];
-    const inputs=values.map(x=>Number(x??0));
+    const inputs=values.map(x=>x==null||String(x).trim()===''?NaN:Number(x));
     const warnings = [];
-    if(inputs.some(x=>!Number.isFinite(x)))return {ok:false,warnings:['Chi phí hoặc số lượng sai định dạng.'],totalCost:0,totalZ:0,qty:0,unitCost:0};
+    if(inputs.some(x=>!Number.isFinite(x)))return {ok:false,warnings:['Cần nhập đủ chi phí và số lượng. Nhập 0 nếu không phát sinh.'],totalCost:0,totalZ:0,qty:0,unitCost:0};
     if (inputs.some((x) => x < 0)) warnings.push('Có chi phí/sản lượng âm — kiểm tra lại số nhập.');
     const m = String(method || 'Giản đơn');
     const isAvg = /avg|bình quân|binh quan|gia quyền|gia quyen/i.test(m);
@@ -2426,6 +2426,16 @@ function protectedRows(book,months) {
     };
   }
 
+function beUnitsExact(f,p,v) {
+  // Compare in integer decimal units to avoid a spurious extra unit at an exact boundary.
+  const parts=[f,p,v].map(n=>Number(n).toString().split('e')).map(([str,e])=>{
+    const [whole,frac='']=str.split('.');
+    return {n:BigInt(whole+frac),scale:frac.length-Number(e||0)};
+  });
+  const scale=Math.max(...parts.map(x=>x.scale));
+  const [cost,price,variable]=parts.map(x=>x.n*10n**BigInt(scale-x.scale));
+  return Number((cost+price-variable-1n)/(price-variable));
+}
   function computeBreakEven(fixedCost, unitPrice, unitVarCost) {
     if([fixedCost,unitPrice,unitVarCost].some(x=>x==null||!String(x).trim()||!Number.isFinite(Number(x))))
       return {ok:false,note:'Cần nhập đủ ba số hợp lệ. Nhập 0 nếu không phát sinh chi phí.'};
@@ -2437,7 +2447,7 @@ function protectedRows(book,months) {
     const vc = Math.max(0, Number(unitVarCost) || 0);
     const cm = p - vc;
     if (cm <= 0) return { ok: false, note: 'Giá bán phải lớn hơn biến phí đơn vị để đạt điểm hòa vốn.' };
-    const qty = Math.ceil(fc / cm);
+    const qty = beUnitsExact(fc,p,vc);
     const rev = Math.round(qty * p);
     const cmRatio = Number(((cm / p) * 100).toFixed(1));
     return { ok: true, cm, cmRatio, bepQty: qty, bepRevenue: rev };
@@ -2999,6 +3009,10 @@ function protectedRows(book,months) {
     const idxDesc = findIdx(['desc', 'diễn giải', 'dien giai', 'nội dung', 'noi dung', 'note']);
 
     const startRow = (idxCode >= 0 || idxDate >= 0 || idxAmt >= 0) ? 1 : 0;
+    if(startRow){
+      const names=headers.map(_normHeader).filter(Boolean);
+      if(new Set(names).size!==names.length)return {vouchers:[],skipped:lines.length-1,warning:'Trùng tên cột. Kiểm tra lại tiêu đề CSV.'};
+    }
     const vouchers = [];
     let skipped = 0, fractional = 0;
     const stamp = Date.now();
@@ -3020,7 +3034,7 @@ function protectedRows(book,months) {
       if (!code && !amount) { skipped++; continue; }
       const type = [...types].find(([,names])=>names.some(n=>_normHeader(n)===_normHeader(rawType)))?.[0];
       const vatRaw = String(get(idxVat,5)).trim().replace(/%$/, '').trim().replace(',', '.');
-      if (!type || !code || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(amount) ||
+      if (!isValidIsoDate(docDate)|| !type || !code || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(amount) ||
           (type.startsWith('Hóa đơn') && (!partner || !vatRaw)) ||
           (vatRaw && (!/^\d+(\.\d{1,2})?$/.test(vatRaw) || Number(vatRaw)>100))) { skipped++; continue; }
       const vatRate = vatRaw ? Number(vatRaw) : null;
@@ -7562,7 +7576,7 @@ function protectedRows(book,months) {
       if (calc.net < 0) return notify('Thực lĩnh âm — khoản trừ vượt thu nhập sau bảo hiểm và thuế.', 'warn');
       if (!insertAccountingRow('payrollRows', Object.assign({ id: uid('pr'), name, gross, periodLabel: state.periodLabel, expenseAcc: val('accPrExpenseAcc') || (state.regime === 'TT133_2016' ? '6422' : '6421'), deductionAcc: val('accPrDeductionAcc') || '3388', postedAt: '' }, calc), 'Tính lương', `${name}: thực lĩnh ${fmt(calc.net)}`)) return;
     } else if (act === 'calc-cost') {
-      const res = computeCosting(val('accCost621'), val('accCost622'), val('accCost627'), val('accCostWipO'), val('accCostWipC'), val('accCostQty'), val('accCostMethod'), { wipCloseQty: Number(val('accCostWipQty')) || 0, equivPct: Number(val('accCostEquivPct')) || 0 });
+      const res = computeCosting(val('accCost621'), val('accCost622'), val('accCost627'), val('accCostWipO'), val('accCostWipC'), val('accCostQty'), val('accCostMethod'), { wipCloseQty: val('accCostWipQty'), equivPct: val('accCostEquivPct') });
       const box = root.querySelector('#accCostResult');
       if (box) box.innerHTML = `<div class="ap-acc-note ${res.ok ? 'ok' : 'err'}">${res.warnings && res.warnings.length ? esc(res.warnings.join(' ')) + '<br/>' : ''}Phương pháp: <strong>${esc(res.method)}</strong> • Tổng CP trong kỳ: <strong>${fmt(res.totalCost)}</strong> • Tổng giá thành Z = WIPđk + CP − WIPck = <strong>${fmt(res.totalZ)}</strong> • Giá thành đơn vị: <strong>${fmt(res.unitCost)}</strong>.</div>`;
     } else if (act === 'calc-bep') {
@@ -7876,16 +7890,16 @@ function protectedRows(book,months) {
           if (ch === '\r' && raw[i+1] === '\n') i++;
         }
       } else if (ch === '"') {
-        if (field.trim() || closed) return invalid;
+        if (field.trim() || closed) return rawRows?null:invalid;
         quoted = true;
-      } else if (closed && !/\s/.test(ch)) return invalid;
+      } else if (closed && !/\s/.test(ch)) return rawRows?null:invalid;
       else field += ch;
     }
     if(rawRows)return quoted?null:rows;
-    if (quoted || !rows.length) return invalid;
+    if (quoted || !rows.length) return rawRows?null:invalid;
     const headers = rows.shift().map(_normHeader);
     const named = headers.filter(Boolean);
-    if (new Set(named).size !== named.length) return invalid;
+    if (new Set(named).size !== named.length) return rawRows?null:invalid;
     return { headers, rows };
   }
   function _colIdx(headers, keys) {
@@ -7906,6 +7920,7 @@ function protectedRows(book,months) {
     const iDebit = _colIdx(headers, ['no', 'debit', 'psno', 'phatsinhno']);
     const iCredit = _colIdx(headers, ['co', 'credit', 'psco', 'phatsinhco']);
     const isSingleLineFormat = (iDebitAcc >= 0 && iCreditAcc >= 0 && iAmount >= 0);
+    if(isSingleLineFormat && (iAcc>=0||iDebit>=0||iCredit>=0))return {entries:[],skipped:rows.length};
     const metaCols={
       invoice:['sohd','sohoadon','invoice','invoiceno'],party:['madoituong','mancckh','mancc','makh','partnerid'],
       original:['sohdgoc','sohoadongoc'],delivery:['ngaybangiao','ngaybangiaothucte'],
@@ -7942,8 +7957,9 @@ function protectedRows(book,months) {
         if (!groups.has(key)) groups.set(key, { code, date, desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', lines: [] });
         const g = groups.get(key);
         if (!g.desc && iDesc >= 0) g.desc = String(r[iDesc] || '').trim();
-        g.lines.push({ account: dAcc, debit: amt, credit: 0 });
-        g.lines.push({ account: cAcc, debit: 0, credit: amt });
+        const note=iNote>=0?r[iNote]:'';
+        g.lines.push({ account: dAcc, note, debit: amt, credit: 0 });
+        g.lines.push({ account: cAcc, note, debit: 0, credit: amt });
         return;
       }
       const acc = iAcc >= 0 ? String(r[iAcc] || '').trim() : '';
@@ -8436,6 +8452,7 @@ function protectedRows(book,months) {
     updateVoucher,
     reconcileBank,
     parseMoneyVN,
+    csvRows: text => _csvTable(text,true),
     computeAging, debtsAt,
     computeInventorySummary,
     computeMonthlyDepreciation,

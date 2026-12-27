@@ -6,8 +6,8 @@
     return m[1]
       .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
       .replace(/<[^>]+>/g, ' ')
-      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -19,7 +19,24 @@
   }
 
   function parseVietnamEInvoiceXml(xmlText) {
-    const raw = String(xmlText || '');
+    let raw = String(xmlText || '');
+    if(/<!DOCTYPE\b/i.test(raw))return {ok:false,error:'Không hỗ trợ khai báo DTD trong hóa đơn.'};
+    let malformed=false;
+    // Keep CDATA as text. Comments and processing instructions cannot supply invoice fields.
+    if(typeof global.DOMParser==='function' && typeof global.XMLSerializer==='function'){
+      const doc=new global.DOMParser().parseFromString(raw,'application/xml');
+      malformed=!!doc.querySelector('parsererror');
+      if(!malformed){
+        const walker=doc.createTreeWalker(doc,8|64|128);
+        const nodes=[];
+        while(walker.nextNode())nodes.push(walker.currentNode);
+        for(const node of nodes){
+          if(node.nodeType===4)node.replaceWith(doc.createTextNode(node.data));
+          else if(node.nodeType!==3)node.remove();
+        }
+        raw=new global.XMLSerializer().serializeToString(doc);
+      }
+    }
     if (!/<(?:[\w-]+:)?(?:HDon|NDHDon|TTChung|DLHDon)\b/i.test(raw)) {
       return { ok: false, error: 'Không phải cấu trúc hóa đơn điện tử XML chuẩn Tổng cục Thuế (thiếu thẻ HDon/TTChung/NDHDon).' };
     }
@@ -43,7 +60,8 @@
       const rawStr = String(s || '').trim().replace(/\s+/g, '');
       if (!rawStr) return 0;
       const neg = rawStr.startsWith('-');
-      let body = rawStr.replace(/[^\d.,]/g, '');
+      if(!/^-?\d+(?:[.,]\d+)*$/.test(rawStr))return 0;
+      let body = rawStr.replace(/^-/, '');
       if (!body) return 0;
       // Phân biệt dấu nghìn VN (1.234.567 hoặc 1.234.567,50) vs số thập phân quốc tế (1,234.56)
       if (body.includes('.') && body.includes(',')) {
@@ -63,13 +81,14 @@
     const vatAmount = numOf(_xmlTag(ttoan, 'TgTThue'));
     const total = numOf(_xmlTag(ttoan, 'TgTTTBSo'));
     // L14: Tách nhiều mức thuế suất theo từng thẻ <LTSuat>
+    const rateNumber=t=>/^\d{1,3}(?:[.,]\d+)?%$/.test(t)?Number(t.slice(0,-1).replace(',','.')):NaN;
     const taxBreakdown = [];
     const ltRe = /<(?:[\w-]+:)?LTSuat\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?LTSuat>/gi;
     let ltMatch;
     while ((ltMatch = ltRe.exec(raw)) !== null) {
       const blk = ltMatch[1];
       const rTxt = _xmlTag(blk, 'TSuat');
-      const rNum = Number(String(rTxt || '').replace(/[^\d.]/g, ''));
+      const rNum = rateNumber(rTxt);
       const thTien = numOf(_xmlTag(blk, 'ThTien'));
       const tThue = numOf(_xmlTag(blk, 'TThue'));
       if (rTxt || thTien || tThue) {
@@ -84,7 +103,7 @@
     const distinctRates = Array.from(new Set(taxBreakdown.map((b) => b.rate).filter((r) => r !== null)));
     const hasMixedRates = distinctRates.length > 1;
     const vatRateRaw = _xmlTag(raw, 'TSuat');
-    const vatRateNum = Number(String(vatRateRaw || '').replace(/[^\d.]/g, ''));
+    const vatRateNum = rateNumber(vatRateRaw);
     const vatRate = hasMixedRates
       ? distinctRates[0]
       : (distinctRates.length === 1
@@ -95,10 +114,10 @@
     // XML decimals are not Vietnamese thousands separators. Ambiguous values require review.
     const items=[];
     const ambiguousVnd=/^(VND|VNĐ)$/.test(currency)&&['TgTCThue','TgTThue','TgTTTBSo'].some(k=>/^[1-9]\d{0,2}\.\d{3}$/.test(_xmlTag(ttoan,k)));
-    let unsafeInvoice=ambiguousVnd||hasMixedRates || !/^\d+%$/.test(vatRateRaw) ||
+    let unsafeInvoice=malformed||!docNo||!sellerTax||!['VND','VNĐ'].includes(currency)||ambiguousVnd||hasMixedRates || !/^\d+%$/.test(vatRateRaw) ||
       !['TgTCThue','TgTThue','TgTTTBSo'].every(k=>/^\d+(?:\.0+)?$/.test(_xmlTag(ttoan,k))&&Number.isSafeInteger(Number(_xmlTag(ttoan,k))));
     const repeated=(block,keys)=>keys.some(tag=>(block.match(new RegExp('<(?:[\\w-]+:)?'+tag+'(?=[\\s/>])','gi'))||[]).length>1);
-    if(repeated(raw,['DLHDon','TTChung','NBan','NMua','TToan','KHHDon','DVTTe','KHMSHDon'])||
+    if(repeated(raw,['HTTToan','DLHDon','TTChung','NBan','NMua','TToan','KHHDon','DVTTe','KHMSHDon'])||
        [nban,nmua].some(b=>repeated(b,['Ten','MST']))||!_xmlTag(ttChung,'DVTTe')||
        !/^\d{4}-\d\d-\d\d$/.test(_xmlTag(ttChung,'NLap'))||!Number.isFinite(Date.parse(docDate))||
        new Date(docDate).toISOString().slice(0,10)!==docDate)unsafeInvoice=true;
@@ -125,16 +144,22 @@
       const pattern=new RegExp('<(?:[\\w-]+:)?'+tag+'(?:\\s|>)','gi');
       if((raw.match(pattern)||[]).length!==1)unsafeInvoice=true;
     }
-    if(typeof global.DOMParser==='function'){
-      const parsed=new global.DOMParser().parseFromString(raw,'application/xml');
-      if(parsed.querySelector('parsererror'))unsafeInvoice=true;
-    }
     const paymentMethod = _xmlTag(ttChung, 'HTTToan') || _xmlTag(raw, 'HTTToan') || '';
     const _pmLow = String(paymentMethod).toLowerCase();
-    const uncertain=/không|khong|chưa|chua|tm\s*\/\s*ck/.test(_pmLow);
-    const _isCashXml = !uncertain && /tiền mặt|tien mat|^tm$/i.test(_pmLow);
-    const _isBankXml = !uncertain && /chuyển khoản|chuyen khoan|ngân hàng|bank|^ck$/i.test(_pmLow);
-
+    const mode=_pmLow.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    const _isCashXml = /^(?:tm|tien mat|cash|111\d*)$/.test(mode);
+    const _isBankXml = /^(?:ck|chuyen khoan|ngan hang|bank|112\d*)$/.test(mode);
+    const uncertain=!!mode&&!_isCashXml&&!_isBankXml||repeated(raw,['HTTToan']);
+    const invoiceDirection=(() => {
+        try {
+          const ownMst = String((window.AccountingPro && window.AccountingPro.getState && (window.AccountingPro.getState().companyTaxCode || window.AccountingPro.getState().taxCode)) || '').replace(/[^\d]/g, '');
+          const sMst = String(sellerTax || '').replace(/[^\d]/g, '');
+          const bMst = String(buyerTax || '').replace(/[^\d]/g, '');
+          if (ownMst && sMst && sMst === ownMst) return 'sale';
+          if (ownMst && bMst && bMst === ownMst) return 'purchase';
+        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-08-xml-invoice]', e && e.message ? e.message : e); }
+        return 'unknown';
+      })();
     const warnings = [];
     if(ambiguousVnd)warnings.push('Dấu chấm có thể là phân cách nghìn hoặc thập phân. Đối chiếu số tiền gốc trước khi ghi.');
     if(uncertain)warnings.push('Cần kiểm tra chứng từ thanh toán trước khi chọn tài khoản tiền.');
@@ -151,7 +176,7 @@
     if (_has8PctXml && docDate && String(docDate) >= '2027-01-01') {
       warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     }
-    if (_isCashXml && total >= 5000000) {
+    if (invoiceDirection!=='sale' && !uncertain && _isCashXml && total >= 5000000) {
       warnings.push(`Thanh toán tiền mặt (${total.toLocaleString('vi-VN')}đ) >= 5.000.000đ — rủi ro không đủ điều kiện khấu trừ GTGT (NĐ 181/2025).`);
     }
     if (subTotal > 0 && vatAmount > 0 && subTotal + vatAmount !== total) {
@@ -175,21 +200,16 @@
       vatRate, vatRateLabel, hasMixedRates, taxBreakdown,
       buyerName, buyerTax,
       subTotal, vatAmount, total, itemCount, paymentMethod,
-      invoiceDirection: (() => {
-        try {
-          const ownMst = String((window.AccountingPro && window.AccountingPro.getState && (window.AccountingPro.getState().companyTaxCode || window.AccountingPro.getState().taxCode)) || '').replace(/[^\d]/g, '');
-          const sMst = String(sellerTax || '').replace(/[^\d]/g, '');
-          const bMst = String(buyerTax || '').replace(/[^\d]/g, '');
-          if (ownMst && sMst && sMst === ownMst) return 'sale';
-          if (ownMst && bMst && bMst === ownMst) return 'purchase';
-        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-08-xml-invoice]', e && e.message ? e.message : e); }
-        return 'unknown';
-      })(),
-      suggestedEntry: {
+      invoiceDirection,
+      suggestedEntry: invoiceDirection==='sale'?{
+        debit:uncertain?'131':_isCashXml?'1111':_isBankXml?'1121':'131',
+        credit:'511',vatCredit:vatAmount>0?'3331':'',vatDebit:'',
+        note:'Hóa đơn bán ra. Kiểm tra thanh toán, thời điểm ghi nhận doanh thu và thuế đầu ra.'
+      }:{
         debit: '6421',
         vatDebit: vatAmount > 0 ? '1331' : '',
-        credit: _isCashXml ? '1111' : (_isBankXml ? '1121' : '331'),
-        note: `Đề xuất theo HTTToan="${paymentMethod || 'chưa ghi'}" (Có ${_isCashXml ? '1111' : (_isBankXml ? '1121' : '331')}) — kiểm tra chiều hóa đơn (mua vào/bán ra) trước khi ghi sổ.`
+        credit: uncertain?'331':_isCashXml ? '1111' : (_isBankXml ? '1121' : '331'),
+        note: `Đề xuất theo HTTToan="${paymentMethod || 'chưa ghi'}" (Có ${uncertain?'331':_isCashXml ? '1111' : (_isBankXml ? '1121' : '331')}) — kiểm tra chiều hóa đơn (mua vào/bán ra) trước khi ghi sổ.`
       },
       warnings,
       summaryText

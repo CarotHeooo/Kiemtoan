@@ -365,7 +365,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       const sub = Number(document.getElementById('fSubtotal').value) || 0;
       const vat = Number(document.getElementById('fVat').value) || 0;
       const tot = Number(document.getElementById('fTotal').value) || 0;
-      const mm = evalMathMismatch(sub, vat, tot);
+      const mm = evalMathMismatch(...['fSubtotal','fVat','fTotal'].map(id=>document.getElementById(id).value));
       if (mm) {
         alerts.push(`Sai lệch cộng tổng (${mm.muc_do}): Tiền hàng (${fmtMoney(sub)}) + VAT (${fmtMoney(vat)}) = ${fmtMoney(sub + vat)} ≠ Tổng tiền (${fmtMoney(tot)}), lệch ${fmtMoney(mm.absDiff)} (${mm.pctDiff.toFixed(2)}%).`);
       }

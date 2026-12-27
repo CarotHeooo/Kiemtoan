@@ -18,7 +18,10 @@
 
     function projectMisstatement(sampleError, sampleValue, popValue, method = 'random', pm = null) {
       // KT-02: Giữ dấu sai sót âm (ghi thiếu) và so sánh theo trị tuyệt đối với PM
-      const err = Number(sampleError) || 0;
+      const valid=x=>['number','string'].includes(typeof x)&&String(x).trim()!==''&&Number.isFinite(Number(x));
+      if(!valid(sampleError)||!['random','systematic','top_value'].includes(method))
+        return {known_error:null,projected_error:null,extrapolated:false,exceeds_pm:null,note:'Kiểm tra sai sót và phương pháp chọn mẫu.'};
+      const err = Number(sampleError);
       const sVal = Number(sampleValue) || 0;
       const pVal = Number(popValue) || 0;
       if (method === 'top_value') {
@@ -30,22 +33,23 @@
           note: 'Chọn phần tử then chốt (key items) — KHÔNG ngoại suy ra toàn tổng thể.'
         };
       }
-      if (sVal <= 0 || pVal <= 0) {
+      if (!valid(sampleValue)||!valid(popValue)||sVal <= 0 || pVal <= 0 || sVal > pVal) {
         return {
           known_error: Math.round(err),
           projected_error: null,
           extrapolated: false,
           exceeds_pm: null,
-          note: 'Thiếu giá trị mẫu hoặc tổng thể để ngoại suy sai sót.'
+          note: 'Giá trị mẫu và tổng thể phải dương, mẫu không vượt tổng thể.'
         };
       }
-      const proj = Math.round((err / sVal) * pVal);
+      const proj = Math.sign(err)*Math.round((Math.abs(err) / sVal) * pVal);
+      if(!Number.isSafeInteger(proj))return {known_error:err,projected_error:null,extrapolated:false,exceeds_pm:null,note:'Kết quả vượt giới hạn chính xác.'};
       return {
         known_error: Math.round(err),
         projected_error: proj,
         extrapolated: true,
         exceeds_pm: pm > 0 ? Math.abs(proj) >= pm : null,
-        note: pm > 0 ? (proj >= pm ? 'Sai sót ngoại suy ≥ PM (cần mở rộng mẫu hoặc đề nghị điều chỉnh).' : 'Sai sót ngoại suy < PM.') : 'Chưa đặt PM để so sánh.'
+        note: pm > 0 ? (Math.abs(proj) >= pm ? 'Trị tuyệt đối của sai sót ngoại suy ≥ PM (cần mở rộng mẫu hoặc đề nghị điều chỉnh).' : 'Trị tuyệt đối của sai sót ngoại suy < PM.') : 'Chưa đặt PM để so sánh.'
       };
     }
 
@@ -60,7 +64,8 @@
       const controlsWithoutProc = rcmRows.filter((r) => !linkedCtrlIds.has(r.id)).length;
       const checklist = (a && Array.isArray(a.checklist)) ? a.checklist : [];
       const testedStatuses = new Set(['Đạt', 'Không đạt', 'Cần cải thiện']);
-      const procsWithoutEvidence = checklist.filter((c) => c && testedStatuses.has(c.result) && (!Array.isArray(c.doc_refs) || c.doc_refs.length === 0)).length;
+      const docIds=new Set((APP.documents||[]).filter(d=>d?.audit_id===auditId&&d.id).map(d=>d.id));
+      const procsWithoutEvidence = checklist.filter((c) => c && testedStatuses.has(c.result) && (!Array.isArray(c.doc_refs) || !c.doc_refs.some(id=>docIds.has(id)))).length;
       const openHighNoRem = (APP.findings || []).filter((f) => f && f.audit_id === auditId && f.risk === 'Cao' && f.status !== 'Đã đóng' && !String(f.remediation_note || '').trim()).length;
       return {
         controls_without_proc: controlsWithoutProc,
@@ -71,13 +76,15 @@
     }
 
     function evalMathMismatch(sub, vat, tot, mat = null) {
-      const s = Number(sub) || 0;
+      if([sub,vat,tot].some(x=>x==null||!String(x).trim()||!Number.isFinite(Number(x))))return null;
+      const s = Number(sub);
       const v = Number(vat) || 0;
       const t = Number(tot) || 0;
-      if (!(s > 0 || v > 0)) return null;
+      
+      if(!s&&!v)return null; // legacy scans may store only the total
       const diff = (s + v) - t;
       const absDiff = Math.abs(diff);
-      const pctDiff = t > 0 ? (absDiff / t) * 100 : 100;
+      const pctDiff = t !== 0 ? (absDiff / Math.abs(t)) * 100 : 100;
       if (mat && mat.pm > 0 && mat.ctt >= 0) {
         if (absDiff <= mat.ctt) return null;
         const isMaterial = absDiff >= mat.pm;
@@ -99,13 +106,15 @@
     }
 
     function normalizeSourceLocations(rawList, fallbackMeta = null) {
+      const pageNumber=p=>typeof p!=='boolean'&&Number.isSafeInteger(Number(p))&&Number(p)>0?Number(p):0;
+      const fallbackPage=pageNumber(fallbackMeta?.page)||1;
       const clean = [];
       if (Array.isArray(rawList)) {
         rawList.forEach((it) => {
           if (!it || typeof it !== 'object') return;
           clean.push({
             doc_name: String(it.doc_name || (fallbackMeta && fallbackMeta.doc_name) || 'Chưa rõ tài liệu').trim(),
-            page: Math.max(1, Number(it.page) || (fallbackMeta && Number(fallbackMeta.page)) || 1),
+            page: pageNumber(it.page)||fallbackPage,
             region: String(it.region || 'Chưa xác định vùng').trim(),
             field: String(it.field || '').trim(),
             value: it.value !== undefined && it.value !== null ? it.value : '',
@@ -116,7 +125,7 @@
       if (!clean.length && fallbackMeta) {
         clean.push({
           doc_name: String(fallbackMeta.doc_name || 'Chưa rõ tài liệu').trim(),
-          page: Math.max(1, Number(fallbackMeta.page) || 1),
+          page: fallbackPage,
           region: 'Chưa xác định vùng (cần đối chiếu ảnh gốc)',
           field: String(fallbackMeta.field || 'total').trim(),
           value: fallbackMeta.value !== undefined && fallbackMeta.value !== null ? fallbackMeta.value : '',
@@ -142,6 +151,11 @@
         issues.push({ severity, check, row, message, fixable, repair_hint });
       };
 
+      const dateOK=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+      if(!list.length)addIssue('Cao','Tổng thể rỗng',null,'Chưa có chứng từ để kiểm tra.',false,'Nạp chứng từ.');
+      if(periodStart&&!dateOK(periodStart)||periodEnd&&!dateOK(periodEnd)||periodStart&&periodEnd&&periodStart>periodEnd)
+        addIssue('Cao','Kỳ không hợp lệ',null,'Kiểm tra mốc đầu và cuối kỳ.',false,'Sửa kỳ kiểm tra.');
+      const money=x=>typeof x==='number'||typeof x==='string'&&/^[+-]?\d+(?:\.\d+)?$/.test(x.trim())?Number(x):NaN;
       // Check 3: Missing / dropped rows
       if (expectedRowCount !== null && list.length !== expectedRowCount) {
         addIssue('Cao', 'Số dòng đầy đủ', null, `Số dòng thực tế (${list.length}) khác số dòng kỳ vọng (${expectedRowCount}).`, false, 'Kiểm tra lại file nguồn/phân tách dòng khi nhập.');
@@ -162,23 +176,27 @@
         });
         // Check 2 & 4: Date & numeric amount format
         const dt = String(r.doc_date || '').trim();
-        if (dt && !/^\d{4}-\d{2}-\d{2}$/.test(dt)) {
-          addIssue('Trung bình', 'Đúng kiểu dữ liệu', rowNo, `Ngày "${dt}" không đúng chuẩn ISO YYYY-MM-DD.`, true, 'Chuẩn hóa định dạng ngày sang YYYY-MM-DD.');
+        if (dt && !dateOK(dt)) {
+          addIssue('Cao', 'Đúng kiểu dữ liệu', rowNo, `Ngày "${dt}" không đúng chuẩn ISO YYYY-MM-DD.`, true, 'Chuẩn hóa định dạng ngày sang YYYY-MM-DD.');
         }
         ['subtotal', 'vat', 'total'].forEach((amtKey) => {
           if (r[amtKey] === undefined || r[amtKey] === null || r[amtKey] === '') return;
-          const num = Number(r[amtKey]);
-          if (!Number.isFinite(num)) {
-            addIssue('Cao', 'Định dạng số tiền', rowNo, `Trường "${amtKey}" có giá trị không phải số ("${r[amtKey]}").`, true, 'Loại bỏ ký tự chữ/dấu phân cách sai trước khi chuyển số.');
+          const num = money(r[amtKey]);
+          if (!Number.isFinite(num)||Math.abs(num)>Number.MAX_SAFE_INTEGER) {
+            addIssue('Cao', 'Định dạng số tiền', rowNo, `Trường "${amtKey}" không phải số hợp lệ trong giới hạn chính xác ("${r[amtKey]}").`, true, 'Loại bỏ ký tự chữ/dấu phân cách sai trước khi chuyển số.');
           } else if (!allowNegative && num < 0) {
             addIssue('Cao', 'Định dạng số tiền', rowNo, `Trường "${amtKey}" bị âm (${num}).`, false, 'Xác minh xem đây có phải hóa đơn điều chỉnh giảm/hoàn tiền.');
           }
         });
-        const totNum = Number(r.total);
-        if (Number.isFinite(totNum)) sumTotal += totNum;
+        const totNum = money(r.total);
+        if (Number.isFinite(totNum)&&Math.abs(totNum)<=Number.MAX_SAFE_INTEGER) {
+          sumTotal+=totNum;
+          if(Math.abs(sumTotal)>Number.MAX_SAFE_INTEGER)addIssue('Cao','Tổng kiểm soát',rowNo,'Tổng vượt giới hạn chính xác.',false,'Tách bộ dữ liệu.');
+        }
 
         // Check 5: Duplicate transaction key
-        const txKey = `${buildDocPartyKey(r)}|${String(r.doc_number || '').trim().toLowerCase()}|${dt}|${Number.isFinite(totNum) ? totNum : 'NaN'}`;
+        const numberKey=String(r.doc_number||'').trim().toLowerCase().replace(/^0+(?=\d+$)/,'');
+        const txKey=JSON.stringify([r.audit_id||'',buildDocPartyKey(r),r.series||r.doc_serial||'',numberKey,dt,totNum]);
         if (r.doc_number && seenTx.has(txKey)) {
           addIssue('Cao', 'Trùng khóa giao dịch', rowNo, `Trùng giao dịch với dòng ${seenTx.get(txKey)} (${r.doc_number}).`, false, 'Kiểm tra và loại bỏ bản ghi trùng hoặc xác nhận 2 giao dịch độc lập.');
         } else if (r.doc_number) {
@@ -232,7 +250,8 @@
 
     function runFinancialAnalysis(docs) {
       const list = Array.isArray(docs) ? docs : [];
-      const totals = list.map((d) => Number(d && d.total) || 0).filter((n) => n > 0);
+      const totals=list.filter(d=>d&&d.total!=null&&String(d.total).trim()).map(d=>Number(d.total)).filter(Number.isFinite);
+      const vendorNames=new Map();
       const totalSpend = totals.reduce((s, n) => s + n, 0);
       const vendorMap = new Map();
       const monthMap = new Map();
@@ -241,26 +260,28 @@
 
       list.forEach((d) => {
         if (!d) return;
-        const tot = Number(d.total) || 0;
+        const tot = Number(d.total); if(!Number.isFinite(tot))return;
         const sub = Number(d.subtotal) || 0;
         const vat = Number(d.vat) || 0;
-        const vKey = String(d.vendor || 'Chưa rõ NCC').trim();
+        const label=String(d.vendor||'Chưa rõ NCC').trim();
+        const taxId=String(d.tax_code||'').replace(/\s+/g,'');
+        const vKey=taxId?'tax:'+taxId:'name:'+label.normalize('NFC').toLowerCase().replace(/\s+/g,' ');
+        if(!vendorNames.has(vKey))vendorNames.set(vKey,taxId?label+' ('+taxId+')':label);
         vendorMap.set(vKey, (vendorMap.get(vKey) || 0) + tot);
         const dt = String(d.doc_date || '');
-        if (/^\d{4}-\d{2}/.test(dt)) {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dt)&&Number.isFinite(Date.parse(dt))&&new Date(dt).toISOString().slice(0,10)===dt) {
           const ym = dt.slice(0, 7);
           monthMap.set(ym, (monthMap.get(ym) || 0) + tot);
-        }
-        if (/^\d{4}-\d{2}-\d{2}$/.test(dt)) {
           const day = new Date(dt + 'T00:00:00').getDay();
           if (day === 0 || day === 6) weekendCount++;
         }
         if (tot >= 10000000 && tot % 1000000 === 0) roundCount++;
         const pm = String(d.payment_method || '').trim().toLowerCase();
-        if (pm === 'tiền mặt') cashTotal += tot;
-        else if (pm) nonCashTotal += tot;
-        if (sub > 0) {
-          const rate = Math.round((vat / sub) * 100);
+        const kind=pm.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
+        if (/^(tm|tien mat|cash|111\d*)$/.test(kind)) cashTotal += tot;
+        else if (/^(ck|chuyen khoan|khong dung tien mat|ngan hang|bank|112\d*)$/.test(kind)) nonCashTotal += tot;
+        if (sub > 0 && d.vat!=null && String(d.vat).trim() && Number.isFinite(vat)) {
+          const rate = [0,5,8,10].find(r=>Math.round(sub*r/100)===vat);
           if (rate === 0) vatBuckets['0%']++;
           else if (rate === 5) vatBuckets['5%']++;
           else if (rate === 8) vatBuckets['8%']++;
@@ -270,7 +291,7 @@
       });
 
       const topVendors = Array.from(vendorMap.entries())
-        .map(([vendor, amount]) => ({ vendor, amount: Math.round(amount), share_pct: totalSpend > 0 ? Number(((amount / totalSpend) * 100).toFixed(1)) : 0 }))
+        .map(([vendor, amount]) => ({ vendor:vendorNames.get(vendor), amount: Math.round(amount), share_pct: totalSpend > 0 ? Number(((amount / totalSpend) * 100).toFixed(1)) : 0 }))
         .sort((a, b) => b.amount - a.amount)
         .slice(0, 5);
       const monthlyTrend = Array.from(monthMap.entries())
@@ -304,47 +325,41 @@
       const toleranceMatches = [];
       const unmatchedLedger = [];
 
-      const dayDiff = (d1, d2) => {
-        if (!d1 || !d2) return 9999;
-        return Math.abs((new Date(d1 + 'T00:00:00').getTime() - new Date(d2 + 'T00:00:00').getTime()) / 86400000);
+      // Reserve unique exact pairs before considering tolerance. Never choose among ties by array order.
+      const prepare=doc=>{
+        const d=doc||{},date=String(d.doc_date||''),time=Date.parse(date);
+        const party=buildDocPartyKey(d),amount=Number(d.total);
+        const valid=party!=='unknown'&&['number','string'].includes(typeof d.total)&&Number.isSafeInteger(amount)&&amount!==0&&
+          /^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===date;
+        return {d,time,amount,valid,key:JSON.stringify([party,d.audit_id||'',String(d.currency||'VND').trim().toUpperCase(),Math.sign(amount)])};
       };
-
-      ledger.forEach((l) => {
-        const lk = buildDocPartyKey(l);
-        const lAmt = Number(l && l.total) || 0;
-        let hitIdx = -1;
-        let kind = '';
-        for (let i = 0; i < bank.length; i++) {
-          if (usedBank.has(i)) continue;
-          const b = bank[i];
-          if (lk !== 'unknown' && buildDocPartyKey(b) !== lk) continue;
-          const bAmt = Number(b && b.total) || 0;
-          if (Math.abs(lAmt - bAmt) === 0 && l.doc_date && b.doc_date && l.doc_date === b.doc_date) {
-            hitIdx = i; kind = 'exact'; break;
-          }
+      const left=ledger.map(prepare),right=bank.map(prepare),used=new Set(),blocked=new Set(),blockedBank=new Set();
+      const groups=new Map();
+      right.forEach((b,i)=>{if(b.valid){if(!groups.has(b.key))groups.set(b.key,[]);groups.get(b.key).push(i)}});
+      for(const exact of [true,false]){
+        const candidates=new Map(),counts=new Map();
+        left.forEach((l,i)=>{
+          if(!l.valid||used.has(i)||blocked.has(i))return;
+          const ids=(groups.get(l.key)||[]).filter(k=>{
+            if(usedBank.has(k)||blockedBank.has(k))return false;
+            const b=right[k],gap=Math.abs(l.amount-b.amount),days=Math.abs(l.time-b.time)/86400000;
+            return exact?gap===0&&days===0:gap<=amtTol&&days<=dayTol;
+          });
+          if(ids.length)candidates.set(i,ids);
+          ids.forEach(k=>counts.set(k,(counts.get(k)||0)+1));
+        });
+        for(const [i,ids] of candidates){
+          const k=ids[0];
+          if(ids.length!==1||counts.get(k)!==1){blocked.add(i);ids.forEach(x=>blockedBank.add(x));continue}
+          const l=left[i],b=right[k];
+          used.add(i);usedBank.add(k);
+          (exact?exactMatches:toleranceMatches).push({ledger_ref:l.d.doc_number||l.d.id,bank_ref:b.d.doc_number||b.d.id,diff_amount:l.amount-b.amount});
         }
-        if (hitIdx === -1) {
-          for (let i = 0; i < bank.length; i++) {
-            if (usedBank.has(i)) continue;
-            const b = bank[i];
-            if (lk !== 'unknown' && buildDocPartyKey(b) !== lk) continue;
-            const bAmt = Number(b && b.total) || 0;
-            if (Math.abs(lAmt - bAmt) <= amtTol && dayDiff(l.doc_date, b.doc_date) <= dayTol) {
-              hitIdx = i; kind = 'tolerance'; break;
-            }
-          }
-        }
-        if (hitIdx >= 0) {
-          usedBank.add(hitIdx);
-          const pair = { ledger_ref: l.doc_number || l.id, bank_ref: bank[hitIdx].doc_number || bank[hitIdx].id, diff_amount: lAmt - (Number(bank[hitIdx].total) || 0) };
-          if (kind === 'exact') exactMatches.push(pair);
-          else toleranceMatches.push(pair);
-        } else {
-          unmatchedLedger.push({ ref: l.doc_number || l.id, vendor: l.vendor || '', total: lAmt, doc_date: l.doc_date || '' });
-        }
-      });
-
-      const unmatchedBank = bank.filter((_, i) => !usedBank.has(i)).map((b) => ({ ref: b.doc_number || b.id, vendor: b.vendor || '', total: Number(b.total) || 0, doc_date: b.doc_date || '' }));
+      }
+      const describe=({d,amount,valid},ambiguous)=>({ref:d.doc_number||d.id,vendor:d.vendor||'',total:Number.isFinite(amount)?amount:null,doc_date:d.doc_date||'',ambiguous,invalid:!valid});
+      left.forEach((l,i)=>{if(!used.has(i))unmatchedLedger.push(describe(l,blocked.has(i)))});
+      const unmatchedBank=[];
+      right.forEach((b,i)=>{if(!usedBank.has(i))unmatchedBank.push(describe(b,blockedBank.has(i)))});
       const matchedCount = exactMatches.length + toleranceMatches.length;
       return {
         exact_matches: exactMatches,
@@ -425,9 +440,14 @@
       } else if (tab === 'fin') {
         if (titleEl) titleEl.textContent = 'Phân tích Dữ liệu Tài chính';
         const fin = runFinancialAnalysis(docs);
+        const payments=docs.filter(d=>/^phiếu chi$|^phieu chi$/i.test(String(d?.doc_type||'').normalize('NFC').trim()));
+        const paymentTotal=payments.reduce((n,d)=>n+Number(d.total),0);
+        const confirmed=payments.length && payments.every(d=>d.total!=null && ['string','number'].includes(typeof d.total)&&String(d.total).trim()&&Number.isSafeInteger(Number(d.total))) && Number.isSafeInteger(paymentTotal);
         htmlOut = `
           <div class="card" style="padding:10px; background:var(--surface-2); margin-bottom:8px;">
-            <div>Số chứng từ: <strong>${fin.doc_count}</strong> • Tổng chi: <strong>${fmtMoney(fin.total_spend)}</strong></div>
+            <div>Số chứng từ: <strong>${fin.doc_count}</strong> • Tổng phiếu chi: <strong>${confirmed?fmtMoney(paymentTotal):payments.length?'Cần kiểm tra số tiền':'Chưa có phiếu chi'}</strong></div>
+            <div>Tổng giá trị chứng từ: <strong>${fmtMoney(fin.total_spend)}</strong></div>
+            <div class="text-xs text-muted">Thống kê bên dưới tính theo từng chứng từ. Hóa đơn và phiếu chi có thể cùng phản ánh một giao dịch.</div>
             <div>TB/chứng từ: <strong>${fmtMoney(fin.avg_spend)}</strong> • Min: <strong>${fmtMoney(fin.min_spend)}</strong> • Max: <strong>${fmtMoney(fin.max_spend)}</strong></div>
             <div>Tiền mặt: <strong>${fmtMoney(fin.cash_total)}</strong> (${fin.cash_ratio_pct}%) • Cuối tuần: <strong>${fin.weekend_count}</strong> • Tiền tròn: <strong>${fin.round_amount_count}</strong></div>
             <div class="text-xs text-muted" style="margin-top:4px;">Phân bổ VAT: 0% (${fin.vat_rate_buckets['0%']}) • 5% (${fin.vat_rate_buckets['5%']}) • 8% (${fin.vat_rate_buckets['8%']}) • 10% (${fin.vat_rate_buckets['10%']}) • Khác (${fin.vat_rate_buckets['Khác']})</div>

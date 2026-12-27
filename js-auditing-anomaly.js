@@ -39,7 +39,7 @@ function computeCrossCheckAuditFacts(docs) {
           if (seenCombo.has(ck)) dupCombo.push({ ncc: vendor, ngay: date, tong_tien: tot, dong: [seenCombo.get(ck), stt] });
           else seenCombo.set(ck, stt);
         }
-        const mm = evalMathMismatch(sub, vat, tot, getAuditMateriality(d.audit_id));
+        const mm = evalMathMismatch(d.subtotal, d.vat, d.total, getAuditMateriality(d.audit_id));
         if (mm) {
           mathErrors.push({
             so_ct: docNo || `Dòng ${stt}`,
@@ -154,7 +154,7 @@ async function runAiCrossCheck() {
       // 2. Sai cộng tổng VAT (dùng chung evalMathMismatch — bắt cả tot === 0)
       docs.forEach((d) => {
         const sub = Number(d.subtotal) || 0, vat = Number(d.vat) || 0, tot = Number(d.total) || 0;
-        const mm = evalMathMismatch(sub, vat, tot, getAuditMateriality(d.audit_id));
+        const mm = evalMathMismatch(d.subtotal, d.vat, d.total, getAuditMateriality(d.audit_id));
         if (mm) {
           findings.push({ level: mm.level, type: 'Sai lệch số học', desc: `${d.doc_number}: Tiền hàng (${fmtMoney(sub)}) + VAT (${fmtMoney(vat)}) ≠ Tổng (${fmtMoney(tot)}), lệch ${fmtMoney(mm.absDiff)} (${mm.pctDiff.toFixed(2)}%, ${mm.muc_do}).` });
         }

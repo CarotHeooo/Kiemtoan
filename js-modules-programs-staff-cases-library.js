@@ -49,12 +49,29 @@
       bar.classList.remove('hidden');
       bar.innerHTML = `Đã nạp <strong>${list.length} tệp</strong>: ${list.map((n) => esc(n)).join(' • ')}`;
     }
+    function setAnalyticsText(box,source,append){
+      if(!box)return false;
+      const incoming=String(source||'').replace(/^\uFEFF/,'');
+      if(append){
+        const head=box.value.split(/\r?\n/,1)[0];
+        const lines=incoming.split(/\r?\n/);
+        if(!head||lines[0]!==head){
+          toast('Không nối tệp khác tên hoặc thứ tự cột. Chuẩn hóa tiêu đề trước khi nạp.','warn');
+          return false;
+        }
+        const body=lines.slice(1).join('\n');
+        if(!body.trim())return false;
+        box.value=box.value.replace(/[\r\n]+$/,'')+'\n'+body;
+      }else box.value=incoming;
+      clearAnalyticsResults();
+      return true;
+    }
     handleAnalyticsFile = async function(file, opts) {
       if (!file) return;
       const name = String(file.name || '').trim();
       const isExcel = /\.(xlsx|xls|xlsm|xlsb|ods)$/i.test(name) || /spreadsheetml|ms-excel|opendocument\.spreadsheet/i.test(String(file.type || ''));
       const isText = /\.(csv|tsv|txt)$/i.test(name) || /^text\//.test(String(file.type || ''));
-      if (isExcel) {
+      if (isExcel && !/\.(?:csv|tsv|txt)$/i.test(name)) {
         if (typeof XLSX === 'undefined') {
           toast('Chưa tải được thư viện đọc Excel (SheetJS). Hãy kết nối mạng lần đầu hoặc đổi file sang .CSV.', 'error');
           return;
@@ -79,16 +96,8 @@
           const box = document.getElementById('anaCsvInput');
           const isAppend = Boolean(opts && opts.append && box && String(box.value || '').trim());
           APP._loadedAnalyticsFiles = isAppend ? (APP._loadedAnalyticsFiles || []) : [];
-          if (box) {
-            if (isAppend) {
-              const curLines = String(box.value || '').trim().split(/\r?\n/);
-              const newLines = String(csv || '').trim().split(/\r?\n/);
-              const sameHeader = curLines.length && newLines.length && curLines[0].trim() === newLines[0].trim();
-              const bodyToAdd = sameHeader ? newLines.slice(1).join('\n') : newLines.join('\n');
-              if (bodyToAdd.trim()) box.value = box.value.trim() + '\n' + bodyToAdd;
-            } else {
-              box.value = csv;
-            }
+          if(!setAnalyticsText(box,csv,isAppend))return;
+          if(box){
             if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
           }
           APP._loadedAnalyticsFiles.push(`${name} (${sheetName})`);
@@ -115,17 +124,7 @@
         const box = document.getElementById('anaCsvInput');
         const isAppend = Boolean(opts && opts.append && box && String(box.value || '').trim());
         APP._loadedAnalyticsFiles = isAppend ? (APP._loadedAnalyticsFiles || []) : [];
-        if (box) {
-          if (isAppend) {
-            const curLines = String(box.value || '').trim().split(/\r?\n/);
-            const newLines = String(text || '').trim().split(/\r?\n/);
-            const sameHeader = curLines.length && newLines.length && curLines[0].trim() === newLines[0].trim();
-            const bodyToAdd = sameHeader ? newLines.slice(1).join('\n') : newLines.join('\n');
-            if (bodyToAdd.trim()) box.value = box.value.trim() + '\n' + bodyToAdd;
-          } else {
-            box.value = text;
-          }
-        }
+        if(!setAnalyticsText(box,text,isAppend))return;
         APP._loadedAnalyticsFiles.push(name);
         _updateAnaLoadedFilesBar(APP._loadedAnalyticsFiles);
         toast(`Đã nạp file ${name}. Bấm Chạy phân tích để xem kết quả.`, 'info');
