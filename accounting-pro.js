@@ -6726,6 +6726,10 @@
                 <details class="ap-menu ap-acc-inline-details ap-profile-inline" name="ap-controls">
                   <summary>Hồ sơ &amp; tìm</summary>
                   <div class="ap-acc-inline-panel">
+                    <div class="ap-pop-head">
+                      <span>Hồ sơ &amp; tìm</span>
+                      <button type="button" class="ap-pop-close" data-ap-close-menu aria-label="Đóng Hồ sơ &amp; tìm">×</button>
+                    </div>
                     <div class="ap-acc-toolbar" style="margin:0;">
                       <select id="accWorkspaceSelect" aria-label="Chọn hồ sơ công ty">
                         ${listWorkspaces().map((w) => `<option value="${esc(w.id)}" ${w.id === getActiveWorkspaceId() ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}
@@ -6747,6 +6751,10 @@
             <details class="ap-menu" name="ap-controls">
               <summary>Phân hệ</summary>
               <div class="ap-menu-list">
+                <div class="ap-pop-head ap-pop-head-grid">
+                  <span>Phân hệ</span>
+                  <button type="button" class="ap-pop-close" data-ap-close-menu aria-label="Đóng Phân hệ">×</button>
+                </div>
                 ${moduleGroups.map(([label,ids])=>`<section><h3>${label}</h3>${ids.map(moduleLink).join('')}</section>`).join('')}
               </div>
             </details>
@@ -6766,16 +6774,31 @@
     };
     if (!global.__apMenuOutsideBound && global.document) {
       global.__apMenuOutsideBound = true;
-      const closeApMenus = (e) => {
+      let tsX = 0, tsY = 0, tsMoved = false;
+      const closeMenuEl = (m) => { m.open = false; m.removeAttribute('open'); };
+      global.document.addEventListener('touchstart', (e) => {
+        const pt = e.touches?.[0];
+        if (pt) { tsX = pt.clientX; tsY = pt.clientY; tsMoved = false; }
+      }, { passive: true, capture: true });
+      global.document.addEventListener('touchmove', (e) => {
+        const pt = e.touches?.[0];
+        if (pt && (Math.abs(pt.clientX - tsX) > 8 || Math.abs(pt.clientY - tsY) > 8)) tsMoved = true;
+      }, { passive: true, capture: true });
+      global.document.addEventListener('touchend', (e) => {
+        if (tsMoved) return;
         global.document.querySelectorAll('#accountingProRoot .ap-menu[open]').forEach((m) => {
-          if (!m.contains(e.target)) m.open = false;
+          if (!m.contains(e.target)) closeMenuEl(m);
         });
-      };
-      global.document.addEventListener('pointerdown', closeApMenus, { passive: true, capture: true });
-      global.document.addEventListener('touchstart', closeApMenus, { passive: true, capture: true });
+      }, { passive: true, capture: true });
       global.document.addEventListener('click', (e) => {
+        const xBtn = e.target?.closest?.('[data-ap-close-menu]');
+        if (xBtn) {
+          const m = xBtn.closest('.ap-menu');
+          if (m) { e.preventDefault(); e.stopPropagation(); closeMenuEl(m); m.querySelector('summary')?.focus?.(); }
+          return;
+        }
         global.document.querySelectorAll('#accountingProRoot .ap-menu[open]').forEach((m) => {
-          if (!m.contains(e.target)) m.open = false;
+          if (!m.contains(e.target)) closeMenuEl(m);
         });
       }, true);
     }

@@ -1409,3 +1409,42 @@ html body #auditToolsBackdrop {
   -webkit-tap-highlight-color: transparent;
 }
 html body #auditToolsBackdrop[hidden] { display: none !important; }
+
+/* v12.24 unified close X + Công cụ fixes */
+html body #auditTools .tool-list {
+  box-shadow: 0 10px 28px rgba(28, 50, 73, 0.14) !important;
+}
+html body #view-dashboard.active .home-actions.is-tools-open {
+  z-index: 40 !important;
+}
+html body .ap-pop-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding-bottom: 6px; margin-bottom: 4px;
+  border-bottom: 1px solid #cbd9e6;
+  color: #1c3249; font-size: 13px; font-weight: 700;
+}
+html body .ap-pop-head-grid,
+html body #auditTools .ap-pop-head {
+  grid-column: 1 / -1;
+}
+html body #accountingProRoot .ap-menu-list button.ap-pop-close,
+html body #accountingProRoot .ap-acc-inline-panel button.ap-pop-close,
+html body #auditTools button.ap-pop-close,
+html body .ap-pop-close {
+  display: inline-flex !important; align-items: center !important; justify-content: center !important;
+  width: 34px !important; height: 34px !important; min-width: 34px !important; min-height: 34px !important;
+  max-width: 34px !important; padding: 0 !important; margin: 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid #cbd9e6 !important; border-color: #cbd9e6 !important;
+  background: #f3f7fb !important;
+  color: #1c3249 !important;
+  font-size: 20px !important; font-weight: 500 !important; line-height: 1 !important;
+  cursor: pointer !important; text-align: center !important;
+  flex: 0 0 34px !important;
+}
+html body #accountingProRoot .ap-menu-list button.ap-pop-close:active,
+html body #accountingProRoot .ap-acc-inline-panel button.ap-pop-close:active,
+html body #auditTools button.ap-pop-close:active,
+html body .ap-pop-close:active {
+  background: #e3eef5 !important;
+}

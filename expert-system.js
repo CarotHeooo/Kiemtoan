@@ -1845,14 +1845,20 @@ if(typeof document!=='undefined'){
 
  const closeAuditTools=()=>{
   const t=document.getElementById('auditTools');
-  if(t){t.open=false;t.removeAttribute('open');}
+  if(t){
+   t.open=false;
+   t.removeAttribute('open');
+   t.parentElement?.classList?.remove('is-tools-open');
+  }
   const bd=document.getElementById('auditToolsBackdrop');
   if(bd)bd.hidden=true;
  };
  const syncToolsBackdrop=()=>{
   const t=document.getElementById('auditTools');
   const bd=document.getElementById('auditToolsBackdrop');
-  if(bd)bd.hidden=!(t&&t.open);
+  const isOpen=!!(t&&t.open);
+  if(bd)bd.hidden=!isOpen;
+  if(t?.parentElement?.classList)t.parentElement.classList.toggle('is-tools-open',isOpen);
  };
  const initAuditToolsClose=()=>{
   const t=document.getElementById('auditTools');
@@ -1867,25 +1873,39 @@ if(typeof document!=='undefined'){
    t.dataset.closeBound='1';
    t.addEventListener('toggle',syncToolsBackdrop);
   }
+  const xBtn=t?.querySelector?.('[data-close-tools]');
+  if(xBtn&&!xBtn.dataset.closeBound){
+   xBtn.dataset.closeBound='1';
+   xBtn.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();closeAuditTools();t?.querySelector?.('summary')?.focus?.();});
+  }
   if(bd&&!bd.dataset.closeBound){
    bd.dataset.closeBound='1';
-   const onBd=e=>{if(e?.cancelable)e.preventDefault();closeAuditTools();};
-   bd.addEventListener('click',onBd);
-   bd.addEventListener('touchend',onBd,{passive:false});
+   let sx=0,sy=0,moved=false;
+   bd.addEventListener('touchstart',e=>{
+    const pt=e.touches?.[0];
+    if(pt){sx=pt.clientX;sy=pt.clientY;moved=false;}
+   },{passive:true});
+   bd.addEventListener('touchmove',e=>{
+    const pt=e.touches?.[0];
+    if(pt&&(Math.abs(pt.clientX-sx)>8||Math.abs(pt.clientY-sy)>8))moved=true;
+   },{passive:true});
+   bd.addEventListener('touchend',e=>{
+    if(moved)return;
+    if(e?.cancelable)e.preventDefault();
+    closeAuditTools();
+   },{passive:false});
+   bd.addEventListener('click',e=>{
+    if(e?.cancelable)e.preventDefault();
+    closeAuditTools();
+   });
   }
   syncToolsBackdrop();
  };
  initAuditToolsClose();
- const closeToolsOutside=e=>{
-  const t=document.getElementById('auditTools');
-  if(t&&t.open&&!t.contains(e.target))closeAuditTools();
- };
- document.addEventListener('pointerdown',closeToolsOutside,{passive:true,capture:true});
- document.addEventListener('touchstart',closeToolsOutside,{passive:true,capture:true});
  document.addEventListener('click',e=>{
   const t=document.getElementById('auditTools');
   if(!t||!t.open)return;
-  if(!t.contains(e.target)||e.target?.closest?.('button'))closeAuditTools();
+  if(!t.contains(e.target)||e.target?.closest?.('[data-close-tools]')||e.target?.closest?.('button'))closeAuditTools();
  },true);
  document.addEventListener('keydown',e=>{
   const t=document.getElementById('auditTools');
