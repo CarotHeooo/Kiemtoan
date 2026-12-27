@@ -383,12 +383,7 @@
       ].join('');
     }
 
-    function closeHeaderUserMenuSafe() {
-      const dd = document.getElementById('headerUserDropdown');
-      const pill = document.getElementById('headerUserPill');
-      if (dd) { dd.classList.remove('open'); dd.style.display = 'none'; }
-      if (pill) pill.setAttribute('aria-expanded', 'false');
-    }
+    const closeHeaderUserMenuSafe = closeHeaderUserMenu;
 
     function toggleHeaderUserMenu(ev) {
       try {

@@ -8,7 +8,16 @@ const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(dir, 'sw.js'), 'utf8');
 
 const results = [];
+// Isolated FE CI cannot read the other repository. Default full runs still require it.
+const frontendOnly = process.argv.includes('--frontend-only');
+const crossRepo = new Set(['T125','T147','T157','T158','T160','T161','T162','T166','T167','T168','T169','T177','T180']);
+let skipped=0;
 async function runTest(id, name, fn) {
+  if(frontendOnly && crossRepo.has(id)){
+    console.log('SKIP API', id, name);
+    skipped++;
+    return;
+  }
   try {
     const detail = await fn();
     results.push({ id, name, ok: true, detail });
@@ -3172,6 +3181,9 @@ await runTest('T213','R2 · thiếu bản đúng, sai công ty, thiếu mã, h�
 });
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);
+console.log('SKIPPED:',skipped);
+assert.equal(skipped,frontendOnly?crossRepo.size:0);
+assert.ok(results.length+skipped>=213,'Thiếu ca kiểm thử');
 if (passed !== results.length) process.exit(1);
 
 
