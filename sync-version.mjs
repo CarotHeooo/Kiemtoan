@@ -15,7 +15,7 @@ const swPath = path.join(dir, 'sw.js');
 
 const extractMap = (txt) => {
   const map = new Map();
-  for (const m of txt.matchAll(/\.\/([A-Za-z0-9_.-]+\.(?:js|css))\?v=([A-Za-z0-9_.-]+)/g)) {
+  for (const m of txt.matchAll(/\.\/([A-Za-z0-9_.-]+\.(?:js|css|json))\?v=([A-Za-z0-9_.-]+)/g)) {
     map.set(m[1], m[2]);
   }
   return map;
@@ -35,6 +35,12 @@ if (arg === '--check') {
     }
   }
   const cacheMatch = sw.match(/const\s+CACHE_NAME\s*=\s*'([^']+)'/);
+  const version=cacheMatch?.[1]?.match(/^auditpro-cache-v(\d+)\.(\d+)$/);
+  const expected=version ? version[1]+version[2] : null;
+  for (const f of all) {
+    if (!expected || hm.get(f)!==expected || !fs.existsSync(path.join(dir,f)))
+      mismatches.push({file:f,expected,actual:hm.get(f)});
+  }
   console.log('CACHE_NAME:', cacheMatch ? cacheMatch[1] : 'NOT_FOUND');
   console.log('TOTAL_ASSETS:', all.size, 'MISMATCHES:', mismatches.length);
   if (mismatches.length) {
@@ -54,7 +60,7 @@ const dotted = verNum.length >= 4
   : verNum;
 
 const bumpQuery = (txt) =>
-  txt.replace(/(\.\/[A-Za-z0-9_.-]+\.(?:js|css))\?v=[A-Za-z0-9_.-]+/g, `$1?v=${verNum}`);
+  txt.replace(/(\.\/[A-Za-z0-9_.-]+\.(?:js|css|json))\?v=[A-Za-z0-9_.-]+/g, `$1?v=${verNum}`);
 
 html = bumpQuery(html);
 sw = bumpQuery(sw).replace(

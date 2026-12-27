@@ -141,15 +141,16 @@
         try { kb = Math.max(1, Math.round(JSON.stringify(x).length / 1024)); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
         return { kind: 'auto', idx: i, label: `Bản sao lưu #${i + 1}: ${new Date(x.at).toLocaleString('vi-VN')}`, sub: `${x.reason || 'Tự động'} • ~${kb} KB`, kb };
       });
-      let scanKb = 0;
+      let scanKb = 0, scanSnapshot='';
       try {
-        const rawScan = localStorage.getItem('auditpro_smart_scan_acc_v1') || '';
-        if (rawScan) scanKb = Math.max(1, Math.round(rawScan.length / 1024));
+        scanSnapshot = localStorage.getItem('auditpro_smart_scan_acc_v1') || '';
+        if (scanSnapshot) scanKb = Math.max(1, Math.round(scanSnapshot.length / 1024));
       } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
       let cacheKeys = [];
       try {
-        if (typeof caches !== 'undefined' && caches.keys) cacheKeys = await caches.keys();
+        if (typeof caches !== 'undefined' && caches.keys) cacheKeys = (await caches.keys()).filter(k=>/^auditpro-cache-v\d+\.\d+$/.test(k));
       } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
+      const logsAtOpen=[...(APP.logs||[])].sort((a,b)=>String(b.time||'').localeCompare(String(a.time||'')));
       const logCount = (typeof APP !== 'undefined' && APP && Array.isArray(APP.logs)) ? APP.logs.length : 0;
 
       const overlay = document.createElement('div');
@@ -168,8 +169,8 @@
         <label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
           <input type="checkbox" class="ac-chk" data-kind="sw_cache" data-idx="0" data-kb="0" style="margin-top:2px;width:16px;height:16px;" />
           <span style="flex:1;min-width:0;">
-            <span style="display:block;font-size:13px;font-weight:600;color:#e2e8f0;">Bộ nhớ đệm web (Cache Storage)</span>
-            <span style="display:block;font-size:11.5px;color:#94a3b8;">${cacheKeys.length} kho cache trình duyệt — giúp giảm MB phình to</span>
+            <span style="display:block;font-size:13px;font-weight:600;color:#e2e8f0;">Bộ nhớ đệm của AuditPro</span>
+            <span style="display:block;font-size:11.5px;color:#94a3b8;">${cacheKeys.length} kho đệm. Cần có mạng để tải lại ứng dụng sau khi xóa.</span>
           </span>
         </label>` : '';
 
@@ -177,7 +178,7 @@
         <label style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid rgba(148,163,184,.2);border-radius:10px;background:#111c30;cursor:pointer;">
           <input type="checkbox" class="ac-chk" data-kind="smart_scan" data-idx="0" data-kb="${scanKb}" style="margin-top:2px;width:16px;height:16px;" />
           <span style="flex:1;min-width:0;">
-            <span style="display:block;font-size:13px;font-weight:600;color:#e2e8f0;">Bộ nhớ tạm Smart Scan kế toán</span>
+            <span style="display:block;font-size:13px;font-weight:600;color:#e2e8f0;">Dữ liệu tạm Smart Scan phiên bản cũ</span>
             <span style="display:block;font-size:11.5px;color:#94a3b8;">Lịch sử/bản nháp quét tạm • ~${scanKb} KB</span>
           </span>
         </label>` : '';
@@ -240,28 +241,37 @@
         if (!sel.length) return;
         if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(`Xóa ${sel.length} mục đã chọn? Không thể hoàn tác.`)) return;
         const dropIdx = new Set(sel.filter((c) => c.dataset.kind === 'auto').map((c) => Number(c.dataset.idx)));
-        if (dropIdx.size) {
-          const kept = listAuditAutoBackups().filter((_, i) => !dropIdx.has(i));
-          localStorage.setItem(LS_AUDIT_AUTO_BACKUPS, JSON.stringify(kept));
-        }
-        if (sel.some((c) => c.dataset.kind === 'smart_scan')) {
-          try { localStorage.removeItem('auditpro_smart_scan_acc_v1'); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
-        }
-        if (sel.some((c) => c.dataset.kind === 'sw_cache') && typeof caches !== 'undefined' && caches.keys) {
-          try {
-            const ks = await caches.keys();
-            await Promise.all(ks.map((k) => caches.delete(k)));
-          } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
-        }
-        if (sel.some((c) => c.dataset.kind === 'trim_logs') && typeof APP !== 'undefined' && APP && Array.isArray(APP.logs) && APP.logs.length > 20) {
-          const keptLogs = APP.logs.slice(0, 20);
-          APP.logs = keptLogs;
-          try {
-            if (typeof dbClear === 'function' && typeof dbPut === 'function') {
-              await dbClear('logs');
-              for (const lg of keptLogs) await dbPut('logs', lg);
-            }
-          } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); }
+        const del=overlay.querySelector('#acDeleteBtn');
+        if(del.disabled)return;
+        del.disabled=true;
+        try {
+          if (dropIdx.size) {
+            const now=listAuditAutoBackups();
+            if(JSON.stringify(now)!==JSON.stringify(list))throw Error('Bản sao lưu đã thay đổi. Mở lại danh sách để chọn đúng bản.');
+            localStorage.setItem(LS_AUDIT_AUTO_BACKUPS, JSON.stringify(now.filter((_, i)=>!dropIdx.has(i))));
+          }
+          if(sel.some(c=>c.dataset.kind==='smart_scan')){
+            if(localStorage.getItem('auditpro_smart_scan_acc_v1')!==scanSnapshot)throw Error('Bản nháp đã thay đổi.');
+            localStorage.removeItem('auditpro_smart_scan_acc_v1');
+          }
+          if(sel.some(c=>c.dataset.kind==='sw_cache'))await Promise.all(cacheKeys.map(k=>caches.delete(k)));
+          if(sel.some(c=>c.dataset.kind==='trim_logs')){
+            // Delete only the old entries visible at selection, in one transaction.
+            const ids=new Set(logsAtOpen.slice(20).map(l=>l.id));
+            if(APP.db&&!APP.memMode)await new Promise((resolve,reject)=>{
+              const tx=APP.db.transaction('logs','readwrite');
+              tx.oncomplete=resolve;
+              tx.onabort=()=>reject(tx.error||Error('Không thể dọn nhật ký.'));
+              const store=tx.objectStore('logs');
+              for(const id of ids)store.delete(id);
+            });
+            APP.logs=APP.logs.filter(l=>!ids.has(l.id));
+            if(typeof renderLogs==='function')renderLogs();
+          }
+        } catch(e) {
+          close();
+          toast('Dọn dẹp chưa hoàn tất. '+e.message,'error');
+          return;
         }
         if (typeof renderAuditAutoBackupStatus === 'function') renderAuditAutoBackupStatus();
         if (typeof checkStorageQuota === 'function') { try { await checkStorageQuota(); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-data-guide-autobackup]', _ && _.message ? _.message : _); } }

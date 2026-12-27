@@ -169,3 +169,18 @@ test('Không đảo khoản thu nếu đã chi và tiền mặt không đủ',()
  ok(je(A,'Nộp quỹ','1111','1121',300000,'2026-12-04'));
  ok(A.reverseJournalEntry(receipt.entry.id,'Sai nguồn vốn','KT','2026-12-04'));
 });
+test('Auto backup and JSON import must not silently remove a local period lock',()=>{
+ const A=fresh();
+ const pre=plain(A.getState());
+ ok(A.lockPeriod('2026-12','KTT','Đã đối chiếu sổ thử nghiệm'));
+ const backup=data=>({data,workspaceId:'default',checksum:A.checksumString(JSON.stringify(data))});
+ const result=A.restoreAutoBackup(0);
+ assert.equal(result.ok,false,'Pre-lock auto backup cannot remove period lock');
+ assert.equal(A.importJsonBackup(backup(pre)).ok,false);
+ const changed=plain(A.getState());
+ changed.vouchers.push({id:'new',docDate:'2026-12-06',amount:10000});
+ assert.equal(A.importJsonBackup(backup(changed)).ok,false);
+ assert.equal(A.isPeriodLocked('2026-12'),true);
+ ok(A.unlockPeriod('2026-12','KTT','Khôi phục số liệu sau đối chiếu'));
+ ok(A.importJsonBackup(backup(pre)));
+});

@@ -663,6 +663,51 @@
     }
   }
 
+  const evidenceMonth=value=>{
+    const raw=String(value).trim();
+    if(/^\d{4}-(0[1-9]|1[0-2])$/.test(raw))return raw;
+    const vn=raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    const date=vn?[vn[3],vn[2].padStart(2,'0'),vn[1].padStart(2,'0')].join('-'):raw.split('T')[0];
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||
+       new Date(date).toISOString().slice(0,10)!==date)return null;
+    return date.slice(0,7);
+  };
+
+// A valid sync revision cannot change entries that remain in a locked month.
+// Sort JSON object keys so re-serializing a book does not look like an edit.
+function protectedRows(book,months) {
+  const result=[];
+  for(const group of ['journalEntries','vouchers','inventoryTxns','bankStatements','payrollRows']){
+    const rows=book[group]??[];
+    if(!Array.isArray(rows))throw Error('Invalid book');
+    for(const row of rows) {
+      const dates=[row.date,row.docDate,row.postingDate,row.postDate,row.period,row.periodLabel,row.month]
+        .filter(Boolean).map(evidenceMonth);
+      if(!dates.some(m=>months.has(m)))continue;
+      result.push(group+':'+JSON.stringify(row,(_,x)=>x&&typeof x==='object'&&!Array.isArray(x)
+        ?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x));
+    }
+  }
+  return result.sort();
+}
+
+  function validateRestoreLocks(incoming) {
+    if (!state) loadState();
+    const locked=state.lockedPeriods||[];
+    if(!locked.length)return {ok:true};
+    const error='Bản sao sẽ thay đổi dữ liệu hoặc biên bản kỳ đã khóa. Hãy đối chiếu và mở khóa có lý do trước khi khôi phục.';
+    const months=new Set();
+    for(const lock of locked){
+      const period=typeof lock==='string'?lock:lock.period;
+      const matches=(incoming.lockedPeriods||[]).filter(l=>(typeof l==='string'?l:l.period)===period);
+      if(matches.length!==1||JSON.stringify(lock)!==JSON.stringify(matches[0]))return {ok:false,error};
+      months.add(period);
+    }
+    const a=protectedRows(state,months),b=protectedRows(incoming,months);
+    if(a.length!==b.length || a.some((line,i)=>line!==b[i]))return {ok:false,error};
+    return {ok:true};
+  }
+
   function restoreAutoBackup(index) {
     const wsId = getActiveWorkspaceId();
     const list = listAutoBackups(wsId);
@@ -673,6 +718,8 @@
     }
     const dataJson = JSON.stringify(snap.data);
     if (checksumString(dataJson) !== snap.checksum) return { ok: false, error: 'Bản sao lưu tự động đã hỏng (checksum không khớp), không khôi phục.' };
+    const check=validateRestoreLocks(snap.data);
+    if(!check.ok)return check;
     const before = createAutoBackup('Trước khi khôi phục sao lưu tự động');
     if (!before.ok) return before;
     const prevState = state;
@@ -3249,6 +3296,8 @@
     if (payload.workspaceId && payload.workspaceId !== activeWs) {
       return { ok: false, error: `File backup thuộc hồ sơ "${payload.workspaceId}", không khớp hồ sơ đang mở "${activeWs}". Hãy chuyển đúng hồ sơ trước khi khôi phục.` };
     }
+    const lockCheck=validateRestoreLocks(rawData);
+    if(!lockCheck.ok)return lockCheck;
     const prevState = state;
     const before = createAutoBackup('Trước khi nhập Backup JSON');
     if (!before.ok) return before;

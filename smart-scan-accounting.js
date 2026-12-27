@@ -253,7 +253,7 @@
     if(!rows.length)return false;
     if(!manual&&rows.every(r=>receipt(r,session))&&!global.localStorage.getItem(marker))return true;
     archiveJob=(async()=>{
-      let failed=0,changed=0,reason='';
+      let failed=0,changed=0,reason='',sent=0,telegramWarning='';
       const known=new Map(),fresh=new Set();
       for(const r of rows)if(receipt(r,session))known.set(r.fileHash,r.originalR2);
       const checkpoint=()=>{
@@ -282,8 +282,10 @@
             const ext=String(r.title||'').match(/\.([a-z0-9]{2,5})$/i)?.[1]||(/^data:image\/jpeg/.test(data)?'jpg':'');
             if(!ext)throw Error('Chưa rõ định dạng.');
             const res=await global.cloudApiFetch('/api/files/upload',{method:'POST',timeoutMs:45000,
-              body:JSON.stringify({name:'original_'+sha.slice(0,16)+'.'+ext,contentType:'application/octet-stream',base64,sha256:sha})});
+              body:JSON.stringify({name:'original_'+sha.slice(0,16)+'.'+ext,originalName:r.title,contentType:'application/octet-stream',base64,sha256:sha})});
             if(!res?.ok||res.sha256!==sha||!res.key)throw Error('Chưa xác nhận lưu R2.');
+            if(res.telegram?.sent)sent++;
+            if(res.telegram?.error)telegramWarning=res.telegram.error;
             await fetchOriginal(session,res.key,sha);
             fresh.add(sha);known.set(sha,{key:res.key,sha,owner:session.id,url:session.url});
           }
@@ -301,7 +303,7 @@
 
       }
       const count=rows.filter(r=>receipt(r,session)&&(!manual||fresh.has(r.fileHash))).length;
-      archiveStatus('Bản gốc đã đối chiếu R2 '+count+'/'+rows.length+(failed?' · CẦN XÁC NHẬN · '+reason:''));
+      archiveStatus('Bản gốc đã đối chiếu R2 '+count+'/'+rows.length+(sent?' · Đã gửi Telegram '+sent+' tệp.':'')+(telegramWarning?' · '+telegramWarning:'')+(failed?' · CẦN XÁC NHẬN · '+reason:''));
       return !failed&&count===rows.length;
     })().catch(e=>{if(store===session.queue)archiveStatus('CẦN XÁC NHẬN · '+e.message);return false;});
     try{
@@ -4169,7 +4171,7 @@
     const button=(id,label)=>interactive?'<button type="button" class="ssa-btn" data-ssa-open="'+esc(id)+'">'+esc(label)+'</button>':'';
     const details=d=>[['Số HĐ',caseRole(d)==='invoice'?cf(d,'docNo'):refNo(d)],['HĐKT',cf(d,'contractRef')],['MST',cf(d,'partnerTax')||[cf(d,'sellerMst'),cf(d,'buyerMst')].filter(Boolean).join(' / ')],['Tiền hàng',cf(d,'subtotal')],['VAT',cf(d,'vatAmount')]].filter(x=>x[1]).map(x=>esc(x.join(' '))).join(' · ');
     const line=(d,allowDelete=false)=>'<li><b>'+esc(d.docTypeName)+'</b> '+esc(evidenceLabel(d))+' · '+esc(cf(d,'docDate')||'CẦN XÁC NHẬN')+' · '+esc(cf(d,'total')||'CẦN XÁC NHẬN')+' VND · '+details(d)+' '+button(d.id,'Mở')+
-      (interactive?'<button type="button" class="ssa-btn" data-original="'+esc(d.id)+'">Tệp gốc</button>':'<small> · SHA-256 '+esc(d.fileHash||'CẦN XÁC NHẬN')+'</small>')+(interactive&&allowDelete?'<button type="button" class="ssa-btn ssa-delete-case" data-delete-case="'+esc(d.id)+'">Xóa</button>':'')+'</li>';
+      (interactive?'<button type="button" class="ssa-btn" data-original="'+esc(d.id)+'">Tệp gốc</button><button type="button" class="ssa-btn" data-case-telegram="'+esc(d.id)+'">Gửi Telegram</button>':'<small> · SHA-256 '+esc(d.fileHash||'CẦN XÁC NHẬN')+'</small>')+(interactive&&allowDelete?'<button type="button" class="ssa-btn ssa-delete-case" data-delete-case="'+esc(d.id)+'">Xóa</button>':'')+'</li>';
     const risk=i=>i.impact>0||/MST|trùng|Định khoản|Dùng lại|sau đối chiếu/.test(i.field)?'Cao':'Cần kiểm tra';
     const finding=i=>'<li><b>'+risk(i)+' · '+esc(i.field)+'</b> · '+esc(i.source)+'<br>'+esc(i.actual)+' → '+esc(i.expected)+
       ' · <b>'+(i.impact===null?'Ảnh hưởng CẦN XÁC NHẬN':esc(fmt(i.impact)))+'</b><br>'+esc(i.action)+'</li>';
@@ -4472,6 +4474,15 @@
       r.accountChoice=select.value;r.accountEdited=true;r.learned=false;
       r.suggestion=caseSuggestion(r,suggestAccountingEntry(r));saveStore();render();
     };
+    hostEl.querySelectorAll('[data-case-telegram]').forEach(b=>b.onclick=async()=>{
+      const r=caseRecords().find(x=>x.id===b.dataset.caseTelegram);
+      const session=archiveSession(), ref=r&&receipt(r,session);
+      if(!ref || !sameArchive(session)){
+        global.toast?.('Đăng nhập và chọn Đồng bộ bản gốc trước khi gửi.','warn');
+        return;
+      }
+      await global.sendEvidenceToTelegram(b,ref.key,r.title,ref.sha);
+    });
     hostEl.querySelectorAll('[data-original]').forEach(b=>b.onclick=async()=>{
       const r=caseRecords().find(x=>x.id===b.dataset.original);
       if(!r||!await checkSource(r)){statusMessage='CẦN XÁC NHẬN · Không tìm thấy bản gốc khớp.';render();return;}

@@ -137,12 +137,41 @@
       return b + ' B';
     }
 
+    const telegramEvidencePending = new Set();
+    async function sendEvidenceToTelegram(button,key,name,sha256) {
+      if (!key || button.disabled || telegramEvidencePending.has(key)) return;
+      if (!window.confirm('Gửi tệp “'+name+'” đến Telegram riêng đã liên kết?')) return;
+      telegramEvidencePending.add(key);
+      button.disabled=true;
+      const label=button.textContent;
+      button.textContent='Đang gửi…';
+      try {
+        const res=await cloudApiFetch('/api/files/telegram',{
+          method:'POST',timeoutMs:45000,body:JSON.stringify({key,name,sha256})
+        });
+        if (!res?.sent) throw Error('Telegram chưa xác nhận tệp.');
+        toast('Đã gửi tệp '+name+' đến Telegram.','success');
+      } catch(e) {
+        toast(e.message || 'Chưa gửi được tệp.','error');
+      } finally {
+        telegramEvidencePending.delete(key);
+        button.disabled=false;
+        button.textContent=label;
+      }
+    }
+
     function renderR2FilesList() {
       const box = document.getElementById('r2FilesList');
       if (!box) return;
       if (!box._boundR2Download) {
         box._boundR2Download = true;
         box.addEventListener('click', async (ev) => {
+          const tg = ev.target.closest?.('[data-r2-telegram]');
+          if (tg) {
+            const f=getR2FilesHistory().find(x=>x.key===tg.dataset.r2Telegram);
+            if (f) await sendEvidenceToTelegram(tg,f.key,f.name,f.sha256);
+            return;
+          }
           const delBtn = ev.target && ev.target.closest ? ev.target.closest('[data-r2-delete-key]') : null;
           if (delBtn) {
             const key = delBtn.getAttribute('data-r2-delete-key');
@@ -191,8 +220,9 @@
         const nameEsc = esc(f.name || f.key || 'file');
         const when = esc(String(f.uploaded_at || '').slice(0, 19).replace('T', ' '));
         return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:10px;margin-top:6px;flex-wrap:wrap;">
-          <div class="text-xs" style="min-width:0;flex:1;"><strong>${nameEsc}</strong><br/><span class="text-muted">${_fmtBytes(f.size)} • ${when}${f.verified ? ' • SHA-256 ✓' : ''}${f.deduplicated ? ' • Khử trùng' : ''}</span></div>
-          <div style="display:flex;align-items:center;gap:6px;">
+          <div class="text-xs" style="min-width:0;flex:1 1 100%;overflow-wrap:anywhere;"><strong>${nameEsc}</strong><br/><span class="text-muted">${_fmtBytes(f.size)} • ${when}${f.verified ? ' • SHA-256 ✓' : ''}${f.deduplicated ? ' • Khử trùng' : ''}</span></div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-secondary btn-sm" data-r2-telegram="${keyAttr}">Gửi Telegram</button>
             <button type="button" class="btn-secondary btn-sm" data-r2-download-key="${keyAttr}" data-r2-download-name="${nameEsc}">↓ Tải về</button>
             <button type="button" class="btn-secondary btn-sm" data-r2-delete-key="${keyAttr}" data-r2-delete-name="${nameEsc}" aria-label="Xóa file ${nameEsc}" title="Xóa file" style="width:28px!important;min-width:28px!important;height:28px!important;min-height:28px!important;padding:0!important;border-radius:8px!important;display:inline-flex!important;align-items:center!important;justify-content:center!important;font-size:14px!important;">×</button>
           </div>
@@ -214,6 +244,7 @@
       let res;
       try {
         res = await cloudApiFetch('/api/files/upload', {
+          timeoutMs:60000,
           method: 'POST',
           body: JSON.stringify({
             name: String(name || 'evidence_file'),
@@ -239,6 +270,7 @@
       }
       if (res && res.usage) renderCloudStorageUsage(res.usage);
       const entry = {
+        telegram: res.telegram,
         key: res.key,
         name: String(name || 'evidence_file'),
         contentType: String(contentType || 'application/octet-stream'),
@@ -319,7 +351,11 @@
         }
       }
       if (inp) inp.value = '';
-      if (statusEl) statusEl.textContent = `Đã đẩy xong ${uploaded.length} file lên Cloudflare R2.`;
+      const sent=uploaded.filter(f=>f.telegram?.sent).length;
+      const duplicates=uploaded.filter(f=>f.deduplicated).length;
+      const warning=uploaded.find(f=>f.telegram?.error)?.telegram.error;
+      if (statusEl) statusEl.textContent = `Đã lưu ${uploaded.length} tệp trên R2. Telegram đã nhận ${sent} tệp.`
+        +(duplicates?' Tệp trùng không tự gửi lại.':'')+(warning?' '+warning:'');
       if (typeof addLog === 'function') {
         await addLog('Tải chứng từ lên Cloud', `${uploaded.length} file (${uploaded.map((x) => x.name).join(', ').slice(0, 120)})`, '');
       }

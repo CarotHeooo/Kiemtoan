@@ -137,7 +137,7 @@
     if(!rows.length)return false;
     if(!manual&&rows.every(r=>receipt(r,session))&&!global.localStorage.getItem(marker))return true;
     archiveJob=(async()=>{
-      let failed=0,changed=0,reason='';
+      let failed=0,changed=0,reason='',sent=0,telegramWarning='';
       const known=new Map(),fresh=new Set();
       for(const r of rows)if(receipt(r,session))known.set(r.fileHash,r.originalR2);
       const checkpoint=()=>{
@@ -166,8 +166,10 @@
             const ext=String(r.title||'').match(/\.([a-z0-9]{2,5})$/i)?.[1]||(/^data:image\/jpeg/.test(data)?'jpg':'');
             if(!ext)throw Error('Chưa rõ định dạng.');
             const res=await global.cloudApiFetch('/api/files/upload',{method:'POST',timeoutMs:45000,
-              body:JSON.stringify({name:'original_'+sha.slice(0,16)+'.'+ext,contentType:'application/octet-stream',base64,sha256:sha})});
+              body:JSON.stringify({name:'original_'+sha.slice(0,16)+'.'+ext,originalName:r.title,contentType:'application/octet-stream',base64,sha256:sha})});
             if(!res?.ok||res.sha256!==sha||!res.key)throw Error('Chưa xác nhận lưu R2.');
+            if(res.telegram?.sent)sent++;
+            if(res.telegram?.error)telegramWarning=res.telegram.error;
             await fetchOriginal(session,res.key,sha);
             fresh.add(sha);known.set(sha,{key:res.key,sha,owner:session.id,url:session.url});
           }
@@ -185,7 +187,7 @@
 
       }
       const count=rows.filter(r=>receipt(r,session)&&(!manual||fresh.has(r.fileHash))).length;
-      archiveStatus('Bản gốc đã đối chiếu R2 '+count+'/'+rows.length+(failed?' · CẦN XÁC NHẬN · '+reason:''));
+      archiveStatus('Bản gốc đã đối chiếu R2 '+count+'/'+rows.length+(sent?' · Đã gửi Telegram '+sent+' tệp.':'')+(telegramWarning?' · '+telegramWarning:'')+(failed?' · CẦN XÁC NHẬN · '+reason:''));
       return !failed&&count===rows.length;
     })().catch(e=>{if(store===session.queue)archiveStatus('CẦN XÁC NHẬN · '+e.message);return false;});
     try{

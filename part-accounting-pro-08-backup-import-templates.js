@@ -64,6 +64,8 @@
     if (payload.workspaceId && payload.workspaceId !== activeWs) {
       return { ok: false, error: `File backup thuộc hồ sơ "${payload.workspaceId}", không khớp hồ sơ đang mở "${activeWs}". Hãy chuyển đúng hồ sơ trước khi khôi phục.` };
     }
+    const lockCheck=validateRestoreLocks(rawData);
+    if(!lockCheck.ok)return lockCheck;
     const prevState = state;
     const before = createAutoBackup('Trước khi nhập Backup JSON');
     if (!before.ok) return before;

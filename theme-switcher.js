@@ -9,7 +9,7 @@
   };
 
   function applyTheme(name) {
-    const key = META_COLORS[name] ? name : 'navy';
+    const key = Object.hasOwn(META_COLORS,name) ? name : 'navy';
     document.documentElement.setAttribute('data-theme', key);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', META_COLORS[key]);
@@ -34,7 +34,7 @@
   let initial = 'navy';
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved && META_COLORS[saved]) initial = saved;
+    if (saved && Object.hasOwn(META_COLORS,saved)) initial = saved;
   } catch (_) {}
   applyTheme(initial);
 
@@ -70,7 +70,7 @@
 
     // Capture phase: đảm bảo bấm vào avatar / nút khác dù stopPropagation vẫn đóng popover theme
     document.addEventListener('click', (e) => {
-      if (pop.classList.contains('open') && !pop.contains(e.target) && e.target !== btn) {
+      if (pop.classList.contains('open') && !pop.contains(e.target) && !btn.contains(e.target)) {
         close();
       }
     }, true);

@@ -157,7 +157,7 @@
     map["e152"] = ["click", function (event) { cloudSyncPull() }];
     map["e153"] = ["click", function (event) { cloudDeleteAllData() }];
     map["e154"] = ["click", function (event) { return submitOnce(event.currentTarget, sendTelegramReport) }];
-    map["e155"] = ["click", function (event) { uploadSelectedEvidenceToR2() }];
+    map["e155"] = ["click", function (event) { return submitOnce(event.currentTarget, uploadSelectedEvidenceToR2) }];
     map["e156"] = ["click", function (event) { savePinCode() }];
     map["e157"] = ["click", function (event) { removePinCode() }];
     map["e158"] = ["click", function (event) { exportLogsFile() }];
