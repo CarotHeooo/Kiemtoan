@@ -83,6 +83,7 @@
             <button type="button" class="ap-journal-link" data-acc-nav="journal">Ghi sổ</button>
           </div>
         </div>
+        <div data-director></div>
         ${renderModuleContent()}
       </div>`;
     bindEvents(root);
@@ -93,6 +94,7 @@
       if (menu) {menu.open = false; menu.querySelector('summary').focus();}
     };
     syncBottomAccBar();
+    try { global.DirectorReview?.schedule(); } catch (e) { console.warn('Góc điều hành',e); }
     if (activeModule === 'smart_scan' && global.SmartScanAccounting) {
       const ssaHost = root.querySelector('#smartScanAccountingRoot');
       if (ssaHost) global.SmartScanAccounting.renderPanel(ssaHost);

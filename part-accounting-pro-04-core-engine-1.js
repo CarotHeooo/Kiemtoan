@@ -833,12 +833,11 @@
     if (!isValidIsoDate(refStr)) {
       return { kind, refDate: refStr, refDateValid: false, buckets: { notDue: 0, d1: 0, d2: 0, d3: 0, over: 0, total: 0, invalid: 0, overpaid: 0 }, rows: [], error: `Ngày mốc tuổi nợ "${refStr}" không hợp lệ (ví dụ: không tồn tại trên lịch).` };
     }
-    const today = new Date(refStr + 'T00:00:00');
     const bRaw = Array.isArray(state.agingBuckets) ? state.agingBuckets.map(Number).filter((x) => Number.isFinite(x) && x > 0) : [];
     const b = bRaw.length === 3 && new Set(bRaw).size === 3 ? bRaw.slice().sort((x, y) => x - y) : [30, 60, 90];
     const buckets = { notDue: 0, d1: 0, d2: 0, d3: 0, over: 0, total: 0, invalid: 0, overpaid: 0 };
-    const rows = state.arApItems.filter((x) => x && x.kind === kind).map((x) => {
-      const dueStr = String(x.dueDate || x.docDate || '');
+    const rows = state.arApItems.filter((x) => x && !x.voided && x.kind === kind).map((x) => {
+      const dueStr = String(x.dueDate || '');
       const amt = Number(x.amount);
       const paid = (x.paid === '' || x.paid == null) ? 0 : Number(x.paid);
       if (!Number.isFinite(amt) || amt <= 0 || !Number.isFinite(paid) || paid < 0) {
@@ -848,10 +847,10 @@
       if (!isValidIsoDate(dueStr)) {
         const remain0 = Math.max(0, amt - paid);
         buckets.invalid += remain0;
+        buckets.total += remain0;
         return Object.assign({}, x, { remain: remain0, overpaid: Math.max(0, paid - amt), daysOver: null, invalid: true, bucketLabel: 'Ngày đến hạn không hợp lệ' });
       }
-      const due = new Date(dueStr + 'T00:00:00');
-      const daysOver = Math.floor((today - due) / 86400000);
+      const daysOver = (Date.parse(refStr) - Date.parse(dueStr)) / 86400000;
       const remain = Math.max(0, amt - paid);
       const overpaid = Math.max(0, paid - amt);
       if (overpaid > 0) buckets.overpaid += overpaid;

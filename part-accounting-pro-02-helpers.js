@@ -143,6 +143,7 @@
       const data=JSON.stringify(state);
       ls.setItem(ledgerKey,data);
       ledgerSnapshot=data;
+      try { global.DirectorReview?.schedule(); } catch (e) { console.warn('Góc điều hành',e); }
       try{global.SmartScanAccounting?.ledgerChanged?.();}catch(e){console.warn('Chưa rà soát lại hồ sơ',e);}
       return true;
     } catch (e) {

@@ -1,0 +1,340 @@
+// Read-only evidence ledger. Never call posting, deletion or remote AI from this module.
+(function(g){
+'use strict';
+const money=x=>Number.isSafeInteger(x)?x.toLocaleString('vi-VN')+' đ':'Chưa rõ';
+const day=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
+const ref=x=>[x.docNo||x.code||x.title,x.id,x.docDate||x.date,x.party||x.partner].filter(Boolean).join(' · ')||'Thiếu mã nguồn';
+const present=x=>x!==null&&x!==undefined&&String(x).trim()!=='';
+const amount=x=>present(x)&&['string','number'].includes(typeof x)&&Number.isSafeInteger(Number(x))&&Number(x)>=0;
+const label={urgent:'Ưu tiên',check:'Đối chiếu',missing:'Thiếu căn cứ'};
+function build(a,scanner,today=day()){
+ const st=a.getState(),workspace=a.getActiveWorkspaceId();
+ const valid=x=>typeof x==='string'&&x===x.trim()&&a.isValidIsoDate(x);
+ if(!a.ledgerIsCurrent()||st.recoveryNotice)throw Error('Sổ đã thay đổi hoặc đang phục hồi. Hãy tải lại đúng hồ sơ.');
+ const start=st.periodStart,end=st.periodEnd;
+ if(!valid(start)||!valid(end)||start>end||!valid(today))throw Error('Cần kiểm tra ngày và kỳ kế toán.');
+ const inside=d=>valid(d)&&d>=start&&d<=end;
+ const issues=[],gaps=[];
+ const add=(rule,level,module,title,source,proof,action,value=null,scanId=null)=>{
+   issues.push({rule,level,module,title,source,proof,action,value,scanId});
+ };
+ const entries=st.journalEntries.filter(j=>j&&!j.voided&&(!j.status||j.status==='posted'));
+ const vouchers=st.vouchers.filter(v=>v&&!v.voided);
+ const active=entries.filter(j=>inside(j.date));
+ const accounts=new Set(st.accounts.map(r=>String(r.code)));
+ const links=new Map(),byCash=new Map(),bank=new Map(),invoices=new Map();
+ let validBooks=true,futureCash=0;
+ for(const row of st.accounts){
+   if([row.openD,row.openC].some(v=>present(v)&&!amount(v))){
+     validBooks=false;
+     add('OPENING','missing','ledgers','Số dư đầu kỳ không hợp lệ','TK '+row.code,'Nợ '+row.openD+' · Có '+row.openC,'Kiểm tra số dư chuyển kỳ.');
+   }
+ }
+ for(const j of entries){
+   if(!valid(j.date)){
+     validBooks=false;add('JE_DATE','missing','journal','Ngày ghi sổ không hợp lệ',ref(j),String(j.date||'Thiếu ngày'),'Kiểm tra kỳ trên chứng từ gốc.');continue;
+   }
+   if(j.voucherId&&!j.reversedById&&!j.reversesId&&!j.isClosing){
+     const k=String(j.voucherId);if(!links.has(k))links.set(k,[]);links.get(k).push(j);
+   }
+   if(j.date>end)continue;
+   let debit=0,credit=0,bad=false;
+   for(const l of j.lines||[]){
+     const d=l.debit??0,c=l.credit??0,code=String(l.account);
+     if(!accounts.has(code)||!amount(d)||!amount(c)||(+d>0&&+c>0)){bad=true;continue;}
+     debit+=+d;credit+=+c;
+     if(!inside(j.date))continue;
+     if(/^11[12]/.test(code)){
+       if(j.date>today)futureCash+=+d- +c;
+       if(!byCash.has(code))byCash.set(code,[]);
+       byCash.get(code).push(ref(j)+' · '+money(+d- +c));
+     }
+     if(code.startsWith('112')){
+       const k=j.date+'|'+(+d- +c);
+       if(!bank.has(k))bank.set(k,[]);
+       bank.get(k).push(ref(j));
+     }
+   }
+   if(bad||!Number.isSafeInteger(debit)||!Number.isSafeInteger(credit)||!debit&&!credit){
+     validBooks=false;
+     add('JE_INPUT','missing','journal','Chưa thể kiểm tra bút toán',ref(j),'Thiếu tài khoản hoặc dòng tiền không hợp lệ.','Mở nhật ký và so lại từng dòng.');continue;
+   }
+   if(debit!==credit){
+     validBooks=false;
+     add('JE_BALANCE','urgent','journal','Bút toán lệch Nợ và Có',ref(j),'Nợ '+money(debit)+' − Có '+money(credit)+' = '+money(debit-credit),'Kiểm tra tài khoản đối ứng trước khi khóa sổ.',Math.abs(debit-credit));
+   }
+ }
+ const tb=a.computeAccountBalances();
+ const funded=tb.some(t=>t.openD||t.openC||t.perD||t.perC);
+ if(!funded)gaps.push('Chưa có số dư hoặc phát sinh trong sổ.');
+ const cashRows=tb.filter(t=>/^11[12]/.test(t.code));
+ const cash=cashRows.reduce((s,t)=>s+t.closeD-t.closeC,0);
+ const trusted=validBooks&&funded&&Number.isSafeInteger(cash);
+ if(!validBooks)gaps.push('Chưa đủ căn cứ dùng số dư tiền do lỗi nhật ký.');
+ if(trusted)for(const t of cashRows){
+   const net=t.closeD-t.closeC;
+   if(net<0)add('CASH_NEG','urgent','cashbank','Số dư âm TK '+t.code,'Sổ cái '+t.code+' · '+end,
+    'Đầu kỳ '+money(t.openD-t.openC)+' + Nợ '+money(t.perD)+' − Có '+money(t.perC)+' = '+money(net),
+    'Đối chiếu quỹ hoặc sao kê. Kiểm tra ứng trước, thấu chi và thời điểm hạch toán.',-net);
+   if(net<0)issues.at(-1).entries=byCash.get(t.code)||[];
+ }
+ const debts=st.arApItems.filter(x=>x&&!x.voided);
+ // Identical instalments can be legitimate. Never silently deduplicate or forecast on an ambiguous balance.
+ const debtGroups=new Map(),uncertain=new Set();
+ for(const x of debts){
+   if(!present(x.docNo)||!present(x.party)||!valid(x.dueDate)||!amount(x.amount))continue;
+   const key=JSON.stringify([x.kind,String(x.party).trim().toLowerCase(),String(x.docNo).trim().toLowerCase(),x.dueDate,+x.amount]);
+   if(!debtGroups.has(key))debtGroups.set(key,[]);
+   debtGroups.get(key).push(x);
+ }
+ for(const group of debtGroups.values())if(group.length>1){
+   for(const x of group)uncertain.add(x);
+   add('DEBT_DUP','check','arap','Công nợ có dòng giống nhau',ref(group[0]),group.length+' dòng cùng chiều, đối tác, số hóa đơn, hạn '+group[0].dueDate+' và số tiền '+money(+group[0].amount),
+     'Xác minh lịch trả từng đợt. Tạm loại cả nhóm khỏi lịch thu chi cho đến khi đối chiếu.');
+   issues.at(-1).entries=group.map(x=>ref(x)+' · Đã thanh toán '+money(Number(x.paid||0)));
+ }
+ const due={AR:0,AP:0},week={AR:0,AP:0},dueRefs=[],schedule=[];
+ let incomplete=false;
+ for(const x of debts){
+   if(uncertain.has(x)){incomplete=true;continue;}
+   const paid=present(x.paid)?x.paid:0,kind=x.kind;
+   if(!['AR','AP'].includes(kind)||!amount(x.amount)||+x.amount===0||!amount(paid)){
+     incomplete=true;add('DEBT_INPUT','missing','arap','Công nợ thiếu dữ liệu hợp lệ',ref(x),'Số tiền '+String(x.amount)+' · Đã thanh toán '+String(paid),'Kiểm tra số tiền, chiều thu trả và chứng từ thanh toán.');continue;
+   }
+   const rest=+x.amount- +paid,side=kind==='AR'?'Phải thu':'Phải trả';
+   const proof=money(+x.amount)+' − đã thanh toán '+money(+paid)+' = '+money(rest);
+   if(rest<0){add('OVERPAID','check','arap',side+' · thanh toán vượt số ghi nhận',ref(x),proof,'Kiểm tra khoản ứng trước và phân bổ thanh toán.',-rest);continue;}
+   if(!rest)continue;
+   if(!valid(x.dueDate)){
+     incomplete=true;add('DUE_UNKNOWN','missing','arap',side+' · chưa rõ hạn',ref(x),proof+' · Không suy hạn từ ngày hóa đơn.','Đối chiếu điều khoản hợp đồng.',rest);continue;
+   }
+   const days=(Date.parse(x.dueDate)-Date.parse(today))/86400000;
+   if(days<0){
+     due[kind]+=rest;
+     add('OVERDUE_'+kind,kind==='AP'?'urgent':'check','arap',side+' quá hạn '+(-days)+' ngày',ref(x),
+       proof+' · Hạn '+x.dueDate+' so với '+today,kind==='AR'?'Đề nghị xác nhận công nợ và lịch thu.':'Kiểm tra ủy nhiệm chi và trình duyệt lịch trả.',rest);
+   }
+   if(days>=0&&days<7)week[kind]+=rest;
+   if(days<7)schedule.push({id:x.id,docNo:x.docNo,party:x.party,kind,dueDate:x.dueDate,amount:+x.amount,paid:+paid,remaining:rest,days});
+   if(days<7)dueRefs.push([side,ref(x),x.dueDate,money(rest)].join(' · '));
+ }
+ if(!debts.length)gaps.push('Chưa có danh sách công nợ.');
+ if(incomplete)gaps.push('Tổng theo hạn chỉ gồm khoản hợp lệ, không tính nhóm nghi trùng.');
+ const payable=due.AP+week.AP;
+ // No extrapolation from a past or future closing balance.
+ const comparable=trusted&&inside(today)&&Number.isSafeInteger(cash-futureCash);
+ const cashToday=comparable?cash-futureCash:null;
+ const cashProof=cashRows.filter(t=>t.openD||t.openC||t.perD||t.perC).map(t=>'TK '+t.code+' · Đầu kỳ '+money(t.openD-t.openC)+' + Nợ '+money(t.perD)+' − Có '+money(t.perC)+' = '+money(t.closeD-t.closeC));
+ if(comparable&&payable>0&&payable>cashToday&&Number.isSafeInteger(payable)&&Number.isSafeInteger(payable-cashToday)){
+   add('LIQUIDITY','urgent','arap','Tiền theo sổ thấp hơn nhu cầu trả đã biết','TK 111 + 112 và danh sách phải trả · '+today,
+     'Quá hạn '+money(due.AP)+' + 7 ngày kể từ hôm nay '+money(week.AP)+' − tiền theo sổ '+money(cashToday)+' = '+money(payable-cashToday),
+     'Xác nhận số dư khả dụng và lập lịch chi. Kịch bản chỉ xét khoản phải trả đã biết, chưa tính thu mới, hạn mức hoặc tiền bị phong tỏa.',payable-cashToday);
+   issues.at(-1).entries=[...cashProof,'Loại phát sinh sau '+today+' · '+money(futureCash),...dueRefs.filter(r=>r.startsWith('Phải trả'))];
+ }
+ if(!comparable&&payable)gaps.push('Chưa so tiền cuối kỳ với lịch trả hôm nay do khác mốc hoặc thiếu số dư.');
+ const live=vouchers.filter(v=>inside(v.docDate));
+ if(!live.length)gaps.push('Chưa có chứng từ trong kỳ.');
+ for(const v of vouchers){
+   if(!valid(v.docDate)){add('DOC_DATE','missing','vouchers','Không xác định được kỳ chứng từ',ref(v),'Ngày không hợp lệ.','Đối chiếu bản gốc.');continue;}
+   if(!inside(v.docDate)||!['Hóa đơn đầu vào','Hóa đơn đầu ra'].includes(v.type))continue;
+   if(!amount(v.amount)||!Number(v.amount)){
+     add('DOC_INPUT','missing','vouchers','Tổng tiền hóa đơn không hợp lệ',ref(v),'Giá trị nhập '+String(v.amount),'Kiểm tra dữ liệu hóa đơn.');continue;
+   }
+   const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'');
+   const no=norm(v.docNo||v.code).replace(/^0+(?=\d+$)/,'');
+   const party=norm(v.sellerMst||v.taxCode||v.party||v.partner);
+   const serial=norm(v.series||v.docSerial);
+   if(no&&party){
+     const k=JSON.stringify([v.type,party,serial,no,v.docDate.slice(0,4)]);
+     if(!invoices.has(k))invoices.set(k,[]);
+     invoices.get(k).push(v);
+   }else add('IDENTITY','missing','vouchers','Thiếu thông tin đối chiếu trùng',ref(v),'Cần số hóa đơn và người bán hoặc đối tác.','Kiểm tra MST và ký hiệu trên bản gốc.');
+   const matches=links.get(String(v.id||''))||[];
+   if(!matches.length){
+     add('NO_LINK','check','vouchers','Hóa đơn chưa có liên kết ghi sổ',ref(v),'Có 0 bút toán hiệu lực theo mã chứng từ. Tổng nhập '+(amount(v.amount)?money(+v.amount):'chưa rõ'),
+     'Tìm bút toán nhập tay trước khi đề nghị ghi sổ. Thiếu liên kết chưa chứng minh bỏ sót.'); 
+   }else if(matches.length>1){
+     add('MULTI_LINK','check','journal','Một hóa đơn liên kết nhiều bút toán',ref(v),matches.length+' liên kết · '+matches.map(ref).join(' / '),'Đối chiếu phân bổ trước khi kết luận trùng.');
+   }else{
+     const j=matches[0];
+     const total=(j.lines||[]).reduce((n,l)=>n+Number(l.debit??0),0);
+     const base=v.vatIncluded===false||v.amountIncludesVat===false;
+     const gross=amount(v.amount)&&(!base||amount(v.vatAmount))?Number(v.amount)+(base?Number(v.vatAmount):0):NaN;
+     if(!Number.isSafeInteger(gross)||!Number.isSafeInteger(total))add('TOTAL_UNKNOWN','missing','vouchers','Chưa xác định tổng gồm thuế',ref(v),'Thiếu số tiền hợp lệ để so với '+ref(j),'Xác minh thuế và tiền trước thuế.');
+     else if(total!==gross)add('DOC_DIFF','urgent','journal','Tổng Nợ khác tổng hóa đơn',ref(v)+' / '+ref(j),
+       money(total)+' − '+money(gross)+' = '+money(total-gross),'Kiểm tra thuế, phí và phân bổ. Chênh lệch chưa phải thiệt hại.',Math.abs(total-gross));
+   }
+ }
+ for(const group of invoices.values())if(group.length>1){
+   add('DUP','check','vouchers','Nghi trùng hóa đơn',ref(group[0]),group.length+' dòng cùng loại, năm, đối tác, ký hiệu và số chuẩn hóa.',
+   'So XML, MST, ký hiệu và hồ sơ thay thế. Không cộng các dòng thành tổn thất.');
+   issues.at(-1).entries=group.map(v=>ref(v)+' · '+(v.series||v.docSerial||'thiếu ký hiệu')+' · '+(v.sellerMst||v.taxCode||v.party)+' · '+money(+v.amount));
+ }
+ const tax=a.computeTaxSummary();
+ for(const [name,title] of [['pendingPaymentVouchers','Thiếu bằng chứng thanh toán'],['nonDeductibleCashVouchers','Cần kiểm tra thanh toán tiền mặt'],['unusualRateVouchers','Thuế suất cần kiểm chứng'],['expired8PctVouchers','Thuế suất 8% ngoài mốc cấu hình']]){
+   for(const v of tax[name]||[])add('VAT_'+name,'check','tax',title,ref(v),
+    'Theo bảng kê nội bộ · '+(present(v.vatAmt)?'GTGT '+money(+v.vatAmt):'Thuế suất '+(v.vatRate??8)+'%'),
+    'Đối chiếu chứng từ và văn bản hiệu lực tại ngày giao dịch trước khi duyệt. Chưa kết luận truy thu.');
+ }
+ const statements=[];
+ for(const r of st.bankStatements){
+   if(!r)continue;
+   if(valid(r.date)&&!inside(r.date))continue;
+   if(!valid(r.date)||!Number.isSafeInteger(Number(r.amount))||!Number(r.amount)){
+     add('BANK_INPUT','missing','cashbank','Sao kê thiếu ngày hoặc số tiền hợp lệ',ref(r),'Số tiền '+String(r.amount),'Kiểm tra tệp sao kê và định dạng ngày.');continue;
+   }
+   statements.push(r);
+ }
+ if(!statements.length)gaps.push('Chưa có sao kê trong kỳ để xác nhận tiền ngân hàng.');
+ const groups=new Map();
+ for(const r of statements){
+   const k=r.date+'|'+Number(r.amount);
+   if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r);
+ }
+ for(const [k,rows] of groups){
+   const candidates=bank.get(k)||[];
+   if(candidates.length===1&&rows.length===1)continue;
+   add('BANK_MATCH','check','cashbank',candidates.length?'Cần xác minh ghép sao kê':'Chưa thấy dòng TK 112 cùng ngày và số tiền',
+     rows.map(r=>ref(r)+' '+(r.ref||'')).join(' / '),rows.length+' dòng sao kê · '+money(Number(rows[0].amount))+' mỗi dòng · '+candidates.length+' dòng sổ cùng dấu',
+     'So mã giao dịch, tài khoản, phí và ngày giá trị. Có thể lệch ngày hoặc ghi gộp.');
+   issues.at(-1).entries=candidates;
+ }
+ for(const t of a.computeInventorySummary())if(t.negative||t.negativeValue||t.invalidOpening||t.invalidTxns)
+   add('STOCK','check','inventory','Kiểm tra tồn kho hiện tại',ref(t),'Số lượng '+t.qty+' · Giá trị '+money(t.value),'So phiếu xuất nhập và kiểm kê trước khi quy trách nhiệm.');
+ let scan;
+ try{scan=scanner?.readCases();if(!scanner?.scanIsCurrent())scan=null;}catch{scan=null;}
+ if(!scan)gaps.push('Không đọc được Smart Scan hiện hành. Tải lại trước khi kết luận.');
+ else{
+   if(!scan.cases.length&&!scan.unmatched.length)gaps.push('Chưa có bộ hồ sơ Smart Scan ghép được để kiểm tra.');
+   for(const c of scan.cases)if(!c.closed)for(const i of c.issues){
+     add('SCAN',i.impact>0?'urgent':'check','smart_scan',i.field,ref(c.root)+' · '+i.source,
+       'Ghi nhận '+i.actual+' · Đối chiếu '+i.expected+(i.impact>0?' · Chênh '+money(i.impact):''),i.action||'Xem lại bản gốc.',i.impact>0?i.impact:null,c.root.id);
+   }
+   for(const [r,other] of scan.copies||[])add('FILE_COPY','check','smart_scan','Hai tệp có cùng mã băm',ref(r)+' / '+ref(other),r.fileHash,'Kiểm tra bản sao trước khi xử lý.',null,r.id);
+   if(scan.unmatched.length)gaps.push(scan.unmatched.length+' chứng từ chưa ghép. Xem danh sách việc cần làm.');
+ }
+ // Account-wide audit records without a workspace stay in the audit task list.
+ const findings=(g.APP?.findings||[]).filter(f=>f&&!f._deleted&&(f.workspaceId||f.profileId)===workspace&&!['Đã đóng','Hoàn thành'].includes(f.status));
+ for(const f of findings){
+   const source=[f.title,f.id,f.audit_id,f.owner||'Chưa có người phụ trách'].filter(Boolean).join(' · ');
+   if(f.status==='Đã khắc phục'){
+     add('VERIFY_FIX','check','findings','Chờ kiểm chứng khắc phục',source,'Trạng thái '+f.status,'Đối chiếu bằng chứng sau khắc phục trước khi đóng.');
+   }else if(valid(f.due_date)&&f.due_date<today){
+     const late=(Date.parse(today)-Date.parse(f.due_date))/86400000;
+     add('AUDIT_LATE','urgent','findings','Khắc phục quá hạn '+late+' ngày',source,'Hạn '+f.due_date+' so với '+today+' · '+(f.status||'Chưa rõ trạng thái'),'Yêu cầu người phụ trách nộp bằng chứng và lịch khắc phục.');
+   }else if(!valid(f.due_date)||!f.owner){
+     add('AUDIT_MISSING','missing','findings','Cần bổ sung kế hoạch khắc phục',source,valid(f.due_date)?'Thiếu người phụ trách.':'Chưa rõ hạn.','Xác nhận người phụ trách và hạn xử lý.');
+   }
+ }
+ const order={urgent:0,check:1,missing:2};
+ issues.sort((x,y)=>order[x.level]-order[y.level]||(y.value||0)-(x.value||0));
+ return {workspace,company:a.listWorkspaces().find(w=>w.id===workspace)?.name||workspace,start,end,today,
+  coverage:{openFindings:findings.length,vouchers:live.length,posted:active.length,bank:statements.length,debts:debts.length,incomplete,scan:scan?.cases.length??null},
+  cash:trusted?cash:null,cashToday,cashProof,futureCash,due,week,dueRefs,schedule,issues,gaps};
+}
+if(typeof module!=='undefined')module.exports={build};
+if(!g.document)return;
+const doc=g.document, esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const routes={findings:'Phát hiện',cashbank:'Tiền và ngân hàng',journal:'Ghi sổ',vouchers:'Chứng từ',arap:'Công nợ',inventory:'Kho',tax:'Thuế',smart_scan:'Smart Scan'};
+let current,stamp='',timer,exportTime=-Infinity;
+const user=()=>g.getCloudSession?.()?.user?.id||g.getCloudSession?.()?.user?.username||'local';
+function card(i,n){
+ return '<details class="dr-item"><summary><span class="dr-level '+i.level+'">'+label[i.level]+'</span><b>'+esc(i.title)+'</b></summary>'+
+  '<div class="dr-proof"><b>Nguồn</b><p>'+esc(i.source)+'</p><b>Đối chiếu</b><p>'+esc(i.proof)+'</p>'+
+  (i.entries?.length?'<details><summary>'+i.entries.length+' dòng liên quan</summary>'+i.entries.slice(0,30).map(e=>'<p>'+esc(e)+'</p>').join('')+(i.entries.length>30?'Xem đủ trong tệp bằng chứng.':'')+'</details>':'')+
+  '<b>Đề xuất để duyệt</b><p>'+esc(i.action)+'</p><button type="button" data-dr-open="'+n+'">Mở '+routes[i.module]+' →</button></div></details>';
+}
+function paint(el,r,when){
+ const main=el.closest('#view-dashboard')||g.AccountingPro.getActiveModule()==='overview';
+ const limit=10,issues=r.issues,top=issues[0],urgent=issues.filter(x=>x.level==='urgent').length;
+ const open=el.querySelector('.dr-main')?.open||false;
+ const c=r.coverage;
+ const count=issues.length?issues.length+' cần xem':r.gaps.length?'Thiếu dữ liệu':'Chưa có cảnh báo';
+ const preview=top?top.title+(top.value>0?' · '+money(top.value):''):r.gaps[0]||'Chưa thấy bất thường trong các phép kiểm tra đã chạy.';
+ el.innerHTML='<details class="dr-main" '+(open?'open':'')+'><summary><span class="dr-heading"><strong>Góc điều hành</strong><span class="dr-count '+(urgent?'urgent':'')+'">'+count+'</span></span>'+
+ (main||urgent?'<span class="dr-preview">'+esc(preview)+'</span>':'')+'</summary>'+
+ '<div class="dr-inner"><small>'+esc(r.company)+' · '+esc(r.start)+' – '+esc(r.end)+'<br>Kiểm tra lúc '+esc(when)+' · Giờ Việt Nam</small>'+
+ '<div class="dr-metrics">'+[['Tiền cuối kỳ',r.cash],['Thu quá hạn',r.due.AR],['Trả quá hạn',r.due.AP],['Trả 7 ngày tới',r.week.AP]].map(([t,v],i)=>'<div><small>'+t+'</small><b>'+(i&&!c.debts?'Chưa rõ':i&&c.incomplete?'Tạm tính '+money(v):money(v))+'</b></div>').join('')+'</div>'+
+ '<details class="dr-coverage"><summary>Nguồn và giới hạn</summary><p>Trong kỳ có '+c.vouchers+' chứng từ, '+c.posted+' bút toán đã ghi và '+c.bank+' dòng sao kê.</p>'+
+ '<p>Tiền theo sổ cuối kỳ là tổng số dư Nợ trừ Có TK 111 và 112. Công nợ theo danh sách hiện tại ('+c.debts+' dòng) tại '+r.today+'. Lịch 7 ngày gồm hôm nay, không gồm nợ quá hạn. Kho và Smart Scan theo hồ sơ hiện tại ('+(c.scan??'chưa rõ')+' bộ đã phân nhóm). Kiểm toán chỉ xét phát hiện chưa đóng gắn đúng hồ sơ ('+c.openFindings+').</p>'+
+ (r.cashToday!==null?'<p>Tiền đến hôm nay '+money(r.cashToday)+' sau khi loại phát sinh tương lai '+money(r.futureCash)+'.</p>':'')+
+ r.cashProof.map(x=>'<p>'+esc(x)+'</p>').join('')+
+ r.dueRefs.slice(0,20).map(x=>'<p>'+esc(x)+'</p>').join('')+(r.dueRefs.length>20?'<p>Xem đủ trong tệp bằng chứng.</p>':'')+
+ r.gaps.map(x=>'<p>• '+esc(x)+'</p>').join('')+'</details>'+
+ '<p class="dr-note">'+urgent+' ưu tiên · Các dấu hiệu có thể cùng thuộc một giao dịch. Không cộng thành thiệt hại.</p>'+
+ '<div class="dr-list"></div><div class="dr-tools"><button type="button" data-dr-export>Xuất bằng chứng</button><button type="button" data-dr-refresh>Kiểm tra lại</button></div><small role="status"></small></div></details>';
+ let offset=0;
+ const page=()=>{
+  const list=el.querySelector('.dr-list');
+  list.querySelector('[data-dr-more]')?.remove();
+  list.insertAdjacentHTML('beforeend',issues.slice(offset,offset+limit).map((x,i)=>card(x,i+offset)).join(''));
+  offset+=limit;
+  if(offset<issues.length)list.insertAdjacentHTML('beforeend','<button type="button" data-dr-more>Xem thêm ('+(issues.length-offset)+')</button>');
+ };
+ page();
+ el.onclick=e=>{
+  const btn=e.target.closest('button');if(!btn||!btn.isConnected)return;
+  if(btn.hasAttribute('data-dr-more'))return page();
+  const refresh=btn.hasAttribute('data-dr-refresh');
+  const id=btn.dataset.drOpen;
+  if(!scan(refresh)||refresh)return;
+  if(current!==r){
+    el.querySelector('[role=status]').textContent='Dữ liệu đã thay đổi. Hãy kiểm tra lại trước khi tiếp tục.';
+    return;
+  }
+  if(id!==undefined){
+    const item=issues[+id];if(!item)return;
+    el.querySelector('.dr-main').open=false;
+    if(item.module==='findings'){g.switchTab('findings');return;}
+    g.switchTab('accounting');g.AccountingPro.openModule(item.module);
+    if(item.scanId&&!g.SmartScanAccounting.openTask(item.scanId))g.toast?.('Hồ sơ đã thay đổi. Hãy kiểm tra lại.','warn');
+    else if(!item.scanId)g.scrollTo({top:0,behavior:'instant'});
+  }else if(btn.hasAttribute('data-dr-export')){
+    if(performance.now()-exportTime<800)return;
+    exportTime=performance.now();
+    const file={version:1,checkedAt:new Date().toISOString(),currency:'VND',note:'Dấu hiệu cần kiểm tra, không phải kết luận gian lận. Danh sách công nợ và Smart Scan theo hiện tại.',...r};
+    const url=URL.createObjectURL(new Blob([JSON.stringify(file,null,2)],{type:'application/json'}));
+    const link=doc.createElement('a');link.href=url;link.download='AuditPro-doi-chieu-'+r.today+'.json';link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    el.querySelector('[role=status]').textContent='Đã tạo tệp JSON. Chỉ chia sẻ với người được phép.';
+  }
+ };
+}
+function scan(force=false){
+ clearTimeout(timer);
+ const hosts=doc.querySelectorAll('[data-director]');
+ try{
+   const r=build(g.AccountingPro,g.SmartScanAccounting),key=JSON.stringify([user(),r]);
+   const changed=stamp!==key;
+   if(changed){stamp=key;current=r;}
+   const when=new Date().toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'});
+   for(const el of hosts){
+     if(changed||force||!el.firstChild)paint(el,current,when);
+     else el.querySelector('.dr-inner>small').lastChild.textContent='Kiểm tra lúc '+when+' · Giờ Việt Nam';
+     if(force)el.querySelector('[role=status]').textContent='Đã kiểm tra lại.';
+   }
+   return true;
+ }catch(e){
+   stamp='';current=null;
+   for(const el of hosts){
+    el.onclick=null;
+    el.textContent='Góc điều hành · Chưa thể đối chiếu. Tải lại đúng hồ sơ và kiểm tra dữ liệu nguồn.';
+   }
+   return false;
+ }
+}
+function schedule(){
+ // Remove old references immediately on a company or period switch.
+ const st=g.AccountingPro?.getState?.();
+ if(current&&st&&(current.workspace!==g.AccountingPro.getActiveWorkspaceId()||current.start!==st.periodStart||current.end!==st.periodEnd)){
+   for(const el of doc.querySelectorAll('[data-director]')){el.replaceChildren();el.onclick=null;}
+   current=null;stamp='';
+ }
+ clearTimeout(timer);timer=setTimeout(()=>scan(),180);
+}
+g.DirectorReview={schedule};
+g.addEventListener('storage',schedule);
+doc.addEventListener('visibilitychange',()=>{if(!doc.hidden)schedule();});
+setInterval(()=>{if(!doc.hidden)scan();},60000);
+schedule();
+})(typeof window==='undefined'?globalThis:window);

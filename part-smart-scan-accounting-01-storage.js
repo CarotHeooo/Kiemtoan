@@ -477,6 +477,7 @@
       }
       global.localStorage.setItem(STORAGE_KEY,payload);
       scanSnapshot=payload;
+      try { global.DirectorReview?.schedule(); } catch (e) { console.warn('Góc điều hành',e); }
       // L11: Cập nhật mốc thời gian mỗi lần lưu để Cloud sync không ghi đè bản mới bằng bản cũ
       try { global.localStorage.setItem('auditpro_smart_scan_updated_at',store.updated_at); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', _ && _.message ? _.message : _); }
       return true;

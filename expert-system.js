@@ -1497,7 +1497,7 @@ function dailyBrief(){
  const fmt=n=>Number.isFinite(n)?n.toLocaleString('vi-VN')+' đ':missing;
  const rows=[],todo=[],tasks=[];
  const add=(title,value,details)=>rows.push({title,value,details:details.filter(Boolean)});
- const today=new Date().toLocaleDateString('sv-SE');
+ const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});
  const fs=a.computeFinancialStatements(),tb=fs.tb||[],tax=a.computeTaxSummary();
  const posted=st.journalEntries.filter(j=>!j.voided&&(!j.status||j.status==='posted')&&j.date>=st.periodStart&&j.date<=st.periodEnd);
  const net=prefix=>tb.filter(x=>String(x.code).startsWith(prefix)).reduce((v,x)=>v+x.closeD-x.closeC,0);
@@ -1510,9 +1510,9 @@ function dailyBrief(){
  const outstanding=[...ar.rows,...ap.rows].filter(x=>x.remain>0||x.invalid).sort((x,y)=>y.daysOver-x.daysOver);
  const overdue=outstanding.filter(x=>x.daysOver>0);
  if(overdue.length)todo.push('Rà soát '+overdue.length+' khoản quá hạn · '+(overdue[0].party||overdue[0].docNo||missing));
- const balances=['TK 131 cuối kỳ '+fmt(net('131'))+' · TK 331 '+fmt(-net('331'))];
- if(ar.buckets.total!==net('131')||ap.buckets.total!==-net('331'))balances.push('Số dư danh sách hiện tại khác sổ cuối kỳ. Kiểm tra phạm vi ngày, ứng trước và đối tượng.');
- add('Công nợ hiện tại',st.arApItems.length?'Thu '+fmt(ar.buckets.total)+' · Trả '+fmt(ap.buckets.total):missing,
+ const balances=['Tổng gốc gồm cả dòng nghi trùng. Xem lịch đã sàng lọc ở Góc điều hành.','TK 131 cuối kỳ '+fmt(net('131'))+' · TK 331 '+fmt(-net('331'))];
+ if(st.periodEnd===today&&(ar.buckets.total!==net('131')||ap.buckets.total!==-net('331')))balances.push('Số dư danh sách hiện tại khác sổ cuối kỳ. Kiểm tra phạm vi ngày, ứng trước và đối tượng.');
+ add('Công nợ theo danh sách gốc',st.arApItems.length?'Thu '+fmt(ar.buckets.total)+' · Trả '+fmt(ap.buckets.total):missing,
  balances.concat(outstanding.map(x=>[x.kind==='AR'?'Thu':'Trả',x.party||missing,x.docNo||x.id,x.invalid?missing:fmt(x.remain),x.daysOver>0?'Quá '+x.daysOver+' ngày':''].join(' · '))));
  const stock=a.computeInventorySummary(),bad=stock.filter(x=>x.negative||x.negativeValue||x.invalidOpening||x.invalidTxns);
  if(bad.length)todo.push('Kiểm kê '+bad.length+' mã có tồn âm hoặc dữ liệu lỗi.');
@@ -1579,6 +1579,7 @@ function dailyBrief(){
 }
 function cfBrief(r){return [r.title,r.id].filter(Boolean).join(' · ');}
 function renderBrief(){
+ try { global.DirectorReview?.schedule(); } catch (e) { console.warn('Góc điều hành',e); }
  const el=document.getElementById('auditDaily');if(!el)return;
  guardScope();
  const contextLabel=document.getElementById('bookContext');
