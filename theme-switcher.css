@@ -1,279 +1,150 @@
 /* =====================================================================
-   AUDITPRO — HỆ THỐNG 4 THEME CỔ ĐIỂN CAO CẤP (PHIÊN BẢN v12.32)
-   Mặc định: Ngọc lục bảo cổ điển (#064E3B · #FFFDF5 · #C9A227)
-   3 theme phụ: Navy cổ điển · Xám chì cổ điển · Tối dịu mắt
-   Kiểm chứng: 76/76 cặp WCAG 2.1 AA >= 4.92:1 · 0 màu chói/neon.
+   AuditPro Theme Switcher v12.28 — 4 giao diện (Navy / Emerald / Slate / Dark)
+   Ghi đè biến TRỰC TIẾP trên cả html, body, #view-dashboard.active và
+   #view-accounting.active để thắng emerald-theme.css:1037 & prefers-color-scheme.
    ===================================================================== */
 
-/* --- THANG DÙNG CHUNG CHO CẢ 4 THEME (layout, spacing, radius, font) --- */
-:root,
-html {
-  --ds-radius-control: 8px !important;
-  --ds-radius-card:    10px !important;
-  --font-sans:         -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+@media screen {
+  html[data-theme="navy"],
+  html[data-theme="navy"] body,
+  html[data-theme="navy"] body #view-dashboard.active,
+  html[data-theme="navy"] body #view-accounting.active,
+  html:not([data-theme]),
+  html:not([data-theme]) body {
+    color-scheme: light !important;
+    --bg: #EBF0F5 !important;
+    --surface: #FFFFFF !important;
+    --surface-2: #FFFFFF !important;
+    --surface-3: #F3F7FC !important;
+    --selected: #E6F0FA !important;
+    --border: #CBD9E6 !important;
+    --border-strong: #1E5682 !important;
+    --text: #162A3E !important;
+    --text-muted: #455B72 !important;
+    --text-soft: #576E85 !important;
+    --primary: #1E5682 !important;
+    --primary-dark: #154062 !important;
+    --accent: #1E5682 !important;
+    --primary-text: #FFFFFF !important;
+    --warning: #D97706 !important;
+    --warning-bg: #FFF8EB !important;
+    --warning-soft: #FFF8EB !important;
+    --warn-border: #F2D29B !important;
+    --warn-text: #7A4B08 !important;
+    --danger-text: #B91C1C !important;
+    --theme-dot: #1E5682 !important;
+    --hdr-bg: rgba(255, 255, 255, 0.96) !important;
+    --bar-bg: #FFFFFF !important;
+    --graphite-canvas: var(--bg) !important;
+    --graphite-header: var(--surface) !important;
+    --graphite-menu: var(--selected) !important;
+    --graphite-active: var(--primary) !important;
+  }
+
+  html[data-theme="emerald"],
+  html[data-theme="emerald"] body,
+  html[data-theme="emerald"] body #view-dashboard.active,
+  html[data-theme="emerald"] body #view-accounting.active {
+    color-scheme: light !important;
+    --bg: #EBF2EF !important;
+    --surface: #FFFFFF !important;
+    --surface-2: #FFFFFF !important;
+    --surface-3: #F2F8F5 !important;
+    --selected: #E4F3EE !important;
+    --border: #C5D9D1 !important;
+    --border-strong: #0F6B5B !important;
+    --text: #132A24 !important;
+    --text-muted: #3F5A52 !important;
+    --text-soft: #537067 !important;
+    --primary: #0F6B5B !important;
+    --primary-dark: #0A4F43 !important;
+    --accent: #0F6B5B !important;
+    --primary-text: #FFFFFF !important;
+    --warning: #D97706 !important;
+    --warning-bg: #FFF8EB !important;
+    --warning-soft: #FFF8EB !important;
+    --warn-border: #F2D29B !important;
+    --warn-text: #7A4B08 !important;
+    --danger-text: #B91C1C !important;
+    --theme-dot: #0F6B5B !important;
+    --hdr-bg: rgba(255, 255, 255, 0.96) !important;
+    --bar-bg: #FFFFFF !important;
+    --graphite-canvas: var(--bg) !important;
+    --graphite-header: var(--surface) !important;
+    --graphite-menu: var(--selected) !important;
+    --graphite-active: var(--primary) !important;
+  }
+
+  html[data-theme="slate"],
+  html[data-theme="slate"] body,
+  html[data-theme="slate"] body #view-dashboard.active,
+  html[data-theme="slate"] body #view-accounting.active {
+    color-scheme: light !important;
+    --bg: #EAEEF2 !important;
+    --surface: #FFFFFF !important;
+    --surface-2: #FFFFFF !important;
+    --surface-3: #F4F6F8 !important;
+    --selected: #E8ECF1 !important;
+    --border: #CBD2D9 !important;
+    --border-strong: #334155 !important;
+    --text: #1E293B !important;
+    --text-muted: #475569 !important;
+    --text-soft: #5B697C !important;
+    --primary: #334155 !important;
+    --primary-dark: #1E293B !important;
+    --accent: #334155 !important;
+    --primary-text: #FFFFFF !important;
+    --warning: #C27803 !important;
+    --warning-bg: #FFF9ED !important;
+    --warning-soft: #FFF9ED !important;
+    --warn-border: #E9CFA0 !important;
+    --warn-text: #714507 !important;
+    --danger-text: #B91C1C !important;
+    --theme-dot: #334155 !important;
+    --hdr-bg: rgba(255, 255, 255, 0.96) !important;
+    --bar-bg: #FFFFFF !important;
+    --graphite-canvas: var(--bg) !important;
+    --graphite-header: var(--surface) !important;
+    --graphite-menu: var(--selected) !important;
+    --graphite-active: var(--primary) !important;
+  }
+
+  html[data-theme="dark"],
+  html[data-theme="dark"] body,
+  html[data-theme="dark"] body #view-dashboard.active,
+  html[data-theme="dark"] body #view-accounting.active {
+    color-scheme: dark !important;
+    --bg: #0F172A !important;
+    --surface: #182235 !important;
+    --surface-2: #1E293B !important;
+    --surface-3: #1E293B !important;
+    --selected: rgba(56, 189, 248, 0.16) !important;
+    --border: #2C3B54 !important;
+    --border-strong: #38BDF8 !important;
+    --text: #F1F5F9 !important;
+    --text-muted: #A3B3C6 !important;
+    --text-soft: #8EA1B8 !important;
+    --primary: #38BDF8 !important;
+    --primary-dark: #0EA5E9 !important;
+    --accent: #38BDF8 !important;
+    --primary-text: #0B1220 !important;
+    --warning: #F59E0B !important;
+    --warning-bg: rgba(245, 158, 11, 0.14) !important;
+    --warning-soft: rgba(245, 158, 11, 0.14) !important;
+    --warn-border: rgba(245, 158, 11, 0.36) !important;
+    --warn-text: #FCD34D !important;
+    --danger-text: #F87171 !important;
+    --theme-dot: #38BDF8 !important;
+    --hdr-bg: rgba(15, 23, 42, 0.94) !important;
+    --bar-bg: #131D2E !important;
+    --graphite-canvas: var(--bg) !important;
+    --graphite-header: var(--surface) !important;
+    --graphite-menu: var(--selected) !important;
+    --graphite-active: var(--primary) !important;
+  }
 }
 
-/* =====================================================================
-   1. NGỌC LỤC BẢO CỔ ĐIỂN (MẶC ĐỊNH) — #064E3B · #FFFDF5 · #C9A227
-   ===================================================================== */
-html[data-theme="emerald"],
-html[data-theme="emerald"] body,
-html[data-theme="emerald"] body #view-dashboard.active,
-html[data-theme="emerald"] body #view-accounting.active,
-html:not([data-theme]),
-html:not([data-theme]) body {
-  color-scheme: light !important;
-
-  --primary:        #064E3B !important;
-  --primary-dark:   #043A2C !important;
-  --primary-soft:   #E8F0EC !important;
-  --primary-text:   #FFFDF5 !important;
-  --secondary:      #1D565E !important;
-  --accent:         #C9A227 !important;
-  --accent-text:    #7A5E08 !important;
-  --accent-soft:    #F9F3DF !important;
-
-  --bg:             #FFFDF5 !important;
-  --surface:        #FFFFFF !important;
-  --surface-2:      #FAF6EA !important;
-  --surface-3:      #F3EEE0 !important;
-  --zebra:          #FCFBF6;
-  --selected:       #EDF3EF !important;
-  --border:         #DDD6C4 !important;
-  --border-strong:  #064E3B !important;
-
-  --text:           #1C2B26 !important;
-  --text-muted:     #4B5D56 !important;
-  --text-soft:      #5F7068 !important;
-
-  --success:        #1B6B52 !important;
-  --success-bg:     #E9F3EE !important;
-  --success-soft:   #E9F3EE !important;
-  --success-bdr:    #9CC4B4 !important;
-  --warning:        #8A5311 !important;
-  --warning-bg:     #FBF3E0 !important;
-  --warning-soft:   #FBF3E0 !important;
-  --warn-border:    #DFC28B !important;
-  --warn-text:      #8A5311 !important;
-  --danger:         #8E2E2A !important;
-  --danger-bg:      #F9ECEB !important;
-  --danger-soft:    #F9ECEB !important;
-  --danger-bdr:     #D4A29F !important;
-  --danger-text:    #8E2E2A !important;
-  --info:           #1D565E !important;
-  --info-bg:        #EAF2F2 !important;
-  --info-soft:      #EAF2F2 !important;
-  --info-bdr:       #9FC0C3 !important;
-
-  --graphite-canvas: #FFFDF5 !important;
-  --graphite-header: #FFFFFF !important;
-  --graphite-menu:   #EDF3EF !important;
-  --graphite-active: #064E3B !important;
-  --hdr-bg:          rgba(255, 253, 245, 0.96) !important;
-  --bar-bg:          #FFFFFF !important;
-  --icon-bg:         #EDF3EF !important;
-  --theme-dot:       #064E3B !important;
-  --focus-ring:      rgba(6, 78, 59, 0.14);
-  --shadow-xs:       0 1px 2px rgba(6, 78, 59, 0.05);
-  --shadow-sm:       0 2px 8px rgba(6, 78, 59, 0.06);
-  --shadow-md:       0 8px 24px rgba(6, 78, 59, 0.12);
-}
-
-/* =====================================================================
-   2. NAVY CỔ ĐIỂN — #163A5F · #F7F8FA · #B58E3E
-   ===================================================================== */
-html[data-theme="navy"],
-html[data-theme="navy"] body,
-html[data-theme="navy"] body #view-dashboard.active,
-html[data-theme="navy"] body #view-accounting.active {
-  color-scheme: light !important;
-
-  --primary:        #163A5F !important;
-  --primary-dark:   #0F2A46 !important;
-  --primary-soft:   #E8EEF4 !important;
-  --primary-text:   #F9FAFC !important;
-  --secondary:      #3B5673 !important;
-  --accent:         #B58E3E !important;
-  --accent-text:    #72561B !important;
-  --accent-soft:    #F7F2E6 !important;
-
-  --bg:             #F7F8FA !important;
-  --surface:        #FFFFFF !important;
-  --surface-2:      #F1F3F7 !important;
-  --surface-3:      #E9ECF2 !important;
-  --zebra:          #FAFBFD;
-  --selected:       #EAF0F6 !important;
-  --border:         #CFD6E0 !important;
-  --border-strong:  #163A5F !important;
-
-  --text:           #182433 !important;
-  --text-muted:     #465466 !important;
-  --text-soft:      #5B687A !important;
-
-  --success:        #1E614E !important;
-  --success-bg:     #EAF2EF !important;
-  --success-soft:   #EAF2EF !important;
-  --success-bdr:    #A3C2B8 !important;
-  --warning:        #825116 !important;
-  --warning-bg:     #FAF2E4 !important;
-  --warning-soft:   #FAF2E4 !important;
-  --warn-border:    #DBC194 !important;
-  --warn-text:      #825116 !important;
-  --danger:         #8A3030 !important;
-  --danger-bg:      #F8ECEC !important;
-  --danger-soft:    #F8ECEC !important;
-  --danger-bdr:     #D3A6A6 !important;
-  --danger-text:    #8A3030 !important;
-  --info:           #1E4C73 !important;
-  --info-bg:        #EBF1F7 !important;
-  --info-soft:      #EBF1F7 !important;
-  --info-bdr:       #A3BCD1 !important;
-
-  --graphite-canvas: #F7F8FA !important;
-  --graphite-header: #FFFFFF !important;
-  --graphite-menu:   #EAF0F6 !important;
-  --graphite-active: #163A5F !important;
-  --hdr-bg:          rgba(247, 248, 250, 0.96) !important;
-  --bar-bg:          #FFFFFF !important;
-  --icon-bg:         #EAF0F6 !important;
-  --theme-dot:       #163A5F !important;
-  --focus-ring:      rgba(22, 58, 95, 0.14);
-  --shadow-xs:       0 1px 2px rgba(22, 58, 95, 0.05);
-  --shadow-sm:       0 2px 8px rgba(22, 58, 95, 0.06);
-  --shadow-md:       0 8px 24px rgba(22, 58, 95, 0.12);
-}
-
-/* =====================================================================
-   3. XÁM CHÌ CỔ ĐIỂN — #2F3A45 · #F5F4F0 · #9A7B3E
-   ===================================================================== */
-html[data-theme="slate"],
-html[data-theme="slate"] body,
-html[data-theme="slate"] body #view-dashboard.active,
-html[data-theme="slate"] body #view-accounting.active {
-  color-scheme: light !important;
-
-  --primary:        #2F3A45 !important;
-  --primary-dark:   #212A33 !important;
-  --primary-soft:   #EAECEF !important;
-  --primary-text:   #F8F7F4 !important;
-  --secondary:      #4D5A66 !important;
-  --accent:         #9A7B3E !important;
-  --accent-text:    #6B5322 !important;
-  --accent-soft:    #F4EFE4 !important;
-
-  --bg:             #F5F4F0 !important;
-  --surface:        #FFFFFF !important;
-  --surface-2:      #EFECE6 !important;
-  --surface-3:      #E7E3DA !important;
-  --zebra:          #FAF9F6;
-  --selected:       #ECEEF0 !important;
-  --border:         #D1CDC2 !important;
-  --border-strong:  #2F3A45 !important;
-
-  --text:           #22282E !important;
-  --text-muted:     #4E5760 !important;
-  --text-soft:      #626B74 !important;
-
-  --success:        #236350 !important;
-  --success-bg:     #EBF2EF !important;
-  --success-soft:   #EBF2EF !important;
-  --success-bdr:    #A6C2B8 !important;
-  --warning:        #7E521A !important;
-  --warning-bg:     #F8F1E4 !important;
-  --warning-soft:   #F8F1E4 !important;
-  --warn-border:    #D6BE96 !important;
-  --warn-text:      #7E521A !important;
-  --danger:         #853532 !important;
-  --danger-bg:      #F7ECEC !important;
-  --danger-soft:    #F7ECEC !important;
-  --danger-bdr:     #CFA7A5 !important;
-  --danger-text:    #853532 !important;
-  --info:           #325264 !important;
-  --info-bg:        #ECF1F4 !important;
-  --info-soft:      #ECF1F4 !important;
-  --info-bdr:       #A7BAC5 !important;
-
-  --graphite-canvas: #F5F4F0 !important;
-  --graphite-header: #FFFFFF !important;
-  --graphite-menu:   #ECEEF0 !important;
-  --graphite-active: #2F3A45 !important;
-  --hdr-bg:          rgba(245, 244, 240, 0.96) !important;
-  --bar-bg:          #FFFFFF !important;
-  --icon-bg:         #ECEEF0 !important;
-  --theme-dot:       #2F3A45 !important;
-  --focus-ring:      rgba(47, 58, 69, 0.14);
-  --shadow-xs:       0 1px 2px rgba(34, 40, 46, 0.05);
-  --shadow-sm:       0 2px 8px rgba(34, 40, 46, 0.06);
-  --shadow-md:       0 8px 24px rgba(34, 40, 46, 0.12);
-}
-
-/* =====================================================================
-   4. TỐI DỊU MẮT — #C8A858 · #11161C · #19212A (không xanh neon)
-   ===================================================================== */
-html[data-theme="dark"],
-html[data-theme="dark"] body,
-html[data-theme="dark"] body #view-dashboard.active,
-html[data-theme="dark"] body #view-accounting.active {
-  color-scheme: dark !important;
-
-  --primary:        #C8A858 !important;
-  --primary-dark:   #B39344 !important;
-  --primary-soft:   #2B271B !important;
-  --primary-text:   #11161C !important;
-  --secondary:      #8BA5A0 !important;
-  --accent:         #D4B465 !important;
-  --accent-text:    #E0C67F !important;
-  --accent-soft:    #2B271B !important;
-
-  --bg:             #11161C !important;
-  --surface:        #19212A !important;
-  --surface-2:      #212B36 !important;
-  --surface-3:      #151B23 !important;
-  --zebra:          #1C2530;
-  --selected:       #24303B !important;
-  --border:         #313E4D !important;
-  --border-strong:  #C8A858 !important;
-
-  --text:           #EDE9DF !important;
-  --text-muted:     #B2B9C2 !important;
-  --text-soft:      #949CA6 !important;
-
-  --success:        #74B89E !important;
-  --success-bg:     #172A24 !important;
-  --success-soft:   #172A24 !important;
-  --success-bdr:    #2D594B !important;
-  --warning:        #DBAE66 !important;
-  --warning-bg:     #2B2316 !important;
-  --warning-soft:   #2B2316 !important;
-  --warn-border:    #5A4728 !important;
-  --warn-text:      #DBAE66 !important;
-  --danger:         #D98682 !important;
-  --danger-bg:      #2C1C1B !important;
-  --danger-soft:    #2C1C1B !important;
-  --danger-bdr:     #5E3634 !important;
-  --danger-text:    #D98682 !important;
-  --info:           #8CB8C2 !important;
-  --info-bg:        #18272C !important;
-  --info-soft:      #18272C !important;
-  --info-bdr:       #31525C !important;
-
-  --graphite-canvas: #11161C !important;
-  --graphite-header: #161D26 !important;
-  --graphite-menu:   #24303B !important;
-  --graphite-active: #C8A858 !important;
-  --hdr-bg:          rgba(17, 22, 28, 0.94) !important;
-  --bar-bg:          #151C24 !important;
-  --icon-bg:         #24303B !important;
-  --theme-dot:       #C8A858 !important;
-  --focus-ring:      rgba(212, 180, 101, 0.22);
-  --shadow-xs:       0 1px 2px rgba(0, 0, 0, 0.28);
-  --shadow-sm:       0 2px 8px rgba(0, 0, 0, 0.34);
-  --shadow-md:       0 10px 28px rgba(0, 0, 0, 0.48);
-}
-
-/* =====================================================================
-   I. NỀN TỔNG THỂ, KHUNG TRANG & TYPOGRAPHY (DÙNG BIẾN 100%)
-   ===================================================================== */
+/* Nền trang, header & thanh đáy thật (#bottomBarAudit / #bottomBarAccounting / .tab-bar) */
 html[data-theme],
 html[data-theme] body,
 html[data-theme] body:has(#view-dashboard.active),
@@ -285,133 +156,123 @@ html[data-theme] body .ap-acc-root,
 html[data-theme] body .view {
   background: var(--bg) !important;
   color: var(--text) !important;
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
 }
 
-html[data-theme] body main.app-main {
-  font-variant-numeric: tabular-nums;
-}
-
-html[data-theme] body :is(h1, h2, h3, h4, .card-title, .section-title, .work-title),
-html[data-theme] body #view-dashboard .home-title h1,
-html[data-theme] body .ap-acc-root > :is(h1, h2, h3),
-html[data-theme] body .ap-acc-hero h2,
-html[data-theme] body .ap-acc-section h3,
-html[data-theme] body label {
+html[data-theme] body :is(header.app-header, #bottomBarAudit, #bottomBarAccounting),
+html[data-theme] body:has(#view-dashboard.active) :is(header.app-header, #bottomBarAudit) {
+  border-color: var(--border) !important;
   color: var(--text) !important;
-  letter-spacing: -0.015em;
 }
-
-html[data-theme] body :is(.text-muted, .section-desc, .kpi-label, .kpi-sub, .ap-acc-kpi-label, #bookContext, #auditDaily small),
-html[data-theme] body #view-dashboard .kpi-label,
-html[data-theme] body #view-dashboard.active #kpiGrid .kpi-label,
-html[data-theme] body #view-dashboard.active :is(.text-muted, .kpi-label, .kpi-sub),
-html[data-theme] body #view-dashboard.active #auditDaily small,
-html[data-theme] body .ap-acc-root > .text-muted {
-  color: var(--text-muted) !important;
-}
-
-/* =====================================================================
-   II. HEADER TRÊN, SIDEBAR & THANH ĐIỀU HƯỚNG ĐÁY
-   ===================================================================== */
-html[data-theme] body :is(header.app-header, .app-header),
-html[data-theme] body:has(#view-dashboard.active) header.app-header,
-html[data-theme] body:has(#view-dashboard.active) .app-header {
+html[data-theme] body :is(header.app-header, #bottomBarAudit, #bottomBarAccounting).app-header,
+html[data-theme] body:has(#view-dashboard.active) :is(header.app-header, #bottomBarAudit).app-header {
   background: var(--hdr-bg) !important;
-  border-bottom: 1px solid var(--border) !important;
-  box-shadow: var(--shadow-xs) !important;
-  color: var(--text) !important;
-  backdrop-filter: saturate(140%) blur(10px);
-  -webkit-backdrop-filter: saturate(140%) blur(10px);
+  border-bottom-color: var(--border) !important;
 }
 
 html[data-theme] body :is(.tab-bar, .tab-bar-inner, #bottomBarAudit, #bottomBarAccounting),
 html[data-theme] body:has(#view-dashboard.active) :is(.tab-bar, #bottomBarAudit) {
   background: var(--bar-bg) !important;
-  border-top: 1px solid var(--border) !important;
-  box-shadow: var(--shadow-xs) !important;
+  border-top-color: var(--border) !important;
   color: var(--text) !important;
 }
 
-html[data-theme] body :is(#bottomBarAudit, #bottomBarAccounting, .tab-bar) .tab-btn:not(.active) {
-  background: transparent !important;
+html[data-theme] body :is(#bottomBarAudit, #bottomBarAccounting) .tab-btn:not(.active) {
   color: var(--text-muted) !important;
 }
-html[data-theme] body :is(#bottomBarAudit, #bottomBarAccounting, .tab-bar) .tab-btn:not(.active) :is(span, svg) {
-  color: var(--text-muted) !important;
-}
-
-html[data-theme] body :is(#bottomBarAudit, #bottomBarAccounting, .tab-bar) .tab-btn.active,
-html[data-theme] body:has(#view-dashboard.active) #bottomBarAudit .tab-btn.active {
+html[data-theme] body :is(#bottomBarAudit, #bottomBarAccounting) .tab-btn.active,
+html[data-theme] body .app-header .hdr-mode-tab.active,
+html[data-theme] body .em-sidebar .em-sb-item.active,
+html[data-theme] body #expertSheet .expert-head,
+html[data-theme] body #expertSheet #expertRun,
+html[data-theme] body .ap-acc-hero .ap-controls button.ap-journal-link,
+html[data-theme] body #view-dashboard .home-actions .btn-primary {
   background: var(--primary) !important;
-  color: var(--primary-text) !important;
-  border-radius: 8px !important;
-  box-shadow: inset 0 -2px 0 var(--accent) !important;
-}
-html[data-theme] body :is(#bottomBarAudit, #bottomBarAccounting, .tab-bar) .tab-btn.active :is(span, svg) {
-  color: var(--primary-text) !important;
-  -webkit-text-fill-color: var(--primary-text) !important;
-}
-
-html[data-theme] body .app-header .hdr-mode-tabs {
-  background: var(--surface-2) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: 8px !important;
-}
-html[data-theme] body .app-header .hdr-mode-tab {
-  color: var(--text-muted) !important;
-  border-radius: 6px !important;
-  background: transparent !important;
-}
-html[data-theme] body .app-header .hdr-mode-tab.active {
-  background: var(--primary) !important;
-  color: var(--primary-text) !important;
-  -webkit-text-fill-color: var(--primary-text) !important;
   border-color: var(--primary) !important;
-  box-shadow: inset 0 -2px 0 var(--accent) !important;
-}
-html[data-theme] body .app-header .hdr-mode-tab.active * {
   color: var(--primary-text) !important;
   -webkit-text-fill-color: var(--primary-text) !important;
 }
 
-html[data-theme] body .app-header :is(.hdr-guide-pill, .header-user-pill, .icon-btn, .header-tool-btn) {
-  background: var(--surface) !important;
-  border: 1px solid var(--border) !important;
+html[data-theme] body .app-header .hdr-mode-tab.active *,
+html[data-theme] body :is(#bottomBarAudit, #bottomBarAccounting) .tab-btn.active * {
+  color: var(--primary-text) !important;
+  -webkit-text-fill-color: var(--primary-text) !important;
+}
+
+html[data-theme] body .app-header :is(.hdr-mode-tabs, .hdr-guide-pill, .header-user-pill, .icon-btn, .header-tool-btn) {
+  background: var(--selected) !important;
+  border-color: var(--border) !important;
   color: var(--text) !important;
-  border-radius: 8px !important;
-}
-html[data-theme] body .app-header :is(.hdr-guide-pill, .header-user-pill, .icon-btn, .header-tool-btn):hover {
-  background: var(--selected) !important;
-  border-color: var(--primary) !important;
 }
 
-html[data-theme] body .em-sidebar {
+/* Đồng bộ nút & bong bóng AI Kế toán theo 4 theme */
+html[data-theme] body #accountingProRoot .ap-ai-msg.user,
+html[data-theme] body #accountingProRoot .ap-ai-send,
+html[data-theme] body #accountingProRoot .ap-controls button.ap-journal-link.is-active {
+  background: var(--primary) !important;
+  border-color: var(--primary) !important;
+  color: var(--primary-text) !important;
+  -webkit-text-fill-color: var(--primary-text) !important;
+}
+
+/* Đồng bộ thẻ Góc điều hành (ghi đè mã hex cứng trong director-review.css) */
+html[data-theme] body [data-director] .dr-main {
   background: var(--surface) !important;
-  border-right: 1px solid var(--border) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
 }
-html[data-theme] body .em-sidebar .em-sb-item {
-  color: var(--text-muted) !important;
-  border-radius: 8px !important;
-}
-html[data-theme] body .em-sidebar .em-sb-item:hover {
+html[data-theme] body .dr-main > summary {
   background: var(--selected) !important;
+  border-left-color: var(--primary) !important;
+  color: var(--text) !important;
+}
+html[data-theme] body .dr-count,
+html[data-theme] body .dr-level {
+  background: var(--selected) !important;
+  color: var(--primary-dark) !important;
+}
+html[data-theme="dark"] body .dr-count,
+html[data-theme="dark"] body .dr-level {
   color: var(--primary) !important;
 }
-html[data-theme] body .em-sidebar .em-sb-item.active {
-  background: var(--primary) !important;
-  color: var(--primary-text) !important;
-  box-shadow: inset 3px 0 0 var(--accent) !important;
+html[data-theme] body .dr-metrics div,
+html[data-theme] body .dr-proof {
+  background: var(--bg) !important;
+  color: var(--text) !important;
+}
+html[data-theme] body .dr-proof .dr-draft {
+  background: var(--surface) !important;
+  color: var(--text) !important;
+}
+html[data-theme] body [data-director] button {
+  background: var(--selected) !important;
+  border-color: var(--border) !important;
+  color: var(--primary) !important;
 }
 
-/* =====================================================================
-   III. THẺ (CARD), KPI, GÓC ĐIỀU HÀNH & PANEL
-   ===================================================================== */
-html[data-theme] body :is(
-  .card,
-  .kpi,
-  .panel,
+/* Dark mode: tiêu đề, nhãn phụ, hộp cảnh báo */
+html[data-theme="dark"] body #view-dashboard .home-title h1,
+html[data-theme="dark"] body #bookContext,
+html[data-theme="dark"] body #view-dashboard .home-head .icon-btn,
+html[data-theme="dark"] body .ap-acc-root > :is(h1, h2, h3),
+html[data-theme="dark"] body .ap-acc-hero h2,
+html[data-theme="dark"] body .ap-acc-section h3,
+html[data-theme="dark"] body label {
+  color: var(--text) !important;
+}
+html[data-theme="dark"] body .text-muted,
+html[data-theme="dark"] body .ap-acc-root > .text-muted,
+html[data-theme="dark"] body .kpi-label,
+html[data-theme="dark"] body .kpi-sub,
+html[data-theme="dark"] body #view-dashboard .kpi-label,
+html[data-theme="dark"] body #view-dashboard.active #kpiGrid .kpi-label,
+html[data-theme="dark"] body #view-dashboard.active :is(.text-muted, .kpi-label, .kpi-sub),
+html[data-theme="dark"] body #view-dashboard.active #auditDaily small,
+html[data-theme="dark"] body #auditDaily small {
+  color: var(--text-muted) !important;
+}
+
+/* Dark mode: ghi đè toàn bộ thẻ trắng, dropdown user, cổng đăng nhập, modal, chat AI */
+html[data-theme="dark"] body :is(
   #auditDaily,
   #auditScanSummaryCard,
   .ap-acc-hero,
@@ -421,288 +282,98 @@ html[data-theme] body :is(
   .ap-acc-kpi,
   .ap-acc-section,
   .menu-tile,
+  .card,
+  .kpi,
+  .header-user-dropdown,
+  .auth-gate-card,
+  .modal,
+  .modal-card,
+  .em-sidebar,
+  #accountingProRoot .ap-acc-inline-panel,
+  #accountingProRoot .ap-profile-inline .ap-acc-inline-panel,
+  #accountingProRoot .ap-ai-msg.assistant,
   #view-more .tool-group,
   .ap-menu-list,
   .ap-acc-drawer-grid .ap-acc-drawer,
-  #accountingProRoot .ap-acc-inline-panel,
-  #accountingProRoot .ap-profile-inline .ap-acc-inline-panel
-) {
-  background: var(--surface) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: var(--ds-radius-card) !important;
-  box-shadow: var(--shadow-xs) !important;
-  color: var(--text) !important;
-}
-
-html[data-theme] body :is(.kpi-val, .ap-acc-kpi-val),
-html[data-theme] body #view-dashboard.active .kpi-val,
-html[data-theme] body #view-dashboard.active #kpiGrid .kpi-val {
-  color: var(--primary) !important;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-}
-html[data-theme] body :is(.kpi, .ap-acc-kpi) {
-  border-top: 2px solid var(--accent) !important;
-}
-
-html[data-theme] body [data-director] .dr-main {
-  background: var(--surface) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: var(--ds-radius-card) !important;
-  box-shadow: var(--shadow-xs) !important;
-  color: var(--text) !important;
-}
-html[data-theme] body .dr-main > summary {
-  background: var(--selected) !important;
-  border-left: 3px solid var(--accent) !important;
-  color: var(--text) !important;
-}
-html[data-theme] body .dr-count,
-html[data-theme] body .dr-level {
-  background: var(--accent-soft) !important;
-  color: var(--accent-text) !important;
-  border: 1px solid var(--warn-border) !important;
-}
-html[data-theme] body .dr-metrics div,
-html[data-theme] body .dr-proof {
-  background: var(--surface-2) !important;
-  border: 1px solid var(--border) !important;
-  color: var(--text) !important;
-  border-radius: 8px !important;
-}
-html[data-theme] body .dr-proof .dr-draft {
-  background: var(--surface) !important;
-  border: 1px solid var(--border) !important;
-  color: var(--text) !important;
-}
-html[data-theme] body [data-director] button {
-  background: var(--surface) !important;
-  border: 1px solid var(--border) !important;
-  color: var(--primary) !important;
-  border-radius: 8px !important;
-}
-
-/* =====================================================================
-   IV. NÚT BẤM (PRIMARY / SECONDARY / GHOST / DANGER / DISABLED / FOCUS)
-   ===================================================================== */
-html[data-theme] body :is(
-  .btn-primary,
-  #view-dashboard .home-actions .btn-primary,
-  #expertSheet .expert-head,
-  #expertSheet #expertRun,
-  .ap-acc-hero .ap-controls button.ap-journal-link,
-  .ap-acc-hero #expertFab,
-  .ssa-action-tile.primary,
-  #accountingProRoot .ap-ai-msg.user,
-  #accountingProRoot .ap-ai-send,
-  #accountingProRoot .ap-controls button.ap-journal-link.is-active,
-  .auth-gate-overlay :is(#gateLoginSubmitBtn, #forcePassSubmitBtn)
-) {
-  background: var(--primary) !important;
-  border: 1px solid var(--primary) !important;
-  color: var(--primary-text) !important;
-  -webkit-text-fill-color: var(--primary-text) !important;
-  border-radius: var(--ds-radius-control) !important;
-  box-shadow: var(--shadow-xs) !important;
-}
-
-html[data-theme] body :is(.btn-primary, #view-dashboard .home-actions .btn-primary, #accountingProRoot .ap-ai-send):hover:not(:disabled) {
-  background: var(--primary-dark) !important;
-  border-color: var(--primary-dark) !important;
-}
-html[data-theme] body :is(.btn-primary, #view-dashboard .home-actions .btn-primary):active:not(:disabled) {
-  transform: scale(0.985);
-}
-
-html[data-theme] body :is(
-  .btn-secondary,
-  .btn-ghost,
   #auditTools summary,
-  .ap-controls button:not(.ap-journal-link),
-  #view-dashboard.active :is(.btn-secondary, .btn-ghost)
+  .ap-ai-msgs
 ) {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+}
+
+html[data-theme="dark"] body :is(.ap-controls button:not(.ap-journal-link), .btn-secondary) {
   background: var(--surface-2) !important;
-  border: 1px solid var(--border) !important;
-  color: var(--primary) !important;
-  border-radius: var(--ds-radius-control) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
 }
-html[data-theme] body :is(.btn-secondary, .btn-ghost, #auditTools summary):hover:not(:disabled) {
+
+html[data-theme="dark"] body #accountingProRoot .ap-menu-list button {
+  background: var(--surface) !important;
+  color: var(--text) !important;
+  border-color: transparent !important;
+}
+html[data-theme="dark"] body #accountingProRoot .ap-menu-list button:is([aria-current], :hover, :focus-visible) {
   background: var(--selected) !important;
-  border-color: var(--primary) !important;
-}
-
-html[data-theme] body :is(.btn-danger, .ssa-btn.ssa-delete-case) {
-  background: var(--danger-bg) !important;
-  border: 1px solid var(--danger-bdr) !important;
-  color: var(--danger) !important;
-  border-radius: var(--ds-radius-control) !important;
-}
-
-html[data-theme] body :is(button, .btn):disabled,
-html[data-theme] body [aria-disabled="true"] {
-  opacity: 0.52 !important;
-  cursor: not-allowed !important;
-}
-
-html[data-theme] body :is(button, a, input, select, textarea, summary):focus-visible {
-  outline: 2px solid var(--accent) !important;
-  outline-offset: 2px !important;
-}
-
-html[data-theme] body :is(
-  .badge-navy,
-  .ap-acc-hero .ap-acc-badge,
-  #view-more .menu-tile-icon,
-  #accountingProRoot .ap-ai-chip,
-  .ap-ai-jump,
-  .ap-pop-close,
-  #accountingProRoot .ap-menu-list button.ap-pop-close,
-  #accountingProRoot .ap-acc-inline-panel button.ap-pop-close,
-  #auditTools button.ap-pop-close,
-  #auditTools #aiStatusPill
-) {
-  background: var(--selected) !important;
-  border: 1px solid var(--border) !important;
   color: var(--primary) !important;
 }
-html[data-theme] body .ssa-review-counts button span:last-child {
+
+html[data-theme="dark"] body .ap-acc-hero .ap-acc-badge,
+html[data-theme="dark"] body #view-more .menu-tile-icon,
+html[data-theme="dark"] body #view-more .menu-tile:hover,
+html[data-theme="dark"] body #accountingProRoot .ap-ai-chip,
+html[data-theme="dark"] body .ap-ai-jump,
+html[data-theme="dark"] body .ap-pop-close,
+html[data-theme="dark"] body #accountingProRoot .ap-menu-list button.ap-pop-close,
+html[data-theme="dark"] body #accountingProRoot .ap-acc-inline-panel button.ap-pop-close,
+html[data-theme="dark"] body #auditTools button.ap-pop-close {
+  background: var(--selected) !important;
+  color: var(--primary) !important;
+  border-color: var(--border) !important;
+}
+
+html[data-theme="dark"] body #accountingProRoot .ap-chat-heading {
+  color: var(--primary) !important;
+}
+html[data-theme="dark"] body #accountingProRoot .ap-chat-warning {
+  color: var(--warn-text) !important;
+}
+
+html[data-theme="dark"] body #view-settings .settings-tab-bar {
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+}
+
+html[data-theme="dark"] body .ssa-btn.ssa-delete-case {
+  background: rgba(248, 113, 113, 0.14) !important;
+  color: var(--danger-text) !important;
+  border-color: rgba(248, 113, 113, 0.35) !important;
+}
+
+html[data-theme="dark"] body .ssa-review-counts button span:last-child {
   background: var(--primary) !important;
   color: var(--primary-text) !important;
 }
-html[data-theme] body #view-dashboard .home-head .icon-btn,
-html[data-theme] body #view-dashboard #smartAlertsBox [data-ap-act] span:last-child {
-  color: var(--primary) !important;
-}
 
-/* =====================================================================
-   V. Ô NHẬP LIỆU (INPUT / SELECT / TEXTAREA / DATE / MONTH — iOS SAFARI)
-   ===================================================================== */
-html[data-theme] body main.app-main :is(input:not([type=checkbox],[type=radio],[type=file]), select, textarea),
-html[data-theme] body :is(input:not([type=checkbox],[type=radio],[type=file]), select, textarea),
-html[data-theme] body .expert-chat-box #expertQuestion {
-  background-color: var(--surface) !important;
-  color: var(--text) !important;
-  -webkit-text-fill-color: var(--text) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: var(--ds-radius-control) !important;
-}
-html[data-theme="dark"] body :is(input:not([type=checkbox],[type=radio],[type=file]), select, textarea) {
+/* Dark mode: chữ sáng rõ trên input, date, month, select & textarea (iOS Safari) */
+html[data-theme="dark"] body main.app-main :is(input:not([type=checkbox],[type=radio],[type=file]), select, textarea),
+html[data-theme="dark"] body :is(input:not([type=checkbox],[type=radio],[type=file]), select, textarea),
+html[data-theme="dark"] body .expert-chat-box #expertQuestion {
   background-color: var(--surface-2) !important;
+  color: #F1F5F9 !important;
+  -webkit-text-fill-color: #F1F5F9 !important;
+  border-color: var(--border) !important;
   color-scheme: dark !important;
 }
-html[data-theme] body :is(input:not([type=checkbox],[type=radio],[type=file]), select, textarea):focus {
-  border-color: var(--primary) !important;
-  box-shadow: 0 0 0 3px var(--focus-ring) !important;
-}
-html[data-theme] body :is(input, textarea)::placeholder {
-  color: var(--text-soft) !important;
-  -webkit-text-fill-color: var(--text-soft) !important;
+html[data-theme="dark"] body input::placeholder,
+html[data-theme="dark"] body textarea::placeholder {
+  color: #94A3B8 !important;
+  -webkit-text-fill-color: #94A3B8 !important;
   opacity: 1 !important;
 }
 
-/* =====================================================================
-   VI. BẢNG BIỂU (TABLE)
-   ===================================================================== */
-html[data-theme] body table {
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-  background: var(--surface) !important;
-  color: var(--text) !important;
-}
-html[data-theme] body table thead th {
-  background: var(--surface-2) !important;
-  color: var(--primary) !important;
-  border-bottom: 2px solid var(--accent) !important;
-  border-color: var(--border) !important;
-  font-weight: 700;
-}
-html[data-theme] body table tbody td {
-  border-bottom: 1px solid var(--border) !important;
-  color: var(--text) !important;
-}
-html[data-theme] body table tbody tr:nth-child(even) td {
-  background: var(--zebra) !important;
-}
-html[data-theme] body table tbody tr:hover td {
-  background: var(--selected) !important;
-}
-html[data-theme] body table tfoot td,
-html[data-theme] body table tfoot th {
-  background: var(--surface-2) !important;
-  border-top: 2px solid var(--primary) !important;
-  color: var(--primary) !important;
-  font-weight: 700;
-}
-
-/* =====================================================================
-   VII. CẢNH BÁO, BADGE, BIỂU ĐỒ & TIẾN ĐỘ
-   ===================================================================== */
-html[data-theme] body :is(.badge-success, .status-ok, .is-success, .alert-success) {
-  background: var(--success-bg) !important;
-  border-color: var(--success-bdr) !important;
-  color: var(--success) !important;
-}
-html[data-theme] body :is(.badge-warning, .status-warn, .is-warning, .alert-warning) {
-  background: var(--warning-bg) !important;
-  border-color: var(--warn-border) !important;
-  color: var(--warning) !important;
-}
-html[data-theme] body :is(.badge-danger, .status-err, .is-danger, .alert-danger, .alert-error) {
-  background: var(--danger-bg) !important;
-  border-color: var(--danger-bdr) !important;
-  color: var(--danger) !important;
-}
-html[data-theme] body :is(.badge-info, .status-info, .alert-info) {
-  background: var(--info-bg) !important;
-  border-color: var(--info-bdr) !important;
-  color: var(--info) !important;
-}
-html[data-theme] body #accountingProRoot .ap-chat-heading {
-  color: var(--primary) !important;
-}
-html[data-theme] body #accountingProRoot .ap-chat-warning {
-  color: var(--warning) !important;
-  background: transparent !important;
-  border-color: transparent !important;
-}
-html[data-theme] body .progress-wrap,
-html[data-theme] body #view-dashboard.active .progress-wrap {
-  background: var(--surface-3) !important;
-  border-radius: 999px !important;
-}
-html[data-theme] body .progress-bar,
-html[data-theme] body #view-dashboard.active .progress-bar {
-  background: linear-gradient(90deg, var(--primary) 0%, var(--accent) 100%) !important;
-  border-radius: 999px !important;
-}
-
-/* =====================================================================
-   VIII. MODAL, DROPDOWN, POPOVER & CỔNG ĐĂNG NHẬP
-   ===================================================================== */
-html[data-theme] body :is(.header-user-dropdown, .auth-gate-card, .modal, .modal-card, .ap-ai-msgs, #accountingProRoot .ap-ai-msg.assistant) {
-  background: var(--surface) !important;
-  border: 1px solid var(--border) !important;
-  color: var(--text) !important;
-  box-shadow: var(--shadow-md) !important;
-}
-html[data-theme] body #accountingProRoot .ap-menu-list button {
-  background: var(--surface) !important;
-  color: var(--text) !important;
-  border-color: transparent !important;
-}
-html[data-theme] body #accountingProRoot .ap-menu-list button:is([aria-current], :hover, :focus-visible) {
-  background: var(--selected) !important;
-  color: var(--primary) !important;
-}
-html[data-theme] body #view-settings .settings-tab-bar {
-  background: var(--surface-2) !important;
-  border: 1px solid var(--border) !important;
-  border-radius: 8px !important;
-}
-
-/* =====================================================================
-   IX. NÚT & POPOVER CHUYỂN 4 THEME (GIỮ ĐÚNG 4 THEME HIỆN CÓ)
-   ===================================================================== */
+/* Nút đổi giao diện nằm giữa "Cách Dùng" và Avatar */
 .hdr-theme-wrap {
   position: relative;
   display: inline-flex;
@@ -716,7 +387,7 @@ html[data-theme] body .app-header .hdr-theme-btn {
   min-width: 36px;
   min-height: 36px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   border: 1px solid var(--border) !important;
   background: var(--surface) !important;
   display: inline-flex;
@@ -733,22 +404,22 @@ html[data-theme] body .app-header .hdr-theme-btn:active {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: conic-gradient(from 40deg, var(--primary) 0 55%, var(--bg) 55% 82%, var(--accent) 82% 100%);
+  background: conic-gradient(from 40deg, var(--theme-dot) 0 55%, var(--bg) 55% 100%);
   border: 2px solid var(--primary);
   pointer-events: none;
 }
 
+/* Popover chọn 4 giao diện — z-index 10010 > header (9999) và < modal (10050/11000) */
 .hdr-theme-popover {
   position: fixed;
   top: 58px;
   right: 12px;
-  width: 236px;
+  width: 220px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-top: 2px solid var(--accent);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 8px;
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
   display: none;
   z-index: 10010;
 }
@@ -758,10 +429,10 @@ html[data-theme] body .app-header .hdr-theme-btn:active {
 .hdr-theme-title {
   font-size: 11px;
   font-weight: 700;
-  color: var(--accent-text);
+  color: var(--text-muted);
   padding: 4px 8px 6px;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.4px;
 }
 .hdr-theme-opt {
   width: 100%;
@@ -770,7 +441,7 @@ html[data-theme] body .app-header .hdr-theme-btn:active {
   background: transparent;
   color: var(--text);
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -784,10 +455,10 @@ html[data-theme] body .app-header .hdr-theme-btn:active {
   border-color: var(--primary);
 }
 .hdr-theme-swatch {
-  width: 28px;
-  height: 22px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
   display: flex;
   overflow: hidden;
   flex-shrink: 0;
@@ -806,9 +477,7 @@ html[data-theme] body .app-header .hdr-theme-btn:active {
   color: var(--text-muted);
 }
 
-/* =====================================================================
-   X. RESPONSIVE IPHONE SAFARI (DỌC / NGANG) & MACBOOK
-   ===================================================================== */
+/* Chống chật header trên iPhone màn hình nhỏ (360–400px) */
 @media (max-width: 400px) {
   html[data-theme] body .app-header .header-inner {
     gap: 4px !important;
@@ -828,13 +497,5 @@ html[data-theme] body .app-header .hdr-theme-btn:active {
     height: 34px;
     min-width: 34px;
     min-height: 34px;
-  }
-}
-
-@media (orientation: landscape) and (max-height: 500px) {
-  html[data-theme] body #view-dashboard.active,
-  html[data-theme] body #view-accounting.active {
-    padding-top: 8px !important;
-    padding-bottom: 12px !important;
   }
 }
