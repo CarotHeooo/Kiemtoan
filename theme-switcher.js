@@ -18,7 +18,7 @@
       el.classList.toggle('active', active);
       el.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
-    try { localStorage.setItem(STORAGE_KEY, key); } catch (_) {}
+    try { localStorage.setItem(STORAGE_KEY, key); } catch (_) { console.warn('[AuditPro] themeSave'); }
   }
 
   function closeUserMenu() {
@@ -35,7 +35,7 @@
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved && Object.hasOwn(META_COLORS,saved)) initial = saved;
-  } catch (_) {}
+  } catch (_) { console.warn('[AuditPro] themeLoad'); }
   applyTheme(initial);
 
   function bind() {

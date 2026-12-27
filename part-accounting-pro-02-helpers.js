@@ -15,13 +15,14 @@
     return fmtNum(n) + 'đ';
   }
 
+  let localUidSequence=0;
   function uid(prefix) {
     let rnd = '';
     try {
       const buf = new Uint8Array(8);
       (global.crypto || crypto).getRandomValues(buf);
       rnd = Array.from(buf).map((b) => b.toString(36).padStart(2, '0')).join('');
-    } catch (e) { rnd = Math.random().toString(36).slice(2, 12); }
+    } catch (e) { rnd='local'+(++localUidSequence).toString(36); }
     return prefix + '_' + Date.now().toString(36) + '_' + rnd;
   }
 

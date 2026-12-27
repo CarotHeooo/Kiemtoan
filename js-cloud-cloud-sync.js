@@ -138,6 +138,13 @@
       }
       if (it.id === 'accounting_state_v1') {
         const d = it.data;
+        let curWs = [];
+        if (Array.isArray(d.workspaces) && d.workspaces.length) {
+          try { curWs = JSON.parse(localStorage.getItem('auditpro_acc_workspaces_v1') ?? '[]'); }
+          catch { throw Error('Không đọc được danh sách công ty trên máy. Dừng đồng bộ.'); }
+          if (!Array.isArray(curWs) || [...curWs,...d.workspaces].some(w=>!validCloudWorkspace(w?.id)))
+            throw Error('Danh sách công ty không hợp lệ. Dừng đồng bộ.');
+        }
         let appliedCount = 0;
         let skippedOlder = 0;
         if (d.states && typeof d.states === 'object') {
@@ -149,8 +156,6 @@
           });
         }
         if (Array.isArray(d.workspaces) && d.workspaces.length) {
-          let curWs = [];
-          try { curWs = JSON.parse(localStorage.getItem('auditpro_acc_workspaces_v1') || '[]') || []; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
           const mergedMap = new Map();
           curWs.concat(d.workspaces).forEach((w) => { if (w && validCloudWorkspace(w.id)) mergedMap.set(w.id, w); });
           localStorage.setItem('auditpro_acc_workspaces_v1', JSON.stringify(Array.from(mergedMap.values())));
@@ -174,15 +179,17 @@
           return { applied: 0, skippedOlder: 1 };
         }
         const curRaw = localStorage.getItem('auditpro_smart_scan_v1');
-        if (curRaw) {
-          try { localStorage.setItem('auditpro_smart_scan_backup_prev', curRaw); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', _ && _.message ? _.message : _); }
-        }
         let incomingObj = it.data.queue;
         if (typeof incomingObj === 'string') { try { incomingObj = JSON.parse(incomingObj); } catch (_) { incomingObj = null; } }
-        if(!Array.isArray(incomingObj?.records)||incomingObj.records.some(r=>!r?.id))
-          throw Error('Hàng đợi Smart Scan trên Cloud không hợp lệ.');
+        const validQueue = obj => Array.isArray(obj?.records) &&
+          obj.records.every(r=>r?.id) && new Set(obj.records.map(r=>String(r.id))).size===obj.records.length;
+        if (!validQueue(incomingObj)) throw Error('Hàng đợi Smart Scan trên Cloud không hợp lệ hoặc trùng mã.');
         let localObj = null;
-        if(curRaw&&!forceOverwrite)localObj=JSON.parse(curRaw);
+        if (curRaw!==null && !forceOverwrite) {
+          try { localObj=JSON.parse(curRaw); }
+          catch { throw Error('Không đọc được Smart Scan trên máy. Dừng đồng bộ.'); }
+          if (!validQueue(localObj)) throw Error('Smart Scan trên máy không hợp lệ hoặc trùng mã. Dừng đồng bộ.');
+        }
         let finalVal = '';
         if (incomingObj && Array.isArray(incomingObj.records) && localObj && Array.isArray(localObj.records)) {
           const mapById = new Map();
@@ -198,6 +205,10 @@
           finalVal = JSON.stringify(Object.assign({}, localObj, incomingObj, { records: Array.from(mapById.values()) }));
         } else {
           finalVal = typeof it.data.queue === 'string' ? it.data.queue : JSON.stringify(it.data.queue);
+        }
+        if (curRaw!==null && curRaw!==finalVal) {
+          try { localStorage.setItem('auditpro_smart_scan_backup_prev',curRaw); }
+          catch { throw Error('Không lưu được bản dự phòng Smart Scan. Giữ nguyên dữ liệu trên máy.'); }
         }
         localStorage.setItem('auditpro_smart_scan_v1', finalVal);
         if (incomingTs) localStorage.setItem('auditpro_smart_scan_updated_at', incomingTs);

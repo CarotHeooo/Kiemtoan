@@ -451,7 +451,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       await dbPut('documents', doc);
       if (savedLink?.procedure_id && APP.pendingDocLink === savedLink) APP.pendingDocLink = null;
       if (typeof cloudSyncPush === 'function' && navigator.onLine !== false) {
-        try { cloudSyncPush(false).catch(() => {}); } catch (_) {}
+        try { cloudSyncPush(false).catch(() => console.warn('[AuditPro] pushFailed')); } catch (_) { console.warn('[AuditPro] pushStart'); }
       }
       await addLog(
         'Lưu chứng từ quét',

@@ -75,14 +75,14 @@
       if (!(low >= 1 && low < med && med < high && high < vhigh && vhigh <= 24)) {
         return toast('Ngưỡng phải tăng dần hợp lệ: 1 ≤ Thấp < TB < Cao < Rất cao ≤ 24.', 'warn');
       }
-      localStorage.setItem(RISK_THR_KEY, JSON.stringify({ low, med, high, vhigh }));
+      try{localStorage.setItem(RISK_THR_KEY, JSON.stringify({ low, med, high, vhigh }));}catch{return toast('Chưa lưu được ngưỡng rủi ro. Kiểm tra bộ nhớ.','error');}
       document.getElementById('riThresholdPanel').classList.add('hidden');
       toast('Đã lưu ngưỡng ma trận rủi ro 5×5.', 'success');
       renderRiskIntelligence();
     }
 
     function resetRiskThresholds() {
-      localStorage.setItem(RISK_THR_KEY, JSON.stringify(DEFAULT_RISK_THR));
+      try{localStorage.setItem(RISK_THR_KEY, JSON.stringify(DEFAULT_RISK_THR));}catch{return toast('Chưa lưu được ngưỡng rủi ro. Kiểm tra bộ nhớ.','error');}
       document.getElementById('riThresholdPanel').classList.add('hidden');
       toast('Đã đặt lại ngưỡng mặc định (4 / 9 / 14 / 19).', 'info');
       renderRiskIntelligence();

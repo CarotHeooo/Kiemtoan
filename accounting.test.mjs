@@ -399,3 +399,48 @@ test('41 Đối chứng hợp lệ từng đường ghi',()=>{
  assert.equal(b.computeTaxSummary().vatIn,1000000);
  const data=plain(a.getState());ok(a.importJsonBackup({data,checksum:a.checksumString(JSON.stringify(data))},{validateOnly:true}));
 });
+
+// 12.42 • independent regression cases from review of 12.40
+const lib42={};vm.runInNewContext(readFileSync(new URL('./expert-library.js',import.meta.url),'utf8'),lib42);
+const lib=lib42.AuditProLibrary;
+for(const [key,params] of [
+ ['calcPit2026',['abc',0,0]],['calcPit2026',[30000000,'abc',0]],['calcBreakEven',['abc',100,10]],
+ ['calcFifo',[[[2,5]],'abc']],['calcFifo',[[['abc',5]],0]],['calcMateriality',[-1e9,1,1]],['calcMateriality',['abc',0,1]],
+ ['calcDepreciation',[1e7,'abc',5]],['calcLatePayment',['abc',3]],['calcLatePayment',[1000,'abc']]
+])test('42 '+key+' '+JSON.stringify(params),()=>assert.ok(lib[key](...params).error));
+test('42 Chuỗi tiền Việt',()=>{const a=fresh();assert.equal(a.parseMoneyVN('1.000.000 VNĐ'),1e6);assert.equal(a.parseMoneyVN('- 1.000.000'),-1e6)});
+test('42 Không dùng tiền mặt',()=>{const a=fresh();a.getState().vouchers=[bill('A','Không dùng tiền mặt')];assert.equal(a.computeTaxSummary().vatIn,1e6)});
+test('42 TK 131 có số dư trực tiếp',()=>{const a=fresh(),s=a.getState();s.accounts.find(x=>x.code==='131').openD=5e7;s.accounts.push({code:'1311'});assert.equal(a.crossCheckSubledgers().checks[0].gl,5e7)});
+test('42 TK tổng hợp còn dư cần xử lý trước kết chuyển',()=>{const a=fresh(),s=a.getState();s.accounts=s.accounts.filter(x=>x.code!=='621');s.accounts.push({code:'621',openD:5e7},{code:'6211'});assert.match(a.postCostingTransfer({}).error,/tổng hợp/);assert.equal(s.journalEntries.length,0)});
+test('42 CSV nhiều dòng',()=>{const r=fresh().parseBulkInvoicesCsv('code,date,type,partner,amount,vat,payment,desc\nA,2026-12-03,mua,ABC,1100000,10,CK,"Dòng 1\nDòng 2"');assert.equal(r.vouchers.length,1);assert.match(r.vouchers[0].desc,/1\nDòng 2/)});
+test('42 Bảo toàn định khoản trùng dòng',()=>{const r=fresh().parseBulkJournalCsv('MaBT,Ngay,DienGiai,TK,No,Co\nA,2026-12-03,Mua,6421,500000,0\nA,2026-12-03,Mua,6421,500000,0\nA,2026-12-03,Mua,331,0,1000000');assert.equal(r.entries[0].lines.length,3)});
+test('42 Hoàn mua trùng thuộc đầu vào',()=>{const a=fresh();a.getState().vouchers=[1,2].map(id=>bill('A','CK',{type:'Hàng mua trả lại',id}));assert.equal(a.computeTaxSummary().duplicateVatIn,1e6)});
+test('42 Sao kê lặp vẫn khớp dòng đầu',()=>{const a=fresh();ok(je(a,'Vốn','1121','411',1e6));const b={ref:a.getState().journalEntries[0].code,desc:'Vốn',amount:1e6,date:'2026-12-10'};const r=a.reconcileBank([b,{...b}]);assert.deepEqual([r.exact.length,r.dupBank.length],[1,1])});
+test('42 Xuất lô đích danh bằng 0 có đơn giá khai báo',()=>{const a=fresh(),s=a.getState();s.inventoryItems=[{id:'a',openQty:10,openVal:0}];s.inventoryTxns=[{itemId:'a',dir:'OUT',qty:2,date:'2026-12-01',unitCost:0}];assert.equal(a.computeInventorySummary('SPECIFIC')[0].qty,8)});
+test('42 Tiền đã trả âm cần kiểm tra, giữ nguyên giá trị khoản nợ',()=>{
+ const a=fresh();a.getState().arApItems=[{id:'1',kind:'AR',dueDate:'2026-12-10',amount:10000000,paid:-1000}];
+ const {rows,buckets}=a.computeAging('AR','2026-12-31');
+ assert.equal(rows[0].invalid,true);
+ assert.equal(rows[0].remain,10000000);
+ assert.equal(buckets.invalid,10000000);
+ assert.equal(buckets.total,10000000);
+});
+test('42 CSV phần lẻ có cảnh báo, không làm tròn, không nối chữ số qua ký hiệu tiền',()=>{
+ const r=fresh().parseBulkInvoicesCsv('code,date,type,partner,amount,vat,payment,desc\nA,2026-12-03,mua,ABC,1100000.50,10,CK,a\nB,2026-12-03,mua,ABC,1₫5,10,CK,b');
+ assert.equal(r.skipped,2);assert.equal(r.vouchers.length,0);assert.match(r.warning,/phần lẻ đồng/);
+});
+const cloudSource=readFileSync(new URL('./js-cloud-cloud-sync.js',import.meta.url),'utf8');
+for(const [name,raw,remote,quota] of [
+ ['JSON lỗi','{',[],false],['sai cấu trúc','{}',[],false],
+ ['trùng mã','{"records":[]}',[{id:'x'},{id:'x'}],false],
+ ['hết bộ nhớ','{"records":[]}',[{id:'x'}],true],
+ ['danh sách công ty lỗi','{',null,false]
+])test('42 Đồng bộ giữ bản gốc khi '+name,()=>{
+ const key=remote?'auditpro_smart_scan_v1':'auditpro_acc_workspaces_v1';
+ const data=remote?{queue:{records:remote}}:{workspaces:[{id:'default'}]};
+ const writes=[];
+ const ctx={window:{},localStorage:{getItem:k=>k===key?raw:null,setItem(k){if(quota&&k==='auditpro_smart_scan_backup_prev')throw Error('Quota');writes.push(k)}}};
+ vm.runInNewContext(cloudSource,ctx);
+ assert.throws(()=>ctx.applyAppStateItemFromCloud({store:'app_state',id:remote?'smart_scan_queue_v1':'accounting_state_v1',data},false),/Smart Scan|danh sách công ty/);
+ assert.deepEqual(writes,[]);
+});

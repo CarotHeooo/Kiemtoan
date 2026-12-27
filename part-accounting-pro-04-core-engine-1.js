@@ -738,14 +738,15 @@
     for(const r of statementRows||[]){
       if(!valid(r)){invalidRows.push(r);continue;}
       const k=key(r.date,r.amount);
+      const signature=JSON.stringify([k,norm(r.ref),norm(r.desc)]);
+      if(seen.has(signature)){dupBank.push(r);bankOnly.push(r);continue;}
+      seen.add(signature);
       count(refs,norm(r.ref));
       if(index.has(k)){direct.add(k);sameDay.push(r);}else other.push(r);
     }
     for(const r of [...sameDay,...other]){
       const k=key(r.date,r.amount),ref=norm(r.ref),desc=norm(r.desc);
-      const sig=JSON.stringify([k,ref,desc]);
-      if(seen.has(sig)){dupBank.push(r);bankOnly.push(r);continue;}
-      seen.add(sig);
+
       const candidates=index.get(k)||[];
       const hits=ref&&desc&&refs.get(ref)===1&&codes.get(ref)===1?
         candidates.filter(l=>!l.reversed&&norm(l.code)===ref&&norm(l.desc)===desc):[];
@@ -777,10 +778,10 @@
   function parseMoneyVN(raw) {
     if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
     if (typeof raw !== 'string') return NaN;
-    let t = raw.trim().replace(/^(?:vnd|đ|₫)\s*|\s*(?:vnd|đ|₫)$/gi, '');
+    let t = raw.trim().replace(/^(?:vnd|vnđ|đ|₫)\s*|\s*(?:vnd|vnđ|đ|₫)$/gi, '');
     const parentheses = /^\(.*\)$/.test(t);
     const neg = parentheses || t.startsWith('-');
-    t = parentheses ? t.slice(1,-1).trim() : t.replace(/^[+-]/,'');
+    t = parentheses ? t.slice(1,-1).trim() : t.replace(/^[+-]/,'').trim();
     if (/\s/.test(t)) {
       if (!/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/.test(t)) return NaN;
       t = t.replace(/\s/g,'');
@@ -857,8 +858,11 @@
       const amt = Number(x.amount);
       const paid = (x.paid === '' || x.paid == null) ? 0 : Number(x.paid);
       if (!Number.isFinite(amt) || amt <= 0 || !Number.isFinite(paid) || paid < 0) {
-        buckets.invalid += Math.max(0, Number.isFinite(amt) ? amt : 0);
-        return Object.assign({}, x, { remain: 0, overpaid: 0, daysOver: null, invalid: true, bucketLabel: 'Dữ liệu công nợ không hợp lệ (số tiền/đã trả)' });
+        const unresolved=Number.isFinite(amt)&&amt>0?amt:0;
+        buckets.invalid+=unresolved;
+        // Preserve the face value for review. A negative payment is not an increase in debt.
+        if(Number.isFinite(paid)&&paid<0)buckets.total+=unresolved;
+        return Object.assign({}, x, { remain: Number.isFinite(paid)&&paid<0?unresolved:0, overpaid: 0, daysOver: null, invalid: true, bucketLabel: 'Dữ liệu công nợ không hợp lệ (số tiền/đã trả)' });
       }
       if (!isValidIsoDate(dueStr)) {
         const remain0 = Math.max(0, amt - paid);
@@ -907,8 +911,8 @@
       txns.forEach((t) => {
         const before = Math.round(val);
         const tq = Number(t.qty) || 0;
-        const tu = Number(activeMethod === 'SPECIFIC' && t.dir === 'OUT' && t.lotUnitCost
-          ? t.lotUnitCost : t.unitCost) || 0;
+        const price=activeMethod==='SPECIFIC'&&t.dir==='OUT' ? (t.lotUnitCost??t.unitCost) : t.unitCost;
+        const tu=Number(price)||0;
         if (!(tq > 0) || tu < 0 || !isValidIsoDate(t.date) || (t.dir !== 'IN' && t.dir !== 'OUT')) { invalidTxns++; return; }
         if (t.dir === 'IN') {
           qty += tq;
@@ -929,7 +933,7 @@
             qty -= tq;
             val -= costOut;
           } else if (activeMethod === 'SPECIFIC') {
-            if (!(tu > 0)) { invalidTxns++; return; }
+            if(price==null||!String(price).trim()||!Number.isFinite(Number(price))){invalidTxns++;return;}
             qty -= tq;
             val -= tq * tu;
           } else {

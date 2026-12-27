@@ -17,7 +17,7 @@
   function _normHeader(h) {
     return String(h || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]/g, '');
   }
-  function _csvTable(text) {
+  function _csvTable(text,rawRows=false) {
     const raw = String(text || '').replace(/^\uFEFF/, '');
     const head = raw.split(/[\r\n]/,1)[0];
     const delim = head.includes('\t') ? '\t' : (head.split(';').length > head.split(',').length ? ';' : ',');
@@ -44,6 +44,7 @@
       } else if (closed && !/\s/.test(ch)) return invalid;
       else field += ch;
     }
+    if(rawRows)return quoted?null:rows;
     if (quoted || !rows.length) return invalid;
     const headers = rows.shift().map(_normHeader);
     const named = headers.filter(Boolean);
@@ -79,9 +80,7 @@
     const seen = new Set();
     let skipped = 0;
     rows.forEach((r) => {
-      const signature = JSON.stringify(r);
-      if (seen.has(signature) || r.length!==headers.length || iCode<0 || !String(r[iCode]||'').trim()) { skipped++; return; }
-      seen.add(signature);
+      if (r.length!==headers.length || iCode<0 || !String(r[iCode]||'').trim()) { skipped++; return; }
       const code = String(r[iCode]).trim();
       const date = _normalizeImportDate(iDate >= 0 ? r[iDate] : '');
       const infoKey=code+'|'+date;

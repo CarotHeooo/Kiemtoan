@@ -72,8 +72,9 @@
     return Math.round(Number(n) || 0).toLocaleString('vi-VN') + 'đ';
   }
 
+  let scanUidSequence=0;
   function uid(prefix) {
-    return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    return prefix + '_' + Date.now().toString(36) + '_' + (globalThis.crypto?.randomUUID?.() || 'local'+(++scanUidSequence).toString(36));
   }
 
   function todayISO() {

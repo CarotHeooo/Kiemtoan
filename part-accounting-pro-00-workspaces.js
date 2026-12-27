@@ -47,7 +47,7 @@
   function createWorkspace(name) {
     const clean = String(name || '').trim().slice(0, 60);
     if (!clean) return { ok: false, error: 'Tên công ty/hồ sơ không được để trống.' };
-    const id = 'co_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    const id = uid('co');
     const list = listWorkspaces();
     list.push({ id, name: clean, createdAt: new Date().toISOString() });
     saveWorkspacesList(list);

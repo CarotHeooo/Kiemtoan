@@ -18,6 +18,8 @@
       if (sEl) sEl.value = APP.prefs.splitThreshold || 20000000;
       let hasPin = false;
       try { hasPin = !!localStorage.getItem(LS_PIN_HASH); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-security-pin-roles]', e && e.message ? e.message : e); }
+      const currentField=document.getElementById('currentPinField');
+      if(currentField)currentField.hidden=!hasPin;
       const ps = document.getElementById('pinStatusText');
       if (ps) ps.textContent = hasPin ? 'Trạng thái: Đang bật khóa PIN (lưu ý: chỉ khóa giao diện, dữ liệu cục bộ chưa mã hóa at-rest — hãy dùng Sao lưu mã hóa AES-GCM).' : 'Trạng thái: Chưa bật khóa PIN (dữ liệu cục bộ chưa mã hóa at-rest).';
     }
@@ -79,8 +81,11 @@
       if (s.startsWith('pbkdf2$')) {
         const parts = s.split('$');
         if (parts.length !== 4) return { ok: false, legacy: false };
-        const rounds = Number(parts[1]) || PIN_PBKDF2_ITERS;
-        const salt = _b64ToBytes(parts[2]);
+        const rounds=Number(parts[1]);
+        if(!Number.isSafeInteger(rounds)||rounds<1||rounds>1000000)return {ok:false,legacy:false};
+        let salt;
+        try{salt=_b64ToBytes(parts[2]);}catch{return {ok:false,legacy:false};}
+        if(!salt.length)return {ok:false,legacy:false};
         const computed = await hashPinPbkdf2(pin, salt, rounds);
         return { ok: _timingSafeEq(computed, s), legacy: false };
       }
@@ -89,21 +94,41 @@
       return { ok: _timingSafeEq(legacyHash, s), legacy: true };
     }
 
-    async function savePinCode() {
-      const pin = document.getElementById('setNewPin').value.trim();
-      if (!/^\d{4,8}$/.test(pin)) return toast('Mã PIN phải gồm 4 đến 8 chữ số', 'warn');
-      const h = await hashPinPbkdf2(pin);
-      try { localStorage.setItem(LS_PIN_HASH, h); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-security-pin-roles]', e && e.message ? e.message : e); }
-      document.getElementById('setNewPin').value = '';
-      renderPhase2Settings();
-      await addLog('Bảo mật PIN', 'Đã bật/cập nhật mã PIN (PBKDF2-SHA256, 100.000 vòng + salt ngẫu nhiên).');
-      toast('Đã bật khóa PIN (PBKDF2) cho ứng dụng', 'success');
-    }
-
-    function removePinCode() {
-      try { localStorage.removeItem(LS_PIN_HASH); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-security-pin-roles]', e && e.message ? e.message : e); }
-      renderPhase2Settings();
-      toast('Đã tắt khóa PIN', 'info');
+    async function savePinCode() { return changeLocalPin(false); }
+    async function removePinCode() { return changeLocalPin(true); }
+    let pinChangeBusy=false;
+    async function changeLocalPin(remove){
+      if(pinChangeBusy)return;
+      pinChangeBusy=true;
+      const current=document.getElementById('currentPin'),next=document.getElementById('setNewPin');
+      try{
+        const saved=localStorage.getItem(LS_PIN_HASH);
+        const pin=next.value.trim();
+        if(!remove&&!/^\d{4,8}$/.test(pin))return toast('PIN mới phải gồm 4 đến 8 chữ số.','warn');
+        if(remove&&!saved)return toast('Chưa bật khóa PIN.','info');
+        if(saved){
+          const lock=_getPinLockState();
+          if(lock.lockUntil>Date.now())return toast('Đang tạm khóa. Vui lòng thử lại sau.','warn');
+          const input=current?.value.trim()||'';
+          if(!input)return toast('Nhập PIN hiện tại để tiếp tục.','warn');
+          if(!(await verifyPinHash(input,saved)).ok){
+            const fails=(Number(lock.fails)||0)+1;
+            _savePinLockState({fails,lockUntil:fails<5?0:Date.now()+1000*Math.min(900,30*2**(fails-5))});
+            return toast('Không xác minh được PIN hiện tại.','error');
+          }
+        }
+        const hash=remove?null:await hashPinPbkdf2(pin);
+        if(saved!==localStorage.getItem(LS_PIN_HASH))return toast('PIN đã đổi ở cửa sổ khác. Tải lại trước khi tiếp tục.','warn');
+        if(remove)localStorage.removeItem(LS_PIN_HASH);
+        else localStorage.setItem(LS_PIN_HASH,hash);
+        _savePinLockState({fails:0,lockUntil:0});
+        next.value='';
+        renderPhase2Settings();
+        toast(remove?'Đã tắt khóa PIN':'Đã lưu PIN','success');
+        try{await addLog('Bảo mật PIN',remove?'Tắt khóa PIN':'Bật hoặc cập nhật PIN');}
+        catch{toast('Đã đổi cài đặt nhưng chưa ghi được nhật ký.','warn');}
+      }catch{toast('Không thể cập nhật PIN. Kiểm tra bộ nhớ trình duyệt.','error');}
+      finally{if(current)current.value='';pinChangeBusy=false;}
     }
 
     function checkPinOnStart() {

@@ -20,7 +20,7 @@
       const now = new Date().toISOString();
       const d = input || {};
       return {
-        id: d.id || ('PROC-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)).toUpperCase(),
+        id: d.id || uid('PROC').toUpperCase(),
         audit_id: d.audit_id || '',
         code: (d.code || '').trim(),
         title: (d.title || '').trim(),

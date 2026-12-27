@@ -60,7 +60,10 @@
       const items = rawLines.map((line, i) => {
         const p = line.split('|').map((x) => x.trim());
         const _parseAmtFlex = (raw) => {
-          let t = String(raw ?? '').trim().replace(/\s+/g, '').replace(/^(vnd|vnđ|đ|usd|₫)+|(vnd|vnđ|đ|usd|₫)+$/gi, '');
+          let t = String(raw ?? '').trim().replace(/^(vnd|vnđ|đ|usd|₫)+|(vnd|vnđ|đ|usd|₫)+$/gi, '');
+          t=t.trim();
+          if (/\s/.test(t)&&!/^[-+]?\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?$/.test(t))return NaN;
+          t=t.replace(/\s/g,'');
           if (!t) return NaN;
           let neg = false;
           if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }

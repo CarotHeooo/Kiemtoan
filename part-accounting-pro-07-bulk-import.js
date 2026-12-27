@@ -9,35 +9,11 @@
     return s;
   }
 
-  function _parseVnMoney(raw) {
-    return parseMoneyVN(String(raw ?? '').replace(/₫/g,''));
-  }
-
-  function _splitDelimitedLine(line, delim) {
-    const out = [];
-    let cur = '', inQ = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
-        else inQ = !inQ;
-      } else if (ch === delim && !inQ) {
-        out.push(cur.trim()); cur = '';
-      } else {
-        cur += ch;
-      }
-    }
-    out.push(cur.trim());
-    return out;
-  }
-
   function parseBulkInvoicesCsv(text) {
     const raw = String(text || '').replace(/^\uFEFF/, '');
-    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    if (!lines.length) return { vouchers: [], skipped: 0 };
-    const headLine = lines[0];
-    const delim = headLine.includes('\t') ? '\t' : ((headLine.split(';').length > headLine.split(',').length) ? ';' : ',');
-    const headers = _splitDelimitedLine(headLine, delim).map((h) => h.toLowerCase().trim());
+    const lines=_csvTable(raw,true);
+    if(!lines?.length)return {vouchers:[],skipped:raw.trim()?1:0};
+    const headers=lines[0];
     const findIdx = keys => headers.findIndex(h=>keys.some(k=>_normHeader(h)===_normHeader(k)));
     const idxCode = findIdx(['code', 'số hđ', 'so hd', 'số hóa đơn', 'so hoa don', 'mã ct', 'ma ct', 'invoice']);
     const idxDate = findIdx(['docdate', 'date', 'ngày', 'ngay']);
@@ -50,7 +26,7 @@
 
     const startRow = (idxCode >= 0 || idxDate >= 0 || idxAmt >= 0) ? 1 : 0;
     const vouchers = [];
-    let skipped = 0;
+    let skipped = 0, fractional = 0;
     const stamp = Date.now();
     const types = new Map([
         ['Hóa đơn đầu vào',['hoa don dau vao','dau vao','vao','in','input','mua','mua hang','purchase']],
@@ -58,14 +34,15 @@
         ['Phiếu chi',['phieu chi','chi']],['Phiếu thu',['phieu thu','thu']]
       ]);
     for (let i = startRow; i < lines.length; i++) {
-      const cols = _splitDelimitedLine(lines[i], delim);
-      if (cols.length !== headers.length || (lines[i].match(/"/g)||[]).length % 2) { skipped++; continue; }
+      const cols=lines[i];
+      if(cols.length!==headers.length){skipped++;continue;}
       const get = (idx, fallback) => (idx >= 0 ? cols[idx] : startRow ? '' : cols[fallback]) || '';
       const code = String(get(idxCode, 0)).trim();
       const docDate = _normalizeImportDate(get(idxDate, 1));
       const rawType = String(get(idxType, 2)).trim().toLowerCase();
       const partner = String(get(idxPartner, 3)).trim();
-      const amount = _parseVnMoney(get(idxAmt, 4));
+      const amount = parseMoneyVN(get(idxAmt, 4));
+      if (Number.isFinite(amount) && !Number.isInteger(amount)) { fractional++; skipped++; continue; }
       if (!code && !amount) { skipped++; continue; }
       const type = [...types].find(([,names])=>names.some(n=>_normHeader(n)===_normHeader(rawType)))?.[0];
       const vatRaw = String(get(idxVat,5)).trim().replace(/%$/, '').trim().replace(',', '.');
@@ -89,7 +66,7 @@
         voided: false
       });
     }
-    return { vouchers, skipped };
+    return { vouchers, skipped, ...(fractional ? { warning: fractional+' dòng có phần lẻ đồng. Cột amount cần số nguyên VND, hệ thống không tự làm tròn.' } : {}) };
   }
 
   function isJournalHeader(headers){
@@ -114,6 +91,7 @@
       return 'GL · '+parsed.entries.length+' bút toán · '+hits.length+' cảnh báo sơ bộ trong tệp. '+hits.slice(0,3).map(e=>e.journal+' · '+e.title).join(' / ')+' Xem chi tiết tại Kế toán → Nhập GL.';
     }
     const parsed=parseBulkInvoicesCsv(text);
+    if(parsed.warning)return parsed.warning;
     if(parsed.vouchers.length)return 'CSV chứng từ · '+parsed.vouchers.length+' dòng nhận dạng được · '+parsed.skipped+' dòng bỏ qua. Kiểm tra tại Kế toán → Nhập CSV hóa đơn.';
     const missing=[['code','sohd','sohoadon','mact','invoice'],['docdate','date','ngay'],['type','loai'],['amount','sotien','tongtien','thanhtien','total']].filter(keys=>!keys.some(k=>headers.includes(k))).map(keys=>keys[0]);
     if(missing.length)return 'CSV thiếu cột hoặc sai tên: '+missing.join(', ')+'. Mẫu hóa đơn: code, docDate, type, partner, amount, vatRate.';
@@ -159,7 +137,7 @@
     aiExFilter='ALL';
     const pipeline = runProactiveAuditPipeline();
     if (typeof render === 'function') render();
-    notify(`Đã nhập ${accepted.length} chứng từ. Bỏ qua ${parsed.skipped} dòng thiếu hoặc sai dữ liệu.${rejected.length ? `, TỪ CHỐI ${rejected.length}: ${rejected.slice(0, 5).join('; ')}` : ''}.`, rejected.length || parsed.skipped ? 'warn' : 'success');
+    notify(`Đã nhập ${accepted.length} chứng từ. Bỏ qua ${parsed.skipped} dòng thiếu hoặc sai dữ liệu. ${parsed.warning||""}${rejected.length ? `, TỪ CHỐI ${rejected.length}: ${rejected.slice(0, 5).join('; ')}` : ''}.`, rejected.length || parsed.skipped ? 'warn' : 'success');
     return { added: accepted.length, skipped: parsed.skipped + rejected.length, rejected, pipeline };
   }
 

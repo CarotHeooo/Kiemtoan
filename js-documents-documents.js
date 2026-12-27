@@ -67,7 +67,7 @@
         if (typeof renderAll === 'function') renderAll();
         toast('Đã xóa chứng từ', 'success');
         if (typeof cloudSyncPush === 'function' && navigator.onLine !== false) {
-          try { cloudSyncPush(false).catch(() => {}); } catch (_) {}
+          try { cloudSyncPush(false).catch(() => console.warn('[AuditPro] pushFailed')); } catch (_) { console.warn('[AuditPro] pushStart'); }
         }
       });
     }

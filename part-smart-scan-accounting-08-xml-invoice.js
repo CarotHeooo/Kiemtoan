@@ -49,7 +49,7 @@
       if (body.includes('.') && body.includes(',')) {
         if (body.lastIndexOf(',') > body.lastIndexOf('.')) body = body.replace(/\./g, '').replace(',', '.');
         else body = body.replace(/,/g, '');
-      } else if (/^\d{1,3}(\.\d{3})+$/.test(body) && !/^\d+\.000$/.test(body)) {
+      } else if (/^\d{1,3}(\.\d{3})+$/.test(body) && !/^0\./.test(body) && /^(VND|VNĐ)$/.test(currency)) {
         body = body.replace(/\./g, '');
       } else if (/^\d{1,3}(,\d{3})+$/.test(body)) {
         body = body.replace(/,/g, '');
@@ -94,7 +94,8 @@
     const itemCount = (raw.match(/<(?:[\w-]+:)?HHDVu\b/gi) || []).length;
     // XML decimals are not Vietnamese thousands separators. Ambiguous values require review.
     const items=[];
-    let unsafeInvoice=hasMixedRates || !/^\d+%$/.test(vatRateRaw) ||
+    const ambiguousVnd=/^(VND|VNĐ)$/.test(currency)&&['TgTCThue','TgTThue','TgTTTBSo'].some(k=>/^[1-9]\d{0,2}\.\d{3}$/.test(_xmlTag(ttoan,k)));
+    let unsafeInvoice=ambiguousVnd||hasMixedRates || !/^\d+%$/.test(vatRateRaw) ||
       !['TgTCThue','TgTThue','TgTTTBSo'].every(k=>/^\d+(?:\.0+)?$/.test(_xmlTag(ttoan,k))&&Number.isSafeInteger(Number(_xmlTag(ttoan,k))));
     const repeated=(block,keys)=>keys.some(tag=>(block.match(new RegExp('<(?:[\\w-]+:)?'+tag+'(?=[\\s/>])','gi'))||[]).length>1);
     if(repeated(raw,['DLHDon','TTChung','NBan','NMua','TToan','KHHDon','DVTTe','KHMSHDon'])||
@@ -130,10 +131,13 @@
     }
     const paymentMethod = _xmlTag(ttChung, 'HTTToan') || _xmlTag(raw, 'HTTToan') || '';
     const _pmLow = String(paymentMethod).toLowerCase();
-    const _isCashXml = /tiền mặt|tien mat|^tm$/i.test(_pmLow);
-    const _isBankXml = /chuyển khoản|chuyen khoan|ngân hàng|bank|^ck$/i.test(_pmLow);
+    const uncertain=/không|khong|chưa|chua|tm\s*\/\s*ck/.test(_pmLow);
+    const _isCashXml = !uncertain && /tiền mặt|tien mat|^tm$/i.test(_pmLow);
+    const _isBankXml = !uncertain && /chuyển khoản|chuyen khoan|ngân hàng|bank|^ck$/i.test(_pmLow);
 
     const warnings = [];
+    if(ambiguousVnd)warnings.push('Dấu chấm có thể là phân cách nghìn hoặc thập phân. Đối chiếu số tiền gốc trước khi ghi.');
+    if(uncertain)warnings.push('Cần kiểm tra chứng từ thanh toán trước khi chọn tài khoản tiền.');
     if(unsafeInvoice)warnings.push('CẦN XÁC NHẬN · Kiểm tra trường gốc, dòng hàng và bảng thuế XML.');
     if (currency !== 'VND' && currency !== 'VNĐ') {
       warnings.push(`Ngoại tệ ${currency} — cần quy đổi sang VNĐ theo tỷ giá xác nhận trước khi ghi sổ.`);

@@ -47,7 +47,7 @@
   function createWorkspace(name) {
     const clean = String(name || '').trim().slice(0, 60);
     if (!clean) return { ok: false, error: 'Tên công ty/hồ sơ không được để trống.' };
-    const id = 'co_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    const id = uid('co');
     const list = listWorkspaces();
     list.push({ id, name: clean, createdAt: new Date().toISOString() });
     saveWorkspacesList(list);
@@ -488,13 +488,14 @@
     return fmtNum(n) + 'đ';
   }
 
+  let localUidSequence=0;
   function uid(prefix) {
     let rnd = '';
     try {
       const buf = new Uint8Array(8);
       (global.crypto || crypto).getRandomValues(buf);
       rnd = Array.from(buf).map((b) => b.toString(36).padStart(2, '0')).join('');
-    } catch (e) { rnd = Math.random().toString(36).slice(2, 12); }
+    } catch (e) { rnd='local'+(++localUidSequence).toString(36); }
     return prefix + '_' + Date.now().toString(36) + '_' + rnd;
   }
 
@@ -1577,14 +1578,15 @@ function protectedRows(book,months) {
     for(const r of statementRows||[]){
       if(!valid(r)){invalidRows.push(r);continue;}
       const k=key(r.date,r.amount);
+      const signature=JSON.stringify([k,norm(r.ref),norm(r.desc)]);
+      if(seen.has(signature)){dupBank.push(r);bankOnly.push(r);continue;}
+      seen.add(signature);
       count(refs,norm(r.ref));
       if(index.has(k)){direct.add(k);sameDay.push(r);}else other.push(r);
     }
     for(const r of [...sameDay,...other]){
       const k=key(r.date,r.amount),ref=norm(r.ref),desc=norm(r.desc);
-      const sig=JSON.stringify([k,ref,desc]);
-      if(seen.has(sig)){dupBank.push(r);bankOnly.push(r);continue;}
-      seen.add(sig);
+
       const candidates=index.get(k)||[];
       const hits=ref&&desc&&refs.get(ref)===1&&codes.get(ref)===1?
         candidates.filter(l=>!l.reversed&&norm(l.code)===ref&&norm(l.desc)===desc):[];
@@ -1616,10 +1618,10 @@ function protectedRows(book,months) {
   function parseMoneyVN(raw) {
     if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
     if (typeof raw !== 'string') return NaN;
-    let t = raw.trim().replace(/^(?:vnd|đ|₫)\s*|\s*(?:vnd|đ|₫)$/gi, '');
+    let t = raw.trim().replace(/^(?:vnd|vnđ|đ|₫)\s*|\s*(?:vnd|vnđ|đ|₫)$/gi, '');
     const parentheses = /^\(.*\)$/.test(t);
     const neg = parentheses || t.startsWith('-');
-    t = parentheses ? t.slice(1,-1).trim() : t.replace(/^[+-]/,'');
+    t = parentheses ? t.slice(1,-1).trim() : t.replace(/^[+-]/,'').trim();
     if (/\s/.test(t)) {
       if (!/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/.test(t)) return NaN;
       t = t.replace(/\s/g,'');
@@ -1696,8 +1698,11 @@ function protectedRows(book,months) {
       const amt = Number(x.amount);
       const paid = (x.paid === '' || x.paid == null) ? 0 : Number(x.paid);
       if (!Number.isFinite(amt) || amt <= 0 || !Number.isFinite(paid) || paid < 0) {
-        buckets.invalid += Math.max(0, Number.isFinite(amt) ? amt : 0);
-        return Object.assign({}, x, { remain: 0, overpaid: 0, daysOver: null, invalid: true, bucketLabel: 'Dữ liệu công nợ không hợp lệ (số tiền/đã trả)' });
+        const unresolved=Number.isFinite(amt)&&amt>0?amt:0;
+        buckets.invalid+=unresolved;
+        // Preserve the face value for review. A negative payment is not an increase in debt.
+        if(Number.isFinite(paid)&&paid<0)buckets.total+=unresolved;
+        return Object.assign({}, x, { remain: Number.isFinite(paid)&&paid<0?unresolved:0, overpaid: 0, daysOver: null, invalid: true, bucketLabel: 'Dữ liệu công nợ không hợp lệ (số tiền/đã trả)' });
       }
       if (!isValidIsoDate(dueStr)) {
         const remain0 = Math.max(0, amt - paid);
@@ -1746,8 +1751,8 @@ function protectedRows(book,months) {
       txns.forEach((t) => {
         const before = Math.round(val);
         const tq = Number(t.qty) || 0;
-        const tu = Number(activeMethod === 'SPECIFIC' && t.dir === 'OUT' && t.lotUnitCost
-          ? t.lotUnitCost : t.unitCost) || 0;
+        const price=activeMethod==='SPECIFIC'&&t.dir==='OUT' ? (t.lotUnitCost??t.unitCost) : t.unitCost;
+        const tu=Number(price)||0;
         if (!(tq > 0) || tu < 0 || !isValidIsoDate(t.date) || (t.dir !== 'IN' && t.dir !== 'OUT')) { invalidTxns++; return; }
         if (t.dir === 'IN') {
           qty += tq;
@@ -1768,7 +1773,7 @@ function protectedRows(book,months) {
             qty -= tq;
             val -= costOut;
           } else if (activeMethod === 'SPECIFIC') {
-            if (!(tu > 0)) { invalidTxns++; return; }
+            if(price==null||!String(price).trim()||!Number.isFinite(Number(price))){invalidTxns++;return;}
             qty -= tq;
             val -= tq * tu;
           } else {
@@ -1955,6 +1960,7 @@ function protectedRows(book,months) {
 
   function vatPaymentKind(method) {
     const s = String(method || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+    if(/^(?:thanh toan\s+)?khong dung tien mat[.]?$/.test(s))return 'noncash';
     if (/\b(chua|khong|not|unpaid)\b/.test(s)) return 'pending';
     const bank = /^(?:tk\s*)?112\d*$|chuyen\s*khoan|ngan\s*hang|\bbank\b|\bck\b/.test(s);
     const cash = /^(?:tk\s*)?111\d*$|\btm\b|tien\s*mat|\bcash\b/.test(s);
@@ -2014,7 +2020,7 @@ function protectedRows(book,months) {
       if (_invKey && _seenInv.has(_invKey)) {
         if(row)Object.assign(row,{included:0,status:'NGHI TRÙNG — ĐÃ TẠM LOẠI khỏi tổng VAT'});
         duplicateVouchers.push({ id: v.id, code: v.docNo || v.code || '', type: v.type, docDate: v.docDate, amount: Math.round(amt), vatAmt });
-        if (v.type === 'Hóa đơn đầu vào') duplicateVatIn += vatAmt; else duplicateVatOut += vatAmt;
+        if (isBuyAdj||v.type === 'Hóa đơn đầu vào') duplicateVatIn += vatAmt; else duplicateVatOut += vatAmt;
         return;
       }
       if (_invKey) _seenInv.add(_invKey);
@@ -2038,7 +2044,7 @@ function protectedRows(book,months) {
         }
         const pmRaw = String(v.paymentMethod || v.payMethod || v.paymentType || '').trim();
         const kind = vatPaymentKind(pmRaw);
-        const isBank = kind==='bank', isCash = kind==='cash';
+        const isBank = kind==='bank'||kind==='noncash', isCash = kind==='cash';
         const day = isCash && _invParty ? _invParty + '|' + v.docDate : '';
         const gross = (v.vatIncluded === false || v.amountIncludesVat === false) ? amt + vatAmt : amt;
         if (day) cashByDay.set(day, (cashByDay.get(day) || 0) + gross);
@@ -2275,6 +2281,9 @@ function protectedRows(book,months) {
     const dt = isValidIsoDate(o.date) ? o.date : (state.periodEnd || lastDayOfMonth(state.periodLabel) || todayISO());
     const tb = computeAccountBalances();
     const balDebit = (code) => tb.filter((r) => String(r.code || '') === code || String(r.code || '').startsWith(code)).reduce((s, r) => s + (Number(r.closeD || 0) - Number(r.closeC || 0)), 0);
+    const blocked=tb.find(r=>/^(621|622|627)/.test(r.code)&&(r.closeD||r.closeC)&&
+      state.accounts.some(a=>a.code!==r.code&&String(a.code).startsWith(r.code)));
+    if(blocked)return {ok:false,error:'TK tổng hợp '+blocked.code+' có số dư trực tiếp. Đối chiếu và phân bổ sang tài khoản chi tiết trước khi kết chuyển.'};
     const d621 = Math.round(balDebit('621'));
     const d622 = Math.round(balDebit('622'));
     const d627 = Math.round(balDebit('627'));
@@ -2437,7 +2446,7 @@ function protectedRows(book,months) {
   function crossCheckSubledgers() {
     if (!state) loadState();
     const bal = computeAccountBalances();
-    const leafBal = bal.filter((a) => a && !state.accounts.some((x) => x && x.code !== a.code && String(x.code).startsWith(a.code)));
+    const leafBal = bal.filter(Boolean); // computeAccountBalances keeps direct postings only.
     const netByRegex = (re, side) => {
       let s = 0;
       leafBal.forEach((a) => {
@@ -2974,35 +2983,11 @@ function protectedRows(book,months) {
     return s;
   }
 
-  function _parseVnMoney(raw) {
-    return parseMoneyVN(String(raw ?? '').replace(/₫/g,''));
-  }
-
-  function _splitDelimitedLine(line, delim) {
-    const out = [];
-    let cur = '', inQ = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
-        else inQ = !inQ;
-      } else if (ch === delim && !inQ) {
-        out.push(cur.trim()); cur = '';
-      } else {
-        cur += ch;
-      }
-    }
-    out.push(cur.trim());
-    return out;
-  }
-
   function parseBulkInvoicesCsv(text) {
     const raw = String(text || '').replace(/^\uFEFF/, '');
-    const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    if (!lines.length) return { vouchers: [], skipped: 0 };
-    const headLine = lines[0];
-    const delim = headLine.includes('\t') ? '\t' : ((headLine.split(';').length > headLine.split(',').length) ? ';' : ',');
-    const headers = _splitDelimitedLine(headLine, delim).map((h) => h.toLowerCase().trim());
+    const lines=_csvTable(raw,true);
+    if(!lines?.length)return {vouchers:[],skipped:raw.trim()?1:0};
+    const headers=lines[0];
     const findIdx = keys => headers.findIndex(h=>keys.some(k=>_normHeader(h)===_normHeader(k)));
     const idxCode = findIdx(['code', 'số hđ', 'so hd', 'số hóa đơn', 'so hoa don', 'mã ct', 'ma ct', 'invoice']);
     const idxDate = findIdx(['docdate', 'date', 'ngày', 'ngay']);
@@ -3015,7 +3000,7 @@ function protectedRows(book,months) {
 
     const startRow = (idxCode >= 0 || idxDate >= 0 || idxAmt >= 0) ? 1 : 0;
     const vouchers = [];
-    let skipped = 0;
+    let skipped = 0, fractional = 0;
     const stamp = Date.now();
     const types = new Map([
         ['Hóa đơn đầu vào',['hoa don dau vao','dau vao','vao','in','input','mua','mua hang','purchase']],
@@ -3023,14 +3008,15 @@ function protectedRows(book,months) {
         ['Phiếu chi',['phieu chi','chi']],['Phiếu thu',['phieu thu','thu']]
       ]);
     for (let i = startRow; i < lines.length; i++) {
-      const cols = _splitDelimitedLine(lines[i], delim);
-      if (cols.length !== headers.length || (lines[i].match(/"/g)||[]).length % 2) { skipped++; continue; }
+      const cols=lines[i];
+      if(cols.length!==headers.length){skipped++;continue;}
       const get = (idx, fallback) => (idx >= 0 ? cols[idx] : startRow ? '' : cols[fallback]) || '';
       const code = String(get(idxCode, 0)).trim();
       const docDate = _normalizeImportDate(get(idxDate, 1));
       const rawType = String(get(idxType, 2)).trim().toLowerCase();
       const partner = String(get(idxPartner, 3)).trim();
-      const amount = _parseVnMoney(get(idxAmt, 4));
+      const amount = parseMoneyVN(get(idxAmt, 4));
+      if (Number.isFinite(amount) && !Number.isInteger(amount)) { fractional++; skipped++; continue; }
       if (!code && !amount) { skipped++; continue; }
       const type = [...types].find(([,names])=>names.some(n=>_normHeader(n)===_normHeader(rawType)))?.[0];
       const vatRaw = String(get(idxVat,5)).trim().replace(/%$/, '').trim().replace(',', '.');
@@ -3054,7 +3040,7 @@ function protectedRows(book,months) {
         voided: false
       });
     }
-    return { vouchers, skipped };
+    return { vouchers, skipped, ...(fractional ? { warning: fractional+' dòng có phần lẻ đồng. Cột amount cần số nguyên VND, hệ thống không tự làm tròn.' } : {}) };
   }
 
   function isJournalHeader(headers){
@@ -3079,6 +3065,7 @@ function protectedRows(book,months) {
       return 'GL · '+parsed.entries.length+' bút toán · '+hits.length+' cảnh báo sơ bộ trong tệp. '+hits.slice(0,3).map(e=>e.journal+' · '+e.title).join(' / ')+' Xem chi tiết tại Kế toán → Nhập GL.';
     }
     const parsed=parseBulkInvoicesCsv(text);
+    if(parsed.warning)return parsed.warning;
     if(parsed.vouchers.length)return 'CSV chứng từ · '+parsed.vouchers.length+' dòng nhận dạng được · '+parsed.skipped+' dòng bỏ qua. Kiểm tra tại Kế toán → Nhập CSV hóa đơn.';
     const missing=[['code','sohd','sohoadon','mact','invoice'],['docdate','date','ngay'],['type','loai'],['amount','sotien','tongtien','thanhtien','total']].filter(keys=>!keys.some(k=>headers.includes(k))).map(keys=>keys[0]);
     if(missing.length)return 'CSV thiếu cột hoặc sai tên: '+missing.join(', ')+'. Mẫu hóa đơn: code, docDate, type, partner, amount, vatRate.';
@@ -3124,7 +3111,7 @@ function protectedRows(book,months) {
     aiExFilter='ALL';
     const pipeline = runProactiveAuditPipeline();
     if (typeof render === 'function') render();
-    notify(`Đã nhập ${accepted.length} chứng từ. Bỏ qua ${parsed.skipped} dòng thiếu hoặc sai dữ liệu.${rejected.length ? `, TỪ CHỐI ${rejected.length}: ${rejected.slice(0, 5).join('; ')}` : ''}.`, rejected.length || parsed.skipped ? 'warn' : 'success');
+    notify(`Đã nhập ${accepted.length} chứng từ. Bỏ qua ${parsed.skipped} dòng thiếu hoặc sai dữ liệu. ${parsed.warning||""}${rejected.length ? `, TỪ CHỐI ${rejected.length}: ${rejected.slice(0, 5).join('; ')}` : ''}.`, rejected.length || parsed.skipped ? 'warn' : 'success');
     return { added: accepted.length, skipped: parsed.skipped + rejected.length, rejected, pipeline };
   }
 
@@ -5187,34 +5174,27 @@ function protectedRows(book,months) {
     if (typeof global.open === 'function') {
       try {
         const win = global.open('', '_blank');
-        if (win && win.document && typeof win.document.write === 'function') {
-          let htmlForWin = html;
-          let scriptUrl = '';
-          let scriptCode = '';
-          const scriptMatch = html.match(/<script id="apLiveScript">([\s\S]*?)<\/script>/);
-          if (scriptMatch && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-            scriptCode = scriptMatch[1];
-            const scriptBlob = new Blob([scriptCode], { type: 'application/javascript;charset=utf-8' });
-            scriptUrl = URL.createObjectURL(scriptBlob);
-            htmlForWin = html.replace(
-              /<script id="apLiveScript">[\s\S]*?<\/script>/,
-              `<script id="apLiveScript" src="${scriptUrl}"><\/script>`
-            );
-          }
-          win.document.open();
-          win.document.write(htmlForWin);
-          if (scriptCode) {
-            try { win.__AP_LIVE_REPORT_SCRIPT__ = scriptCode; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
-          }
-          win.document.close();
-          if (scriptUrl) {
-            try {
-              win.addEventListener('beforeunload', () => {
-                try { URL.revokeObjectURL(scriptUrl); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
-              });
-            } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
-            setTimeout(() => { try { URL.revokeObjectURL(scriptUrl); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); } }, 10 * 60 * 1000);
-          }
+        if(win && win.document){
+          win.opener=null;
+          const doc=win.document;
+          const parsed=new DOMParser().parseFromString(html,'text/html');
+          const scriptCode=parsed.querySelector('#apLiveScript')?.textContent;
+          if(!scriptCode){win.close();throw Error('Thiếu mã báo cáo');}
+          parsed.querySelector('#apLiveScript').remove();
+          const referrer=parsed.createElement('meta');
+          referrer.name='referrer';referrer.content='no-referrer';
+          parsed.head.prepend(referrer);
+          doc.replaceChild(doc.importNode(parsed.documentElement,true),doc.documentElement);
+          win.__AP_LIVE_REPORT_SCRIPT__=scriptCode;
+          const script=doc.createElement('script');
+          script.id='apLiveScript';
+          const scriptUrl=URL.createObjectURL(new Blob([scriptCode],{type:'application/javascript'}));
+          const release=()=>URL.revokeObjectURL(scriptUrl);
+          script.onload=release;
+          script.onerror=()=>{release();notify('Không tải được phần tương tác báo cáo.','warn');};
+          script.src=scriptUrl;
+          doc.body.appendChild(script);
+          setTimeout(release,60000);
           mode = 'window';
           return { ok: true, mode, filename, bytes: html.length, html };
         }
@@ -7874,7 +7854,7 @@ function protectedRows(book,months) {
   function _normHeader(h) {
     return String(h || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]/g, '');
   }
-  function _csvTable(text) {
+  function _csvTable(text,rawRows=false) {
     const raw = String(text || '').replace(/^\uFEFF/, '');
     const head = raw.split(/[\r\n]/,1)[0];
     const delim = head.includes('\t') ? '\t' : (head.split(';').length > head.split(',').length ? ';' : ',');
@@ -7901,6 +7881,7 @@ function protectedRows(book,months) {
       } else if (closed && !/\s/.test(ch)) return invalid;
       else field += ch;
     }
+    if(rawRows)return quoted?null:rows;
     if (quoted || !rows.length) return invalid;
     const headers = rows.shift().map(_normHeader);
     const named = headers.filter(Boolean);
@@ -7936,9 +7917,7 @@ function protectedRows(book,months) {
     const seen = new Set();
     let skipped = 0;
     rows.forEach((r) => {
-      const signature = JSON.stringify(r);
-      if (seen.has(signature) || r.length!==headers.length || iCode<0 || !String(r[iCode]||'').trim()) { skipped++; return; }
-      seen.add(signature);
+      if (r.length!==headers.length || iCode<0 || !String(r[iCode]||'').trim()) { skipped++; return; }
       const code = String(r[iCode]).trim();
       const date = _normalizeImportDate(iDate >= 0 ? r[iDate] : '');
       const infoKey=code+'|'+date;

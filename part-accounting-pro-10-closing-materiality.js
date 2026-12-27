@@ -1244,34 +1244,27 @@
     if (typeof global.open === 'function') {
       try {
         const win = global.open('', '_blank');
-        if (win && win.document && typeof win.document.write === 'function') {
-          let htmlForWin = html;
-          let scriptUrl = '';
-          let scriptCode = '';
-          const scriptMatch = html.match(/<script id="apLiveScript">([\s\S]*?)<\/script>/);
-          if (scriptMatch && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-            scriptCode = scriptMatch[1];
-            const scriptBlob = new Blob([scriptCode], { type: 'application/javascript;charset=utf-8' });
-            scriptUrl = URL.createObjectURL(scriptBlob);
-            htmlForWin = html.replace(
-              /<script id="apLiveScript">[\s\S]*?<\/script>/,
-              `<script id="apLiveScript" src="${scriptUrl}"><\/script>`
-            );
-          }
-          win.document.open();
-          win.document.write(htmlForWin);
-          if (scriptCode) {
-            try { win.__AP_LIVE_REPORT_SCRIPT__ = scriptCode; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
-          }
-          win.document.close();
-          if (scriptUrl) {
-            try {
-              win.addEventListener('beforeunload', () => {
-                try { URL.revokeObjectURL(scriptUrl); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
-              });
-            } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); }
-            setTimeout(() => { try { URL.revokeObjectURL(scriptUrl); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-10-closing-materiality]', e && e.message ? e.message : e); } }, 10 * 60 * 1000);
-          }
+        if(win && win.document){
+          win.opener=null;
+          const doc=win.document;
+          const parsed=new DOMParser().parseFromString(html,'text/html');
+          const scriptCode=parsed.querySelector('#apLiveScript')?.textContent;
+          if(!scriptCode){win.close();throw Error('Thiếu mã báo cáo');}
+          parsed.querySelector('#apLiveScript').remove();
+          const referrer=parsed.createElement('meta');
+          referrer.name='referrer';referrer.content='no-referrer';
+          parsed.head.prepend(referrer);
+          doc.replaceChild(doc.importNode(parsed.documentElement,true),doc.documentElement);
+          win.__AP_LIVE_REPORT_SCRIPT__=scriptCode;
+          const script=doc.createElement('script');
+          script.id='apLiveScript';
+          const scriptUrl=URL.createObjectURL(new Blob([scriptCode],{type:'application/javascript'}));
+          const release=()=>URL.revokeObjectURL(scriptUrl);
+          script.onload=release;
+          script.onerror=()=>{release();notify('Không tải được phần tương tác báo cáo.','warn');};
+          script.src=scriptUrl;
+          doc.body.appendChild(script);
+          setTimeout(release,60000);
           mode = 'window';
           return { ok: true, mode, filename, bytes: html.length, html };
         }

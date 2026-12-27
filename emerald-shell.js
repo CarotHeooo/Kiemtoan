@@ -96,7 +96,7 @@
       try {
         window.switchTab(tabId);
         return true;
-      } catch (_) {}
+      } catch (_) { console.warn('[AuditPro] switchTab'); }
     }
     return (
       clickIfExists('#bottomBarAudit [data-tab="' + tabId + '"]') ||
@@ -113,7 +113,7 @@
     if (window.AccountingPro && typeof window.AccountingPro.openModule === 'function') {
       try {
         window.AccountingPro.openModule('overview');
-      } catch (_) {}
+      } catch (_) { console.warn('[AuditPro] openOverview'); }
     }
   }
 
@@ -258,7 +258,7 @@
         var cfg = window.getCloudSyncConfig();
         hasSession = Boolean(cfg && cfg.workerUrl && cfg.authToken);
       }
-    } catch (_) {}
+    } catch (_) { console.warn('[AuditPro] sessionRead'); }
     if (!hasSession) return;
 
     _xdevSyncing = true;
@@ -277,8 +277,7 @@
           window.toast('Đã nhận ' + added + ' chứng từ mới từ iPhone', 'success');
         }
       }
-    } catch (_) {
-    } finally {
+    } catch (_) { console.warn('[AuditPro] crossDeviceSync'); } finally {
       _xdevSyncing = false;
     }
   }
@@ -301,7 +300,7 @@
         } else if (list && typeof list.addListener === 'function') {
           list.addListener(detectDeviceProfile);
         }
-      } catch (_) {}
+      } catch (_) { console.warn('[AuditPro] deviceListener'); }
     }
   }
 

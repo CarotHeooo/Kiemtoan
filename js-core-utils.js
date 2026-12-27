@@ -1,8 +1,9 @@
 
 
     /* -------------------- Helpers -------------------- */
+    let coreUidSequence=0;
     function uid(prefix = 'id') {
-      return prefix + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+      return prefix + '_' + Date.now().toString(36) + '_' + (globalThis.crypto?.randomUUID?.() || 'local'+(++coreUidSequence).toString(36));
     }
 
     function fmtMoney(n) {

@@ -161,6 +161,7 @@
 
   function vatPaymentKind(method) {
     const s = String(method || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+    if(/^(?:thanh toan\s+)?khong dung tien mat[.]?$/.test(s))return 'noncash';
     if (/\b(chua|khong|not|unpaid)\b/.test(s)) return 'pending';
     const bank = /^(?:tk\s*)?112\d*$|chuyen\s*khoan|ngan\s*hang|\bbank\b|\bck\b/.test(s);
     const cash = /^(?:tk\s*)?111\d*$|\btm\b|tien\s*mat|\bcash\b/.test(s);
@@ -220,7 +221,7 @@
       if (_invKey && _seenInv.has(_invKey)) {
         if(row)Object.assign(row,{included:0,status:'NGHI TRÙNG — ĐÃ TẠM LOẠI khỏi tổng VAT'});
         duplicateVouchers.push({ id: v.id, code: v.docNo || v.code || '', type: v.type, docDate: v.docDate, amount: Math.round(amt), vatAmt });
-        if (v.type === 'Hóa đơn đầu vào') duplicateVatIn += vatAmt; else duplicateVatOut += vatAmt;
+        if (isBuyAdj||v.type === 'Hóa đơn đầu vào') duplicateVatIn += vatAmt; else duplicateVatOut += vatAmt;
         return;
       }
       if (_invKey) _seenInv.add(_invKey);
@@ -244,7 +245,7 @@
         }
         const pmRaw = String(v.paymentMethod || v.payMethod || v.paymentType || '').trim();
         const kind = vatPaymentKind(pmRaw);
-        const isBank = kind==='bank', isCash = kind==='cash';
+        const isBank = kind==='bank'||kind==='noncash', isCash = kind==='cash';
         const day = isCash && _invParty ? _invParty + '|' + v.docDate : '';
         const gross = (v.vatIncluded === false || v.amountIncludesVat === false) ? amt + vatAmt : amt;
         if (day) cashByDay.set(day, (cashByDay.get(day) || 0) + gross);
@@ -481,6 +482,9 @@
     const dt = isValidIsoDate(o.date) ? o.date : (state.periodEnd || lastDayOfMonth(state.periodLabel) || todayISO());
     const tb = computeAccountBalances();
     const balDebit = (code) => tb.filter((r) => String(r.code || '') === code || String(r.code || '').startsWith(code)).reduce((s, r) => s + (Number(r.closeD || 0) - Number(r.closeC || 0)), 0);
+    const blocked=tb.find(r=>/^(621|622|627)/.test(r.code)&&(r.closeD||r.closeC)&&
+      state.accounts.some(a=>a.code!==r.code&&String(a.code).startsWith(r.code)));
+    if(blocked)return {ok:false,error:'TK tổng hợp '+blocked.code+' có số dư trực tiếp. Đối chiếu và phân bổ sang tài khoản chi tiết trước khi kết chuyển.'};
     const d621 = Math.round(balDebit('621'));
     const d622 = Math.round(balDebit('622'));
     const d627 = Math.round(balDebit('627'));
@@ -643,7 +647,7 @@
   function crossCheckSubledgers() {
     if (!state) loadState();
     const bal = computeAccountBalances();
-    const leafBal = bal.filter((a) => a && !state.accounts.some((x) => x && x.code !== a.code && String(x.code).startsWith(a.code)));
+    const leafBal = bal.filter(Boolean); // computeAccountBalances keeps direct postings only.
     const netByRegex = (re, side) => {
       let s = 0;
       leafBal.forEach((a) => {
