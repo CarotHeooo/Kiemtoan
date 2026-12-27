@@ -950,7 +950,7 @@ nav.mobile-nav {
 .ap-ai-msg.user {
   background:#205b91 !important;
   background-image: none !important;
-  color:#1c3249 !important;
+  color:#FFFFFF !important;
 }
 .ap-ai-status.busy {
   background:var(--warning-soft) !important;
