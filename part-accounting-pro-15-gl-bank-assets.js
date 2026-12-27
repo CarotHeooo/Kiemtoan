@@ -226,7 +226,7 @@
     }
     render();
     const summary = { added, dupSkipped, skipped: parsed.skipped, exact: res.exact.length, partial: res.partial.length, bankOnly: res.bankOnly.length, ledgerOnly: res.ledgerOnly.length, total: state.bankStatements.length };
-    notify(`Sao kê: nhập ${added} dòng mới • bỏ qua ${parsed.skipped+dupSkipped} • khớp ${summary.exact} • cần xác nhận ${summary.partial+res.ambiguous.length} • NH chưa khớp ${summary.bankOnly-res.ambiguous.length} • sổ chưa có sao kê ${summary.ledgerOnly}.`, summary.bankOnly || parsed.skipped || dupSkipped || summary.partial || res.ambiguous.length ? 'warn' : 'success');
+    notify(`Sao kê: nhập ${added} dòng mới • bỏ qua ${parsed.skipped+dupSkipped} • khớp ${summary.exact} • cần xác nhận ${summary.partial+res.ambiguous.length} • NH chưa khớp ${summary.bankOnly-res.ambiguous.length} • dòng sổ chưa xác nhận ${summary.ledgerOnly}.`, summary.bankOnly || parsed.skipped || dupSkipped || summary.partial || res.ambiguous.length ? 'warn' : 'success');
     return summary;
   }
   function importBankStatementFile(input) { readAccountingCsv(input,importBankStatementCsv,'Nhập sao kê và đối chiếu'); }
@@ -261,7 +261,7 @@
       const flags = [];
       if (area.id === 'revenue' && rc.revenue511 > 0 && rc.cogs632 <= 0) flags.push('511 không có 632');
       if (area.id === 'tax' && tax.duplicateCount > 0) flags.push(tax.duplicateCount + ' HĐ nghi trùng VAT');
-      if (area.id === 'cash' && (state.bankStatements || []).some((x) => x && !x.matched)) flags.push('Sao kê chưa khớp');
+      if (area.id === 'cash' && reconcileBank(state.bankStatements,{preview:true}).exact.length < (state.bankStatements||[]).length) flags.push('Sao kê chưa khớp');
       let risk = 'Thấp';
       if (pm > 0 && bookValue >= pm) risk = 'Cao';
       else if (pm > 0 && bookValue >= pm * 0.3) risk = 'Trung bình';
@@ -547,7 +547,7 @@
     updateVoucher,
     reconcileBank,
     parseMoneyVN,
-    computeAging,
+    computeAging, debtsAt,
     computeInventorySummary,
     computeMonthlyDepreciation,
     computePayroll,

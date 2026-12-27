@@ -587,7 +587,7 @@
       if (paidStr === null || paidStr === '') return;
       const accStr = typeof global.prompt === 'function' ? global.prompt('Thu/chi qua TK nào? Nhập 111 (tiền mặt) hoặc 112 (ngân hàng):', '112') : '112';
       if (accStr === null) return;
-      const dateStr = typeof global.prompt === 'function' ? global.prompt('Ngày thanh toán (YYYY-MM-DD, để trống = hôm nay):', todayISO()) : todayISO();
+      const dateStr = typeof global.prompt === 'function' ? global.prompt('Ngày thanh toán (YYYY-MM-DD, để trống = hôm nay):', paymentToday()) : paymentToday();
       if (dateStr === null) return;
       const r = updateArApPayment(id, parseMoneyVN(paidStr), String(accStr).trim(), String(dateStr || '').trim() || undefined);
       notify(r.ok ? 'Đã cập nhật thanh toán công nợ' : r.error, r.ok ? 'success' : 'error');
@@ -663,12 +663,12 @@
         let d = p[0] || '';
         const dm = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
         if (dm) d = dm[3] + '-' + dm[2].padStart(2, '0') + '-' + dm[1].padStart(2, '0');
-        return { date: d, amount: parseMoneyVN(p[1]), desc: p[2] || '' };
+        return { date: d, amount: parseMoneyVN(p[1]), desc: p[2] || '', ref:p.length===4?p[3]:'' };
       });
-      const res = reconcileBank(rows);
+      const res = reconcileBank(rows,{preview:true});
       const box = root.querySelector('#accBankResult');
       if (box) {
-        box.innerHTML = `<div class="ap-acc-note info">Khớp hoàn toàn: <strong>${res.exact.length}</strong> • Cần xác nhận (≤3 ngày): <strong>${res.partial.length}</strong> • Nhiều ứng viên: <strong>${res.ambiguous.length}</strong> • NH chưa khớp: <strong>${res.bankOnly.length-res.ambiguous.length}</strong> • Sổ chưa có sao kê: <strong>${res.ledgerOnly.length}</strong> • Nghi trùng: <strong>${res.dupBank.length}</strong> • Dòng sao kê không hợp lệ: <strong>${(res.invalidRows || []).length}</strong>.</div>`;
+        box.innerHTML = `<div class="ap-acc-note info">Khớp ngày, tiền, mã và nội dung: <strong>${res.exact.length}</strong> • Cần xác nhận (≤3 ngày): <strong>${res.partial.length}</strong> • Nhiều ứng viên: <strong>${res.ambiguous.length}</strong> • NH chưa khớp: <strong>${res.bankOnly.length-res.ambiguous.length}</strong> • Dòng sổ chưa xác nhận: <strong>${res.ledgerOnly.length}</strong> • Nghi trùng: <strong>${res.dupBank.length}</strong> • Dòng sao kê không hợp lệ: <strong>${(res.invalidRows || []).length}</strong>.</div>${res.partial.slice(0,30).map(x=>`<p>${esc(x.reason)} · ${esc(x.bank.date)} · ${fmt(Number(x.bank.amount))}<br>Sao kê · ${esc(x.bank.desc||'Thiếu nội dung')}<br>Sổ · ${esc(x.ledger.code)} · ${esc(x.ledger.desc)}</p>`).join('')}`;
       }
     } else if (act === 'add-arap') {
       const party = val('accArParty').trim();

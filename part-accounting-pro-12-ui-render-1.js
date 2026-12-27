@@ -44,7 +44,13 @@
           </summary>
           <div class="ap-acc-collapse-body">
             <div class="ap-acc-note">Quy trình: <strong>1 Quét/nhập → 2 Hạch toán → 3 Xem cảnh báo → 4 Tự soát → 5 Khóa kỳ</strong>.</div>
-            ${(()=>{const l=state.lockedPeriods?.find(x=>x.period===state.periodLabel);return l?.evidence?`<details class="ap-acc-note"><summary>Biên bản khóa kỳ · ${esc(l.lockedBy)}</summary><p>${esc(l.lockedAt)} · ${esc(l.evidence.reason||'Không có ngoại lệ')}</p>${l.evidence.items.map(x=>`<p>${esc(x.label)} · ${esc(x.detail)}</p>`).join('')}</details>`:'';})()}
+            ${(()=>{const l=state.lockedPeriods?.find(x=>(typeof x==='string'?x:x?.period)===state.periodLabel);
+              if(!l)return '';
+              const e=l.evidence;
+              if(!e||e.workspace!==getActiveWorkspaceId()||e.start!==l.period+'-01'||e.end!==lastDayOfMonth(l.period)||
+                 !Array.isArray(e.items)||!e.items.length||e.items.some(x=>!x?.id||!['pass','warn'].includes(x.status)))
+                return '<div class="ap-acc-note warn">Kỳ vẫn khóa. Biên bản thiếu hoặc không khớp công ty, tháng hay kết quả kiểm tra. Cần đối chiếu bản gốc.</div>';
+              return l.evidence?`<details class="ap-acc-note"><summary>Biên bản khóa kỳ · ${esc(l.lockedBy)}</summary><p>${esc(l.lockedAt)} · ${esc(l.evidence.reason||'Không có ngoại lệ')}</p>${l.evidence.items.map(x=>`<p>${esc(x.label)} · ${esc(x.detail)}</p>`).join('')}</details>`:'';})()}
             <div class="ap-acc-checklist">
               ${closing.items.map((x) => `<button type="button" class="ap-acc-check ${x.status}" data-acc-nav="${esc(x.module)}"><span>${x.status === 'pass' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>' : (x.status === 'warn' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#90b4d4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="rgba(144,180,212,0.14)" stroke="#90b4d4"/><path d="M12 8v4m0 4h.01"/></svg>' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9fa8da" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="rgba(159,168,218,0.16)" stroke="#9fa8da"/><path d="m9 9 6 6m0-6-6 6"/></svg>')}</span><span><strong>${esc(x.label)}</strong><small>${esc(x.detail)}</small></span></button>`).join('')}
             </div>
@@ -190,7 +196,7 @@
         </div>
         <div class="ap-acc-section">
           <h3 class="ap-acc-section-title">Đối chiếu ngân hàng (Bank Reconciliation)</h3>
-          <div class="ap-acc-note">Dán sao kê theo định dạng mỗi dòng: <strong>YYYY-MM-DD | Số tiền (+thu / -chi) | Nội dung</strong>. Hệ thống KHÔNG tự tạo bút toán điều chỉnh khi chưa có xác nhận.</div>
+          <div class="ap-acc-note">Dán để xem thử, nhập CSV để lưu. Mỗi dòng theo mẫu: <strong>YYYY-MM-DD | Số tiền (+thu / -chi) | Nội dung | Mã bút toán</strong>. Dòng thiếu mã hoặc khác nội dung cần đối chiếu thủ công. Hệ thống KHÔNG tự tạo bút toán điều chỉnh khi chưa có xác nhận.</div>
           <div class="ap-acc-field"><textarea id="accBankPaste" placeholder="2026-12-20 | 15000000 | KH A chuyen khoan&#10;2026-12-21 | -3200000 | Phi dich vu / TT NCC"></textarea></div>
           <div class="ap-acc-actions" style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" class="btn-primary btn-sm" data-acc-act="recon-bank">Chạy đối chiếu sao kê dán</button>
@@ -200,7 +206,7 @@
             </label>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-template-bank">⬇ Mẫu CSV sao kê</button>
           </div>
-          ${(state.bankStatements || []).length ? `<div class="ap-acc-note info">Đã lưu ${(state.bankStatements || []).length} dòng sao kê • Khớp: ${(state.bankStatements || []).filter((x) => x.matched).length} • Chưa khớp: ${(state.bankStatements || []).filter((x) => !x.matched).length} (dòng chưa khớp sẽ chặn cảnh báo khi khóa sổ).</div>` : ''}
+          ${(state.bankStatements || []).length ? `<div class="ap-acc-note info">Đã lưu ${(state.bankStatements || []).length} dòng sao kê • Khớp: ${reconcileBank(state.bankStatements,{preview:true}).exact.length} • Chưa khớp: ${state.bankStatements.length-reconcileBank(state.bankStatements,{preview:true}).exact.length} (dòng chưa khớp cần giải trình khi khóa sổ).</div>` : ''}
           <div id="accBankResult"></div>
         </div>`;
     }

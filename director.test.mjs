@@ -59,6 +59,8 @@ test('posting link amount difference, before VAT, multiple and reversed',()=>{
 test('signed bank match, ambiguity and invalid source',()=>{
  const A=fresh(),s=A.getState();assert.ok(je(A,'Vốn','1121','411',100000).ok);
  const row={date:'2026-12-10',amount:100000,id:'bank1'};s.bankStatements=[row];
+ assert.ok(rules(run(A)).includes('BANK_MATCH'));
+ row.desc='Vốn';row.ref=s.journalEntries[0].code;
  assert.ok(!rules(run(A)).includes('BANK_MATCH'));s.bankStatements.push({...row,id:'bank2'},{...row,amount:-100000},{date:'bad'});
  assert.equal(rules(run(A)).filter(x=>x==='BANK_MATCH').length,2);assert.ok(rules(run(A)).includes('BANK_INPUT'));
 });
@@ -130,4 +132,38 @@ test('day 12 cash shortfall even when 30-day balance is positive',()=>{
  const gap=r.issues.find(x=>x.rule==='CASH_GAP');
  assert.equal(gap.value,400000);assert.match(gap.title,/2026-12-26/);
  assert.ok(gap.entries.some(x=>x.includes('d1')));assert.ok(!gap.entries.some(x=>x.includes('d2')));
+});
+
+test('Legacy future payments affect cash and debt once, on the payment date',()=>{
+ for(const kind of ['AP','AR']){
+  const A=fresh(),s=A.getState(),ap=kind==='AP';
+  assert.ok(je(A,'Vốn','1121','411',2000000).ok);
+  assert.ok(je(A,'Mua bán',ap?'156':'131',ap?'331':'511',800000).ok);
+  s.arApItems=[{id:'D',party:'An Phú',kind,amount:800000,paid:800000,dueDate:'2026-12-17'}];
+  assert.ok(je(A,'Trả',ap?'331':'1121',ap?'1121':'131',800000,'2026-12-17').ok);
+  const payment=s.journalEntries[0].payment={id:'D',before:0,after:800000};
+  const r=run(A),amount=ap?1200000:2800000;
+  assert.equal(r.cashToday,2000000);assert.equal(r.forecast[0].base,amount);
+  assert.equal(A.computeAging(kind,today).buckets.total,800000);
+  assert.equal(run(A,'2026-12-17').cashToday,amount);
+  assert.equal(A.computeAging(kind,'2026-12-17').buckets.total,0);
+  payment.id='unknown';assert.deepEqual(run(A).forecast,[]);
+ }
+});
+test('An old match flag cannot clear a different payee, duplicate reference or missing description',()=>{
+ const A=fresh(),s=A.getState();
+ assert.ok(je(A,'An Phú','331','1121',800000).ok);
+ const row={ref:s.journalEntries[0].code,amount:-800000,date:'2026-12-10',desc:'An Phú',matched:true};
+ for(const d of [{desc:'Bình Minh'},{ref:''},{desc:''},{date:'2026-12-11'},{amount:800000}]){
+  s.bankStatements=[{...row,...d}];assert.ok(rules(run(A)).includes('BANK_MATCH'));
+ }
+ s.bankStatements=[row,{...row,date:'2026-11-10'}];
+ assert.ok(rules(run(A)).includes('BANK_MATCH'));
+ s.bankStatements=[row];assert.ok(!rules(run(A)).includes('BANK_MATCH'));
+});
+test('Lock requires same month and full range',()=>{
+ const A=fresh(),s=A.getState();
+ assert.equal(A.lockPeriod('2026-11','A','test').ok,false);
+ s.periodStart='2026-12-02';assert.equal(A.lockPeriod('2026-12','A','test').ok,false);
+ assert.equal(s.lockedPeriods.length,0);
 });

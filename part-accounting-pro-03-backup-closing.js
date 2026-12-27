@@ -84,7 +84,8 @@
       return cost < 0 || accum < 0 || accum > cost || !Number.isFinite(life) || life <= 0;
     }).length;
     const bankLines = Array.isArray(state.bankStatements) ? state.bankStatements : [];
-    const unreconciledBank = bankLines.filter((x) => x && x.matched !== true && x.reconciled !== true).length;
+    const periodBank=bankLines.filter(x=>!x||!isValidIsoDate(x.date)||x.date.slice(0,7)===ym);
+    const unreconciledBank=periodBank.length-reconcileBank(bankLines,{preview:true}).exact.filter(x=>x.bank.date.slice(0,7)===ym).length;
     const review = (state.selfReview && state.selfReview[ym]) || null;
     const item = (id, label, status, detail, module) => ({ id, label, status, detail, module });
     const items = [

@@ -656,8 +656,8 @@
       });
       return Math.round(s);
     };
-    const ar = computeAging('AR');
-    const ap = computeAging('AP');
+    const ar = computeAging('AR',state.periodEnd);
+    const ap = computeAging('AP',state.periodEnd);
     const invSummary = computeInventorySummary();
     const invSub = Math.round(invSummary.reduce((s, i) => s + (Number(i.value) || 0), 0));
     const faAccumSub = Math.round((state.fixedAssets || []).reduce((s, a) => s + (Number(a && (a.accumulated ?? a.accumDep)) || 0), 0));

@@ -533,13 +533,20 @@
     return postLinkedEntry({ date: dt, desc: tag, idempotencyKey: payrollKey, lines },null,{payroll:payrollRows});
   }
 
+  function paymentToday(){return new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'});}
   function updateArApPayment(id, paidAmount, payAccCode, payDate) {
     if (!state) loadState();
-    const _payDt = payDate ? String(payDate).trim() : todayISO();
+    const today=paymentToday(),_payDt = payDate ? String(payDate).trim() : today;
     if (!isValidIsoDate(_payDt)) return { ok: false, error: `Ngày thanh toán (${_payDt}) không hợp lệ.` };
+    if (_payDt>today)
+      return {ok:false,error:'Ngày thanh toán ở tương lai. Giữ khoản này trong lịch công nợ đến khi thực thu hoặc thực chi.'};
+    const cashCode=String(payAccCode??'111').trim();
+    if(!/^11[12]\d*$/.test(cashCode))return {ok:false,error:'Chỉ chọn 111 hoặc 112.'};
     if (isPeriodLocked(_payDt)) return { ok: false, error: `Kỳ ${_payDt.slice(0, 7)} ĐÃ KHÓA — không thể ghi thanh toán.` };
     const item = (state.arApItems || []).find((x) => x && x.id === id);
     if (!item) return { ok: false, error: 'Không tìm thấy khoản công nợ.' };
+    const snapshot=debtsAt(today);
+    if(snapshot.pending.some(x=>x.item===id)||snapshot.errors.length)return {ok:false,error:'Có thanh toán tương lai hoặc thiếu liên kết. Đối chiếu nhật ký trước khi cập nhật.'};
     const nextPaid = Number(paidAmount);
     if(!['AR','AP'].includes(item.kind)||!Number.isSafeInteger(Number(item.amount))||Number(item.amount)<=0||
        !Number.isSafeInteger(Number(item.paid??0))||Number(item.paid)<0||Number(item.paid)>Number(item.amount)||
@@ -559,7 +566,7 @@
     let journal = null;
     if (delta !== 0) {
       const isAR = String(item.kind || '').toUpperCase() !== 'AP';
-      const cashAcc = pickLeafAccount(String(payAccCode || '').startsWith('112') ? ['1121','112'] : ['1111','111']);
+      const cashAcc = cashCode.length>3?cashCode:pickLeafAccount([cashCode+'1',cashCode]);
       const debtAcc = pickLeafAccount([isAR ? '131' : '331']);
       const amt = Math.abs(delta);
       const thu = (isAR && delta > 0) || (!isAR && delta < 0);

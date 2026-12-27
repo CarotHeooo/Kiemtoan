@@ -577,12 +577,12 @@ await runTest('T22', 'Bank Reconciliation: phân loại exact, partial, bankOnly
     { date: '2026-12-10', amount: 15000000, desc: 'Thu A' }, // dupBank + bankOnly
     { date: '2026-12-13', amount: 7000000, desc: 'Thu B lech 1 ngay' } // partial
   ]);
-  assert.equal(r.exact.length, 1);
-  assert.equal(r.partial.length, 1);
+  assert.equal(r.exact.length, 0);
+  assert.equal(r.partial.length, 2);
   assert.equal(r.bankOnly.length, 1);
-  assert.equal(r.ledgerOnly.length, 1);
+  assert.equal(r.ledgerOnly.length, 3);
   assert.equal(r.dupBank.length, 1);
-  return 'exact=1, partial=1, bankOnly=1, ledgerOnly=1, dup=1';
+  return 'exact=0, partial=2, bankOnly=1, ledgerOnly=3, dup=1';
 });
 
 await runTest('T23', 'Aging công nợ: phân đúng 4 nhóm quá hạn', async () => {
@@ -983,6 +983,7 @@ await runTest('T41', 'P0: Ngày cuối kỳ thực (28/29/30/31) & Khóa kỳ k�
   assert.equal(AP.lastDayOfMonth('2026-04'), '2026-04-30');
   assert.equal(AP.lastDayOfMonth('2026-12'), '2026-12-31');
   AP.resetState('TT99_2025');
+  assert.ok(AP.setActivePeriod('2026-12').ok);
   assert.equal(AP.lockPeriod('2026-12','KTT','  ').ok,false);
   const lockResult=AP.lockPeriod('2026-12', 'KTT','Đã đối chiếu sổ thử nghiệm');
   assert.equal(lockResult.ok,true);
@@ -1346,7 +1347,7 @@ await runTest('T65', 'Audit v9.11: Đối chiếu NH parse tiền Việt + ngày
   assert.ok(Number.isNaN(ap.parseMoneyVN('abc')));
   ap.postJournalEntry({ date: '2026-06-01', desc: 'thu NH', lines: [{ account: '1121', debit: 1000000 }, { account: '131', credit: 1000000 }] });
   const rec = ap.reconcileBank([{ date: '2026-06-01', amount: ap.parseMoneyVN('1.000.000'), desc: 'thu' }, { date: '2026-13-01', amount: 5, desc: 'sai' }]);
-  assert.equal(rec.exact.length, 1); assert.equal(rec.invalidRows.length, 1);
+  assert.equal(rec.exact.length, 0);assert.equal(rec.partial.length,1); assert.equal(rec.invalidRows.length, 1);
   const accJs = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   assert.ok(accJs.includes('parseMoneyVN(p[1])'));
   return 'parseMoneyVN + invalidRows OK';
@@ -1369,7 +1370,10 @@ await runTest('T66', 'Audit v9.11: Chẩn đoán số dư đầu kỳ cha+con v�
 
 await runTest('T67', 'Audit v9.11: Chứng từ kỳ khóa hạch toán kỳ sau có cảnh báo kỳ ghi nhận', () => {
   const ap = makeAccFullYear();
-  assert.equal(ap.lockPeriod('2026-06', 'KTT','Kiểm tra lệch kỳ trong sổ năm').ok,true);
+  assert.equal(ap.lockPeriod('2026-06','KTT','Sổ cả năm').ok,false);
+  assert.ok(ap.setActivePeriod('2026-06').ok);
+  assert.ok(ap.lockPeriod('2026-06','KTT','Kiểm tra tháng 6').ok);
+  assert.ok(ap.setActivePeriod('2026-07').ok);
   const r = ap.addVoucher({ docNo: 'V1', docDate: '2026-06-15', postDate: '2026-07-01', type: 'PT', party: 'A', amount: 100 });
   assert.equal(r.ok, true);
   assert.ok(r.warnings.some((w) => w.includes('đã khóa')));
@@ -1402,7 +1406,7 @@ await runTest('T70', 'Audit v9.12: Bút toán thiếu status tính nhất quán 
   st.journalEntries.push({ id: 'j1', code: 'BT-OLD', date: '2026-06-01', desc: 'cu', voided: false, lines: [{ account: '1121', debit: 1000000, credit: 0 }, { account: '511', debit: 0, credit: 1000000 }] });
   st.journalEntries.push({ id: 'j2', code: 'BT-DRAFT', date: '2026-06-01', desc: 'nhap', status: 'draft', voided: false, lines: [{ account: '1121', debit: 500, credit: 0 }, { account: '511', debit: 0, credit: 500 }] });
   assert.equal(ap.computeFinancialStatements().revenue, 1000000);
-  assert.equal(ap.reconcileBank([{ date: '2026-06-01', amount: 1000000, desc: 'x' }]).exact.length, 1);
+  assert.equal(ap.reconcileBank([{ date: '2026-06-01', amount: 1000000, desc: 'cu',ref:'BT-OLD' }]).exact.length, 1);
   assert.ok(ap.runDiagnostics().some((x) => x.msg.includes("không phải 'posted'")));
   return 'posted consistency OK';
 });
@@ -3029,6 +3033,28 @@ await runTest('T207','Ngày cuối kỳ áp dụng của NĐ 174 và ngày ngay 
  const has=d=>e.buildLibraryContext('Giảm thuế giá trị gia tăng 174/2025/NĐ-CP '+d,50).laws.some(x=>x.code==='174/2025/NĐ-CP');
  assert.equal(has('30/06/2025'),false);assert.equal(has('01/07/2025'),true);
  assert.equal(has('31/12/2026'),true);assert.equal(has('01/01/2027'),false);
+});
+await runTest('T208','AI không được biến tham khảo hay mã đúng thành lời xác nhận giao dịch',async()=>{
+ const {c,e,state}=assistantFixture();
+ state.vouchers.push({type:'Phiếu chi',id:'P',docNo:'PC1',docDate:'2026-01-01',amount:1000000});
+ let mode='E3';
+ Object.assign(c,{navigator:{onLine:true},getCloudSession:()=>({token:'fixture',user:{id:'A'}}),getCloudSyncConfig:()=>({url:'local'}),confirmAiDataSend:async()=>true,
+   cloudApiFetch:async(path,opts)=>{
+     const lines=JSON.parse(opts.body).userText.split('\n'),{pending}=JSON.parse(lines.at(-1));
+     const id=JSON.parse(lines[0]).observations.match(/^E\d+/m)?.[0];
+     const choice={conclusion:id,action:'CHECK',risk:'REVIEW',detail:id};
+     if(mode!=='ok')Object.assign(choice,{conclusion:'Đã có sao kê.',detail:mode==='fake'?id:mode,action:'Đóng hồ sơ'});
+     return {text:JSON.stringify(Object.fromEntries(pending.map(x=>[x.id,choice])))};
+   }});
+ for(mode of ['E3','E1','fake','ok']){
+  if(mode==='fake')c.DirectorReview={brief:()=>({top:[{rule:'BANK_MATCH',title:'Đối chiếu TK 112',source:'PC1',proof:'1 dòng',action:'Kiểm tra bản gốc'}]})};
+  const r=await e.runCouncil('Kiểm tra thanh toán',null,{runAll:true});
+  assert.equal(r.outputs.filter(x=>x.ai).length,8);
+  assert(!/Đã có sao kê|Đóng hồ sơ/.test(r.report));
+  assert.equal(r.outputs.filter(x=>x.accepted).length,mode==='ok'?8:0);
+  if(mode==='ok')assert(r.outputs.every(x=>x.action==='Kiểm tra bản gốc'&&x.text.includes('PC1')));
+  else assert.match(r.summary.headline,/CẦN XÁC NHẬN/);
+ }
 });
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);

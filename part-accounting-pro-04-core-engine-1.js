@@ -704,94 +704,67 @@
     return { ok: true, voucher: v, warnings };
   }
 
-  function reconcileBank(statementRows) {
+  // Date and signed amount only identify candidates. A reference must be
+  // unique on both sides and the normalized descriptions must agree.
+  function reconcileBank(statementRows, options={}) {
     if (!state) loadState();
-    const ledger = state.journalEntries
-      .filter((j) => isPostedJE(j))
-      .flatMap((j) => (j.lines || [])
-        .filter((l) => String(l.account).startsWith('112'))
-        .map((l) => ({
-          id: j.id, code: j.code, date: j.date, desc: j.desc,
-          amount: (Number(l.debit) || 0) - (Number(l.credit) || 0)
-        })));
-    const usedL = new Set();
-    const exact = [], partial = [], ambiguous = [], bankOnly = [], dupBank = [], invalidRows = [];
-    const seenBank = new Set();
-    const normRef = (x) => String(x || '').trim().toLowerCase();
-    // Reserve exact matches before looking for transactions on nearby dates.
-    const exactKeys=new Set(ledger.map(l=>l.date+'|'+toMinor(l.amount)));
-    const bankKeys=new Map();
-    for (const st of statementRows || []) {
-      if (!st) continue;
-      const k=st.date+'|'+toMinor(st.amount);
-      if(!bankKeys.has(k)) bankKeys.set(k,new Set());
-      bankKeys.get(k).add(JSON.stringify([normRef(st.ref),normRef(st.desc)]));
+    const ledger = state.journalEntries.filter(isPostedJE)
+      .flatMap(j=>(j.lines||[]).filter(l=>String(l.account).startsWith('112')).map(l=>({
+        id:j.id,code:j.code,date:j.date,desc:j.desc,reversed:!!(j.reversedById||j.reversesId),
+        amount:Number(l.debit||0)-Number(l.credit||0)
+      })));
+    const norm=x=>String(x??'').normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();
+    const valid=x=>x && isValidIsoDate(x.date) && ['string','number'].includes(typeof x.amount) &&
+      /^-?\d+(?:\.\d{1,2})?$/.test(String(x.amount)) && Number.isSafeInteger(toMinor(x.amount)) && toMinor(x.amount)!==0;
+    const key=(date,amount)=>date+'|'+toMinor(amount);
+    const count=(map,k)=>map.set(k,(map.get(k)||0)+1);
+    const codes=new Map(),refs=new Map(),index=new Map(),direct=new Set();
+    for(const l of ledger){
+      count(codes,norm(l.code));
+      if(!valid(l))continue;
+      const k=key(l.date,l.amount);
+      if(!index.has(k))index.set(k,[]);
+      index.get(k).push(l);
     }
-    const priority=st=>st && exactKeys.has(st.date+'|'+toMinor(st.amount)) ? 0 : 1;
-    [...(statementRows || [])].sort((a,b)=>priority(a)-priority(b)).forEach((st) => {
-      if (!st || !isValidIsoDate(st.date) || !Number.isFinite(Number(st.amount)) || Number(st.amount) === 0) { invalidRows.push(st); return; }
-      const sig = `${st.date}|${Math.round(st.amount)}|${String(st.desc || '').toLowerCase()}`;
-      if (seenBank.has(sig+'|'+normRef(st.ref))) { dupBank.push(st); bankOnly.push(st); return; }
-      else seenBank.add(sig+'|'+normRef(st.ref));
-
-      const stRef = normRef(st.ref);
-      const exactCands = [];
-      for (let i = 0; i < ledger.length; i++) {
-        if (usedL.has(i)) continue;
-        if (ledger[i].date === st.date && toMinor(ledger[i].amount) === toMinor(st.amount)) {
-          exactCands.push(i);
+    const exact=[],partial=[],ambiguous=[],bankOnly=[],dupBank=[],invalidRows=[];
+    const used=new Set(),seen=new Set(),sameDay=[],other=[];
+    for(const r of statementRows||[]){
+      if(!valid(r)){invalidRows.push(r);continue;}
+      const k=key(r.date,r.amount);
+      count(refs,norm(r.ref));
+      if(index.has(k)){direct.add(k);sameDay.push(r);}else other.push(r);
+    }
+    for(const r of [...sameDay,...other]){
+      const k=key(r.date,r.amount),ref=norm(r.ref),desc=norm(r.desc);
+      const sig=JSON.stringify([k,ref,desc]);
+      if(seen.has(sig)){dupBank.push(r);bankOnly.push(r);continue;}
+      seen.add(sig);
+      const candidates=index.get(k)||[];
+      const hits=ref&&desc&&refs.get(ref)===1&&codes.get(ref)===1?
+        candidates.filter(l=>!l.reversed&&norm(l.code)===ref&&norm(l.desc)===desc):[];
+      if(hits.length===1){
+        exact.push({bank:r,ledger:hits[0]});used.add(hits[0]);continue;
+      }
+      const possible=[...candidates];
+      if(!candidates.length){
+        for(const delta of [-3,-2,-1,1,2,3]){
+          const date=new Date(Date.parse(r.date)+delta*86400000).toISOString().slice(0,10);
+          const nearby=key(date,r.amount);
+          if(!direct.has(nearby))possible.push(...(index.get(nearby)||[]));
         }
       }
-      let hit = -1, kind = '', isAmbiguous = false, candIndices = [];
-      if (exactCands.length && bankKeys.get(st.date+'|'+toMinor(st.amount)).size>1) {
-        isAmbiguous=true; candIndices=exactCands;
-      } else if (exactCands.length === 1) {
-        hit = exactCands[0]; kind = 'exact';
-      } else if (exactCands.length > 1) {
-        const refHits = stRef ? exactCands.filter((i) => normRef(ledger[i].code) === stRef || normRef(ledger[i].desc).includes(stRef)) : [];
-        if (refHits.length === 1) { hit = refHits[0]; kind = 'exact'; }
-        else { isAmbiguous = true; candIndices = exactCands; }
-      } else {
-        const partialCands = [];
-        for (let i = 0; i < ledger.length; i++) {
-          if (usedL.has(i)) continue;
-          const dayDiff = Math.abs((new Date(ledger[i].date + 'T00:00:00') - new Date(st.date + 'T00:00:00')) / 86400000);
-          if (toMinor(ledger[i].amount) === toMinor(st.amount) && dayDiff <= 3) {
-            partialCands.push(i);
-          }
-        }
-        if (partialCands.length === 1) {
-          hit = partialCands[0]; kind = 'partial';
-        } else if (partialCands.length > 1) {
-          const refHits = stRef ? partialCands.filter((i) => normRef(ledger[i].code) === stRef || normRef(ledger[i].desc).includes(stRef)) : [];
-          if (refHits.length === 1) { hit = refHits[0]; kind = 'partial'; }
-          else { isAmbiguous = true; candIndices = partialCands; }
-        }
+      if(possible.length===1){
+        partial.push({bank:r,ledger:possible[0],reason:candidates.length?'Thiếu hoặc lệch mã, nội dung, hay có dòng trùng/đảo':'Khác ngày'});
+      }else{
+        if(possible.length)ambiguous.push({bank:r,candidates:possible});
+        bankOnly.push(r);
       }
-      if (hit >= 0) {
-        usedL.add(hit);
-        if (kind === 'exact') exact.push({ bank: st, ledger: ledger[hit] });
-        else partial.push({ bank: st, ledger: ledger[hit] });
-      } else if (isAmbiguous) {
-        ambiguous.push({ bank: st, candidates: candIndices.map((i) => ledger[i]) });
-        bankOnly.push(st);
-      } else {
-        bankOnly.push(st);
-      }
-    });
-    const ledgerOnly = ledger.filter((_, i) => !usedL.has(i));
-    const reconResult = { exact, partial, ambiguous, bankOnly, ledgerOnly, dupBank, invalidRows };
-    try {
-      if (state) {
-        state.lastBankRecon = {
-          at: new Date().toISOString(),
-          exact: exact.length, partial: partial.length,
-          bankOnly: bankOnly.length, ledgerOnly: ledgerOnly.length,
-          dupBank: dupBank.length, invalidRows: invalidRows.length
-        };
-      }
-    } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-04-core-engine-1]', _ && _.message ? _.message : _); }
-    return reconResult;
+    }
+    // A pending match never clears the ledger line.
+    const ledgerOnly=ledger.filter(l=>!used.has(l));
+    if(!options.preview)state.lastBankRecon={at:new Date().toISOString(),exact:exact.length,partial:partial.length,
+      ambiguous:ambiguous.length,bankOnly:bankOnly.length,ledgerOnly:ledgerOnly.length,dupBank:dupBank.length,invalidRows:invalidRows.length};
+    return {exact,partial,ambiguous,bankOnly,ledgerOnly,dupBank,invalidRows};
   }
 
   function parseMoneyVN(raw) {
@@ -827,6 +800,42 @@
     return Number.isFinite(n) ? (neg ? -n : n) : NaN;
   }
 
+  // Older versions could record an actual settlement with a future date.
+  // Reconstruct the paid amount at cutoff, without modifying the source records.
+  function debtsAt(cutoff){
+    const rows=state.arApItems.filter(x=>x&&!x.voided);
+    const index=new Map(),duplicates=new Set(),delta=new Map(),errors=[],pending=[];
+    for(const x of rows){
+      if(index.has(x.id))duplicates.add(x.id);
+      index.set(x.id,x);
+    }
+    const journals=state.journalEntries.filter(isPostedJE);
+    const byId=new Map(journals.map(j=>[j.id,j]));
+    for(const j of journals){
+      const original=j.reversesId?byId.get(j.reversesId):j;
+      const payment=original?.payment;
+      if(!payment&&!original?.idempotencyKey?.startsWith('arap:'))continue;
+      if(isValidIsoDate(j.date)&&j.date<=cutoff)continue;
+      const item=index.get(payment?.id),id=j.code||j.id;
+      const movement=(j.lines||[]).reduce((sum,l)=>sum+(/^11[12]/.test(l.account)?Number(l.debit||0)-Number(l.credit||0):0),0);
+      const diff=payment&&(payment.after-payment.before)*(j.reversesId?-1:1);
+      if(!item||!payment.id||duplicates.has(payment.id)||!isValidIsoDate(j.date)||
+         ![payment.before,payment.after].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=Number(item.amount))||
+         !diff||movement!==(item.kind==='AP'?-diff:diff)){
+        errors.push(id);continue;
+      }
+      delta.set(item,(delta.get(item)||0)+diff);
+      pending.push({id,date:j.date,amount:diff,item:item.id});
+    }
+    const adjusted=rows.map(x=>{
+      if(!delta.has(x))return x;
+      const paid=Number(x.paid)-delta.get(x);
+      if(!Number.isSafeInteger(paid)||paid<0||paid>Number(x.amount)){errors.push(x.id);return {...x,paid:NaN};}
+      return {...x,paid};
+    });
+    return {rows:adjusted,errors,pending};
+  }
+
   function computeAging(kind, refDate) {
     if (!state) loadState();
     const refStr = (refDate === undefined || refDate === null || refDate === '') ? todayISO() : String(refDate).trim();
@@ -836,7 +845,7 @@
     const bRaw = Array.isArray(state.agingBuckets) ? state.agingBuckets.map(Number).filter((x) => Number.isFinite(x) && x > 0) : [];
     const b = bRaw.length === 3 && new Set(bRaw).size === 3 ? bRaw.slice().sort((x, y) => x - y) : [30, 60, 90];
     const buckets = { notDue: 0, d1: 0, d2: 0, d3: 0, over: 0, total: 0, invalid: 0, overpaid: 0 };
-    const rows = state.arApItems.filter((x) => x && !x.voided && x.kind === kind).map((x) => {
+    const rows = debtsAt(refStr).rows.filter(x=>x.kind===kind).map((x) => {
       const dueStr = String(x.dueDate || '');
       const amt = Number(x.amount);
       const paid = (x.paid === '' || x.paid == null) ? 0 : Number(x.paid);

@@ -194,7 +194,7 @@
     if (!state) return false;
     const ym = String(dateOrYm || '').slice(0, 7);
     if (!/^\d{4}-\d{2}$/.test(ym)) return false;
-    return Array.isArray(state.lockedPeriods) && state.lockedPeriods.some((p) => p && p.period === ym);
+    return Array.isArray(state.lockedPeriods) && state.lockedPeriods.some((p) => (typeof p==='string'?p:p?.period) === ym);
   }
 
   function closingEvidence(period){
@@ -220,17 +220,19 @@
     actor=lockActor(actor);
     if(!actor)return {ok:false,error:'Tài khoản không được phép khóa kỳ.'};
     if (!state) loadState();
-    const p = String(ym || '').slice(0, 7);
+    const p = String(ym || '').trim();
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(p)) return { ok: false, error: 'Kỳ kế toán không đúng định dạng YYYY-MM (tháng 01-12).' };
     if (!Array.isArray(state.lockedPeriods)) state.lockedPeriods = [];
     if (isPeriodLocked(p)) return { ok: false, error: `Kỳ ${p} đã bị khóa trước đó.` };
+    if(p!==state.periodLabel||state.periodStart!==p+'-01'||state.periodEnd!==lastDayOfMonth(p))
+      return {ok:false,error:'Phải mở đúng trọn tháng '+p+' để kiểm tra và khóa kỳ.'};
     const closing = closingEvidence(p);
     if (!closing.readyToLock) return { ok: false, error: `Chưa thể khóa kỳ ${p}: còn ${closing.failCount} mục lỗi nặng trong checklist khóa sổ.`, checklist: closing };
     const note=String(reason||'').trim();
     if(closing.warnCount&&!note)return {ok:false,error:'Cần giải trình các cảnh báo trước khi khóa kỳ.',checklist:closing};
     const backup=createAutoBackup('Trước khi khóa kỳ ' + p);
     if(!backup.ok)return {ok:false,error:backup.error};
-    const evidence={start:state.periodStart,end:state.periodEnd,reason:note,items:closing.items,backupAt:backup.at};
+    const evidence={workspace:getActiveWorkspaceId(),start:state.periodStart,end:state.periodEnd,reason:note,items:closing.items,backupAt:backup.at};
     const oldLogs=state.logs.slice();
     const entry = { evidence, period: p, lockedBy: String(actor || 'Người dùng').trim(), lockedAt: new Date().toISOString() };
     state.lockedPeriods.push(entry);
@@ -243,11 +245,12 @@
     actor=lockActor(actor);
     if(!actor)return {ok:false,error:'Tài khoản không được phép mở kỳ.'};
     if (!state) loadState();
-    const p = String(ym || '').slice(0, 7);
+    const p = String(ym || '').trim();
+    if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(p))return {ok:false,error:'Kỳ không hợp lệ.'};
     const r = String(reason || '').trim();
     if (!r) return { ok: false, error: 'Bắt buộc nhập lý do mở khóa kỳ kế toán để lưu vết kiểm toán.' };
     if (!Array.isArray(state.lockedPeriods)) state.lockedPeriods = [];
-    const idx = state.lockedPeriods.findIndex((x) => x && x.period === p);
+    const idx = state.lockedPeriods.findIndex((x) => (typeof x==='string'?x:x?.period) === p);
     if (idx < 0) return { ok: false, error: `Kỳ ${p} hiện chưa bị khóa.` };
     const backup=createAutoBackup('Trước khi mở khóa kỳ ' + p);
     if(!backup.ok)return {ok:false,error:backup.error};
