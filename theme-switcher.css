@@ -590,3 +590,54 @@ html[data-theme="dark"] body #expertSheet .lib-tab:not(.active) {
   border-color: var(--border) !important;
   color: var(--text) !important;
 }
+
+/* =====================================================================
+   v12.34 — Sửa 3 điểm Dark mode cuối từ ảnh chụp iPhone thực tế:
+   1) Nút Phân hệ / Hồ sơ & tìm (nền trắng) & nút Ghi sổ (chữ tối chìm)
+   2) Tiêu đề accordion Xuất báo cáo, Sao lưu & dữ liệu, và tab Thêm (chữ mờ)
+   3) Badge Đạt 10 · CB 3 · Lỗi 1 (.ap-acc-badge nền trắng)
+   ===================================================================== */
+html[data-theme="dark"] body .ap-controls .ap-menu > summary,
+html[data-theme="dark"] body #accountingProRoot .ap-controls .ap-menu > summary {
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+  -webkit-text-fill-color: var(--text) !important;
+}
+html[data-theme="dark"] body .ap-controls .ap-menu[open] > summary,
+html[data-theme="dark"] body #accountingProRoot .ap-controls .ap-menu[open] > summary {
+  background: var(--selected) !important;
+  border-color: var(--primary) !important;
+  color: var(--primary) !important;
+  -webkit-text-fill-color: var(--primary) !important;
+}
+
+html[data-theme] body .ap-acc-hero .ap-controls button.ap-journal-link,
+html[data-theme] body #accountingProRoot .ap-controls button.ap-journal-link,
+html[data-theme="dark"] body .ap-acc-hero .ap-controls button.ap-journal-link,
+html[data-theme="dark"] body #accountingProRoot .ap-controls button.ap-journal-link {
+  background: var(--primary) !important;
+  border-color: var(--primary) !important;
+  color: var(--primary-text) !important;
+  -webkit-text-fill-color: var(--primary-text) !important;
+}
+
+html[data-theme="dark"] body .ap-acc-drawer-grid summary,
+html[data-theme="dark"] body #accountingProRoot .ap-acc-drawer-grid summary,
+html[data-theme="dark"] body #view-more .tool-group > summary {
+  color: var(--text) !important;
+  -webkit-text-fill-color: var(--text) !important;
+}
+html[data-theme="dark"] body .ap-acc-drawer-grid summary::after,
+html[data-theme="dark"] body #accountingProRoot .ap-acc-drawer-grid summary::after,
+html[data-theme="dark"] body #view-more .tool-group > summary::after {
+  color: var(--primary) !important;
+}
+
+html[data-theme="dark"] body .ap-acc-badge,
+html[data-theme="dark"] body .ap-acc-collapse-sum .ap-acc-badge {
+  background: var(--selected) !important;
+  color: var(--primary) !important;
+  -webkit-text-fill-color: var(--primary) !important;
+  border: 1px solid var(--border) !important;
+}
