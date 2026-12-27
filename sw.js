@@ -1,4 +1,4 @@
-const CACHE_NAME = 'auditpro-cache-v12.21';
+const CACHE_NAME = 'auditpro-cache-v12.22';
 const CORE_ASSETS = [
   './',
   './index.html',

@@ -6675,10 +6675,10 @@
   }
 
   const moduleGroups = [
-    ['Ghi sổ', ['overview','smart_scan','vouchers','journal','ledgers']],
+    ['Ghi sổ', ['journal','ledgers']],
     ['Quản lý', ['cashbank','arap','inventory','assets','payroll']],
-    ['Báo cáo và thuế', ['tax','costing','reports','mgmt']],
-    ['Kiểm tra và thiết lập', ['ai','auditmatrix','coa']]
+    ['Báo cáo và thuế', ['costing','reports','mgmt']],
+    ['Kiểm tra và thiết lập', ['auditmatrix','coa']]
   ];
   function moduleLink(id) {
     const m = MODULES.find(x => x.id === id);
@@ -6722,7 +6722,25 @@
           <div class="ap-acc-hero-top">
             <div class="ap-acc-hero-title-row">
               <h2>${esc(MODULES.find(m=>m.id===activeModule)?.title || 'Kế toán')}</h2>
-              <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
+              <div class="ap-acc-hero-right">
+                <details class="ap-menu ap-acc-inline-details ap-profile-inline" name="ap-controls">
+                  <summary>Hồ sơ &amp; tìm</summary>
+                  <div class="ap-acc-inline-panel">
+                    <div class="ap-acc-toolbar" style="margin:0;">
+                      <select id="accWorkspaceSelect" aria-label="Chọn hồ sơ công ty">
+                        ${listWorkspaces().map((w) => `<option value="${esc(w.id)}" ${w.id === getActiveWorkspaceId() ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}
+                      </select>
+                      <button type="button" class="btn-secondary btn-sm" style="flex:0 0 auto;min-height:42px;" data-acc-act="ws-add">+ Công ty</button>
+                    </div>
+                    <select id="accRegimeSelect" aria-label="Chế độ kế toán" style="width:100%;">${regimeOpts}</select>
+                    <div style="position:relative;width:100%;">
+                      <input id="accSearchInput" type="search" value="${esc(searchQuery)}" placeholder="Tìm nhanh phân hệ, tài khoản, chứng từ..." style="width:100%;box-sizing:border-box;" />
+                      <div id="accSearchDropdown" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;background:#0f1b30;border:1px solid rgba(148,163,184,.28);border-radius:12px;max-height:240px;overflow-y:auto;"></div>
+                    </div>
+                  </div>
+                </details>
+                <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
+              </div>
             </div>
           </div>
           <div class="ap-controls">
@@ -6732,23 +6750,8 @@
                 ${moduleGroups.map(([label,ids])=>`<section><h3>${label}</h3>${ids.map(moduleLink).join('')}</section>`).join('')}
               </div>
             </details>
-            <details class="ap-menu ap-acc-inline-details" name="ap-controls">
-              <summary>Hồ sơ &amp; tìm</summary>
-              <div class="ap-acc-inline-panel">
-                <div class="ap-acc-toolbar" style="margin:0;">
-                  <select id="accWorkspaceSelect" aria-label="Chọn hồ sơ công ty">
-                    ${listWorkspaces().map((w) => `<option value="${esc(w.id)}" ${w.id === getActiveWorkspaceId() ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}
-                  </select>
-                  <button type="button" class="btn-secondary btn-sm" style="flex:0 0 auto;min-height:42px;" data-acc-act="ws-add">+ Công ty</button>
-                </div>
-                <select id="accRegimeSelect" aria-label="Chế độ kế toán" style="width:100%;">${regimeOpts}</select>
-                <div style="position:relative;width:100%;">
-                  <input id="accSearchInput" type="search" value="${esc(searchQuery)}" placeholder="Tìm nhanh phân hệ, tài khoản, chứng từ..." style="width:100%;box-sizing:border-box;" />
-                  <div id="accSearchDropdown" style="display:none;position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:60;background:#0f1b30;border:1px solid rgba(148,163,184,.28);border-radius:12px;max-height:240px;overflow-y:auto;"></div>
-                </div>
-              </div>
-            </details>
-            <button type="button" class="ap-journal-link" data-acc-nav="journal">Ghi sổ</button>
+            <button type="button" class="ap-journal-link${activeModule==='ai'?' is-active':''}" data-acc-nav="ai">AI Kế toán</button>
+            <button type="button" class="ap-journal-link${activeModule==='tax'?' is-active':''}" data-acc-nav="tax">Thuế</button>
           </div>
         </div>
         <div data-director></div>
@@ -6761,6 +6764,21 @@
       const menu = event.target.closest('.ap-menu[open]');
       if (menu) {menu.open = false; menu.querySelector('summary').focus();}
     };
+    if (!global.__apMenuOutsideBound && global.document) {
+      global.__apMenuOutsideBound = true;
+      const closeApMenus = (e) => {
+        global.document.querySelectorAll('#accountingProRoot .ap-menu[open]').forEach((m) => {
+          if (!m.contains(e.target)) m.open = false;
+        });
+      };
+      global.document.addEventListener('pointerdown', closeApMenus, { passive: true, capture: true });
+      global.document.addEventListener('touchstart', closeApMenus, { passive: true, capture: true });
+      global.document.addEventListener('click', (e) => {
+        global.document.querySelectorAll('#accountingProRoot .ap-menu[open]').forEach((m) => {
+          if (!m.contains(e.target)) m.open = false;
+        });
+      }, true);
+    }
     syncBottomAccBar();
     try { global.DirectorReview?.schedule(); } catch (e) { console.warn('Góc điều hành',e); }
     if (activeModule === 'smart_scan' && global.SmartScanAccounting) {

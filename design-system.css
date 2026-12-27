@@ -1355,3 +1355,45 @@ body:has(#view-dashboard.active) #headerUserPill{min-width:44px}
 html, body { max-width: 100%; overflow-x: hidden; overflow-x: clip; overscroll-behavior-x: none; }
 #view-dashboard.active { max-width: 100%; overflow-x: clip; box-sizing: border-box; }
 #expertSheet input, #expertSheet textarea, #expertSheet select { font-size: 16px !important; }
+
+/* v12.22 header layout */
+html body #accountingProRoot .ap-acc-hero { position: relative; }
+html body #accountingProRoot .ap-acc-hero-title-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap;
+}
+html body #accountingProRoot .ap-acc-hero-title-row > h2 {
+  margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1 1 auto;
+}
+html body #accountingProRoot .ap-acc-hero-right {
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+}
+html body #accountingProRoot .ap-profile-inline {
+  position: static !important; width: auto !important; display: inline-flex;
+}
+html body #accountingProRoot .ap-profile-inline > summary {
+  display: inline-flex !important; align-items: center; justify-content: center; gap: 4px;
+  min-height: 30px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid #cbd9e6; background: #ffffff; color: #205b91;
+  font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; list-style: none;
+}
+html body #accountingProRoot .ap-profile-inline > summary::-webkit-details-marker { display: none; }
+html body #accountingProRoot .ap-profile-inline > summary::after {
+  content: ''; width: 5px; height: 5px; border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin-bottom: 2px;
+}
+html body #accountingProRoot .ap-profile-inline[open] > summary {
+  background: #e3eef5; border-color: #205b91;
+}
+html body #accountingProRoot .ap-profile-inline[open] > summary::after {
+  transform: rotate(225deg); margin-bottom: -2px;
+}
+html body #accountingProRoot .ap-profile-inline .ap-acc-inline-panel {
+  position: absolute !important; left: 0; right: 0; top: calc(100% + 6px);
+  z-index: 45; padding: 12px; border-radius: 14px;
+  border: 1px solid #cbd9e6; background: #ffffff !important;
+  box-shadow: 0 10px 28px rgba(28, 50, 73, 0.14);
+  display: flex; flex-direction: column; gap: 8px; box-sizing: border-box;
+}
+html body #accountingProRoot .ap-controls button.ap-journal-link.is-active {
+  background: #205b91 !important; border-color: #205b91 !important; color: #ffffff !important;
+}
