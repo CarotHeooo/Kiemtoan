@@ -16,7 +16,7 @@
       const stamp = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
       const lines = [
-        `📊 BÁO CÁO TÓM TẮT AUDITPRO v9.75`,
+        `📊 BÁO CÁO TÓM TẮT AUDITPRO`,
         `🕒 ${stamp}`,
         ``,
         `🔍 KIỂM TOÁN`,
@@ -27,19 +27,27 @@
 
       if (window.AccountingPro && typeof window.AccountingPro.computeFinancialStatements === 'function') {
         try {
-          if (typeof window.AccountingPro.loadState === 'function') window.AccountingPro.loadState();
+          const book = window.AccountingPro.getState();
+          if (!window.AccountingPro.ledgerIsCurrent() || book.recoveryNotice) throw Error('Sổ không còn hiện hành.');
           const fsData = window.AccountingPro.computeFinancialStatements() || {};
           const wsName = (typeof window.AccountingPro.getActiveWorkspaceId === 'function') ? window.AccountingPro.getActiveWorkspaceId() : 'default';
-          const rev = Number(fsData.revenue) || 0;
-          const exp = Number(fsData.expenses) || 0;
-          const profit = (fsData.profit !== undefined ? Number(fsData.profit) : (rev - exp)) || 0;
+          const entries = (book.journalEntries || []).filter(e => e && !e.voided && (!e.status || e.status==='posted') &&
+            (!book.periodStart || !book.periodEnd || !e.date || (book.periodStart<=e.date && e.date<=book.periodEnd)));
+          const rev = Number(fsData.revenue);
+          const exp = Number(fsData.expenses);
+          const profit = Number(fsData.netProfit);
           lines.push(``);
-          lines.push(`📒 KẾ TOÁN (Hồ sơ: ${wsName})`);
-          lines.push(`• Doanh thu: ${formatVndShort(rev)}`);
-          lines.push(`• Chi phí: ${formatVndShort(exp)}`);
-          lines.push(`• Lợi nhuận: ${formatVndShort(profit)}`);
-          if (fsData.balancedBS !== undefined) {
-            lines.push(`• BCTC cân đối: ${fsData.balancedBS ? '✅ Có' : '⚠️ Cần kiểm tra'}`);
+          lines.push(`📒 KẾ TOÁN (Hồ sơ: ${wsName} · Kỳ ${book.periodLabel || book.periodStart || "chưa chọn"})`);
+          lines.push(`• Bút toán đã ghi sổ: ${entries.length}`);
+          if (!entries.length) lines.push('Chưa có bút toán đã ghi trong kỳ. Tệp tải lên R2 chưa được tính vào sổ.');
+          else if (![rev,exp,profit].every(Number.isFinite)) lines.push('Chưa xác định được kết quả kinh doanh.');
+          else {
+            lines.push(`• Doanh thu: ${formatVndShort(rev)}`);
+            lines.push(`• Chi phí: ${formatVndShort(exp)}`);
+            lines.push(`• Lợi nhuận: ${formatVndShort(profit)}`);
+            if (fsData.balancedBS !== undefined) {
+              lines.push(`• BCTC cân đối: ${fsData.balancedBS ? '✅ Có' : '⚠️ Cần kiểm tra'}`);
+            }
           }
           if (typeof window.AccountingPro.computeTaxSummary === 'function') {
             const tx = window.AccountingPro.computeTaxSummary() || {};
@@ -49,7 +57,7 @@
           }
         } catch (e) {
           lines.push(``);
-          lines.push(`📒 KẾ TOÁN: Không đọc được số liệu (${e && e.message ? e.message : 'lỗi nội bộ'})`);
+          lines.push('📒 KẾ TOÁN: Không đọc được số liệu. Hãy kiểm tra sổ trên máy.');
         }
       }
 
@@ -120,14 +128,15 @@
           method: 'POST',
           body: JSON.stringify({ text })
         });
+        if (!res?.ok || !Number.isInteger(res.sent) || res.sent<1) throw Error('Chưa có xác nhận gửi báo cáo từ Telegram.');
         if (typeof setCloudSyncStatus === 'function') setCloudSyncStatus('Đã gửi báo cáo tóm tắt sang Telegram thành công.', 'ok');
-        await addLog('Gửi báo cáo Telegram', `Đã gửi tóm tắt (${text.length} ký tự) qua Cloud Worker.`, '');
+        try { await addLog('Gửi báo cáo Telegram', `Đã gửi tóm tắt (${text.length} ký tự) qua Cloud Worker.`, ''); } catch { console.warn('Không lưu được nhật ký gửi Telegram.'); }
         toast('Đã gửi báo cáo sang Telegram', 'success');
         return { ok: true, res };
       } catch (err) {
         const msg = err && err.message ? err.message : String(err);
         if (typeof setCloudSyncStatus === 'function') {
-          setCloudSyncStatus(`Chưa gửi được Telegram: ${msg}. (Nếu báo 404, hãy thêm route POST /api/telegram vào worker.js hoặc bấm Copy tóm tắt).`, 'err');
+          setCloudSyncStatus(`Chưa gửi được Telegram: ${msg}.`, 'err');
         }
         toast('Chưa gửi được Telegram: ' + msg, 'error');
         return { ok: false, error: msg, text };

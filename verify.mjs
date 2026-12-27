@@ -2328,7 +2328,7 @@ await runTest('T141', 'v9.67: Lỗi #3 — Mỗi công ty dùng một file R2 ri
   assert.notEqual(kC, kDefault, 'Key R2 công ty phụ phải khác công ty mặc định');
   assert.ok(kC.startsWith('accounting-pro/ws_' + ws.workspace.id + '/'));
   const code = fs.readFileSync('accounting-pro.js', 'utf8');
-  assert.ok(code.includes('const r2Key = r2KeyForWorkspace(wsId);'), 'sync/restore R2 phải dùng r2KeyForWorkspace');
+  assert.ok(code.includes('importJsonBackup(parsed,{requireWorkspaceId:true})') && code.includes('parsed?.workspaceId !== wsId'), 'Khôi phục R2 phải xác thực mã công ty');
   return 'R2 per-workspace key isolation OK';
 });
 
@@ -2449,9 +2449,21 @@ await runTest('T152', 'v9.67: BCTC-01 — Loại 621/622/627 khỏi chi phí KQK
   return 'BCTC-01 leaf-only + WIP exclusion OK';
 });
 
-await runTest('T153', 'v9.67: R2-PROTO-01 & WS-01 & RAB-01 — Chuẩn payload Worker /api/files/upload, chặn đổi workspace khi lỗi lưu & rollback restoreAutoBackup', () => {
+await runTest('T153', 'v9.67: R2-PROTO-01 & WS-01 & RAB-01 — Chuẩn payload Worker /api/files/upload, chặn đổi workspace khi lỗi lưu & rollback restoreAutoBackup', async () => {
   const acc = fs.readFileSync('accounting-pro.js', 'utf8');
-  assert.ok(acc.includes('name: fileName,') && acc.includes('base64: utf8ToB64(payload)'), 'R2 push phải gửi name & base64 khớp worker.js');
+  const {w,ap}=r2Fixture();
+  w.cloudApiFetch=async(path,opt)=>{
+    assert.equal(path,'/api/files/upload');assert.equal(opt.method,'POST');
+    const body=JSON.parse(opt.body);
+    assert.equal(body.name,'accounting_companyB.json');
+    assert.equal(body.contentType,'application/json');
+    const payload=JSON.parse(Buffer.from(body.base64,'base64').toString('utf8'));
+    assert.equal(payload.workspaceId,'companyB');
+    assert.equal(payload.checksum,ap.checksumString(JSON.stringify(payload.data)));
+    return {ok:true,key:'evidence/u/1_abc_'+body.name};
+  };
+  const uploaded=await ap.syncAccountingToR2();
+  assert.equal(uploaded.ok,true,uploaded.error);
   assert.ok(acc.includes('if (state && !saveState())'), 'switchWorkspace phải kiểm tra kết quả saveState()');
   assert.ok(acc.includes('const prevState = state;') && acc.includes('state = prevState;'), 'restoreAutoBackup phải rollback khi saveState thất bại');
   return 'R2-PROTO-01 + WS-01 + RAB-01 OK';
@@ -3106,6 +3118,57 @@ await runTest('T211','Cloud · chia UTF-8 theo byte, sao lưu đủ, đồng b�
  assert.equal(all.filter(x=>x.data.state).length,1);
  assert.deepEqual(all.find(x=>x.id==='accounting_state_v1').data.states,{});
  assert(ctx.collectAppStateItemsForCloud('2026-01-01').find(x=>x.id==='accounting_state_v1').data.states.default);
+});
+function r2Fixture() {
+ const w={TextEncoder,TextDecoder,btoa,atob,getCloudSyncConfig:()=>({url:'https://example.test',token:'test'})};
+ const store=new Map([['auditpro_acc_active_ws_v1','companyB'],['auditpro_acc_r2_lastkey_ws_companyB','evidence/u/123_abc_accounting_companyA.json']]);
+ w.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+ w.window=w;vm.createContext(w);vm.runInContext(accJs,w);
+ const ap=w.AccountingPro;
+ ap.loadState();
+ const data=JSON.parse(JSON.stringify(ap.getState()));
+ data.updatedAt='2099-01-01T00:00:00.000Z';
+ data.taxCode='1234567890';
+ const envelope={workspaceId:'companyB',data,checksum:ap.checksumString(JSON.stringify(data))};
+ return {w,store,ap,envelope};
+}
+await runTest('T212','R2 · đúng công ty và mới nhất qua nhiều trang, bỏ cache sai',async()=>{
+ const {w,ap,envelope}=r2Fixture();
+ const key='evidence/u/100_abc_accounting_companyB.json';
+ const calls=[];
+ w.cloudApiFetch=async(path,opt)=>{
+   calls.push(path);assert.ok(opt.timeoutMs>0);
+   if(path==='/api/files')return {has_more:true,next_cursor:'a&b',files:['companyA','companyB','companyBB'].map((id,i)=>({key:'evidence/u/500_abc_accounting_'+id+'.json',uploaded:i===1?'2026-01-01':'2026-05-01'}))};
+   if(path==='/api/files?cursor=a%26b')return {files:[{key,uploaded:'2026-02-01'}]};
+   assert.equal(path,'/api/files/'+encodeURIComponent(key));return envelope;
+ };
+ const r=await ap.restoreAccountingFromR2();
+ assert.equal(r.ok,true,r.error);assert.equal(calls.length,3);ap.loadState();assert.equal(ap.getState().taxCode,'1234567890');
+});
+await runTest('T213','R2 · thiếu bản đúng, sai công ty, thiếu mã, hỏng checksum, cursor lặp, đổi sổ giữa chừng',async()=>{
+ for(const mode of ['missing','mismatch','noId','bad','cursor','switch','edit','timeout']){
+  const {w,store,ap,envelope}=r2Fixture();
+  const before=JSON.stringify(ap.getState());
+  let reads=0;
+  w.cloudApiFetch=async path=>{
+    if(mode==='timeout')throw Error('TIMEOUT');
+    if(path.startsWith('/api/files/')){
+      reads++;
+      if(mode==='mismatch')envelope.workspaceId='companyA';
+      if(mode==='noId')delete envelope.workspaceId;
+      if(mode==='bad')envelope.data.taxCode='123';
+      if(mode==='switch')store.set('auditpro_acc_active_ws_v1','companyA');
+      if(mode==='edit')ap.getState().taxCode='local';
+      return envelope;
+    }
+    return {files:[{key:'evidence/u/1_abc_accounting_'+(mode==='missing'?'companyA':'companyB')+'.json'}],has_more:mode==='cursor',next_cursor:'again'};
+  };
+  const r=await ap.restoreAccountingFromR2({force:true});
+  assert.equal(r.ok,false,mode);
+  if(mode==='missing'||mode==='cursor')assert.equal(reads,0);
+  if(mode==='edit')assert.equal(ap.getState().taxCode,'local');else assert.equal(JSON.stringify(ap.getState()),before);
+  assert.equal(store.has('auditpro_accounting_v1_ws_companyB'),false);
+ }
 });
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);

@@ -1,21 +1,3 @@
-  // ==================== CLOUDFLARE R2 SYNC (REUSES EXISTING auditpro-api) ====================
-  function getCloudCfg() {
-    try {
-      const raw = global.localStorage && global.localStorage.getItem('auditpro_cloud_sync_v1');
-      if (raw) {
-        const cfg = JSON.parse(raw);
-        if (cfg && cfg.apiUrl && cfg.authToken) return cfg;
-      }
-      if (typeof global.getCloudSyncConfig === 'function') {
-        const c = global.getCloudSyncConfig();
-        if (c && (c.url || c.apiUrl) && (c.token || c.authToken)) {
-          return { apiUrl: c.url || c.apiUrl, authToken: c.token || c.authToken };
-        }
-      }
-    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
-    return null;
-  }
-
   function utf8ToB64(str) {
     const bytes = new TextEncoder().encode(str);
     let bin = '';
@@ -30,151 +12,79 @@
     return new TextDecoder().decode(bytes);
   }
 
-  async function syncAccountingToR2() {
-    const cfg = getCloudCfg();
-    if (!cfg) {
-      return { ok: false, error: 'Chưa cấu hình Cloudflare Worker URL & AUTH_TOKEN trong Cài đặt AuditPro → Đồng bộ Cloud.' };
-    }
-    const wsId = getActiveWorkspaceId();
-    const r2Key = r2KeyForWorkspace(wsId);
-    const curState = state || loadState();
-    const dataJson = JSON.stringify(curState);
-    const envelope = {
-      workspaceId: wsId,
-      updatedAt: curState.updatedAt || new Date().toISOString(),
-      checksum: checksumString(dataJson),
-      data: JSON.parse(dataJson)
-    };
-    const payload = JSON.stringify(envelope);
-    const base = String(cfg.apiUrl).replace(/\/+$/, '');
-    const safeWs = /^[a-zA-Z0-9_-]{1,48}$/.test(wsId) ? wsId : 'default';
-    const fileName = `accounting_${safeWs}.json`;
-    const res = await fetch(base + '/api/files/upload', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + cfg.authToken
-      },
-      body: JSON.stringify({
-        name: fileName,
-        contentType: 'application/json',
-        base64: utf8ToB64(payload)
-      })
-    });
-    if (!res.ok) return { ok: false, error: 'Cloudflare R2 trả về HTTP ' + res.status };
-    const data = await res.json().catch(() => ({}));
-    const savedKey = data.key || r2Key;
+  // The file listing, not a device-specific cached key, determines the latest backup.
+  let r2Busy = false;
+  async function withAccountingR2(task) {
+    if (r2Busy) return {ok:false,error:'Đang xử lý sao lưu R2. Vui lòng đợi.'};
+    r2Busy = true;
     try {
-      const ls0 = getStorage();
-      if (ls0) ls0.setItem('auditpro_acc_r2_lastkey_ws_' + safeWs, savedKey);
-    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
-    return { ok: true, key: savedKey, workspaceId: wsId, bytes: payload.length };
+      const wsId = getActiveWorkspaceId();
+      if (!/^[a-zA-Z0-9_-]{1,48}$/.test(wsId)) throw Error('Mã hồ sơ không hợp lệ.');
+      if (!state) loadState();
+      const cfg = global.getCloudSyncConfig?.();
+      if (!cfg?.url || !cfg.token || !global.cloudApiFetch) throw Error('Hãy đăng nhập Cloud trước khi sao lưu hoặc khôi phục.');
+      const before = JSON.stringify(state);
+      function check() {
+        const now = global.getCloudSyncConfig();
+        if (now.url !== cfg.url || now.token !== cfg.token || getActiveWorkspaceId() !== wsId ||
+            !ledgerIsCurrent() || JSON.stringify(state) !== before || state.recoveryNotice)
+          throw Error('Phiên, công ty hoặc sổ đã thay đổi hay bị lỗi. Dừng để bảo vệ dữ liệu.');
+      }
+      async function request(path,options={}) {
+        check();
+        const result = await global.cloudApiFetch(path,{timeoutMs:45000,...options});
+        check();
+        return result;
+      }
+      check();
+      return await task({wsId,request,fileName:'accounting_'+wsId+'.json'});
+    } catch (e) { return {ok:false,error:e.message || 'Không thể kết nối R2.'}; }
+    finally { r2Busy = false; }
   }
 
-  async function restoreAccountingFromR2(opts) {
-    const cfg = getCloudCfg();
-    if (!cfg) {
-      return { ok: false, error: 'Chưa cấu hình Cloudflare Worker URL & AUTH_TOKEN trong Cài đặt AuditPro → Đồng bộ Cloud.' };
-    }
-    const wsId = getActiveWorkspaceId();
-    const safeWs = /^[a-zA-Z0-9_-]{1,48}$/.test(wsId) ? wsId : 'default';
-    let r2Key = r2KeyForWorkspace(wsId);
-    try {
-      const ls0 = getStorage();
-      const cached = ls0 && ls0.getItem('auditpro_acc_r2_lastkey_ws_' + safeWs);
-      if (cached) r2Key = cached;
-    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
-    const force = !!(opts && opts.force);
-    const base = String(cfg.apiUrl).replace(/\/+$/, '');
-    let key = encodeURIComponent(r2Key);
-    let res = await fetch(base + '/api/files/' + key, {
-      method: 'GET',
-      headers: { 'Authorization': 'Bearer ' + cfg.authToken }
+  function syncAccountingToR2() {
+    return withAccountingR2(async ({wsId,request,fileName})=>{
+      const payload = JSON.stringify({
+        workspaceId:wsId,updatedAt:state.updatedAt || new Date().toISOString(),
+        checksum:checksumString(JSON.stringify(state)),data:state
+      });
+      const result = await request('/api/files/upload',{method:'POST',
+        body:JSON.stringify({name: fileName, contentType: 'application/json', base64: utf8ToB64(payload)})});
+      if (!result?.ok || !result.key) throw Error('Cloud chưa xác nhận lưu bản sao.');
+      return {ok:true,key:result.key,workspaceId:wsId,bytes:new TextEncoder().encode(payload).length};
     });
-    // v10.36: Trên máy mới / sau khi xóa dữ liệu trình duyệt, localStorage mất lastkey ->
-    // tự gọi GET /api/files để tìm bản sao lưu R2 mới nhất của đúng hồ sơ (safeWs).
-    if (!res.ok && res.status === 404) {
-      try {
-        const listRes = await fetch(base + '/api/files', {
-          method: 'GET',
-          headers: { 'Authorization': 'Bearer ' + cfg.authToken }
-        });
-        if (listRes.ok) {
-          const listBody = await listRes.json();
-          const items = Array.isArray(listBody && listBody.files) ? listBody.files : [];
-          const matched = items
-            .filter((it) => it && typeof it.key === 'string' && it.key.includes('acc_') && (it.key.includes('_' + safeWs) || it.key.includes(safeWs)))
-            .sort((a, b) => String(b.uploaded || '').localeCompare(String(a.uploaded || '')));
-          const pick = matched[0] || items.find((it) => it && typeof it.key === 'string' && it.key.endsWith('.json') && it.key.includes('accounting'));
-          if (pick && pick.key) {
-            r2Key = pick.key;
-            key = encodeURIComponent(r2Key);
-            res = await fetch(base + '/api/files/' + key, {
-              method: 'GET',
-              headers: { 'Authorization': 'Bearer ' + cfg.authToken }
-            });
-            if (res.ok) {
-              try {
-                const ls1 = getStorage();
-                if (ls1) ls1.setItem('auditpro_acc_r2_lastkey_ws_' + safeWs, r2Key);
-              } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', _ && _.message ? _.message : _); }
-            }
-          }
+  }
+
+  function restoreAccountingFromR2(opts) {
+    return withAccountingR2(async ({wsId,request,fileName})=>{
+      let latest=null, cursor='';
+      const seen = new Set();
+      do {
+        const page = await request('/api/files'+(cursor?'?cursor='+encodeURIComponent(cursor):''));
+        if (!Array.isArray(page?.files)) throw Error('Danh sách tệp Cloud không hợp lệ.');
+        for (const file of page.files) {
+          if (typeof file?.key !== 'string') continue;
+          const name = file.key.split('/').pop();
+          if (name.replace(/^\d+_[a-zA-Z0-9-]+_/,'') !== fileName) continue;
+          const uploaded = Date.parse(file.uploaded);
+          const time = Number.isFinite(uploaded) ? uploaded : Number(name.match(/^(\d+)_/)?.[1] || 0);
+          if (!latest || time > latest.time) latest = {time,key:file.key};
         }
-      } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', _ && _.message ? _.message : _); }
-    }
-    if (!res.ok) return { ok: false, error: 'Chưa có bản sao lưu trên R2 cho hồ sơ này hoặc lỗi HTTP ' + res.status };
-    const ct = (res.headers && res.headers.get && res.headers.get('content-type')) || '';
-    let parsed = null;
-    if (ct.includes('application/json')) {
-      const body = await res.json();
-      if (body && body.dataBase64) parsed = JSON.parse(b64ToUtf8(body.dataBase64));
-      else if (body && body.accounts) parsed = body;
-      else if (body && body.data && Array.isArray(body.data.accounts)) parsed = body;
-    } else {
-      parsed = JSON.parse(await res.text());
-    }
-    if (parsed && parsed.workspaceId && parsed.workspaceId !== wsId) {
-      return { ok: false, error: `Bản sao lưu R2 thuộc hồ sơ "${parsed.workspaceId}", không khớp hồ sơ đang mở "${wsId}".` };
-    }
-    const data = (parsed && parsed.data && Array.isArray(parsed.data.accounts)) ? parsed.data : parsed;
-    if (!data || !Array.isArray(data.accounts) || !Array.isArray(data.vouchers || []) || !Array.isArray(data.journalEntries || [])) {
-      return { ok: false, error: 'Dữ liệu kéo từ Cloud không đúng cấu trúc Accounting Pro.' };
-    }
-    const allowUnverified = !!(opts && opts.allowUnverified);
-    if (!allowUnverified && (!parsed || !parsed.checksum || !parsed.data)) {
-      return { ok: false, error: 'Bản sao lưu R2 thiếu checksum hoặc dữ liệu bọc chuẩn — từ chối khôi phục để tránh dữ liệu hỏng (AP-08).' };
-    }
-    if (parsed && parsed.checksum && parsed.data && checksumString(JSON.stringify(parsed.data)) !== parsed.checksum) {
-      return { ok: false, error: 'Checksum bản sao lưu R2 không khớp — dữ liệu có thể đã hỏng/sửa, từ chối khôi phục.' };
-    }
-    const r2Entries = Array.isArray(data.journalEntries) ? data.journalEntries : [];
-    for (const je of r2Entries) {
-      if (!je || !isPostedJE(je)) continue;
-      const lines = Array.isArray(je.lines) ? je.lines : [];
-      if (lines.length < 2) {
-        return { ok: false, error: `Bút toán ${je.code || je.id || ''} có ít hơn 2 dòng định khoản — từ chối khôi phục R2 (AP-08).` };
-      }
-      const sumD = lines.reduce((a, l) => a + (Number(l && l.debit) || 0), 0);
-      const sumC = lines.reduce((a, l) => a + (Number(l && l.credit) || 0), 0);
-      if (Math.abs(sumD - sumC) > 1) {
-        return { ok: false, error: `Bút toán ${je.code || je.id || ''} không cân đối Nợ/Có (${sumD} ≠ ${sumC}) — từ chối khôi phục R2 (AP-08).` };
-      }
-    }
-    const prevState = state || loadState();
-    const remoteTs = String((parsed && parsed.updatedAt) || (data && data.updatedAt) || '');
-    const localTs = String((prevState && prevState.updatedAt) || '');
-    if (!force && localTs && remoteTs && remoteTs < localTs) {
-      return { ok: false, skippedOlder: true, error: 'Dữ liệu Kế toán trên máy mới hơn bản sao lưu R2 — đã từ chối ghi đè.' };
-    }
-    createAutoBackup('Trước khi kéo dữ liệu từ Cloud');
-    try {
-      const ls0 = getStorage(); if (ls0) ls0.setItem(storageKeyForWorkspace(wsId) + '_pre_restore_backup', JSON.stringify(prevState));
-    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-14-r2-sync]', e && e.message ? e.message : e); }
-    state = migrateState(Object.assign(defaultState(), data));
-    if (!saveState()) { state = prevState; return { ok: false, error: 'Không lưu được dữ liệu khôi phục (bộ nhớ đầy) — đã giữ nguyên dữ liệu hiện tại.' }; }
-    render();
-    return { ok: true, workspaceId: wsId, key: r2Key, accounts: state.accounts.length, vouchers: (state.vouchers || []).length };
+        if (!page.has_more) break;
+        cursor = page.next_cursor;
+        if (typeof cursor!=='string'||!cursor||seen.has(cursor)) throw Error('Chưa duyệt đủ danh sách bản sao R2.');
+        seen.add(cursor);
+      } while (cursor);
+      if (!latest) throw Error('Không tìm thấy bản sao R2 của hồ sơ đang mở.');
+      const body = await request('/api/files/'+encodeURIComponent(latest.key));
+      const parsed = body?.dataBase64 ? JSON.parse(b64ToUtf8(body.dataBase64)) : body;
+      if (parsed?.workspaceId !== wsId || !parsed.data) throw Error('Bản sao R2 thiếu mã công ty hoặc không khớp hồ sơ đang mở.');
+      if (state.taxCode && state.taxCode !== parsed.data.taxCode) throw Error('Mã số thuế không khớp. Giữ nguyên sổ trên máy.');
+      const remote = Date.parse(parsed.data.updatedAt || parsed.updatedAt);
+      if (!opts?.force && state.updatedAt && (!Number.isFinite(remote) || remote < Date.parse(state.updatedAt)))
+        return {ok:false,skippedOlder:true,error:'Bản sao R2 cũ hơn sổ trên máy hoặc thiếu thời điểm cập nhật.'};
+      const result = importJsonBackup(parsed,{requireWorkspaceId:true});
+      if (result.ok) render();
+      return {...result,workspaceId:wsId,key:latest.key};
+    });
   }
-
-
