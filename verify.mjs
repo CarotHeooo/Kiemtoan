@@ -35,9 +35,8 @@ const mainScript = /function\s+isSignedDoc\s*\(/.test(inlineScript)
   ? inlineScript
   : splitJsFiles.filter((f) => !f.startsWith('part-')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n')
     + '\n' + fs.readFileSync(path.join(dir, 'js-app-init.js'), 'utf8');
-const workerPath = fs.existsSync(path.join(dir, '../auditpro-api-main/worker.js'))
-  ? path.join(dir, '../auditpro-api-main/worker.js')
-  : path.join(dir, 'auditpro-api/worker.js');
+const workerPath = ['../auditpro-api/worker.js', '../auditpro-api-main/worker.js', 'auditpro-api/worker.js']
+  .map(file => path.join(dir, file)).find(file => fs.existsSync(file)) || path.join(dir, 'auditpro-api/worker.js');
 const fullSrc = html + '\n' + allJsText + '\n' + allCssText;
 
 function extractFunction(src, name) {
