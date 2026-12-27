@@ -272,7 +272,7 @@
     const ar131 = Math.round(sumPrefix('131', 'debit'));
     const ap331 = Math.round(sumPrefix('331', 'credit'));
     const invTotal = Math.round(sumPrefix('15', 'debit'));
-    const faCost = Math.round(sumPrefix('211', 'debit') + sumPrefix('213', 'debit'));
+    const faCost = Math.round(sumPrefix('211', 'debit') + sumPrefix('212', 'debit') + sumPrefix('213', 'debit'));
     const faAccum = Math.round(sumPrefix('214', 'credit'));
     const faNbv = faCost - faAccum;
     const vatDed133 = Math.round(sumPrefix('133', 'debit'));
@@ -284,11 +284,11 @@
       .reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
     const profitBeforeTax = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
     const sections = [
-      { id: 'I', title: 'Thông tin chung & chế độ kế toán', details: `Chế độ: ${state.regime || 'TT99_2025'} | Kỳ: ${state.periodStart || '—'} → ${state.periodEnd || '—'} | Bút toán ghi sổ: ${(state.journalEntries || []).filter(isPostedJE).length}` },
+      { id: 'I', title: 'Thông tin chung & chế độ kế toán', details: `Chế độ: ${state.regime || 'TT99_2025'} | Kỳ: ${state.periodStart || '—'} → ${state.periodEnd || '—'} | Bút toán ghi sổ: ${(state.journalEntries || []).filter(j=>isPostedJE(j)&&j.date>=state.periodStart&&j.date<=state.periodEnd).length}` },
       { id: 'II', title: 'Tiền và tương đương tiền (TK 111, 112)', value: cash111 + bank112, details: `Tiền mặt (111): ${fmt(cash111)} | Tiền gửi NH (112): ${fmt(bank112)} | LCTT cuối kỳ: ${fmt(cf.closingCash)}` },
       { id: 'III', title: 'Công nợ phải thu (131) / phải trả (331)', value: ar131 - ap331, details: `Phải thu KH (131): ${fmt(ar131)} | Phải trả NCC (331): ${fmt(ap331)}` },
       { id: 'IV', title: 'Hàng tồn kho (TK 15x)', value: invTotal, details: `Số dư cuối kỳ nhóm 15x: ${fmt(invTotal)}` },
-      { id: 'V', title: 'Tài sản cố định (TK 211/213/214)', value: faNbv, details: `Nguyên giá: ${fmt(faCost)} | Hao mòn lũy kế (214): ${fmt(faAccum)} | GTCL: ${fmt(faNbv)}` },
+      { id: 'V', title: 'Tài sản cố định (TK 211/212/213/214)', value: faNbv, details: `Nguyên giá: ${fmt(faCost)} | Hao mòn lũy kế (214): ${fmt(faAccum)} | GTCL: ${fmt(faNbv)}` },
       { id: 'VI', title: 'Kết quả kinh doanh (DT / CP / LNTT / LNST)', value: profitBeforeTax, details: `DT: ${fmt(fs.revenue)} | CP (gồm 821): ${fmt(fs.expenses)} | LNTT: ${fmt(profitBeforeTax)} | LNST: ${fmt(fs.netProfit)}` },
       { id: 'VII', title: 'Thuế & các khoản phải nộp NN (TK 333 / 133)', value: tax3331 + tax3334 + tax3335, details: `GTGT khấu trừ (133): ${fmt(vatDed133)} | GTGT phải nộp (3331): ${fmt(tax3331)} | TNDN (3334): ${fmt(tax3334)} | TNCN (3335): ${fmt(tax3335)} | Bậc TNDN: ${tc.cit.citRatePct}%` },
     ];

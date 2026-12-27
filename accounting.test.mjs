@@ -329,3 +329,73 @@ test('Đối chứng dương sau các chốt kiểm tra 12.40',()=>{
  assert.equal(a.getState().workingPapers[0].status,'partner_signed');
  const b=fresh();ok(b.markSelfReviewed('Đã rà soát'));assert.equal(checkRow(b,'selfreview'),'pass');
 });
+
+// 12.41 — kiểm tra độc lập trên sổ tháng 12/2026.
+function asset41(extra={}){
+ const a=fresh();a.getState().fixedAssets=[{id:'a',code:'TS1',name:'Máy',cost:37200000,lifeMonths:12,accumulated:0,startDate:'2026-01-01',...extra}];return a;
+}
+const dep41=a=>a.postMonthlyDepreciation('2026-12-31');
+test('41.01 Không khấu hao ngày sử dụng không tồn tại',()=>assert.equal(dep41(asset41({startDate:'2026-02-30'})).ok,false));
+test('41.02 Không ghi lùi sau khi đã khấu hao tháng sau',()=>assert.equal(dep41(asset41({lastDepMonth:'2027-01',accumulated:3100000})).ok,false));
+test('41.03 Không dùng tài khoản doanh thu ghi chi phí khấu hao',()=>assert.equal(asset41().postMonthlyDepreciation('2026-12-31','511').ok,false));
+test('41.04 Không ghi đè hao mòn âm thành 0',()=>assert.equal(dep41(asset41({accumulated:-1})).ok,false));
+test('41.05 Điều chỉnh nguyên giá trước ngày sử dụng',()=>assert.equal(asset41({startDate:'2026-12-20'}).adjustFixedAssetCost('a',1000,'Tăng','2026-12-01').ok,false));
+test('41.06 Điều chỉnh nguyên giá không làm giá trị còn lại thấp hơn giá trị thu hồi',()=>assert.equal(asset41({accumulated:30000000,salvage:7000000}).adjustFixedAssetCost('a',-1000000,'Giảm','2026-12-31').ok,false));
+test('41.07 Không cho thanh lý thu VAT khi không thu tiền bán',()=>assert.equal(asset41().disposeFixedAsset('a',{date:'2026-12-31',proceeds:0,vatAmount:1000}).ok,false));
+test('41.08 Không đổi tài khoản thu sai thành tiền mặt',()=>assert.equal(asset41().disposeFixedAsset('a',{date:'2026-12-31',proceeds:1000,cashAccount:'999'}).ok,false));
+test('41.09 Thanh lý phải loại hao mòn khỏi sổ chi tiết đang hoạt động',()=>{
+ const a=asset41({accumulated:3100000});ok(a.disposeFixedAsset('a',{date:'2026-12-31',proceeds:1000}));
+ assert.equal(a.crossCheckSubledgers().checks.find(c=>c.key==='FA_214').sub,0);
+});
+test('41.10 AI không tính khấu hao tài sản chưa sử dụng',()=>assert.match(asset41({startDate:'2027-01-01'}).queryAiLocal('khấu hao').text,/ước tính: 0đ/));
+test('41.11 Khấu hao dự tính phải khớp số ghi sổ tháng đầu',()=>{
+ const a=asset41({startDate:'2026-12-16'}),msg=a.queryAiLocal('khấu hao').text;ok(dep41(a));
+ assert.equal(a.getState().fixedAssets[0].accumulated,1600000);assert.match(msg,/1\.600\.000/);
+});
+test('41.12 Phân bổ 242 không tự đổi tháng 13 sang tháng 1',()=>assert.equal(fresh().allocatePrepaid242(1000,2,'2026-13').ok,false));
+test('41.13 Không tự cắt số tháng phân bổ lẻ',()=>assert.equal(fresh().allocatePrepaid242(1000,2.9,'2026-12').ok,false));
+test('41.14 Sao kê mâu thuẫn số tiền với Nợ Có',()=>assert.equal(fresh().parseBankStatementCsv('Ngay,No,Co,Amount\n2026-12-10,100,0,500').rows.length,0));
+test('41.15 Sao kê trùng tiêu đề tiền',()=>assert.equal(fresh().parseBankStatementCsv('Ngay,Amount,Amount\n2026-12-10,100,500').rows.length,0));
+test('41.16 Ngày hạch toán sai không được báo sửa thành công',()=>{
+ const a=fresh();a.getState().vouchers=[bill('V','CK')];assert.equal(a.updateVoucher('V',{postDate:'2026-12-32'}).ok,false);
+});
+test('41.17 VAT lớn hơn tổng thanh toán không vào khấu trừ',()=>{
+ const a=fresh();a.getState().vouchers=[bill('V','CK',{vatAmount:12000000})];assert.equal(a.computeTaxSummary().vatIn,0);
+});
+test('41.18 Thuyết minh B09 đếm đúng kỳ',()=>{
+ const a=scenario();a.getState().journalEntries[0].date='2027-01-01';assert.match(a.computeFinancialNotes().sections[0].details,/ghi sổ: 4$/);
+});
+test('41.19 TSCĐ thuê tài chính TK 212 trong thuyết minh',()=>{
+ const a=fresh();a.getState().accounts.push({code:'2129',openD:70000000});assert.equal(a.computeFinancialNotes().faCost,70000000);
+});
+for(const [name,change] of [
+ ['20 Tài khoản dạng số làm mất phát sinh khi tra mã chuỗi',s=>{const code=s.journalEntries[0].lines[0].account;s.accounts.find(x=>x.code===code).code=+code;for(const j of s.journalEntries)for(const l of j.lines)if(l.account===code)l.account=+code}],
+ ['21 Backup kỳ kết thúc trước ngày bắt đầu',s=>s.periodEnd='2026-11-30'],
+ ['22 Backup trùng khóa mặt hàng làm đếm đôi tồn kho',s=>s.inventoryItems=[{id:'i',code:'A'},{id:'i',code:'B'}]],
+ ['23 Dòng null làm lỗi đối chiếu khi khôi phục',s=>s.inventoryTxns=[null]],
+ ['24 Số dư đầu kỳ không phải số',s=>s.accounts[0].openD='sai']
+])test('41.'+name,()=>{
+ const a=scenario(),data=plain(a.getState());change(data);
+ assert.equal(a.importJsonBackup({data,checksum:a.checksumString(JSON.stringify(data))},{validateOnly:true}).ok,false);
+});
+test('41.25 AI không biến lương âm thành dương',()=>assert.doesNotMatch(fresh().queryAiLocal('lương -25 triệu').text,/Gross: 25/));
+test('41.26 AI đọc người phụ thuộc trước số',()=>assert.match(fresh().queryAiLocal('Lương 25 triệu, người phụ thuộc: 2').text,/Người phụ thuộc: 2/));
+test('41.27 AI không tự cắt 21 NPT thành 20',()=>assert.doesNotMatch(fresh().queryAiLocal('Lương 250 triệu, 21 NPT').text,/Người phụ thuộc: 20/));
+test('41.28 AI không áp trần BH tháng 12 cho lương tháng 1',()=>{
+ const a=fresh(),pr=a.computePayroll(80000000,0,0,0,'2026-01-31');
+ assert.ok(a.queryAiLocal('lương tháng 1 năm 2026 là 80 triệu').text.includes(a.fmt(pr.empIns)));
+});
+test('41 Đối chứng hợp lệ từng đường ghi',()=>{
+ const a=asset41();
+ ok(a.adjustFixedAssetCost('a',1200000,'Nâng cấp','2026-12-01'));
+ assert.equal(a.getState().fixedAssets[0].cost,38400000);
+ ok(a.disposeFixedAsset('a',{date:'2026-12-31',proceeds:1000000,vatRate:10,cashAccount:'1121'}));
+ assert.equal(a.getState().journalEntries[0].lines.find(l=>l.account==='1121').debit,1100000);
+ const allocation=plain(a.allocatePrepaid242(1000,3,'2026-12'));
+ assert.deepEqual(allocation.rows.map(r=>[r.ym,r.amount]),[['2026-12',333],['2027-01',333],['2027-02',334]]);
+ assert.equal(a.parseBankStatementCsv('Ngay,No,Co,Amount\n2026-12-10,100,0,-100').rows[0].amount,-100);
+ const b=fresh();b.getState().vouchers=[bill('V','CK')];
+ ok(b.updateVoucher('V',{postDate:'2026-12-10'}));assert.equal(b.getState().vouchers[0].postDate,'2026-12-10');
+ assert.equal(b.computeTaxSummary().vatIn,1000000);
+ const data=plain(a.getState());ok(a.importJsonBackup({data,checksum:a.checksumString(JSON.stringify(data))},{validateOnly:true}));
+});

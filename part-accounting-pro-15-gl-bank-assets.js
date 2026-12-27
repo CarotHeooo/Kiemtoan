@@ -202,6 +202,7 @@
           (iCredit>=0 && r[iCredit] && !Number.isFinite(c)) || (d && c) || d<0 || c<0) { skipped++; return; }
       if (Number.isFinite(d) || Number.isFinite(c)) amount = (Number.isFinite(c) ? Math.abs(c) : 0) - (Number.isFinite(d) ? Math.abs(d) : 0);
       else if (iAmt >= 0) amount = parseMoneyVN(r[iAmt]);
+      if(iAmt>=0&&r[iAmt]&&parseMoneyVN(r[iAmt])!==amount){skipped++;return;}
       if (!isValidIsoDate(date) || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(Math.abs(amount)) || amount === 0) { skipped++; return; }
       out.push({ date, amount: Math.round(amount), desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', ref: iRef >= 0 ? String(r[iRef] || '').trim() : '' });
     });
@@ -423,9 +424,13 @@
     const delta = Number(deltaCost);
     if (!delta) return { ok: false, error: 'Số điều chỉnh nguyên giá phải khác 0.' };
     if (!String(reason || '').trim()) return { ok: false, error: 'Bắt buộc ghi lý do điều chỉnh nguyên giá (nâng cấp/tháo dỡ bộ phận...).' };
+    if(_adjDt<state.periodStart||_adjDt>state.periodEnd||(a.startDate&&_adjDt<a.startDate)||a.lastDepMonth>_adjDt.slice(0,7))
+      return {ok:false,error:'Ngày điều chỉnh ngoài kỳ hoặc trước ngày sử dụng, kỳ khấu hao gần nhất.'};
     const oldCost = Math.round(Number(a.cost) || 0);
     const accum = Math.round(Number(a.accumulated ?? a.accumDep) || 0);
     const newCost = oldCost + delta;
+    if(!isSafeMoneyAmount(newCost)||newCost<accum+Number(a.salvage||0))
+      return {ok:false,error:'Nguyên giá không hợp lệ hoặc thấp hơn hao mòn cộng giá trị thu hồi.'};
     if (newCost <= 0) return { ok: false, error: 'Nguyên giá sau điều chỉnh phải > 0.' };
     if (newCost < accum) return { ok: false, error: `Nguyên giá mới ${fmt(newCost)} thấp hơn hao mòn lũy kế ${fmt(accum)} — không hợp lệ.` };
     const _hadAdjArr = Array.isArray(a.costAdjustments);
@@ -468,11 +473,13 @@
     const vatAmount = (o.vatAmount !== undefined && o.vatAmount !== null && o.vatAmount !== '')
       ? Math.max(0, Math.round(Number(o.vatAmount) || 0))
       : (vatRate > 0 ? Math.round((proceeds * vatRate) / 100) : 0);
+    if(vatAmount>proceeds)return {ok:false,error:'Thuế vượt tiền bán thanh lý.'};
+    if(o.cashAccount&&!/^(111|112)\d*$/.test(String(o.cashAccount)))return {ok:false,error:'Chọn tài khoản thu chi 111 hoặc 112.'};
     const totalReceipt = proceeds + vatAmount;
     const gainLoss = proceeds - disposalCost - nbv;
     const acc211 = pickLeafAccount(['2111', '211']);
     const acc214 = pickLeafAccount(['2141', '214']);
-    const acc111 = pickLeafAccount([String(o.cashAccount || '').startsWith('112') ? '1121' : '1111', String(o.cashAccount || '').startsWith('112') ? '112' : '111']);
+    const acc111 = o.cashAccount&&String(o.cashAccount).length>3 ? String(o.cashAccount) : pickLeafAccount([String(o.cashAccount || '').startsWith('112') ? '1121' : '1111', String(o.cashAccount || '').startsWith('112') ? '112' : '111']);
     const acc711 = pickLeafAccount(['711', '5111']);
     const acc811 = pickLeafAccount(['811', '6421']);
     const acc3331 = pickLeafAccount(['33311', '3331', '333']);
@@ -505,9 +512,9 @@
 
   function allocatePrepaid242(amount, months, startYm) {
     const total = Math.round(Number(amount) || 0);
-    const n = Math.floor(Number(months) || 0);
-    const ym = String(startYm || (state && state.periodLabel) || todayISO().slice(0, 7)).slice(0, 7);
-    if (!(total > 0) || !(n >= 1) || !/^\d{4}-\d{2}$/.test(ym)) return { ok: false, error: 'Cần số tiền > 0, số tháng >= 1 và kỳ bắt đầu YYYY-MM.', rows: [] };
+    const n = Number(months);
+    const ym = String(startYm || (state && state.periodLabel) || todayISO().slice(0, 7));
+    if (!isSafeMoneyAmount(total)||!(total > 0)||!Number.isSafeInteger(n)||n<1||!isValidIsoDate(ym+'-01')||n>(10000-Number(ym.slice(0,4)))*12-Number(ym.slice(5))+1) return { ok: false, error: 'Cần số tiền > 0, số tháng >= 1 và kỳ bắt đầu YYYY-MM.', rows: [] };
     const base = Math.floor(total / n);
     const rows = [];
     let allocated = 0;

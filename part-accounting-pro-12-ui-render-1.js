@@ -300,7 +300,7 @@
     }
 
     if (activeModule === 'assets') {
-      const totalDep = state.fixedAssets.reduce((s, a) => s + computeMonthlyDepreciation(a), 0);
+      const totalDep = state.fixedAssets.reduce((s, a) => s + periodDepreciation(a), 0);
       return `
         <div class="ap-acc-section">
           <div class="ap-acc-section-head">
@@ -312,6 +312,7 @@
             <div class="ap-acc-field"><label>Tên tài sản</label><input id="accFaName" placeholder="Máy in công nghiệp" /></div>
             <div class="ap-acc-field"><label>Nguyên giá (VNĐ)</label><input id="accFaCost" type="number" placeholder="60000000" /></div>
             <div class="ap-acc-field"><label>Số tháng SD</label><input id="accFaMonths" type="number" value="36" /></div>
+            <div class="ap-acc-field"><label for="accFaStart">Ngày bắt đầu sử dụng</label><input id="accFaStart" type="date" min="${esc(state.periodStart)}" max="${esc(state.periodEnd)}" value="${todayISO()>=state.periodStart&&todayISO()<=state.periodEnd?todayISO():''}" /></div>
             <div class="ap-acc-field"><label>Bộ phận sử dụng</label><input id="accFaDept" placeholder="Văn phòng" /></div>
           </div>
           <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-fa">+ Ghi tăng TSCĐ</button><button type="button" class="btn-secondary btn-sm" data-acc-act="post-dep">📝 Ghi khấu hao tháng</button></div>
@@ -325,7 +326,7 @@
                   <td>${esc(a.dept || '')}</td>
                   <td class="num">${fmt(a.cost)}</td>
                   <td class="num">${esc(a.lifeMonths)}</td>
-                  <td class="num">${fmt(computeMonthlyDepreciation(a))}</td>
+                  <td class="num">${fmt(periodDepreciation(a))}</td>
                 </tr>`).join('') : '<tr><td colspan="6">Chưa có tài sản cố định.</td></tr>'}
               </tbody>
             </table>

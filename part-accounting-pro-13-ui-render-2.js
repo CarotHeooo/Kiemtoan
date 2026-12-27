@@ -687,11 +687,14 @@
       if (!insertAccountingRow('inventoryItems', { id: uid('iv'), code, name, openQty, openVal }, 'Thêm vật tư', `${code} — ${name}`)) return;
     } else if (act === 'add-fa') {
       const code = val('accFaCode').trim(), name = val('accFaName').trim(), cost = Number(val('accFaCost')) || 0;
+      const startDate=val('accFaStart');
+      if(!isValidIsoDate(startDate)||startDate<state.periodStart||startDate>state.periodEnd)return notify('Chọn ngày bắt đầu sử dụng trong kỳ đang mở.', 'warn');
+      if(!Number.isSafeInteger(cost)||!isSafeMoneyAmount(cost))return notify('Nguyên giá phải là số nguyên đồng hợp lệ.', 'warn');
       if (!code || !name || cost <= 0) return notify('Nhập mã, tên TSCĐ và nguyên giá > 0.', 'warn');
       if (state.fixedAssets.some((x) => String(x.code).toLowerCase() === code.toLowerCase())) return notify('Mã TSCĐ đã tồn tại.', 'warn');
       const lifeMonths = Number(val('accFaMonths'));
       if (!Number.isInteger(lifeMonths) || lifeMonths < 1) return notify('Số tháng sử dụng phải là số nguyên >= 1.', 'warn');
-      if (!insertAccountingRow('fixedAssets', { id: uid('fa'), code, name, cost, lifeMonths, dept: val('accFaDept').trim(), startDate: todayISO() }, 'Ghi tăng TSCĐ', `${code}: ${fmt(cost)}`)) return;
+      if (!insertAccountingRow('fixedAssets', { id: uid('fa'), code, name, cost, lifeMonths, dept: val('accFaDept').trim(), startDate }, 'Ghi tăng TSCĐ', `${code}: ${fmt(cost)}`)) return;
     } else if (act === 'add-pr') {
       const name = val('accPrName').trim(), gross = Number(val('accPrGross')) || 0;
       if (!name || gross <= 0) return notify('Nhập họ tên và lương Gross > 0.', 'warn');

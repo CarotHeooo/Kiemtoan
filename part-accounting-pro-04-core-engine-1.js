@@ -507,6 +507,7 @@
     };
     const _amountExVat = _moneyField(v.amountExVat, 'Tiền chưa VAT');
     const _vatAmount = _moneyField(v.vatAmount, 'Tiền thuế GTGT');
+    if(_vatAmount>amt)errors.push('Thuế GTGT vượt số tiền chứng từ.');
     const _vatReason = String(v.vatMismatchReason || '').trim();
     if (_amountExVat !== undefined && _vatAmount !== undefined && (_amountExVat + (v.vatIncluded===false||v.amountIncludesVat===false?0:_vatAmount)) !== amt) {
       const msg = `Tiền chưa VAT + tiền VAT lệch tổng chứng từ ${fmt(Math.abs((_amountExVat + (v.vatIncluded===false||v.amountIncludesVat===false?0:_vatAmount)) - amt))} — kiểm tra chiết khấu/phí/OCR.`;
@@ -637,7 +638,10 @@
         if (!isValidIsoDate(p.docDate)) errors.push(`Ngày chứng từ (${p.docDate}) không hợp lệ.`);
         else next.docDate = p.docDate;
       }
-      if (p.postDate !== undefined && isValidIsoDate(p.postDate)) next.postDate = p.postDate;
+      if(p.postDate!==undefined){
+        if(!isValidIsoDate(p.postDate))errors.push('Ngày hạch toán không hợp lệ.');
+        else next.postDate=p.postDate;
+      }
       if (p.docNo !== undefined) {
         const dn = String(p.docNo || '').trim();
         if (!dn) errors.push('Thiếu mã/số chứng từ.');

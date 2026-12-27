@@ -136,17 +136,25 @@
       if(year && year!=='2026')return {text:'Chưa xác minh chính sách lương năm '+year+'. Không áp dụng bảng tính 2026 cho năm này.',mode:'local',source:'Kiểm tra kỳ lương',links};
       if(/\bnet\b|thực (?:lĩnh|nhận)|sau thuế/.test(q)&&!/gross|trước thuế/.test(q))
         return {text:'Số tiền thực nhận chưa đủ để suy ra lương Gross. Hãy cung cấp lương trước thuế, người phụ thuộc và mức đóng bảo hiểm.',mode:'local',source:'Kiểm tra cơ sở lương',links};
+      const askPayroll=text=>({text,mode:'local',source:'Kiểm tra thông tin lương',links});
+      if(/[-−]\s*\d/.test(q.replace(/\b20\d{2}-\d{1,2}\b/g,'')))return askPayroll('Không tính lương âm. Kiểm tra lại số tiền và người phụ thuộc.');
+      const month=q.match(/(?:tháng|thang)\s*(\d{1,2})\b/)?.[1]||q.match(/\b20\d{2}-(\d{1,2})\b/)?.[1]||q.match(/\b(\d{1,2})\/20\d{2}\b/)?.[1];
+      if(month&&(+month<1||+month>12))return askPayroll('Tháng lương cần từ 1 đến 12.');
+      const payDate=month?lastDayOfMonth(year+'-'+month.padStart(2,'0')):state.periodEnd;
       const amounts = q.match(/\d{1,3}(?:[., ]\d{3}){2,}|\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|tỷ|ty|k)(?!\p{L})|\d{7,}/gu)||[];
-      const depMatch = q.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt|con)/);
+      const depMatch = q.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt|con\b)/) ||
+        q.match(/(?:người phụ thuộc|nguoi phu thuoc|npt)\s*(?:là|:|=)?\s*(\d+)/);
+      if(depMatch&&+depMatch[1]>20)return askPayroll('Số người phụ thuộc vượt 20. Cần xác nhận trước khi tính.');
       const gross = amounts.length===1 ? parseVnMoneyFromText(amounts[0].replace(/^(?:\d{1,3})(?:[., ]\d{3}){2,}$/,m=>m.replace(/\D/g,''))) : 0;
       const deps = depMatch ? Math.min(20, Math.max(0, parseInt(depMatch[1], 10))) : 0;
       if (gross >= 1000000) {
-        const pr = computePayroll(gross, deps, 0, 0);
+        const pr = computePayroll(gross, deps, 0, 0, payDate);
         if (pr && typeof pr.pit === 'number') {
           parts.push(
             `🧮 Tính thuế TNCN năm 2026 (áp dụng NQ 110/2025 & Luật TNCN 109/2025):`,
-            `• Lương Gross: ${fmt(gross)} | Người phụ thuộc: ${deps}`,
-            `• BH bắt buộc NLĐ (10,5%, có áp trần): ${fmt(pr.empIns)}`,
+            `• Kỳ lương: ${payDate.slice(0,7)}
+• Lương Gross: ${fmt(gross)} | Người phụ thuộc: ${deps}`,
+            `• BH bắt buộc NLĐ (theo cấu hình và trần áp dụng): ${fmt(pr.empIns)}`,
             `• Giảm trừ bản thân: ${fmt(state.payrollPolicy.personalDeduction)} | NPT: ${fmt(deps * state.payrollPolicy.dependentDeduction)}`,
             `• Thu nhập tính thuế: ${fmt(pr.taxable)}`,
             `• Thuế TNCN phải nộp: ${fmt(pr.pit)}`,
@@ -267,7 +275,7 @@
       const invVal = invList.reduce((s, it) => s + (Number(it.value) || 0), 0);
       const invNeg = invList.filter((it) => it.negative || it.negativeValue).length;
       const assets = state.fixedAssets || [];
-      const monthlyDep = assets.reduce((s, a) => s + computeMonthlyDepreciation(a), 0);
+      const monthlyDep = assets.reduce((s, a) => s + periodDepreciation(a), 0);
       parts.push(
         `📦 Tồn kho & Tài sản cố định:`,
         `• Tồn kho: ${invList.length} mặt hàng | Tổng giá trị: ${fmt(invVal)} | Dòng lỗi âm: ${invNeg}`,

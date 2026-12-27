@@ -1346,6 +1346,7 @@ function protectedRows(book,months) {
     };
     const _amountExVat = _moneyField(v.amountExVat, 'Tiền chưa VAT');
     const _vatAmount = _moneyField(v.vatAmount, 'Tiền thuế GTGT');
+    if(_vatAmount>amt)errors.push('Thuế GTGT vượt số tiền chứng từ.');
     const _vatReason = String(v.vatMismatchReason || '').trim();
     if (_amountExVat !== undefined && _vatAmount !== undefined && (_amountExVat + (v.vatIncluded===false||v.amountIncludesVat===false?0:_vatAmount)) !== amt) {
       const msg = `Tiền chưa VAT + tiền VAT lệch tổng chứng từ ${fmt(Math.abs((_amountExVat + (v.vatIncluded===false||v.amountIncludesVat===false?0:_vatAmount)) - amt))} — kiểm tra chiết khấu/phí/OCR.`;
@@ -1476,7 +1477,10 @@ function protectedRows(book,months) {
         if (!isValidIsoDate(p.docDate)) errors.push(`Ngày chứng từ (${p.docDate}) không hợp lệ.`);
         else next.docDate = p.docDate;
       }
-      if (p.postDate !== undefined && isValidIsoDate(p.postDate)) next.postDate = p.postDate;
+      if(p.postDate!==undefined){
+        if(!isValidIsoDate(p.postDate))errors.push('Ngày hạch toán không hợp lệ.');
+        else next.postDate=p.postDate;
+      }
       if (p.docNo !== undefined) {
         const dn = String(p.docNo || '').trim();
         if (!dn) errors.push('Thiếu mã/số chứng từ.');
@@ -1788,6 +1792,35 @@ function protectedRows(book,months) {
       };
   }
 
+  function disposedAsset(a) {
+    return ['disposed','liquidated','sold','thanh lý','đã thanh lý'].includes(String(a.status||'').trim().toLowerCase());
+  }
+  function depreciationProblem(a) {
+    const cost=Number(a.cost),salvage=Number(a.salvage??0),accum=Number(a.accumulated??a.accumDep??0);
+    if(a.startDate&&!isValidIsoDate(a.startDate))return 'Ngày sử dụng không hợp lệ';
+    if(a.lastDepMonth&&!isValidIsoDate(a.lastDepMonth+'-01'))return 'Kỳ khấu hao không hợp lệ';
+    if(![cost,salvage,accum].every(n=>Number.isSafeInteger(n)&&n>=0&&isSafeMoneyAmount(n))||
+       !cost||accum+salvage>cost)return 'Kiểm tra nguyên giá, giá trị thu hồi và hao mòn';
+    if(!Number.isSafeInteger(Number(a.lifeMonths))||Number(a.lifeMonths)<1)return 'Thời gian sử dụng không hợp lệ';
+    return '';
+  }
+  // Use the same first-month proration for display, local chat and posting.
+  function periodDepreciation(a,date=state.periodEnd){
+    const ym=date.slice(0,7);
+    if(disposedAsset(a)||String(a.status).toLowerCase()==='inactive'||a.startDate>date||depreciationProblem(a))return 0;
+    if(a.lastDepMonth===ym){
+      const j=state.journalEntries.find(j=>isPostedJE(j)&&!j.reversedById&&!j.reversesId&&j.date?.slice(0,7)===ym&&j.depPlan?.some(d=>d.id===a.id));
+      return Number(j?.depPlan.find(d=>d.id===a.id)?.charge)||0;
+    }
+    if(a.lastDepMonth>ym)return 0;
+    const remain=Number(a.cost)-Number(a.salvage||0)-Number(a.accumulated??a.accumDep??0);
+    let monthly=computeMonthlyDepreciation(a);
+    if(a.startDate?.slice(0,7)===ym){
+      const days=Number(lastDayOfMonth(ym).slice(-2));
+      monthly=Math.round(monthly*(days-Number(a.startDate.slice(-2))+1)/days);
+    }
+    return remain-monthly<=1 ? remain : Math.min(remain,monthly);
+  }
   function computeMonthlyDepreciation(asset) {
     const cost = Number(asset && asset.cost) || 0;
     const months = Number(asset && asset.lifeMonths);
@@ -1966,6 +1999,7 @@ function protectedRows(book,months) {
           : (v.vatIncluded === false || v.amountIncludesVat === false)
             ? Math.round((amt * r) / 100)
             : Math.round((amt * r) / (100 + r));
+      if(vatAmt>amt){invalidCount++;return;}
       const _invCodeRaw = String(v.docNo || v.code || '').trim().toLowerCase().replace(/\s+/g, '');
       const _invCode = /^\d+$/.test(_invCodeRaw) ? _invCodeRaw.replace(/^0+(?=\d)/, '') : _invCodeRaw;
       const _invSerial = String(v.series || v.docSerial || '').trim().toLowerCase().replace(/[\s-]/g, '').replace(/^[12](?=[a-z]\d{2}[a-z])/i, '');
@@ -2415,7 +2449,10 @@ function protectedRows(book,months) {
     const ap = computeAging('AP',state.periodEnd);
     const invSummary = computeInventorySummary();
     const invSub = Math.round(invSummary.reduce((s, i) => s + (Number(i.value) || 0), 0));
-    const faAccumSub = Math.round((state.fixedAssets || []).reduce((s, a) => s + (Number(a && (a.accumulated ?? a.accumDep)) || 0), 0));
+    const faAccumSub = Math.round((state.fixedAssets || []).reduce((s,a)=>{
+      if(!a||a.startDate>state.periodEnd||(disposedAsset(a)&&(!a.disposal?.date||a.disposal.date<=state.periodEnd)))return s;
+      return s+(Number(a.accumulated??a.accumDep)||0);
+    },0));
     const checks = [
       { key: 'AR_131', label: 'Công nợ phải thu ↔ TK 131', sub: Math.round((ar.buckets && ar.buckets.total) || 0), gl: netByRegex(/^131/, 'D') },
       { key: 'AP_331', label: 'Công nợ phải trả ↔ TK 331', sub: Math.round((ap.buckets && ap.buckets.total) || 0), gl: netByRegex(/^331/, 'C') },
@@ -3251,6 +3288,21 @@ function protectedRows(book,months) {
         return { ok: false, error: 'Mã kiểm tra checksum không khớp — file backup đã bị sửa đổi hoặc hỏng.' };
       }
     }
+    if((rawData.periodStart&&!isValidIsoDate(rawData.periodStart))||(rawData.periodEnd&&!isValidIsoDate(rawData.periodEnd))||
+       rawData.periodStart>rawData.periodEnd)return {ok:false,error:'Khoảng ngày báo cáo không hợp lệ.'};
+    for(const k of ['inventoryItems','inventoryTxns','fixedAssets','arApItems','bankStatements','workingPapers','payrollRows']){
+      const rows=rawData[k]??[];
+      if(!Array.isArray(rows)||rows.some(x=>!x||typeof x!=='object'||Array.isArray(x)))
+        return {ok:false,error:'Dòng dữ liệu không hợp lệ trong '+k};
+      const keys=rows.filter(x=>x.id!=null&&x.id!=='').map(x=>String(x.id).trim());
+      if(new Set(keys).size!==keys.length)return {ok:false,error:'Trùng định danh trong '+k};
+    }
+    for(const a of rawData.accounts){
+      if(typeof a?.code!=='string'||!a.code.trim()||a.code!==a.code.trim())
+        return {ok:false,error:'Mã tài khoản cần là chuỗi không có khoảng trắng thừa.'};
+      if([a.openD,a.openC].some(v=>v!=null&&(!['string','number'].includes(typeof v)||!isSafeMoneyAmount(v)||Number(v)<0)))
+        return {ok:false,error:'Số dư đầu kỳ không hợp lệ ở TK '+a.code};
+    }
     const codes=new Set(rawData.accounts.map(a=>a?.code));
     if(!codes.size||codes.size!==rawData.accounts.length||[...codes].some(c=>!c))return {ok:false,error:'Thiếu hoặc trùng mã tài khoản.'};
     const voucherIds=new Set();
@@ -3606,31 +3658,18 @@ function protectedRows(book,months) {
     if ((state.journalEntries || []).some((j) => isPostedJE(j) && !j.reversedById && !j.reversesId && (j.idempotencyKey === depKey || String(j.desc || '').includes(tag)))) {
       return { ok: false, error: `Kỳ ${ym} đã ghi bút toán khấu hao TSCĐ trước đó.` };
     }
+    if(expenseAccCode&&!/^(?:6|154|241)/.test(String(expenseAccCode)))
+      return {ok:false,error:'Chọn tài khoản chi phí hoặc chi phí sản xuất, đầu tư phù hợp.'};
+    for(const a of state.fixedAssets||[]){
+      if(!a||disposedAsset(a)||String(a.status).toLowerCase()==='inactive')continue;
+      const problem=depreciationProblem(a);
+      if(problem)return {ok:false,error:(a.code||a.id)+' · '+problem};
+      if(a.lastDepMonth>=ym)return {ok:false,error:'Tài sản đã ghi khấu hao kỳ này hoặc kỳ sau. Đối chiếu trước khi ghi.'};
+    }
     const depPlan = [];
     const total = (state.fixedAssets || []).reduce((s, a) => {
       if (!a) return s;
-      const st = String(a.status || '').toLowerCase();
-      if (['disposed', 'liquidated', 'sold', 'inactive', 'thanh lý', 'đã thanh lý'].includes(st)) return s;
-      if (a.startDate && isValidIsoDate(a.startDate) && a.startDate > dt) return s;
-      const cost = Number(a.cost) || 0;
-      const salvage = Math.min(cost, Math.max(0, Number(a.salvage) || 0));
-      const depreciable = Math.max(0, cost - salvage);
-      const accum = Math.max(0, Number(a.accumulated !== undefined ? a.accumulated : a.accumDep) || 0);
-      if (cost > 0 && accum >= depreciable) return s;
-      let monthly = Math.max(0, Number(computeMonthlyDepreciation(a)) || 0);
-      // C6 (v10.37): Tháng đầu đưa vào sử dụng tính khấu hao theo số ngày còn lại trong tháng (TT 45/2013)
-      if (a.startDate && isValidIsoDate(a.startDate) && a.startDate.slice(0, 7) === ym) {
-        const y0 = Number(ym.slice(0, 4)), m0 = Number(ym.slice(5, 7));
-        const daysInMonth = new Date(y0, m0, 0).getDate();
-        const startDay = Number(a.startDate.slice(8, 10));
-        const activeDays = Math.max(1, daysInMonth - startDay + 1);
-        if (activeDays < daysInMonth) {
-          monthly = Math.round((monthly * activeDays) / daysInMonth);
-        }
-      }
-      const remain = cost > 0 ? Math.max(0, depreciable - accum) : monthly;
-      // Round final month cleanly to remaining depreciable value
-      const charge = (remain > 0 && remain - monthly <= 1) ? Math.round(remain) : Math.round(Math.min(monthly, remain));
+      const charge=periodDepreciation(a,dt);
       if (charge <= 0) return s;
       depPlan.push({ asset: a, charge });
       return s + charge;
@@ -4176,7 +4215,7 @@ function protectedRows(book,months) {
     const ar131 = Math.round(sumPrefix('131', 'debit'));
     const ap331 = Math.round(sumPrefix('331', 'credit'));
     const invTotal = Math.round(sumPrefix('15', 'debit'));
-    const faCost = Math.round(sumPrefix('211', 'debit') + sumPrefix('213', 'debit'));
+    const faCost = Math.round(sumPrefix('211', 'debit') + sumPrefix('212', 'debit') + sumPrefix('213', 'debit'));
     const faAccum = Math.round(sumPrefix('214', 'credit'));
     const faNbv = faCost - faAccum;
     const vatDed133 = Math.round(sumPrefix('133', 'debit'));
@@ -4188,11 +4227,11 @@ function protectedRows(book,months) {
       .reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
     const profitBeforeTax = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
     const sections = [
-      { id: 'I', title: 'Thông tin chung & chế độ kế toán', details: `Chế độ: ${state.regime || 'TT99_2025'} | Kỳ: ${state.periodStart || '—'} → ${state.periodEnd || '—'} | Bút toán ghi sổ: ${(state.journalEntries || []).filter(isPostedJE).length}` },
+      { id: 'I', title: 'Thông tin chung & chế độ kế toán', details: `Chế độ: ${state.regime || 'TT99_2025'} | Kỳ: ${state.periodStart || '—'} → ${state.periodEnd || '—'} | Bút toán ghi sổ: ${(state.journalEntries || []).filter(j=>isPostedJE(j)&&j.date>=state.periodStart&&j.date<=state.periodEnd).length}` },
       { id: 'II', title: 'Tiền và tương đương tiền (TK 111, 112)', value: cash111 + bank112, details: `Tiền mặt (111): ${fmt(cash111)} | Tiền gửi NH (112): ${fmt(bank112)} | LCTT cuối kỳ: ${fmt(cf.closingCash)}` },
       { id: 'III', title: 'Công nợ phải thu (131) / phải trả (331)', value: ar131 - ap331, details: `Phải thu KH (131): ${fmt(ar131)} | Phải trả NCC (331): ${fmt(ap331)}` },
       { id: 'IV', title: 'Hàng tồn kho (TK 15x)', value: invTotal, details: `Số dư cuối kỳ nhóm 15x: ${fmt(invTotal)}` },
-      { id: 'V', title: 'Tài sản cố định (TK 211/213/214)', value: faNbv, details: `Nguyên giá: ${fmt(faCost)} | Hao mòn lũy kế (214): ${fmt(faAccum)} | GTCL: ${fmt(faNbv)}` },
+      { id: 'V', title: 'Tài sản cố định (TK 211/212/213/214)', value: faNbv, details: `Nguyên giá: ${fmt(faCost)} | Hao mòn lũy kế (214): ${fmt(faAccum)} | GTCL: ${fmt(faNbv)}` },
       { id: 'VI', title: 'Kết quả kinh doanh (DT / CP / LNTT / LNST)', value: profitBeforeTax, details: `DT: ${fmt(fs.revenue)} | CP (gồm 821): ${fmt(fs.expenses)} | LNTT: ${fmt(profitBeforeTax)} | LNST: ${fmt(fs.netProfit)}` },
       { id: 'VII', title: 'Thuế & các khoản phải nộp NN (TK 333 / 133)', value: tax3331 + tax3334 + tax3335, details: `GTGT khấu trừ (133): ${fmt(vatDed133)} | GTGT phải nộp (3331): ${fmt(tax3331)} | TNDN (3334): ${fmt(tax3334)} | TNCN (3335): ${fmt(tax3335)} | Bậc TNDN: ${tc.cit.citRatePct}%` },
     ];
@@ -5615,17 +5654,25 @@ function protectedRows(book,months) {
       if(year && year!=='2026')return {text:'Chưa xác minh chính sách lương năm '+year+'. Không áp dụng bảng tính 2026 cho năm này.',mode:'local',source:'Kiểm tra kỳ lương',links};
       if(/\bnet\b|thực (?:lĩnh|nhận)|sau thuế/.test(q)&&!/gross|trước thuế/.test(q))
         return {text:'Số tiền thực nhận chưa đủ để suy ra lương Gross. Hãy cung cấp lương trước thuế, người phụ thuộc và mức đóng bảo hiểm.',mode:'local',source:'Kiểm tra cơ sở lương',links};
+      const askPayroll=text=>({text,mode:'local',source:'Kiểm tra thông tin lương',links});
+      if(/[-−]\s*\d/.test(q.replace(/\b20\d{2}-\d{1,2}\b/g,'')))return askPayroll('Không tính lương âm. Kiểm tra lại số tiền và người phụ thuộc.');
+      const month=q.match(/(?:tháng|thang)\s*(\d{1,2})\b/)?.[1]||q.match(/\b20\d{2}-(\d{1,2})\b/)?.[1]||q.match(/\b(\d{1,2})\/20\d{2}\b/)?.[1];
+      if(month&&(+month<1||+month>12))return askPayroll('Tháng lương cần từ 1 đến 12.');
+      const payDate=month?lastDayOfMonth(year+'-'+month.padStart(2,'0')):state.periodEnd;
       const amounts = q.match(/\d{1,3}(?:[., ]\d{3}){2,}|\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|tỷ|ty|k)(?!\p{L})|\d{7,}/gu)||[];
-      const depMatch = q.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt|con)/);
+      const depMatch = q.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt|con\b)/) ||
+        q.match(/(?:người phụ thuộc|nguoi phu thuoc|npt)\s*(?:là|:|=)?\s*(\d+)/);
+      if(depMatch&&+depMatch[1]>20)return askPayroll('Số người phụ thuộc vượt 20. Cần xác nhận trước khi tính.');
       const gross = amounts.length===1 ? parseVnMoneyFromText(amounts[0].replace(/^(?:\d{1,3})(?:[., ]\d{3}){2,}$/,m=>m.replace(/\D/g,''))) : 0;
       const deps = depMatch ? Math.min(20, Math.max(0, parseInt(depMatch[1], 10))) : 0;
       if (gross >= 1000000) {
-        const pr = computePayroll(gross, deps, 0, 0);
+        const pr = computePayroll(gross, deps, 0, 0, payDate);
         if (pr && typeof pr.pit === 'number') {
           parts.push(
             `🧮 Tính thuế TNCN năm 2026 (áp dụng NQ 110/2025 & Luật TNCN 109/2025):`,
-            `• Lương Gross: ${fmt(gross)} | Người phụ thuộc: ${deps}`,
-            `• BH bắt buộc NLĐ (10,5%, có áp trần): ${fmt(pr.empIns)}`,
+            `• Kỳ lương: ${payDate.slice(0,7)}
+• Lương Gross: ${fmt(gross)} | Người phụ thuộc: ${deps}`,
+            `• BH bắt buộc NLĐ (theo cấu hình và trần áp dụng): ${fmt(pr.empIns)}`,
             `• Giảm trừ bản thân: ${fmt(state.payrollPolicy.personalDeduction)} | NPT: ${fmt(deps * state.payrollPolicy.dependentDeduction)}`,
             `• Thu nhập tính thuế: ${fmt(pr.taxable)}`,
             `• Thuế TNCN phải nộp: ${fmt(pr.pit)}`,
@@ -5746,7 +5793,7 @@ function protectedRows(book,months) {
       const invVal = invList.reduce((s, it) => s + (Number(it.value) || 0), 0);
       const invNeg = invList.filter((it) => it.negative || it.negativeValue).length;
       const assets = state.fixedAssets || [];
-      const monthlyDep = assets.reduce((s, a) => s + computeMonthlyDepreciation(a), 0);
+      const monthlyDep = assets.reduce((s, a) => s + periodDepreciation(a), 0);
       parts.push(
         `📦 Tồn kho & Tài sản cố định:`,
         `• Tồn kho: ${invList.length} mặt hàng | Tổng giá trị: ${fmt(invVal)} | Dòng lỗi âm: ${invNeg}`,
@@ -6411,7 +6458,7 @@ function protectedRows(book,months) {
     }
 
     if (activeModule === 'assets') {
-      const totalDep = state.fixedAssets.reduce((s, a) => s + computeMonthlyDepreciation(a), 0);
+      const totalDep = state.fixedAssets.reduce((s, a) => s + periodDepreciation(a), 0);
       return `
         <div class="ap-acc-section">
           <div class="ap-acc-section-head">
@@ -6423,6 +6470,7 @@ function protectedRows(book,months) {
             <div class="ap-acc-field"><label>Tên tài sản</label><input id="accFaName" placeholder="Máy in công nghiệp" /></div>
             <div class="ap-acc-field"><label>Nguyên giá (VNĐ)</label><input id="accFaCost" type="number" placeholder="60000000" /></div>
             <div class="ap-acc-field"><label>Số tháng SD</label><input id="accFaMonths" type="number" value="36" /></div>
+            <div class="ap-acc-field"><label for="accFaStart">Ngày bắt đầu sử dụng</label><input id="accFaStart" type="date" min="${esc(state.periodStart)}" max="${esc(state.periodEnd)}" value="${todayISO()>=state.periodStart&&todayISO()<=state.periodEnd?todayISO():''}" /></div>
             <div class="ap-acc-field"><label>Bộ phận sử dụng</label><input id="accFaDept" placeholder="Văn phòng" /></div>
           </div>
           <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-fa">+ Ghi tăng TSCĐ</button><button type="button" class="btn-secondary btn-sm" data-acc-act="post-dep">📝 Ghi khấu hao tháng</button></div>
@@ -6436,7 +6484,7 @@ function protectedRows(book,months) {
                   <td>${esc(a.dept || '')}</td>
                   <td class="num">${fmt(a.cost)}</td>
                   <td class="num">${esc(a.lifeMonths)}</td>
-                  <td class="num">${fmt(computeMonthlyDepreciation(a))}</td>
+                  <td class="num">${fmt(periodDepreciation(a))}</td>
                 </tr>`).join('') : '<tr><td colspan="6">Chưa có tài sản cố định.</td></tr>'}
               </tbody>
             </table>
@@ -7517,11 +7565,14 @@ function protectedRows(book,months) {
       if (!insertAccountingRow('inventoryItems', { id: uid('iv'), code, name, openQty, openVal }, 'Thêm vật tư', `${code} — ${name}`)) return;
     } else if (act === 'add-fa') {
       const code = val('accFaCode').trim(), name = val('accFaName').trim(), cost = Number(val('accFaCost')) || 0;
+      const startDate=val('accFaStart');
+      if(!isValidIsoDate(startDate)||startDate<state.periodStart||startDate>state.periodEnd)return notify('Chọn ngày bắt đầu sử dụng trong kỳ đang mở.', 'warn');
+      if(!Number.isSafeInteger(cost)||!isSafeMoneyAmount(cost))return notify('Nguyên giá phải là số nguyên đồng hợp lệ.', 'warn');
       if (!code || !name || cost <= 0) return notify('Nhập mã, tên TSCĐ và nguyên giá > 0.', 'warn');
       if (state.fixedAssets.some((x) => String(x.code).toLowerCase() === code.toLowerCase())) return notify('Mã TSCĐ đã tồn tại.', 'warn');
       const lifeMonths = Number(val('accFaMonths'));
       if (!Number.isInteger(lifeMonths) || lifeMonths < 1) return notify('Số tháng sử dụng phải là số nguyên >= 1.', 'warn');
-      if (!insertAccountingRow('fixedAssets', { id: uid('fa'), code, name, cost, lifeMonths, dept: val('accFaDept').trim(), startDate: todayISO() }, 'Ghi tăng TSCĐ', `${code}: ${fmt(cost)}`)) return;
+      if (!insertAccountingRow('fixedAssets', { id: uid('fa'), code, name, cost, lifeMonths, dept: val('accFaDept').trim(), startDate }, 'Ghi tăng TSCĐ', `${code}: ${fmt(cost)}`)) return;
     } else if (act === 'add-pr') {
       const name = val('accPrName').trim(), gross = Number(val('accPrGross')) || 0;
       if (!name || gross <= 0) return notify('Nhập họ tên và lương Gross > 0.', 'warn');
@@ -8008,6 +8059,7 @@ function protectedRows(book,months) {
           (iCredit>=0 && r[iCredit] && !Number.isFinite(c)) || (d && c) || d<0 || c<0) { skipped++; return; }
       if (Number.isFinite(d) || Number.isFinite(c)) amount = (Number.isFinite(c) ? Math.abs(c) : 0) - (Number.isFinite(d) ? Math.abs(d) : 0);
       else if (iAmt >= 0) amount = parseMoneyVN(r[iAmt]);
+      if(iAmt>=0&&r[iAmt]&&parseMoneyVN(r[iAmt])!==amount){skipped++;return;}
       if (!isValidIsoDate(date) || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(Math.abs(amount)) || amount === 0) { skipped++; return; }
       out.push({ date, amount: Math.round(amount), desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', ref: iRef >= 0 ? String(r[iRef] || '').trim() : '' });
     });
@@ -8229,9 +8281,13 @@ function protectedRows(book,months) {
     const delta = Number(deltaCost);
     if (!delta) return { ok: false, error: 'Số điều chỉnh nguyên giá phải khác 0.' };
     if (!String(reason || '').trim()) return { ok: false, error: 'Bắt buộc ghi lý do điều chỉnh nguyên giá (nâng cấp/tháo dỡ bộ phận...).' };
+    if(_adjDt<state.periodStart||_adjDt>state.periodEnd||(a.startDate&&_adjDt<a.startDate)||a.lastDepMonth>_adjDt.slice(0,7))
+      return {ok:false,error:'Ngày điều chỉnh ngoài kỳ hoặc trước ngày sử dụng, kỳ khấu hao gần nhất.'};
     const oldCost = Math.round(Number(a.cost) || 0);
     const accum = Math.round(Number(a.accumulated ?? a.accumDep) || 0);
     const newCost = oldCost + delta;
+    if(!isSafeMoneyAmount(newCost)||newCost<accum+Number(a.salvage||0))
+      return {ok:false,error:'Nguyên giá không hợp lệ hoặc thấp hơn hao mòn cộng giá trị thu hồi.'};
     if (newCost <= 0) return { ok: false, error: 'Nguyên giá sau điều chỉnh phải > 0.' };
     if (newCost < accum) return { ok: false, error: `Nguyên giá mới ${fmt(newCost)} thấp hơn hao mòn lũy kế ${fmt(accum)} — không hợp lệ.` };
     const _hadAdjArr = Array.isArray(a.costAdjustments);
@@ -8274,11 +8330,13 @@ function protectedRows(book,months) {
     const vatAmount = (o.vatAmount !== undefined && o.vatAmount !== null && o.vatAmount !== '')
       ? Math.max(0, Math.round(Number(o.vatAmount) || 0))
       : (vatRate > 0 ? Math.round((proceeds * vatRate) / 100) : 0);
+    if(vatAmount>proceeds)return {ok:false,error:'Thuế vượt tiền bán thanh lý.'};
+    if(o.cashAccount&&!/^(111|112)\d*$/.test(String(o.cashAccount)))return {ok:false,error:'Chọn tài khoản thu chi 111 hoặc 112.'};
     const totalReceipt = proceeds + vatAmount;
     const gainLoss = proceeds - disposalCost - nbv;
     const acc211 = pickLeafAccount(['2111', '211']);
     const acc214 = pickLeafAccount(['2141', '214']);
-    const acc111 = pickLeafAccount([String(o.cashAccount || '').startsWith('112') ? '1121' : '1111', String(o.cashAccount || '').startsWith('112') ? '112' : '111']);
+    const acc111 = o.cashAccount&&String(o.cashAccount).length>3 ? String(o.cashAccount) : pickLeafAccount([String(o.cashAccount || '').startsWith('112') ? '1121' : '1111', String(o.cashAccount || '').startsWith('112') ? '112' : '111']);
     const acc711 = pickLeafAccount(['711', '5111']);
     const acc811 = pickLeafAccount(['811', '6421']);
     const acc3331 = pickLeafAccount(['33311', '3331', '333']);
@@ -8311,9 +8369,9 @@ function protectedRows(book,months) {
 
   function allocatePrepaid242(amount, months, startYm) {
     const total = Math.round(Number(amount) || 0);
-    const n = Math.floor(Number(months) || 0);
-    const ym = String(startYm || (state && state.periodLabel) || todayISO().slice(0, 7)).slice(0, 7);
-    if (!(total > 0) || !(n >= 1) || !/^\d{4}-\d{2}$/.test(ym)) return { ok: false, error: 'Cần số tiền > 0, số tháng >= 1 và kỳ bắt đầu YYYY-MM.', rows: [] };
+    const n = Number(months);
+    const ym = String(startYm || (state && state.periodLabel) || todayISO().slice(0, 7));
+    if (!isSafeMoneyAmount(total)||!(total > 0)||!Number.isSafeInteger(n)||n<1||!isValidIsoDate(ym+'-01')||n>(10000-Number(ym.slice(0,4)))*12-Number(ym.slice(5))+1) return { ok: false, error: 'Cần số tiền > 0, số tháng >= 1 và kỳ bắt đầu YYYY-MM.', rows: [] };
     const base = Math.floor(total / n);
     const rows = [];
     let allocated = 0;

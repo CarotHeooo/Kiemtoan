@@ -30,6 +30,21 @@
         return { ok: false, error: 'Mã kiểm tra checksum không khớp — file backup đã bị sửa đổi hoặc hỏng.' };
       }
     }
+    if((rawData.periodStart&&!isValidIsoDate(rawData.periodStart))||(rawData.periodEnd&&!isValidIsoDate(rawData.periodEnd))||
+       rawData.periodStart>rawData.periodEnd)return {ok:false,error:'Khoảng ngày báo cáo không hợp lệ.'};
+    for(const k of ['inventoryItems','inventoryTxns','fixedAssets','arApItems','bankStatements','workingPapers','payrollRows']){
+      const rows=rawData[k]??[];
+      if(!Array.isArray(rows)||rows.some(x=>!x||typeof x!=='object'||Array.isArray(x)))
+        return {ok:false,error:'Dòng dữ liệu không hợp lệ trong '+k};
+      const keys=rows.filter(x=>x.id!=null&&x.id!=='').map(x=>String(x.id).trim());
+      if(new Set(keys).size!==keys.length)return {ok:false,error:'Trùng định danh trong '+k};
+    }
+    for(const a of rawData.accounts){
+      if(typeof a?.code!=='string'||!a.code.trim()||a.code!==a.code.trim())
+        return {ok:false,error:'Mã tài khoản cần là chuỗi không có khoảng trắng thừa.'};
+      if([a.openD,a.openC].some(v=>v!=null&&(!['string','number'].includes(typeof v)||!isSafeMoneyAmount(v)||Number(v)<0)))
+        return {ok:false,error:'Số dư đầu kỳ không hợp lệ ở TK '+a.code};
+    }
     const codes=new Set(rawData.accounts.map(a=>a?.code));
     if(!codes.size||codes.size!==rawData.accounts.length||[...codes].some(c=>!c))return {ok:false,error:'Thiếu hoặc trùng mã tài khoản.'};
     const voucherIds=new Set();
@@ -385,31 +400,18 @@
     if ((state.journalEntries || []).some((j) => isPostedJE(j) && !j.reversedById && !j.reversesId && (j.idempotencyKey === depKey || String(j.desc || '').includes(tag)))) {
       return { ok: false, error: `Kỳ ${ym} đã ghi bút toán khấu hao TSCĐ trước đó.` };
     }
+    if(expenseAccCode&&!/^(?:6|154|241)/.test(String(expenseAccCode)))
+      return {ok:false,error:'Chọn tài khoản chi phí hoặc chi phí sản xuất, đầu tư phù hợp.'};
+    for(const a of state.fixedAssets||[]){
+      if(!a||disposedAsset(a)||String(a.status).toLowerCase()==='inactive')continue;
+      const problem=depreciationProblem(a);
+      if(problem)return {ok:false,error:(a.code||a.id)+' · '+problem};
+      if(a.lastDepMonth>=ym)return {ok:false,error:'Tài sản đã ghi khấu hao kỳ này hoặc kỳ sau. Đối chiếu trước khi ghi.'};
+    }
     const depPlan = [];
     const total = (state.fixedAssets || []).reduce((s, a) => {
       if (!a) return s;
-      const st = String(a.status || '').toLowerCase();
-      if (['disposed', 'liquidated', 'sold', 'inactive', 'thanh lý', 'đã thanh lý'].includes(st)) return s;
-      if (a.startDate && isValidIsoDate(a.startDate) && a.startDate > dt) return s;
-      const cost = Number(a.cost) || 0;
-      const salvage = Math.min(cost, Math.max(0, Number(a.salvage) || 0));
-      const depreciable = Math.max(0, cost - salvage);
-      const accum = Math.max(0, Number(a.accumulated !== undefined ? a.accumulated : a.accumDep) || 0);
-      if (cost > 0 && accum >= depreciable) return s;
-      let monthly = Math.max(0, Number(computeMonthlyDepreciation(a)) || 0);
-      // C6 (v10.37): Tháng đầu đưa vào sử dụng tính khấu hao theo số ngày còn lại trong tháng (TT 45/2013)
-      if (a.startDate && isValidIsoDate(a.startDate) && a.startDate.slice(0, 7) === ym) {
-        const y0 = Number(ym.slice(0, 4)), m0 = Number(ym.slice(5, 7));
-        const daysInMonth = new Date(y0, m0, 0).getDate();
-        const startDay = Number(a.startDate.slice(8, 10));
-        const activeDays = Math.max(1, daysInMonth - startDay + 1);
-        if (activeDays < daysInMonth) {
-          monthly = Math.round((monthly * activeDays) / daysInMonth);
-        }
-      }
-      const remain = cost > 0 ? Math.max(0, depreciable - accum) : monthly;
-      // Round final month cleanly to remaining depreciable value
-      const charge = (remain > 0 && remain - monthly <= 1) ? Math.round(remain) : Math.round(Math.min(monthly, remain));
+      const charge=periodDepreciation(a,dt);
       if (charge <= 0) return s;
       depPlan.push({ asset: a, charge });
       return s + charge;

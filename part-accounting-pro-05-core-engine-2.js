@@ -1,3 +1,32 @@
+  function disposedAsset(a) {
+    return ['disposed','liquidated','sold','thanh lý','đã thanh lý'].includes(String(a.status||'').trim().toLowerCase());
+  }
+  function depreciationProblem(a) {
+    const cost=Number(a.cost),salvage=Number(a.salvage??0),accum=Number(a.accumulated??a.accumDep??0);
+    if(a.startDate&&!isValidIsoDate(a.startDate))return 'Ngày sử dụng không hợp lệ';
+    if(a.lastDepMonth&&!isValidIsoDate(a.lastDepMonth+'-01'))return 'Kỳ khấu hao không hợp lệ';
+    if(![cost,salvage,accum].every(n=>Number.isSafeInteger(n)&&n>=0&&isSafeMoneyAmount(n))||
+       !cost||accum+salvage>cost)return 'Kiểm tra nguyên giá, giá trị thu hồi và hao mòn';
+    if(!Number.isSafeInteger(Number(a.lifeMonths))||Number(a.lifeMonths)<1)return 'Thời gian sử dụng không hợp lệ';
+    return '';
+  }
+  // Use the same first-month proration for display, local chat and posting.
+  function periodDepreciation(a,date=state.periodEnd){
+    const ym=date.slice(0,7);
+    if(disposedAsset(a)||String(a.status).toLowerCase()==='inactive'||a.startDate>date||depreciationProblem(a))return 0;
+    if(a.lastDepMonth===ym){
+      const j=state.journalEntries.find(j=>isPostedJE(j)&&!j.reversedById&&!j.reversesId&&j.date?.slice(0,7)===ym&&j.depPlan?.some(d=>d.id===a.id));
+      return Number(j?.depPlan.find(d=>d.id===a.id)?.charge)||0;
+    }
+    if(a.lastDepMonth>ym)return 0;
+    const remain=Number(a.cost)-Number(a.salvage||0)-Number(a.accumulated??a.accumDep??0);
+    let monthly=computeMonthlyDepreciation(a);
+    if(a.startDate?.slice(0,7)===ym){
+      const days=Number(lastDayOfMonth(ym).slice(-2));
+      monthly=Math.round(monthly*(days-Number(a.startDate.slice(-2))+1)/days);
+    }
+    return remain-monthly<=1 ? remain : Math.min(remain,monthly);
+  }
   function computeMonthlyDepreciation(asset) {
     const cost = Number(asset && asset.cost) || 0;
     const months = Number(asset && asset.lifeMonths);
@@ -176,6 +205,7 @@
           : (v.vatIncluded === false || v.amountIncludesVat === false)
             ? Math.round((amt * r) / 100)
             : Math.round((amt * r) / (100 + r));
+      if(vatAmt>amt){invalidCount++;return;}
       const _invCodeRaw = String(v.docNo || v.code || '').trim().toLowerCase().replace(/\s+/g, '');
       const _invCode = /^\d+$/.test(_invCodeRaw) ? _invCodeRaw.replace(/^0+(?=\d)/, '') : _invCodeRaw;
       const _invSerial = String(v.series || v.docSerial || '').trim().toLowerCase().replace(/[\s-]/g, '').replace(/^[12](?=[a-z]\d{2}[a-z])/i, '');
@@ -625,7 +655,10 @@
     const ap = computeAging('AP',state.periodEnd);
     const invSummary = computeInventorySummary();
     const invSub = Math.round(invSummary.reduce((s, i) => s + (Number(i.value) || 0), 0));
-    const faAccumSub = Math.round((state.fixedAssets || []).reduce((s, a) => s + (Number(a && (a.accumulated ?? a.accumDep)) || 0), 0));
+    const faAccumSub = Math.round((state.fixedAssets || []).reduce((s,a)=>{
+      if(!a||a.startDate>state.periodEnd||(disposedAsset(a)&&(!a.disposal?.date||a.disposal.date<=state.periodEnd)))return s;
+      return s+(Number(a.accumulated??a.accumDep)||0);
+    },0));
     const checks = [
       { key: 'AR_131', label: 'Công nợ phải thu ↔ TK 131', sub: Math.round((ar.buckets && ar.buckets.total) || 0), gl: netByRegex(/^131/, 'D') },
       { key: 'AP_331', label: 'Công nợ phải trả ↔ TK 331', sub: Math.round((ap.buckets && ap.buckets.total) || 0), gl: netByRegex(/^331/, 'C') },
