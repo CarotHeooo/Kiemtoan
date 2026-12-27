@@ -128,9 +128,9 @@
     --primary-dark: #4F88BC !important;
     --accent: #6BA3D6 !important;
     --primary-text: #0B1220 !important;
-    --warning: #F59E0B !important;
-    --warning-bg: rgba(245, 158, 11, 0.14) !important;
-    --warning-soft: rgba(245, 158, 11, 0.14) !important;
+    --warning: #6BA3D6 !important;
+    --warning-bg: rgba(107, 163, 214, 0.11) !important;
+    --warning-soft: rgba(107, 163, 214, 0.11) !important;
     --warn-border: rgba(245, 158, 11, 0.36) !important;
     --warn-text: #FCD34D !important;
     --danger-text: #F87171 !important;
@@ -664,4 +664,62 @@ html[data-theme="dark"] body #auditScanSummaryCard button :is(#auditScanCntAll, 
   color: var(--primary) !important;
   -webkit-text-fill-color: var(--primary) !important;
   border: 1px solid var(--border) !important;
+}
+
+/* =====================================================================
+   v12.36 — Đồng màu các hộp cảnh báo vàng, badge .ap-acc-tag & .ap-quick
+   ===================================================================== */
+html[data-theme="dark"] body :is(.ap-acc-warn, .ap-warn-box, .warning, .ap-acc-alert, .ap-acc-note.warn, .ap-acc-note) {
+  background: var(--warning-bg) !important;
+  border-color: var(--warn-border) !important;
+  color: var(--warn-text) !important;
+}
+html[data-theme="dark"] body .ap-acc-tag {
+  background: var(--selected) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--primary) !important;
+  -webkit-text-fill-color: var(--primary) !important;
+}
+html[data-theme="dark"] body .ap-acc-tag.err {
+  background: rgba(248, 113, 113, 0.14) !important;
+  border-color: rgba(248, 113, 113, 0.35) !important;
+  color: #FCA5A5 !important;
+  -webkit-text-fill-color: #FCA5A5 !important;
+}
+html[data-theme="dark"] body .ap-quick button,
+html[data-theme="dark"] body #accountingProRoot .ap-quick button {
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+  -webkit-text-fill-color: var(--text) !important;
+}
+html[data-theme="dark"] body .ap-quick button:hover {
+  background: var(--selected) !important;
+  border-color: var(--primary) !important;
+}
+
+/* =====================================================================
+   v12.37 — Đồng màu hộp cảnh báo vàng (.ap-acc-note.warn...) ở CẢ 3 theme sáng
+   (Navy, Emerald, Slate) theo đúng tông --selected / --border / --text / --primary
+   ===================================================================== */
+html[data-theme]:not([data-theme="dark"]) body :is(
+  .ap-acc-warn,
+  .ap-warn-box,
+  .warning,
+  .ap-acc-alert,
+  .ap-acc-note.warn
+) {
+  background: var(--selected) !important;
+  border: 1px solid var(--border) !important;
+  border-left: 3px solid var(--primary) !important;
+  color: var(--text) !important;
+}
+html[data-theme="dark"] body :is(
+  .ap-acc-warn,
+  .ap-warn-box,
+  .warning,
+  .ap-acc-alert,
+  .ap-acc-note.warn
+) {
+  border-left: 3px solid var(--primary) !important;
 }
