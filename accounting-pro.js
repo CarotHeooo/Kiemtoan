@@ -6892,11 +6892,11 @@
         const reason = (typeof global.prompt === 'function') ? global.prompt(`Nhập lý do mở khóa kỳ ${ym}:`) : '';
         const res = unlockPeriod(ym, 'Người dùng', reason || '');
         if (!res.ok) notify(res.error, 'error');
-        else { notify(`Đã mở khóa kỳ ${ym}`, 'success'); render(); }
+        else { notify(`Đã mở khóa kỳ ${ym} trên máy. Đồng bộ Cloud để cập nhật máy chủ.`, 'success'); render(); }
       } else {
         const res = lockPeriod(ym, 'Người dùng');
         if (!res.ok) notify(res.error, 'error');
-        else { notify(`Đã khóa kỳ ${ym}`, 'success'); render(); }
+        else { notify(`Đã khóa kỳ ${ym} trên máy. Đồng bộ Cloud để bảo vệ tệp trên máy chủ.`, 'success'); render(); }
       }
       return;
     }
