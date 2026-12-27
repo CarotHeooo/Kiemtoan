@@ -2,14 +2,14 @@
 (function () {
   const STORAGE_KEY = 'auditpro_theme_v1';
   const META_COLORS = {
-    navy: '#EBF0F5',
-    emerald: '#EBF2EF',
-    slate: '#EAEEF2',
-    dark: '#0F172A'
+    emerald: '#FFFDF5',
+    navy: '#F7F8FA',
+    slate: '#F5F4F0',
+    dark: '#11161C'
   };
 
   function applyTheme(name) {
-    const key = META_COLORS[name] ? name : 'navy';
+    const key = META_COLORS[name] ? name : 'emerald';
     document.documentElement.setAttribute('data-theme', key);
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', META_COLORS[key]);
@@ -31,7 +31,7 @@
     if (pill) pill.setAttribute('aria-expanded', 'false');
   }
 
-  let initial = 'navy';
+  let initial = 'emerald';
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved && META_COLORS[saved]) initial = saved;
