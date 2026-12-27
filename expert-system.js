@@ -1092,7 +1092,7 @@ async function askCloud(provider,system,user,opts){
  var timeoutMs=Number(o.timeoutMs)||10000;
  var maxTokens=Number(o.maxTokens)||1100;
  /* cloudApiFetch da parse JSON + nem loi HTTP: ket qua la object {ok,provider,model,text}, khong phai Response */
- var data=await global.cloudApiFetch('/api/ai/chat',{method:'POST',timeoutMs:timeoutMs,body:JSON.stringify({provider:provider,system:system,userText:user,maxTokens:maxTokens,temperature:0.2})});
+ var data=await global.cloudApiFetch('/api/ai/chat',{method:'POST',timeoutMs:timeoutMs,body:JSON.stringify({provider:provider,system:system,userText:user,maxTokens:maxTokens,timeoutMs:Math.max(1000,timeoutMs-1500),temperature:0.2})});
  if(!data||data.ok===false)throw new Error((data&&(data.error||data.message))||'Cloud AI khong tra noi dung');
  var text=String(data.text||'').trim();
  if(!text)throw new Error('Cloud AI tra ve rong');
@@ -1259,7 +1259,8 @@ async function askCouncilBatched(selected,question,analysis,allowSend,plan){
     const msg=String(err?.message||'');
     route.failed=true;
     const exhausted=err.status===429||/429|quota|tokens? limit|hết hạn mức|rate.limit/i.test(msg);
-    if(exhausted)paused.set(route.id,Date.now()+60000);
+    if(exhausted)paused.set(route.id,Date.now()+(err.retryAfter||60)*1000);
+    if(route.cloud&&err.status===429)cloudBlocked=true;
     if(route.cloud && /401|403|giới hạn.*(phút|ngày)|đăng nhập/i.test(msg))cloudBlocked=true;
     trace.push({source:route.provider,error:exhausted?'Hết hạn mức':'Chưa có kết quả'});
    }finally{clearTimeout(timer);}

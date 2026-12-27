@@ -178,6 +178,7 @@
       return true;
     }
 
+    let aiWaitUntil=0, aiWaitOwner='';
     async function cloudApiFetch(path, options) {
       const cfg = getCloudSyncConfig();
       if (!cfg.url || (!/^https:\/\//i.test(cfg.url) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(cfg.url))) {
@@ -194,24 +195,31 @@
       }
       const opts = Object.assign({}, options || {}, { headers });
       const timeoutMs = (options && Number(options.timeoutMs) > 0) ? Number(options.timeoutMs) : 25000;
-      const ac = (!opts.signal && typeof AbortController !== 'undefined') ? new AbortController() : null;
-      const timer = ac ? setTimeout(() => ac.abort(), timeoutMs) : null;
-      if (ac) opts.signal = ac.signal;
-      let resp;
-      try {
-        resp = await fetch(cfg.url + path, opts);
-      } catch (err) {
-        if (err && err.name === 'AbortError') throw new Error(`Quá thời gian chờ phản hồi máy chủ (${Math.round(timeoutMs / 1000)} giây). Kiểm tra mạng và thử lại.`);
-        throw err;
-      } finally {
-        if (timer) clearTimeout(timer);
+      const ai=path==='/api/ai/chat';
+      const owner=ai?cfg.url+'|'+cfg.token:'';
+      if(ai&&owner===aiWaitOwner&&Date.now()<aiWaitUntil){
+        const retryAfter=Math.ceil((aiWaitUntil-Date.now())/1000);
+        throw Object.assign(Error('Đã đạt hạn mức AI. Thử lại sau '+retryAfter+' giây.'),{status:429,code:'RATE_LIMITED',retryAfter});
       }
-      let data = null;
-      try { data = await resp.json(); } catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-core]', _ && _.message ? _.message : _); }
-      if (!resp.ok) {
-        const msg = (data && data.error) ? data.error : `HTTP ${resp.status}`;
-        if (resp.status === 401) throw new Error(`Chưa đăng nhập hoặc phiên đã hết hạn (401): ${msg}`);
-        throw new Error(msg);
+      const ac=new AbortController();
+      const abort=()=>ac.abort(),outer=opts.signal;
+      if(outer?.aborted)abort();
+      outer?.addEventListener('abort',abort,{once:true});
+      const timer=setTimeout(abort,timeoutMs);
+      opts.signal=ac.signal;
+      let resp,data=null;
+      try {
+        resp=await fetch(cfg.url+path,opts);
+        try{data=await resp.json();}catch(e){if(e.name==='AbortError')throw e;}
+      }catch(err){
+        if(ac.signal.aborted||err.name==='AbortError')throw Object.assign(Error('Quá thời gian chờ phản hồi máy chủ ('+Math.ceil(timeoutMs/1000)+' giây).'),{code:'TIMEOUT',status:504});
+        throw err;
+      }finally{clearTimeout(timer);outer?.removeEventListener('abort',abort);}
+      if(!resp.ok){
+        const retryAfter=Math.max(1,Math.min(86400,Number(data?.retry_after)||Number(resp.headers?.get('Retry-After'))||60));
+        if(ai&&resp.status===429){aiWaitOwner=owner;aiWaitUntil=Date.now()+retryAfter*1000;}
+        const msg=data?.error||('HTTP '+resp.status);
+        throw Object.assign(Error(resp.status===401?'Chưa đăng nhập hoặc phiên đã hết hạn (401): '+msg:msg),{status:resp.status,code:data?.code,retryAfter});
       }
       return data;
     }

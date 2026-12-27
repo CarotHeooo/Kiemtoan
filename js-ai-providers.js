@@ -85,7 +85,7 @@
             headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
             body: JSON.stringify({ model, max_tokens: 8192, temperature: 0.2, system, messages: [{ role: 'user', content }] })
           });
-          const data = await res.json().catch(() => ({}));
+          const data = await res.json().catch(err=>{if(err.name==='AbortError')throw err;return {};});
           if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi Anthropic (${res.status})`); e.status = res.status; throw e; }
           if (data.stop_reason === "max_tokens") throw new Error("AI bị cắt do giới hạn token. Hãy chia nhỏ dữ liệu.");
           const _txt=(data.content || []).map((c) => c.text || '').join('\n'); if(!_txt.trim()) throw new Error('AI trả về rỗng'); return _txt;
@@ -101,7 +101,7 @@
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
             body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0.2, maxOutputTokens: 8192 } })
           });
-          const data = await res.json().catch(() => ({}));
+          const data = await res.json().catch(err=>{if(err.name==='AbortError')throw err;return {};});
           if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi Gemini (${res.status})`); e.status = res.status; throw e; }
           if (data.candidates?.[0]?.finishReason === "MAX_TOKENS") throw new Error("AI bị cắt do giới hạn token. Hãy chia nhỏ dữ liệu.");
           const _gTxt = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts || []).filter((x) => x && !x.thought && x.text).map((x) => x.text).join('\n').trim(); if (!_gTxt) throw new Error('AI trả về rỗng'); return _gTxt;
@@ -124,7 +124,7 @@
           method: 'POST', signal: ctrl.signal, headers,
           body: JSON.stringify({ model, temperature: 0.2, messages: [{ role: 'system', content: system }, { role: 'user', content: userContent }], max_tokens: 8192 })
         });
-        const data = await res.json().catch(() => ({}));
+        const data = await res.json().catch(err=>{if(err.name==='AbortError')throw err;return {};});
         if (!res.ok) { const e = new Error((data.error && data.error.message) || `Lỗi ${provider} (${res.status})`); e.status = res.status; throw e; }
         if (data.choices?.[0]?.finish_reason === "length") throw new Error("AI bị cắt do giới hạn token. Hãy chia nhỏ dữ liệu.");
           const _txt2=data.choices && data.choices[0] ? data.choices[0].message?.content : ''; if(!String(_txt2||'').trim()) throw new Error('AI trả về rỗng'); return _txt2;

@@ -192,7 +192,7 @@ function makeCloudSandbox(mockFetchImpl, initialStoreData = {}) {
       else arr.push({ ...item });
       dbMap.set(s, arr);
     },
-    fetch: mockFetchImpl,
+    AbortController, setTimeout, clearTimeout, fetch: mockFetchImpl,
     __dbMap: dbMap,
     __lsMap: lsMap,
     __getEl: getEl
@@ -929,7 +929,9 @@ await runTest('T37', 'Sửa gốc ảnh lỗi iPhone: view-accounting nằm tron
 await runTest('T38', 'Sửa gốc trắng trang Kế toán: override switchTab() tại Phase 2 gọi AccountingPro.render()', async () => {
   const overrideIdx = allJsText.indexOf('const _origSwitchTab = switchTab;');
   assert.ok(overrideIdx > 0, 'Thiếu override Phase 2');
-  const slice = allJsText.slice(overrideIdx, overrideIdx + 2400);
+  const end=allJsText.indexOf('const _origRefreshDashboard',overrideIdx);
+  assert.ok(end>overrideIdx);
+  const slice=allJsText.slice(overrideIdx,end);
   assert.ok(slice.includes("if (tabName === 'accounting')"), 'Override switchTab() bỏ quên tab accounting!');
   assert.ok(slice.includes('window.AccountingPro.render()'), 'Override switchTab() không gọi AccountingPro.render()!');
   return 'Phase 2 switchTab() override đã gọi AccountingPro.render() OK';
@@ -957,7 +959,13 @@ await runTest('T40', 'Thanh công cụ đáy tự chuyển theo 2 chế độ Ki
   assert.ok(allCssText.includes('repeat(5,') || allCssText.includes('grid-template-columns: repeat(5'), 'Tab bar chưa chuyển về 5 cột');
   assert.ok(fullSrc.includes('_barAud.style.display') || fullSrc.includes('bottomBarAudit'), 'switchTab chưa ẩn/hiện #bottomBarAudit');
   assert.ok(fullSrc.includes('_barAcc.style.display') || fullSrc.includes('bottomBarAccounting'), 'switchTab chưa ẩn/hiện #bottomBarAccounting');
-  for (const mod of ['overview', 'smart_scan', 'vouchers', 'journal', 'reports']) {
+  for (const bar of ['bottomBarAudit','bottomBarAccounting']) {
+    const body=htmlText.split('id="'+bar+'"')[1].split('</div>')[0];
+    assert.equal((body.match(/<button /g)||[]).length,5);
+  }
+  assert.ok(accJs.includes('class="ap-journal-link" data-acc-nav="journal"'));
+  assert.ok(htmlText.includes('id="accountingAssistant"'));
+  for (const mod of ['overview', 'smart_scan', 'vouchers', 'reports']) {
     assert.ok(htmlText.includes(`data-acc-bottom="${mod}"`), `Thiếu nút Kế toán đáy: ${mod}`);
   }
   assert.ok(accJs.includes('function syncBottomAccBar()'), 'Thiếu syncBottomAccBar trong accounting-pro.js');
@@ -1697,19 +1705,22 @@ await runTest('T99', 'v9.18: Sao kê 0đ là dòng không hợp lệ, version 9.
 });
 
 
-await runTest('T100', 'v9.20: AI Kế toán nổi bật nhất + og:image ảnh share 1200x630', () => {
+await runTest('T100', 'Phím tắt Kế toán, thứ tự điều hướng và ảnh chia sẻ 1200x630', () => {
   const idx = fs.readFileSync(path.join(BASE, 'index.html'), 'utf8');
   const acc = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   const mods = acc.slice(acc.indexOf('const MODULES'), acc.indexOf('];', acc.indexOf('const MODULES')));
   assert.ok(mods.includes("id: 'ai'") && mods.includes("id: 'smart_scan'"));
-  assert.ok(acc.includes('ap-acc-ai-hero') && acc.includes('data-acc-nav="ai"'));
-  const bottom = idx.slice(idx.indexOf('bottomBarAccounting'));
-  const order = ['overview', 'smart_scan', 'vouchers', 'journal', 'reports'].map((x) => bottom.indexOf(`data-acc-bottom="${x}"`));
+  assert.match(acc,/class="ap-quick">[^\n]*'ai'[^\n]*map\(moduleLink\)/);
+  const bottom=idx.split('id="bottomBarAccounting"')[1].split('</div>')[0];
+  const order=Array.from(bottom.matchAll(/<button [^>]*?(?:data-acc-bottom|id)="([^"]+)"/g),m=>m[1]);
+  assert.deepEqual(order,['overview','vouchers','smart_scan','accountingAssistant','reports']);
+  assert.match(idx,/property="og:image:width" content="1200"/);
+  assert.match(idx,/property="og:image:height" content="630"/);
   assert.ok(idx.includes('bottomBarAudit') && idx.includes('smart-scan'));
   assert.ok(idx.includes('og:image'));
   assert.ok(/auditpro-cache-v\d+\.\d+/.test(sw));
   assert.ok(idx.includes('https://carotheooo.github.io/Kiemtoan/og-share-tu-v921.jpg'));
-  return 'AI hero+center, og v920 OK';
+  return 'Accounting shortcuts and sharing metadata OK';
 });
 
 await runTest('T101', 'v9.22: Smart Scan nhập đa định dạng an toàn (PDF/Excel/CSV/XML/DOCX/HEIC) & chặn SVG/HTML/JS/EXE', () => {
@@ -2857,34 +2868,22 @@ await runTest('T192', 'v9.71: Thu tuc kiem toan + gan expert-library', () => {
   return 'integration OK';
 });
 
-await runTest('T193', 'v9.71: Nut 8 AI vao o trong dau trang 2 che do, khong noi che noi dung', () => {
-  const idx2 = fullSrc;
-  const acc2 = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
-  const es2 = fs.readFileSync(path.join(BASE, 'expert-system.js'), 'utf8');
-  const css2 = fs.readFileSync(path.join(BASE, 'expert-system.css'), 'utf8');
-  const acss2 = fs.readFileSync(path.join(BASE, 'accounting-pro.css'), 'utf8');
-  assert.ok(idx2.includes('expert-slot'));
-  assert.ok(idx2.includes('expert-slot-audit'));
-  assert.ok(acc2.includes('expert-slot expert-slot-acc'));
-  assert.ok(acc2.indexOf('ACCOUNTING PRO') < acc2.indexOf('expert-slot-acc'));
-  assert.ok(acc2.includes('expert-slot') || fullSrc.includes('expert-slot'));
-  assert.ok(es2.includes('placeExpertFab') && es2.includes('ef-main') && es2.includes('ef-sub'));
-  assert.ok(!/#expertFab\{[^}]*position:fixed/.test(css2), 'nut con noi fixed');
-  assert.ok(css2.includes('.expert-slot-audit'));
-  assert.ok(css2.includes('#expertFab'));
-  assert.ok(acss2.includes('.ap-acc-hero-top'));
-  return 'expert fab slots OK';
+await runTest('T193','Trợ lý AI dùng chung hai chế độ và không có nút nổi',()=>{
+  const es=fs.readFileSync(path.join(BASE,'expert-system.js'),'utf8');
+  for(const id of ['homeAssistant','accountingAssistant']){
+    assert.equal(html.split('id="'+id+'"').length,2);
+    assert.ok(es.includes("getElementById('"+id+"')?.addEventListener('click',showAssistant)"));
+  }
+  assert.ok(!es.includes('placeExpertFab')&&!html.includes('id="expertFab"'));
+  assert.match(es,/function showAssistant\(\)[\s\S]*?sheet.classList.add\('open'\)/);
+  assert.ok(es.includes('class="expert-close"'));
 });
-
-await runTest('T194', 'v9.71: Chu Chuyen Gia to hon 8 AI, hai dong can doi dong deu', () => {
-  const css2 = fs.readFileSync(path.join(BASE, 'expert-system.css'), 'utf8');
-  const main = css2.match(/#expertFab \.ef-main\{[^}]*font-size:([\d.]+)px/);
-  const sub = css2.match(/#expertFab \.ef-sub\{[^}]*font-size:([\d.]+)px/);
-  assert.ok(main && sub && Number(sub[1]) > Number(main[1]), 'Chuyen Gia phai to hon 8 AI');
-  assert.ok(css2.includes('.ef-main::before') && css2.includes('.ef-main::after'));
-  assert.ok(css2.includes('font-size:'));
-  assert.ok(css2.includes('clamp(13.5px,4.1vw,16px)'));
-  return 'typography OK';
+await runTest('T194','Hai lệnh phân tích đồng đều và đúng chức năng',()=>{
+  const es=fs.readFileSync(path.join(BASE,'expert-system.js'),'utf8');
+  const row=es.split('class="expert-actions expert-run-actions">')[1].split('</div>')[0];
+  assert.deepEqual([...row.matchAll(/id="(expert\w+)"[^>]*>([^<]+)/g)].map(x=>x.slice(1)),[['expertRun','AI Phân Tích'],['expertLocal','Phân Tích Nhanh']]);
+  assert.ok(es.includes("getElementById('expertRun').onclick")&&es.includes("getElementById('expertLocal').onclick"));
+  assert.match(fs.readFileSync(path.join(BASE,'emerald-theme.css'),'utf8'),/\.expert-run-actions\s*\{[^}]*grid-template-columns:\s*repeat\(2,minmax\(0,1fr\)\)/);
 });
 
 // Regression fixtures use no network, no business data and no real API tokens.

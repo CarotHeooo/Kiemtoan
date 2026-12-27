@@ -1,5 +1,5 @@
 /* ==========================================================================
-   AuditPro Swiss Minimalist Theme (v12.00)
+   AuditPro Swiss Minimalist Theme (v12.16)
    Xanh Dương Lợt & Trắng Sứ — Tối giản, sang trọng, sắc nét.
    KHÔNG dùng wildcard *:not(#ap-x). KHÔNG có đỏ / cam / vàng / vàng đồng / nâu.
    Dùng chung 1 hệ biến & 1 bộ khung cho cả 2 tab Kiểm Toán và Kế Toán.
@@ -9,21 +9,21 @@
   color-scheme: light only !important;
 
   /* Bảng màu Swiss Minimalist */
-  --primary: #285B4C;
-  --primary-dark: #20483C;
-  --bg: #E0E4E8;
-  --surface: #DCE1E5;
-  --text: #252D35;
-  --text-muted: #505A65;
-  --border: #A7AFB8;
-  --selected: #E0E4E8;
-  --icon-bg: #E0E4E8;
+  --primary: #205b91;
+  --primary-dark: #18466f;
+  --bg: #f3f7fb;
+  --surface: #ffffff;
+  --text: #1c3249;
+  --text-muted: #49627a;
+  --border: #cbd9e6;
+  --selected: #f3f7fb;
+  --icon-bg: #f3f7fb;
   --accent: #5B6B73;
   --warning: #6B5B73;
   --warning-bg: #ECE8EF;
-  --danger: #5C374C;
-  --danger-bg: #F0E7EC;
-  --success: #1E7A5A;
+  --danger: #573f75;
+  --danger-bg: #f0ebf8;
+  --success: #205b91;
 
   /* Ánh xạ toàn bộ biến cũ trong các file CSS nền */
   --bg-page: var(--bg);
@@ -74,15 +74,15 @@
 @media (prefers-color-scheme: dark) {
   :root, html, body {
     color-scheme: light only !important;
-    --bg: #E0E4E8 !important;
-    --surface: #DCE1E5 !important;
-    --text: #252D35 !important;
-    --text-muted: #505A65 !important;
-    --border: #A7AFB8 !important;
-    --selected: #E0E4E8 !important;
-    --icon-bg: #E0E4E8 !important;
-    --primary: #285B4C !important;
-    --primary-dark: #20483C !important;
+    --bg: #f3f7fb !important;
+    --surface: #ffffff !important;
+    --text: #1c3249 !important;
+    --text-muted: #49627a !important;
+    --border: #cbd9e6 !important;
+    --selected: #f3f7fb !important;
+    --icon-bg: #f3f7fb !important;
+    --primary: #205b91 !important;
+    --primary-dark: #18466f !important;
   }
 }
 
@@ -261,7 +261,7 @@ html body .ap-acc-root {
   opacity: 1 !important;
 }
 
-/* Nút chính xanh dương trầm (#285B4C), nút phụ trắng sứ viền mảnh */
+/* Nút chính xanh dương trầm (#205b91), nút phụ trắng sứ viền mảnh */
 .btn-primary,
 .ap-btn-primary,
 .ssa-btn.primary,
@@ -536,7 +536,7 @@ html body #ssaLiveCamOverlay .ssa-lcam-guide {
   box-shadow: none !important;
 }
 html body #ssaLiveCamOverlay .ssa-lcam-guide.ready {
-  border: 3px solid #E0E4E8 !important;
+  border: 3px solid #f3f7fb !important;
   box-shadow: 0 0 0 9999px rgba(27, 42, 56, 0.28) !important;
 }
 html body #ssaLiveCamOverlay .ssa-lcam-top,
@@ -734,9 +734,9 @@ html body .ap-acc-badge {
   border: 1px solid var(--border) !important;
 }
 
-/* Graphite Executive: dark shell, light working surfaces in both modes. */
-:root { --graphite-canvas: #f2f6f8; --graphite-header: #132d3b;
-  --graphite-menu: #203f50; --graphite-active: #0a736b;
+/* Swiss Minimal: shared navigation and working surfaces. */
+:root { --graphite-canvas: #f3f7fb; --graphite-header: #ffffff;
+  --graphite-menu: #e6f1fc; --graphite-active: #205b91;
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --ds-radius-control: 8px; --ds-radius-card: 8px; }
 html, html body, html body:has(#view-dashboard.active),
@@ -747,32 +747,32 @@ html body .app-header, html body header.app-header,
 html body .tab-bar, html body #bottomBarAudit, html body #bottomBarAccounting,
 html body .bottom-bar,
 html body:has(#view-dashboard.active) :is(.app-header, .tab-bar, #bottomBarAudit) {
-  background: var(--graphite-header) !important; color: #F0F2F4 !important;
+  background: var(--graphite-header) !important; color: #f3f7fb !important;
   border-color: var(--graphite-active) !important; box-shadow: none !important;
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 html body .em-sidebar { background: var(--graphite-header); }
 html body .app-header .hdr-mode-tabs { background: var(--graphite-menu) !important; border-color: var(--graphite-active) !important; border-radius: 8px !important; }
-html body .app-header .hdr-mode-tab { color: #E0E4E8 !important; border-radius: 8px !important; }
+html body .app-header .hdr-mode-tab { color: #f3f7fb !important; border-radius: 8px !important; }
 html body .app-header .hdr-mode-tab.active, html body .em-sb-item.active {
   background: var(--graphite-active) !important; color: #FFFFFF !important;
 }
 html body .app-header :is(.hdr-guide-pill,.header-user-pill,.icon-btn,.header-tool-btn) {
-  background: var(--graphite-menu) !important; color: #F0F2F4 !important; border-color: var(--graphite-active) !important; border-radius: 8px !important;
+  background: var(--graphite-menu) !important; color: #f3f7fb !important; border-color: var(--graphite-active) !important; border-radius: 8px !important;
 }
 html body :is(.tab-bar,#bottomBarAudit,#bottomBarAccounting) .tab-btn { color: #D1D5DB !important; }
 html body :is(.tab-bar,#bottomBarAudit,#bottomBarAccounting) .tab-btn.active,
 html body:has(#view-dashboard.active) #bottomBarAudit .tab-btn.active { color: #FFFFFF !important; background: var(--graphite-active) !important; border-radius: 8px; }
 html body #view-dashboard .home-title h1, html body #bookContext,
-html body main.app-main .view > .section-head :is(h1,h2,.section-title,.text-muted) { color: #F0F2F4 !important; }
-html body #view-dashboard .home-head .icon-btn { color: #F0F2F4 !important; }
-html body .ap-acc-root > :is(h1,h2,h3,.text-muted) { color: #F0F2F4 !important; }
+html body main.app-main .view > .section-head :is(h1,h2,.section-title,.text-muted) { color: #f3f7fb !important; }
+html body #view-dashboard .home-head .icon-btn { color: #f3f7fb !important; }
+html body .ap-acc-root > :is(h1,h2,h3,.text-muted) { color: #f3f7fb !important; }
 html body :is(.ap-acc-card,.ap-acc-hero,.ap-acc-kpi,.card,.kpi,.panel) { box-shadow: none !important; border-radius: 8px !important; }
 html body :is(.ap-acc-root,.view) table { font-variant-numeric: tabular-nums; }
 
 /* Titanium surfaces and readable navigation. */
 html body :is(.card,.kpi,.panel,.ap-acc-card,.ap-acc-kpi,.ssa-card) { background: var(--surface) !important; }
-html body #view-dashboard .kpi-label { color: #505A65 !important; }
+html body #view-dashboard .kpi-label { color: #49627a !important; }
 html body #bottomBarAudit .tab-btn,
 html body #bottomBarAccounting .tab-btn,
 html body .tab-bar .tab-btn { color: #D1D5DB !important; opacity: 1; }
@@ -780,11 +780,11 @@ html body #bottomBarAudit .tab-btn.active,
 html body #bottomBarAccounting .tab-btn.active,
 html body .tab-bar .tab-btn.active { background: var(--graphite-active) !important; color: #FFFFFF !important; }
 
-.ssa-btn.ssa-delete-case { color:#991b1b !important; background:#fce8e8 !important; border:1px solid #b97b7b !important; min-height:44px; margin:4px; }
+.ssa-btn.ssa-delete-case { color:#573f75 !important; background:#f0ebf8 !important; border:1px solid #cbbde0 !important; min-height:44px; margin:4px; }
 
 /* 12.06: preserve Titanium under system dark preference and explicit button contrast. */
-html body :is(#auditDaily,#auditScanSummaryCard,.ap-acc-hero,.ap-acc-hero-top,.ssa-card,.ap-acc-card,.ap-acc-kpi,.card,.kpi) { background: #DCE1E5 !important; }
-html body .ap-acc-hero #expertFab, html body .ssa-action-tile.primary { background: #285B4C !important; color: #FFFFFF !important; }
+html body :is(#auditDaily,#auditScanSummaryCard,.ap-acc-hero,.ap-acc-hero-top,.ssa-card,.ap-acc-card,.ap-acc-kpi,.card,.kpi) { background: #ffffff !important; }
+html body .ap-acc-hero #expertFab, html body .ssa-action-tile.primary { background: #205b91 !important; color: #FFFFFF !important; }
 html body .ap-acc-hero #expertFab *, html body .ssa-action-tile.primary * { color: #FFFFFF !important; opacity: 1 !important; }
 html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn :is(span,svg) { color: inherit !important; opacity: 1 !important; }
 
@@ -800,10 +800,10 @@ html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn :is(span,svg) { col
   .auth-gate-overlay .auth-gate-card { margin-block: auto; min-width: 0; }
   html body .auth-gate-overlay :is(#gateLoginSubmitBtn,#forcePassSubmitBtn) {
     color: #fff !important;
-    background: #285b4c !important;
+    background: #205b91 !important;
   }
   html body:has(#view-dashboard.active) #bottomBarAudit .tab-btn:not(.active) {
-    color: #e0e4e8 !important;
+    color: var(--text) !important;
   }
   html body #view-dashboard.active #kpiGrid .kpi-label,
   html body #view-dashboard.active #auditDaily small { color: #45515d !important; }
@@ -858,7 +858,7 @@ html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn :is(span,svg) { col
   #view-dashboard #auditDaily .work-top button { padding-inline: 4px; font-size: 13px; }
   .ap-acc-nav-strip { scroll-snap-type: x proximity; scroll-padding-inline: 2px; }
   .ap-acc-nav-strip .ap-acc-pill { scroll-snap-align: start; }
-  .ap-acc-nav-strip .ap-acc-pill.active { background: #285b4c !important; color: white !important; }
+  .ap-acc-nav-strip .ap-acc-pill.active { background: #205b91 !important; color: white !important; }
   .ap-acc-nav-strip .ap-acc-pill:focus-visible { outline: 2px solid white; outline-offset: 1px; }
 }
 @media screen and (min-width: 1024px) {
@@ -873,20 +873,20 @@ html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn :is(span,svg) { col
 
 /* Workspace palette and grouped commands */
 @media screen {
-  html:root { --surface:#fff; --bg:#f2f6f8; --primary:#096b62; --border:#cfdae1; --text:#183243; --text-muted:#486273; --selected:#e2f3ef; }
+  html:root { --surface:#fff; --bg:#f3f7fb; --primary:#205b91; --border:#cbd9e6; --text:#1c3249; --text-muted:#49627a; --selected:#e6f1fc; }
   html body main.app-main .view > .section-head :is(h1,h2,.section-title,.section-desc,.text-muted),
   html body #view-dashboard .home-title h1, html body #bookContext,
-  html body #view-dashboard .home-head .icon-btn,html body .ap-acc-root > :is(h1,h2,h3,.text-muted) { color:#183243 !important; }
+  html body #view-dashboard .home-head .icon-btn,html body .ap-acc-root > :is(h1,h2,h3,.text-muted) { color:#1c3249 !important; }
   html body :is(#auditDaily,#auditScanSummaryCard,.ap-acc-hero,.ap-acc-hero-top,.ssa-card,.ap-acc-card,.ap-acc-kpi,.card,.kpi,.ap-acc-section,.menu-tile) {
-    background:#fff !important; border-color:#d5e0e6 !important; border-radius:12px !important;
+    background:#fff !important; border-color:#cbd9e6 !important; border-radius:12px !important;
   }
   html body .ap-acc-hero-top { margin-bottom:12px; }
   html body .ap-acc-hero h2 { white-space:normal; font-size:clamp(17px,2vw,22px); }
-  html body .ap-acc-hero .ap-acc-badge {background:#e1f4ed !important;color:#086058 !important; border:0; padding:6px 10px; white-space:nowrap;}
+  html body .ap-acc-hero .ap-acc-badge {background:#e6f1fc !important;color:#18466f !important; border:0; padding:6px 10px; white-space:nowrap;}
   html body main.app-main :is(input:not([type=checkbox],[type=radio],[type=file]),select,textarea) { background-color:#fff !important; color:#163548 !important; border-color:#bbcbd4 !important; }
   html body main.app-main :is(input,textarea)::placeholder { color:#62798b !important; opacity:1; }
   html body .view :is(.btn-primary,.ap-btn-primary):not(:disabled),html body .modal-backdrop .btn-primary {
-    background:#08685f !important; color:#fff !important; border-color:#08685f !important;
+    background:#205b91 !important; color:#fff !important; border-color:#205b91 !important;
   }
   html body .ap-acc-kpi .ap-acc-kpi-val {font-size:clamp(16px,2.2vw,23px);overflow-wrap:anywhere;line-height:1.3;}
   .ap-controls,.ap-quick { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
@@ -895,25 +895,25 @@ html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn :is(span,svg) { col
   .ap-controls .ap-menu > summary,.ap-menu-list button,.ap-quick button {
     cursor:pointer; list-style:none; display:flex; align-items:center; justify-content:center;
     min-height:44px; padding:7px 10px; border:1px solid #cedee4; background:#f5f9fa;
-    border-radius:9px; font:600 14px/1.3 var(--font-sans); color:#164756; text-align:center; gap:7px;
+    border-radius:9px; font:600 14px/1.3 var(--font-sans); color:#18466f; text-align:center; gap:7px;
   }
   .ap-menu > summary::-webkit-details-marker { display:none; }
   .ap-menu > summary::after { content:""; width:6px; height:6px; flex:none; border:solid currentColor; border-width:0 1.6px 1.6px 0; transform:rotate(45deg) translateY(-2px); }
   .ap-menu[open] > summary::after { transform:rotate(225deg); }
   .ap-controls .ap-menu[open] > summary,.ap-menu-list button[aria-current],.ap-quick button:hover,.ap-menu-list button:hover {
-    color:#07594e; background:#dff4ee; border-color:#93cfc2;
+    color:#18466f; background:#e6f1fc; border-color:#93cfc2;
   }
   .ap-controls .expert-slot { min-width:0; padding:0; margin:0; }
-  html body .ap-controls #expertFab { width:100% !important; max-width:none; gap:4px !important; border-radius:9px !important; background:#08685f !important; }
+  html body .ap-controls #expertFab { width:100% !important; max-width:none; gap:4px !important; border-radius:9px !important; background:#205b91 !important; }
   .ap-controls .ap-menu-list,.ap-controls .ap-acc-inline-panel {
     position:absolute; inset:calc(100% + 6px) 0 auto; z-index:32; background:white;
     border:1px solid #c2d6dd; border-radius:12px; padding:14px; margin:0; box-shadow:0 12px 32px #0c334425;
     max-height:max(180px,calc(100dvh - 260px)); overflow:auto; overscroll-behavior:contain;
   }
   .ap-controls .ap-menu-list { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
-  .ap-menu-list h3 { margin:0 0 5px; color:#486273; font:600 13px/1.4 var(--font-sans); }
+  .ap-menu-list h3 { margin:0 0 5px; color:#49627a; font:600 13px/1.4 var(--font-sans); }
   .ap-menu-list button { background:white; border-color:transparent; width:100%; justify-content:flex-start; text-align:left; }
-  .ap-controls #accSearchDropdown { position:static !important; margin-top:6px; background:#17384a !important; }
+  .ap-controls #accSearchDropdown { position:static !important; margin-top:6px; background:#1c3249 !important; }
   .ap-acc-hero:has(.ap-menu[open]) { position:relative; z-index:35; overflow:visible !important; }
   .ap-acc-drawer-grid {display:flex; flex-direction:column;}
   .ap-acc-drawer-grid .ap-acc-drawer { background:#f6f9fb; border:1px solid #d4e0e6; }
@@ -947,19 +947,19 @@ html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn :is(span,svg) { col
   .ap-menu-list { scroll-padding:10px; }
 }
 @media screen {
-  #view-more .tool-group {border:1px solid #d5e0e6; border-radius:12px; background:white; margin:0 0 10px;}
-  #view-more .tool-group > summary {display:flex; justify-content:space-between; align-items:center; min-height:52px; padding:10px 15px; color:#17384a; font-weight:650; cursor:pointer; list-style:none;}
+  #view-more .tool-group {border:1px solid #cbd9e6; border-radius:12px; background:white; margin:0 0 10px;}
+  #view-more .tool-group > summary {display:flex; justify-content:space-between; align-items:center; min-height:52px; padding:10px 15px; color:#1c3249; font-weight:650; cursor:pointer; list-style:none;}
   #view-more .tool-group > summary::-webkit-details-marker { display:none; }
-  #view-more .tool-group > summary::after {content:"+";color:#08685f;font-size:20px;}
+  #view-more .tool-group > summary::after {content:"+";color:#205b91;font-size:20px;}
   #view-more .tool-group[open] > summary::after {content:"−";}
   #view-more .menu-grid {padding:0 12px 12px;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:8px;}
-  #view-more .menu-tile { align-items:center; padding:10px; min-height:56px; color:#17384a !important; text-align:left; gap:10px; }
-  #view-more .menu-tile:hover { background:#eff9f6 !important; }
-  #view-more .menu-tile span {color:#475f70;}
-  #view-more .menu-tile-icon {background:#eaf5f3; flex:none;}
+  #view-more .menu-tile { align-items:center; padding:10px; min-height:56px; color:#1c3249 !important; text-align:left; gap:10px; }
+  #view-more .menu-tile:hover { background:#e6f1fc !important; }
+  #view-more .menu-tile span {color:#49627a;}
+  #view-more .menu-tile-icon {background:#e6f1fc; flex:none;}
   #view-settings .settings-tab-bar {display:grid;grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; height:auto; padding:4px; background:#e0e9ed;}
-  #view-settings button.settings-tab-btn {min-width:0; padding:5px 2px; white-space:normal; min-height:44px; color:#17384a !important; background:transparent !important;}
-  #view-settings button.settings-tab-btn.active {color:white !important; background:#08685f !important;}
+  #view-settings button.settings-tab-btn {min-width:0; padding:5px 2px; white-space:normal; min-height:44px; color:#1c3249 !important; background:transparent !important;}
+  #view-settings button.settings-tab-btn.active {color:white !important; background:#205b91 !important;}
 }
 
 /* Financial assistant sits above both navigation bars, below the login gate. */
@@ -975,7 +975,7 @@ html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn :is(span,svg) { col
     flex: none;
     align-items: center;
     padding: calc(12px + env(safe-area-inset-top,0px)) 14px 12px;
-    background: #123345 !important;
+    background: #1c3249 !important;
   }
   #expertSheet .expert-head b { font-size: 17px; line-height: 1.3; }
   html body #expertSheet .expert-close {
@@ -1017,7 +1017,7 @@ html body #expertSheet .expert-run-actions button {
 #auditDaily .work-select span { min-width:0; overflow-wrap:anywhere; }
 #auditDaily .work-select small { display:block; margin-top:5px; }
 html body #auditDaily [data-action="purge"],html body .ssa-history-item .ssa-remove-scan {
-  color:#9b2929 !important; background:#fff7f6 !important; border:1px solid #eac4c4 !important;
+  color:#573f75 !important; background:#f0ebf8 !important; border:1px solid #cbbde0 !important;
 }
 html body .ssa-history-item .ssa-remove-scan { padding:0; width:44px; height:44px; font-size:23px; }
 .ssa-history-item > div:first-child { min-width:0; overflow-wrap:anywhere; flex:1 1 135px; }
@@ -1027,7 +1027,41 @@ html body .ssa-history-item .ssa-remove-scan { padding:0; width:44px; height:44p
   .ssa-history-item .ssa-toolbar .primary { flex:1; min-height:44px; }
 }
 html body .ap-acc-hero .ap-controls button.ap-journal-link {
-  background:#08685f !important; color:white !important; border:1px solid #08685f !important;
+  background:#205b91 !important; color:white !important; border:1px solid #205b91 !important;
   border-radius:9px; font:700 14px/1.3 var(--font-sans); width:100%; min-width:0;
   min-height:44px; align-self:stretch; padding:6px; cursor:pointer;
+}
+
+/* Shared light navigation, including iOS dark preference. */
+@media screen {
+  html:root,html body #view-dashboard.active,html body #view-accounting.active {
+    --primary:#205b91 !important;--primary-dark:#18466f !important;
+    --surface:#fff !important;--bg:#f3f7fb !important;--selected:#e6f1fc !important;
+    --text:#1c3249 !important;--text-muted:#49627a !important;--border:#cbd9e6 !important;
+    --graphite-header:var(--surface);--graphite-menu:var(--selected);--graphite-active:var(--primary);
+  }
+  html body :is(.app-header,.tab-bar,.em-sidebar,#bottomBarAudit,#bottomBarAccounting),
+  html body:has(#view-dashboard.active) :is(.app-header,.tab-bar,#bottomBarAudit) {
+    background:var(--surface)!important;border-color:var(--border)!important;color:var(--text)!important;
+  }
+  html body .em-sidebar {border-right:1px solid var(--border)}
+  html body .em-sidebar :is(.em-sb-title,.em-sb-sub,.em-sb-group-label,.em-sb-item:not(.active)),
+  html body .app-header :is(.hdr-mode-tab:not(.active),.hdr-guide-pill,.header-user-pill,.icon-btn,.header-tool-btn),
+  html body .app-header #headerUserPill :is(#headerUserName,.hdr-caret),
+  html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn:not(.active) {color:var(--text)!important}
+  html body .app-header :is(.hdr-mode-tabs,.hdr-guide-pill,.header-user-pill,.icon-btn,.header-tool-btn),
+  html body .em-sidebar .em-sb-item:not(.active):hover {background:var(--selected)!important;border-color:var(--border)!important}
+  html body .app-header .hdr-mode-tab.active,html body .em-sidebar .em-sb-item.active,
+  html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn.active,
+  html body #expertSheet .expert-head,html body #expertSheet #expertRun,
+  html body .ap-acc-hero .ap-controls button.ap-journal-link,html body #view-dashboard .home-actions .btn-primary {
+    color:white!important;background:var(--primary)!important;border-color:var(--primary)!important;
+  }
+  html body .app-header .hdr-mode-tab *,html body .em-sidebar .em-sb-item *,
+  html body .app-header .hdr-guide-pill * {color:inherit!important}
+  html body .ssa-review-counts {background:var(--selected)!important;border-color:var(--border)!important}
+  html body .ssa-review-counts button,html body .ssa-review-counts button span {
+    background:transparent!important;color:var(--text)!important;border-color:var(--border)!important;
+  }
+  html body .ssa-review-counts button span:last-child {background:white!important;color:var(--primary-dark)!important}
 }
