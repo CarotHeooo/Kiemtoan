@@ -641,3 +641,27 @@ html[data-theme="dark"] body .ap-acc-collapse-sum .ap-acc-badge {
   -webkit-text-fill-color: var(--primary) !important;
   border: 1px solid var(--border) !important;
 }
+
+/* =====================================================================
+   v12.35 — Sửa #auditScanSummaryCard (inline style #1B2A38 & #E3EEF5)
+   ===================================================================== */
+html[data-theme="dark"] body #auditScanSummaryCard {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+}
+html[data-theme="dark"] body #auditScanSummaryCard button {
+  background: transparent !important;
+  border-bottom-color: var(--border) !important;
+  color: var(--text) !important;
+  -webkit-text-fill-color: var(--text) !important;
+}
+html[data-theme="dark"] body #auditScanSummaryCard button span:first-child {
+  color: var(--text) !important;
+  -webkit-text-fill-color: var(--text) !important;
+}
+html[data-theme="dark"] body #auditScanSummaryCard button :is(#auditScanCntAll, #auditScanCntPending, #auditScanCntReview, span:last-child) {
+  background: var(--surface-2) !important;
+  color: var(--primary) !important;
+  -webkit-text-fill-color: var(--primary) !important;
+  border: 1px solid var(--border) !important;
+}
