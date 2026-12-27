@@ -122,7 +122,7 @@
   }
 
   function openExpertAssistant() {
-    var fab = document.getElementById('expertFab');
+    var fab = document.getElementById('accountingAssistant');
     if (fab) {
       fab.click();
       return;

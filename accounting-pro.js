@@ -6548,7 +6548,7 @@
                 </div>
               </div>
             </details>
-            <div class="expert-slot expert-slot-acc"></div>
+            <button type="button" class="ap-journal-link" data-acc-nav="journal">Ghi sổ</button>
           </div>
         </div>
         ${renderModuleContent()}

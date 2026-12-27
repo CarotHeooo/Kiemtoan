@@ -83,10 +83,11 @@
           <h4 class="ssa-card-title">${esc(title)} (${list.length})</h4>
           <button class="ssa-btn" data-ssa-act="back-home">← Màn hình chính</button>
         </div>
+        ${statusMessage ? `<div class="ssa-status" role="status">${esc(statusMessage)}</div>` : ''}
         ${list.length ? list.map((r) => `
           <div class="ssa-history-item">
             <div>
-              <div style="font-weight:800;font-size:13px">${esc(r.docTypeName || r.title)} ${getFieldVal(r, 'docNo') ? '#' + esc(getFieldVal(r, 'docNo')) : ''}</div>
+              <div style="font-weight:800;font-size:13px">${esc(r.title || r.docTypeName)} ${getFieldVal(r, 'docNo') ? '#' + esc(getFieldVal(r, 'docNo')) : ''}</div>
               <div class="ssa-muted">${esc(getFieldVal(r, 'docDate') || String(r.createdAt||'').slice(0, 10))} · ${(r.pages||[]).length} trang · ${fmt(parseNumberVN(getFieldVal(r, 'total')))}</div>
               <div style="margin-top:4px;display:flex;gap:4px;flex-wrap:wrap">
                 <span class="ssa-badge ${r.status === 'posted' ? 'ok' : (r.status === 'pending' ? 'warn' : '')}">${esc(r.status)}</span>
@@ -96,6 +97,7 @@
             </div>
             <div class="ssa-toolbar">
               <button class="ssa-btn primary" data-ssa-open="${esc(r.id)}">Mở xử lý</button>
+              <button type="button" class="ssa-btn ssa-remove-scan" data-delete-case="${esc(r.id)}" aria-label="Xóa khỏi lịch sử quét · ${esc(r.title||r.docTypeName||r.id)}">×</button>
             </div>
           </div>
         `).join('') : '<div class="ssa-muted">Chưa có chứng từ nào trong mục này.</div>'}
@@ -381,7 +383,7 @@
             </div>
           </details>
         </div>
-        ${statusMessage ? `<div class="ssa-status">${esc(statusMessage)}</div>` : ''}
+        ${statusMessage && !['history','pending','review','processed'].includes(uiView) ? `<div class="ssa-status">${esc(statusMessage)}</div>` : ''}
 
         <input type="file" id="ssaInputCamera" accept="image/*" capture="environment" style="display:none" />
         <input type="file" id="ssaInputMulti" accept="image/*,.heic,.heif,.pdf,.xlsx,.xls,.csv,.tsv,.txt,.json,.xml,.doc,.docx,.odt,.ods,.rtf,.zip" multiple style="display:none" />

@@ -1158,9 +1158,9 @@ function scopeId(){
 }
 function historyKey(){return HISTORY_KEY+':'+scopeId();}
 let _pendingAtts=[],conversation=[],owner='',epoch=0,busy=false;
-let stopVoice=()=>{};
+
 function resetConversation(){
- stopVoice();
+ 
  owner=scopeId();epoch++;conversation=[];_pendingAtts=[];lastReport='';lastCouncilOut=null;
  if(typeof document!=='undefined'){
   for(const id of ['expertResult','expertChatAnswer','expertProgress','expertHistory','expertAttachPreview']){
@@ -1387,43 +1387,19 @@ function exportReport(kind){
  else download('AuditPro_BaoCaoChuyenGia.txt',lastReport);
 }
 
-function placeExpertFab(){
- var fab=document.getElementById('expertFab');
- if(!fab){
-   fab=document.createElement('button');fab.id='expertFab';fab.type='button';
-   fab.setAttribute('aria-label','Mở Hội Đồng 8 AI Chuyên Gia');
-   fab.innerHTML='<span class="ef-main">🧠 8 AI</span><span class="ef-sub">Chuyên Gia</span>';
-   fab.onclick=function(){var s=document.getElementById('expertSheet');if(s){guardScope();s.classList.add('open');}};
-   document.body.appendChild(fab);
- }
- var slots=document.querySelectorAll('.expert-slot');var target=null;
- for(var i=0;i<slots.length;i++){
-   var r=slots[i].getBoundingClientRect();
-   if(r.width>0&&r.height>=0&&slots[i].offsetParent!==null){target=slots[i];break;}
- }
- if(!target){fab.style.display='none';return;}
- if(fab.parentNode!==target)target.appendChild(fab);
- fab.style.display='flex';
-}
 function buildUI(){
- if(document.getElementById('expertFab'))return;
- var fab=document.createElement('button');fab.id='expertFab';fab.type='button';
- fab.setAttribute('aria-label','Mở Hội Đồng 8 AI Chuyên Gia');
- fab.innerHTML='<span class="ef-main">🧠 8 AI</span><span class="ef-sub">Chuyên Gia</span>';
- fab.onclick=function(){guardScope();renderHistory();document.getElementById('expertSheet').classList.add('open');};
- document.body.appendChild(fab);
- placeExpertFab();
- if(typeof MutationObserver!=='undefined'){
-   var mo=new MutationObserver(function(){placeExpertFab();});
-   mo.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']});
+ if(document.getElementById('expertSheet'))return;
+ function showAssistant(){
+  if(sheet.classList.contains('open'))return;
+  guardScope();renderHistory();sheet.classList.add('open');
  }
- setInterval(placeExpertFab,1500);
+ document.getElementById('accountingAssistant')?.addEventListener('click',showAssistant);
+ document.getElementById('homeAssistant')?.addEventListener('click',showAssistant);
  var sheet=document.createElement('div');sheet.id='expertSheet';
- sheet.innerHTML='<div class="expert-head"><div><b>Trợ lý tài chính · 8AI</b><div class="expert-sub">Bạn quyết định mọi thay đổi trên sổ.</div></div><button class="expert-close" aria-label="Đóng">✕</button></div>'
+ sheet.innerHTML='<div class="expert-head"><div><b>Trợ lý AI</b><div class="expert-sub">Bạn quyết định mọi thay đổi trên sổ.</div></div><button class="expert-close" aria-label="Đóng">✕</button></div>'
  +'<div class="expert-body">'
  +'<div class="expert-chat-box"><div id="expertChatAnswer" class="expert-chat-answer" aria-live="polite"></div><div id="expertAttachPreview" class="expert-attach-preview"></div><div class="expert-input-row"><button type="button" id="expertAttachBtn" class="expert-attach-btn" title="Thêm tệp hoặc ảnh" aria-label="Thêm tệp hoặc ảnh">📎</button><input type="file" id="expertFileInput" accept="image/*,.pdf,.xml,.csv,.txt,.doc,.docx,.xls,.xlsx" multiple hidden /><textarea id="expertQuestion" rows="2" placeholder="Nhập câu hỏi (có thể để trống)"></textarea></div></div>'
- +'<div class="expert-actions expert-run-actions"><button id="expertRun" class="expert-primary">Phân tích</button><button id="expertAll">Đủ 8 vai trò</button></div>'
- +'<details class="expert-collapse expert-more"><summary>Tùy chọn phân tích</summary><div class="expert-actions"><button id="expertLocal">Phân tích nhanh</button><button id="expertReset">Phiên mới</button></div></details>'
+ +'<div class="expert-actions expert-run-actions"><button type="button" id="expertRun" class="expert-primary">AI Phân Tích</button><button type="button" id="expertLocal">Phân Tích Nhanh</button></div>'
  +'<div id="expertProgress" class="expert-progress"></div><div id="expertResult" class="expert-result"></div>'
  +'<details id="expertExports" hidden class="expert-collapse"><summary>Xuất và sao chép</summary><div class="expert-actions"><button data-exp="doc">Xuất Word</button><button data-exp="xls">Xuất Excel</button><button data-exp="pdf">In / PDF</button><button id="expertCopy">Sao chép</button></div></details>'
  +'<details class="expert-collapse"><summary>📚 Thư viện tình huống thực hành</summary><div class="expert-cases">'+CASES.map(function(c,i){return '<button class="expert-case" data-case="'+i+'"><b>'+esc(c[0])+'</b> — '+esc(c[1])+'</button>';}).join('')+'</div></details>'
@@ -1438,42 +1414,7 @@ function buildUI(){
   if(recentClicks.has(button)&&now-recentClicks.get(button)<550){e.preventDefault();e.stopPropagation();return;}
   recentClicks.set(button,now);
  },true);
- sheet.querySelector('.expert-close').onclick=function(){stopVoice();sheet.classList.remove('open');};
- const Speech=global.SpeechRecognition||global.webkitSpeechRecognition;
- if(Speech){
-  const mic=document.createElement('button');
-  mic.id='expertVoice';mic.type='button';mic.textContent='Đọc câu hỏi';
-  const field=document.getElementById('expertQuestion');
-  const progress=document.getElementById('expertProgress');
-  sheet.querySelector('.expert-more .expert-actions').append(mic);
-  let current=null;
-  stopVoice=()=>{
-   const prev=current;current=null;
-   if(prev)try{prev.abort();}catch (_) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:expert-system]', _ && _.message ? _.message : _); }
-   mic.textContent='Đọc câu hỏi';
-  };
-  mic.onclick=()=>{
-   if(current)return stopVoice();
-   if(busy)return;
-   guardScope();
-   if(!global.confirm('Trình duyệt có thể gửi âm thanh đến dịch vụ nhận dạng giọng nói. Chỉ đọc câu hỏi không có thông tin mật. Cho phép lần này?'))return;
-   const session=scopeId(),version=epoch;
-   try{
-    const input=new Speech();
-    current=input;input.lang='vi-VN';input.continuous=false;input.interimResults=false;
-    input.onresult=e=>{
-     if(current!==input||version!==epoch||session!==scopeId()||busy)return;
-     const words=e.results?.[0]?.[0]?.transcript?.trim();
-     if(words){field.value=[field.value.trim(),words].filter(Boolean).join(' ');progress.textContent='Kiểm tra câu hỏi trước khi bấm Phân tích.';}
-    };
-    input.onerror=()=>{if(current===input){progress.textContent='Không nhận được giọng nói. Bạn có thể nhập câu hỏi.';stopVoice();}};
-    input.onend=()=>{if(current===input){current=null;mic.textContent='Đọc câu hỏi';}};
-    input.start();mic.textContent='Hủy ghi âm';
-   }catch(_){stopVoice();progress.textContent='Thiết bị chưa hỗ trợ đọc câu hỏi.';}
-  };
-  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopVoice();});
- }
-
+ sheet.querySelector('.expert-close').onclick=function(){sheet.classList.remove('open');};
  sheet.querySelectorAll('[data-case]').forEach(function(b){b.onclick=function(){var c=CASES[Number(b.dataset.case)];document.getElementById('expertQuestion').value=c[1]+'. '+c[2]+' Hãy phân tích bản chất, căn cứ, định khoản/thủ tục, rủi ro và phương án xử lý.';sheet.querySelector('.expert-body').scrollTop=0;};});
  sheet.querySelectorAll('[data-exp]').forEach(function(b){b.onclick=function(){exportReport(b.dataset.exp);};});
  document.getElementById('expertCopy').onclick=function(){guardScope();if(lastReport&&navigator.clipboard)navigator.clipboard.writeText(lastReport);};
@@ -1522,11 +1463,11 @@ function buildUI(){
    });
   };
  }
- document.getElementById('expertLocal').onclick=function(){if(busy)return;guardScope();stopVoice();lastCouncilOut=null;var q=document.getElementById('expertQuestion').value.trim();var atts=_clearAtts();var qAll=_buildQueryWithAtts(q,atts);var a=analyzeLocal(qAll);var pack=quickSummaryItems(qAll,a);lastReport=quickSummaryReport(qAll,a);renderChatBubble(q,pack.items,pack.note,atts);var _qi=document.getElementById('expertQuestion');if(_qi)_qi.value='';var prog=document.getElementById('expertProgress');var res=document.getElementById('expertResult');if(prog)prog.textContent='Xong (gọn, tức thì)';if(res)res.innerHTML='';saveHistory(q||(atts.length?atts[0].name:''),lastReport,a.riskScore);renderHistory();};
+ document.getElementById('expertLocal').onclick=function(){if(busy)return;guardScope();lastCouncilOut=null;var q=document.getElementById('expertQuestion').value.trim();var atts=_clearAtts();var qAll=_buildQueryWithAtts(q,atts);var a=analyzeLocal(qAll);var pack=quickSummaryItems(qAll,a);lastReport=quickSummaryReport(qAll,a);renderChatBubble(q,pack.items,pack.note,atts);var _qi=document.getElementById('expertQuestion');if(_qi)_qi.value='';var prog=document.getElementById('expertProgress');var res=document.getElementById('expertResult');if(prog)prog.textContent='Xong (gọn, tức thì)';if(res)res.innerHTML='';saveHistory(q||(atts.length?atts[0].name:''),lastReport,a.riskScore);renderHistory();};
  async function _execCouncil(btn,runAll){
   if(busy)return;
-  guardScope();stopVoice();busy=true;
-  const buttons=['expertRun','expertAll','expertLocal','expertReset'].map(id=>document.getElementById(id));
+  guardScope();busy=true;
+  const buttons=['expertRun','expertLocal'].map(id=>document.getElementById(id));
   buttons.forEach(x=>x.disabled=true);
   var q=document.getElementById('expertQuestion').value.trim();var atts=_clearAtts();var qAll=_buildQueryWithAtts(q,atts);
   var prog=document.getElementById('expertProgress');var res=document.getElementById('expertResult');res.innerHTML='';
@@ -1545,8 +1486,6 @@ function buildUI(){
   }catch(e){prog.textContent='CẦN XÁC NHẬN · '+e.message;}
   finally{busy=false;buttons.forEach(x=>x.disabled=false);renderHistory();}
  }
- document.getElementById('expertReset').onclick=function(){resetConversation();_clearAtts();renderHistory();};
- document.getElementById('expertAll').onclick=function(){_execCouncil(this,true);};
  document.getElementById('expertRun').onclick=function(){_execCouncil(this,false);};
 
 }
@@ -1673,7 +1612,8 @@ function renderBrief(){
   let bin=false,selecting=false,expanded=false,groupOpen=false;
   const selected=new Set();
   const draw=()=>{
-   const list=items.filter(t=>removed.has(t.token)===bin)
+   // A permanent dismissal applies only to this task revision in this workspace.
+   const list=items.filter(t=>!removed.has('purged:'+t.token)&&removed.has(t.token)===bin)
     .sort((a,b)=>Number(pins.has(b.key))-Number(pins.has(a.key))||a.i-b.i);
    const deleted=items.filter(t=>removed.has(t.token)).length;
    const docs=list.filter(t=>t.x.scanId);
@@ -1693,7 +1633,7 @@ function renderBrief(){
    el.innerHTML='<div class="work-top"><div class="work-title">'+(bin?'Đã xóa':'Việc cần làm')+' <span>'+list.length+'</span></div>'+
     (!storageOK?'<small>Không đọc được danh sách đã xóa. Tạm dừng xóa.</small>':selecting?action('cancel',bin?'Quay lại':'Hủy'):list.length?action('select','Chọn để xóa'):'')+'</div>'+
     (ctx?'':'<small>'+esc(context)+'</small>')+
-    (selecting?'<div class="work-tools">'+action('all','Chọn tất cả')+action('apply','')+'</div><small>Chỉ thay đổi danh sách trên thiết bị này. Chứng từ và sổ vẫn được giữ nguyên.</small>':'')+
+    (selecting?'<div class="work-tools">'+action('all','Chọn tất cả')+action('apply','')+(bin?action('purge',''):'')+'</div><small>Chỉ thay đổi danh sách trên thiết bị này. Chứng từ và sổ vẫn được giữ nguyên.</small>':'')+
     (shown.map(t=>t.x.scanId?
       '<details class="work-group" '+(groupOpen||selecting?'open':'')+'><summary>Ghép chứng từ · '+docs.length+(docs.some(d=>pins.has(d.key))?' · Đã ghim':'')+'</summary>'+docs.map(card).join('')+'</details>':card(t)).join('')||
       '<p>'+(bin?'Không có việc để khôi phục.':deleted?'Đã ẩn các việc khỏi danh sách.':'Chưa có việc cần xử lý.')+'</p>')+
@@ -1703,14 +1643,19 @@ function renderBrief(){
     '<details><summary style="padding:10px 0"><b>Số liệu và cảnh báo · '+esc(b.today)+'</b></summary>'+
     b.rows.slice(0,6).map(x=>'<details style="padding:7px 0;overflow-wrap:anywhere"><summary>'+esc(x.title)+' · <b>'+esc(x.value)+'</b></summary>'+x.details.map(y=>'<div>'+esc(y)+'</div>').join('')+'</details>').join('')+'</details>';
    const btn=id=>el.querySelector('[data-action="'+id+'"]');
-   const bind=(id,fn)=>{if(btn(id))btn(id).onclick=()=>scope===scopeId()?fn():renderBrief();};
+   const bind=(id,fn)=>{const button=btn(id);if(button)button.onclick=()=>{if(button.isConnected)return scope===scopeId()?fn():renderBrief();};};
    const group=el.querySelector('.work-group');
    if(group)group.ontoggle=()=>{groupOpen=group.open;};
    const update=()=>{
     if(!selecting)return;
+    if(bin){
+     btn('purge').disabled=!selected.size;
+     btn('purge').textContent='Xóa hẳn ('+selected.size+')';
+    }
     btn('apply').disabled=!selected.size;
     btn('apply').textContent=(bin?'Khôi phục':'Xóa')+' ('+selected.size+')';
-    btn('all').textContent=selected.size===list.length?'Bỏ chọn tất cả':'Chọn tất cả';
+    btn('all').disabled=!list.length;
+    btn('all').textContent=list.length&&selected.size===list.length?'Bỏ chọn tất cả':'Chọn tất cả';
    };
    for(const input of el.querySelectorAll('[data-pick]'))input.onchange=()=>{
     const token=items[+input.dataset.pick].token;
@@ -1726,21 +1671,33 @@ function renderBrief(){
     if(selected.size===list.length)selected.clear();else list.forEach(t=>selected.add(t.token));
     draw();
    });
-   bind('apply',()=>{
+   const applySelection=(purge=false)=>{
+    if(purge&&(!bin||!selected.size||!global.confirm('Xóa hẳn '+selected.size+' mục khỏi danh sách trên thiết bị này? Không thể khôi phục các mục này. Chứng từ gốc và sổ kế toán vẫn được giữ nguyên.')))return;
     if(!selected.size||(!bin&&!global.confirm('Xóa '+selected.size+' việc khỏi danh sách của '+context+'? Không xóa chứng từ, sổ hoặc phát hiện. Có thể khôi phục trong mục Đã xóa.')))return;
     try{
      if(scope!==scopeId()||localStorage.getItem(binKey)!==saved||api.ledgerIsCurrent?.()===false||global.SmartScanAccounting?.scanIsCurrent?.()===false){
        renderBrief();global.toast?.('Dữ liệu đã thay đổi. Hãy chọn lại.','warn');return;
      }
      const next=new Set(removed);
-     selected.forEach(t=>bin?next.delete(t):next.add(t));
+     selected.forEach(t=>{
+      if(bin)next.delete(t);else next.add(t);
+      if(purge)next.add('purged:'+t);
+     });
      const value=JSON.stringify([...next]);
      localStorage.setItem(binKey,value);saved=value;removed=next;
     }catch{
      const msg=el.querySelector('.work-msg');msg.hidden=false;msg.textContent='Không lưu được lựa chọn. Danh sách chưa thay đổi.';return;
     }
-    selected.clear();bin=selecting=false;draw();
-   });
+    const count=selected.size;
+    selected.clear();bin=selecting=purge;draw();
+    if(purge){
+     const notice=el.querySelector('.work-msg');
+     notice.hidden=false;notice.textContent='Đã xóa hẳn '+count+' mục khỏi danh sách.';
+     el.querySelector('.work-tools').after(notice);
+    }
+   };
+   bind('apply',()=>applySelection());
+   bind('purge',()=>applySelection(true));
    for(const btn of el.querySelectorAll('[data-pin]'))btn.onclick=()=>{
     if(scope!==scopeId())return renderBrief();
     const key=items[+btn.dataset.pin].key;
@@ -1849,7 +1806,7 @@ async function openPaymentReview(){
 }
 if(typeof document!=='undefined'){
  document.getElementById("paymentReview")?.addEventListener("click",openPaymentReview);
- document.getElementById('homeAssistant')?.addEventListener('click',()=>document.getElementById('expertFab')?.click());
+
  const tools=document.getElementById('auditTools');
  if(tools){
   document.addEventListener('click',e=>{if(!tools.contains(e.target)||e.target.closest('button'))tools.open=false;});

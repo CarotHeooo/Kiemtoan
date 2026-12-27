@@ -259,7 +259,7 @@
     map["e248"] = ["click", openAccountingTab];
     map["e249"] = ["click", openAccountingTab];
     map["e250"] = ["click", openAccountingTab];
-    map["e251"] = ["click", openAccountingTab];
+
     map["e252"] = ["click", openAccountingTab];
     map["e253"] = ["click", function (event) { closeModal('auditModal') }];
     map["e254"] = ["click", function (event) { deleteCurrentAudit() }];

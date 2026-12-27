@@ -999,3 +999,35 @@ html body :is(#bottomBarAudit,#bottomBarAccounting) .tab-btn :is(span,svg) { col
     body:has(#expertSheet.open) { overflow: hidden; }
   }
 }
+
+/* Two equal actions and compact document lists on handheld screens. */
+html body #expertSheet .expert-run-actions {
+  grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px;
+}
+html body #expertSheet .expert-run-actions button {
+  min-height: 48px; padding: 10px 3px; line-height: 1.3;
+  font-size: clamp(13px,3.55vw,15px); font-weight: 700; border-radius: 10px;
+}
+#auditDaily .work-tools { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+#auditDaily .work-tools button { flex:1 1 auto; padding:8px 5px; min-height:44px; }
+#auditDaily .work-tools:has([data-action="purge"]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+#auditDaily .work-tools:has([data-action="purge"]) [data-action="all"] { grid-column:1/-1; }
+#auditDaily .work-select { display:flex; align-items:center; gap:10px; width:100%; }
+#auditDaily .work-select input { flex:0 0 22px; width:22px; height:22px; margin:0; }
+#auditDaily .work-select span { min-width:0; overflow-wrap:anywhere; }
+#auditDaily .work-select small { display:block; margin-top:5px; }
+html body #auditDaily [data-action="purge"],html body .ssa-history-item .ssa-remove-scan {
+  color:#9b2929 !important; background:#fff7f6 !important; border:1px solid #eac4c4 !important;
+}
+html body .ssa-history-item .ssa-remove-scan { padding:0; width:44px; height:44px; font-size:23px; }
+.ssa-history-item > div:first-child { min-width:0; overflow-wrap:anywhere; flex:1 1 135px; }
+.ssa-history-item .ssa-toolbar { display:flex; align-items:center; gap:6px; margin:0; }
+@media(max-width:480px){
+  .ssa-history-item .ssa-toolbar { width:100%; }
+  .ssa-history-item .ssa-toolbar .primary { flex:1; min-height:44px; }
+}
+html body .ap-acc-hero .ap-controls button.ap-journal-link {
+  background:#08685f !important; color:white !important; border:1px solid #08685f !important;
+  border-radius:9px; font:700 14px/1.3 var(--font-sans); width:100%; min-width:0;
+  min-height:44px; align-self:stretch; padding:6px; cursor:pointer;
+}

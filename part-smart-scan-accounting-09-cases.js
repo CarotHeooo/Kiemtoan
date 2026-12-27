@@ -745,15 +745,17 @@
       cf(r,'docNo') && invoiceNumber(d)===invoiceNumber(r) && refNo(d)===refNo(r) && d.fileHash!==r.fileHash && d.createdAt<r.createdAt);
     return html+old.map(d=>'<button type="button" class="ssa-btn" data-replace="'+esc(d.id)+'">Dùng bản này thay '+esc(d.title)+' · '+esc(d.id)+'</button>').join('');
   }
-  function deleteUnmatchedCase(id, confirmDelete){
+  function deleteUnmatchedCase(id, confirmDelete,fromHistory=false){
     const user=global.getCloudSession?.()?.user, api=global.AccountingPro;
     const fail=error=>({ok:false,error});
     if(caseBusy||manualReviewBusy||deferScanSave||!scanIsCurrent()||store.recoveryNotice||['viewer','readonly','read_only'].includes(user?.role))return fail('Không có quyền hoặc dữ liệu đã thay đổi.');
-    const r=caseRecords().find(x=>x.id===id);
-    if(!r||!api?.ledgerIsCurrent?.()||!caseGroups().unmatched.includes(r))return fail('Chứng từ không còn thuộc danh sách chưa ghép hoặc sổ đã thay đổi.');
+    const r=store.records.find(x=>x.id===id&&!x.deletedAt&&x.profileId===currentProfileId());
+    if(r&&['posted','confirmed'].includes(r.status))return fail('Chứng từ đã xác nhận hoặc ghi sổ. Không thể xóa.');
+    const draft=fromHistory&&r&&!r.batchSource&&['draft','pending','review','flagged'].includes(r.status);
+    if(!r||!api?.ledgerIsCurrent?.()||(!draft&&!caseGroups().unmatched.includes(r)))return fail('Chứng từ không còn thuộc danh sách chưa ghép hoặc sổ đã thay đổi.');
     const ledger=api.getState(),ref='smartscan:'+id;
     if(!ledger||!Array.isArray(ledger.vouchers)||!Array.isArray(ledger.journalEntries)||r.linkedJournalId||r.linkedVoucherId||r.status==='posted'||r.replacedBy||r.caseHistory?.length||r.remediation?.length||ledger.vouchers.some(v=>v.sourceRef===ref)||ledger.journalEntries.some(j=>j.sourceRef===ref)||store.records.some(x=>x.replacedBy===id||x.caseHistory?.some(h=>h.ids?.includes(id))))return fail('Chứng từ đã có liên kết hoặc lịch sử nghiệp vụ. Không thể xóa.');
-    if(!confirmDelete())return fail('Đã hủy xóa.');
+    if(!confirmDelete(r))return fail('Đã hủy xóa.');
     if(!scanIsCurrent()||!api.ledgerIsCurrent()||r.profileId!==currentProfileId())return fail('Dữ liệu đã thay đổi.');
     const oldStamp=r.updatedAt,oldLog=store.auditLog.slice(),oldUpdated=store.updated_at;
     r.deletedAt=r.updatedAt=new Date().toISOString();
@@ -768,10 +770,13 @@
   }
   function bindCaseControls(){
     hostEl.querySelectorAll('[data-delete-case]').forEach(b=>b.onclick=async()=>{
+      if(!b.isConnected||b.disabled)return;
       b.disabled=true;
-      const result=deleteUnmatchedCase(b.dataset.deleteCase,()=>global.confirm('Xóa chứng từ chưa ghép khỏi danh sách? Bản gốc vẫn được lưu để truy vết.'));
-      statusMessage=result.ok?'Đã xóa chứng từ khỏi danh sách.':result.error;
+      const fromHistory=b.classList.contains('ssa-remove-scan');
+      const result=deleteUnmatchedCase(b.dataset.deleteCase,r=>global.confirm(fromHistory?'Xóa “'+(r.title||r.docTypeName||r.id)+'” khỏi lịch sử quét và danh sách xử lý? Bản gốc vẫn được giữ để truy vết.':'Xóa chứng từ chưa ghép khỏi danh sách? Bản gốc vẫn được lưu để truy vết.'),fromHistory);
+      statusMessage=result.ok?(fromHistory?'Đã xóa chứng từ khỏi lịch sử quét.':'Đã xóa chứng từ khỏi danh sách.'):result.error;
       render();
+      if(fromHistory)hostEl.querySelector('.ssa-status[role=status]')?.scrollIntoView({block:'center'});
       if(result.ok&&global.getCloudSession?.()?.user&&global.navigator?.onLine!==false&&global.AuditProCloudSyncPush){
         try{const sync=await global.AuditProCloudSyncPush();if(!sync?.ok||sync.conflicts?.length)throw Error('Cloud chưa xác nhận');}catch(e){statusMessage='Đã xóa trên máy. Chưa đồng bộ Cloud.';render();}
       }
