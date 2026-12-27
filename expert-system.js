@@ -1843,20 +1843,53 @@ async function openPaymentReview(){
 if(typeof document!=='undefined'){
  document.getElementById("paymentReview")?.addEventListener("click",openPaymentReview);
 
+ const closeAuditTools=()=>{
+  const t=document.getElementById('auditTools');
+  if(t){t.open=false;t.removeAttribute('open');}
+  const bd=document.getElementById('auditToolsBackdrop');
+  if(bd)bd.hidden=true;
+ };
+ const syncToolsBackdrop=()=>{
+  const t=document.getElementById('auditTools');
+  const bd=document.getElementById('auditToolsBackdrop');
+  if(bd)bd.hidden=!(t&&t.open);
+ };
+ const initAuditToolsClose=()=>{
+  const t=document.getElementById('auditTools');
+  let bd=document.getElementById('auditToolsBackdrop');
+  if(t&&!bd&&t.parentElement){
+   bd=document.createElement('div');
+   bd.id='auditToolsBackdrop';
+   bd.hidden=true;
+   t.parentElement.appendChild(bd);
+  }
+  if(t&&!t.dataset.closeBound){
+   t.dataset.closeBound='1';
+   t.addEventListener('toggle',syncToolsBackdrop);
+  }
+  if(bd&&!bd.dataset.closeBound){
+   bd.dataset.closeBound='1';
+   const onBd=e=>{if(e?.cancelable)e.preventDefault();closeAuditTools();};
+   bd.addEventListener('click',onBd);
+   bd.addEventListener('touchend',onBd,{passive:false});
+  }
+  syncToolsBackdrop();
+ };
+ initAuditToolsClose();
  const closeToolsOutside=e=>{
   const t=document.getElementById('auditTools');
-  if(t&&t.open&&!t.contains(e.target))t.open=false;
+  if(t&&t.open&&!t.contains(e.target))closeAuditTools();
  };
  document.addEventListener('pointerdown',closeToolsOutside,{passive:true,capture:true});
  document.addEventListener('touchstart',closeToolsOutside,{passive:true,capture:true});
  document.addEventListener('click',e=>{
   const t=document.getElementById('auditTools');
   if(!t||!t.open)return;
-  if(!t.contains(e.target)||e.target?.closest?.('button'))t.open=false;
+  if(!t.contains(e.target)||e.target?.closest?.('button'))closeAuditTools();
  },true);
  document.addEventListener('keydown',e=>{
   const t=document.getElementById('auditTools');
-  if(e.key==='Escape'&&t&&t.open){t.open=false;t.querySelector('summary')?.focus();}
+  if(e.key==='Escape'&&t&&t.open){closeAuditTools();t.querySelector('summary')?.focus();}
  });
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderBrief();});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',renderBrief);

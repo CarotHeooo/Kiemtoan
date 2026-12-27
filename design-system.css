@@ -1397,3 +1397,15 @@ html body #accountingProRoot .ap-profile-inline .ap-acc-inline-panel {
 html body #accountingProRoot .ap-controls button.ap-journal-link.is-active {
   background: #205b91 !important; border-color: #205b91 !important; color: #ffffff !important;
 }
+
+/* v12.23 auditTools backdrop */
+html body #auditTools:not([open]) .tool-list { display: none !important; }
+html body #view-dashboard.active .home-actions:has(#auditTools[open]) { z-index: 40; }
+html body #auditTools[open] > summary { position: relative; z-index: 42; }
+html body #auditTools[open] > .tool-list { z-index: 43 !important; }
+html body #auditToolsBackdrop {
+  position: fixed; inset: 0; z-index: 41;
+  background: transparent; cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+html body #auditToolsBackdrop[hidden] { display: none !important; }

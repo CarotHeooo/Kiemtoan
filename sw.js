@@ -1,15 +1,15 @@
-const CACHE_NAME = 'auditpro-cache-v12.22';
+const CACHE_NAME = 'auditpro-cache-v12.23';
 const CORE_ASSETS = [
   './',
   './index.html',
   './director-review.js?v=1217',
   './director-review.css?v=1217',
   './accounting-pro.css?v=1216',
-  './accounting-pro.js?v=1220',
+  './accounting-pro.js?v=1222',
   './smart-scan-accounting.css?v=1216',
   './smart-scan-accounting.js?v=1217',
   './expert-system.css?v=1216',
-  './expert-system.js?v=1217',
+  './expert-system.js?v=1223',
   './expert-library.css?v=1203',
   './expert-library.js?v=1217',
   './js-core-state.js?v=1097',
@@ -53,7 +53,7 @@ const CORE_ASSETS = [
   './js-event-bindings.js?v=1214',
   './css-main.css?v=1207',
   './css-findings-compact.css?v=1203',
-  './design-system.css?v=1220',
+  './design-system.css?v=1223',
   './emerald-theme.css?v=1216',
   './emerald-shell.js?v=1214',
   './manifest.json?v=1218',
