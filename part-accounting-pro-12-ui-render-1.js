@@ -581,7 +581,7 @@
     if (activeModule === 'auditmatrix') {
       const mx = computeAuditMatrix();
       const cls = classifyMisstatements();
-      const wps = state.workingPapers || [];
+      const wps = (state.workingPapers || []).filter(w=>w&&(!w.period||w.period===state.periodLabel));
       return `
         <div class="ap-acc-section">
           <h3 class="ap-acc-section-title">🧭 Ma trận kiểm toán: Cơ sở dẫn liệu → Trọng yếu → Cỡ mẫu</h3>
@@ -594,7 +594,7 @@
                   <td><strong>${esc(a.name)}</strong><br/><small>TK ${esc(a.accounts.join(', '))}${a.flags.length ? ' • ⚠️ ' + esc(a.flags.join('; ')) : ''}</small></td>
                   <td><small>${esc(a.assertions.join(' • '))}</small></td>
                   <td class="num">${fmt(a.bookValue)}</td>
-                  <td><span class="ap-acc-tag ${a.risk === 'Cao' ? 'err' : (a.risk === 'Trung bình' ? 'warn' : 'ok')}">${esc(a.risk)}</span></td>
+                  <td><span class="ap-acc-tag ${a.risk === 'Cao' ? 'err' : (a.risk === 'Thấp' ? 'ok' : 'warn')}">${esc(a.risk)}</span></td>
                   <td class="num">${a.mus.sampleSize || '—'}</td>
                   <td class="num">${a.mus.interval ? fmt(a.mus.interval) : '—'}</td>
                   <td class="num">${a.random.sampleSize || '—'}</td>
@@ -618,7 +618,7 @@
               <thead><tr><th>Giấy tờ</th><th>Preparer</th><th>Reviewer</th><th>Partner</th><th>Trạng thái</th><th>Ký</th></tr></thead>
               <tbody>
                 ${wps.length ? wps.map((w) => `<tr>
-                  <td><strong>${esc(w.title)}</strong><br/><small>${esc(w.area || '')}</small></td>
+                  <td><strong>${esc(w.title)}</strong><br/><small>${esc(w.area || '')} · ${esc(w.period || 'Chưa gắn kỳ')}</small></td>
                   <td>${esc(w.preparer)}</td><td>${esc(w.reviewer || '—')}</td><td>${esc(w.partner || '—')}</td>
                   <td><span class="ap-acc-tag ${w.status === 'partner_signed' ? 'ok' : 'warn'}">${esc(w.status)}</span></td>
                   <td style="white-space:nowrap;">${w.status === 'prepared' ? `<button type="button" class="btn-secondary btn-sm" data-acc-act="wp-sign-reviewer" data-id="${esc(w.id)}">Reviewer ký</button>` : ''}${w.status === 'reviewed' ? `<button type="button" class="btn-secondary btn-sm" data-acc-act="wp-sign-partner" data-id="${esc(w.id)}">Partner ký</button>` : ''}</td>

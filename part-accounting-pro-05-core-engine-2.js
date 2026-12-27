@@ -406,8 +406,10 @@
   }
 
   function computeCosting(mat, labor, overhead, wipOpen, wipClose, qty, method, opts) {
-    const inputs = [mat, labor, overhead, wipOpen, wipClose, qty].map((x) => Number(x) || 0);
+    const values=[mat,labor,overhead,wipOpen,wipClose,qty];
+    const inputs=values.map(x=>Number(x??0));
     const warnings = [];
+    if(inputs.some(x=>!Number.isFinite(x)))return {ok:false,warnings:['Chi phí hoặc số lượng sai định dạng.'],totalCost:0,totalZ:0,qty:0,unitCost:0};
     if (inputs.some((x) => x < 0)) warnings.push('Có chi phí/sản lượng âm — kiểm tra lại số nhập.');
     const m = String(method || 'Giản đơn');
     const isAvg = /avg|bình quân|binh quan|gia quyền|gia quyen/i.test(m);
@@ -419,7 +421,7 @@
       const o = opts || {};
       const wipCloseQty = Number(o.wipCloseQty);
       const equivPct = Number(o.equivPct);
-      if (!(wipCloseQty >= 0) || !(equivPct >= 0 && equivPct <= 100) || o.wipCloseQty === undefined || o.equivPct === undefined) {
+      if (!(wipCloseQty >= 0) || !(equivPct >= 0 && equivPct <= 100) || ![o.wipCloseQty,o.equivPct].every(x=>x!=null && String(x).trim()!=='' && Number.isFinite(Number(x)))) {
         warnings.push('Phương pháp bình quân gia quyền (avg) cần nhập thêm SL dở dang cuối kỳ và % hoàn thành tương đương — chưa đủ dữ liệu nên KHÔNG trả giá thành giản đơn thay thế.');
         return { ok: false, warnings, method: m, totalCost: Math.round(totalCost), totalZ: 0, qty: q, unitCost: 0, equivalentUnits: 0, wipCloseValue: 0 };
       }
@@ -427,7 +429,7 @@
       if (!(eu > 0)) warnings.push('Sản lượng tương đương (EU) phải > 0.');
       const unitRaw = eu > 0 ? (inputs[3] + totalCost) / eu : 0;
       const totalZ = Math.round(unitRaw * q);
-      const wipCloseValue = Math.round(unitRaw * wipCloseQty * (equivPct / 100));
+      const wipCloseValue = Math.round(inputs[3]+totalCost) - totalZ;
       if (totalZ < 0) warnings.push('Tổng giá thành Z âm — số liệu không hợp lý.');
       return { ok: warnings.length === 0, warnings, method: m, totalCost: Math.round(totalCost), totalZ, qty: q, unitCost: Math.round(unitRaw), equivalentUnits: Math.round(eu * 100) / 100, wipCloseValue };
     }
@@ -592,6 +594,8 @@
   }
 
   function computeBreakEven(fixedCost, unitPrice, unitVarCost) {
+    if([fixedCost,unitPrice,unitVarCost].some(x=>x==null||!String(x).trim()||!Number.isFinite(Number(x))))
+      return {ok:false,note:'Cần nhập đủ ba số hợp lệ. Nhập 0 nếu không phát sinh chi phí.'};
     if ([fixedCost, unitPrice, unitVarCost].some((x) => (Number(x) || 0) < 0)) {
       return { ok: false, note: 'Định phí, giá bán và biến phí không được âm — kiểm tra lại số nhập.' };
     }
@@ -655,8 +659,8 @@
     if (negInv.length) {
       findings.push({ sev: 'err', msg: `Phát hiện ${negInv.length} vật tư/hàng hóa bị tồn kho ÂM: ${negInv.map((x) => x.code).join(', ')}.` });
     }
-    const ar = computeAging('AR');
-    const apAging = computeAging('AP');
+    const ar = computeAging('AR',state.periodEnd);
+    const apAging = computeAging('AP',state.periodEnd);
     if (ar.buckets.invalid > 0 || apAging.buckets.invalid > 0) {
       findings.push({ sev: 'err', msg: `Công nợ có dòng ngày/số tiền không hợp lệ: phải thu ${fmt(ar.buckets.invalid)}, phải trả ${fmt(apAging.buckets.invalid)} — không xếp tuổi nợ cho các dòng này.` });
     }

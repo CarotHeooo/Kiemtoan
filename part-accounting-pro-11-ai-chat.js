@@ -132,6 +132,10 @@
 
     // 1. Live PIT / Payroll calculator in chat
     if (/(lương|luong|tncn|thu nhập cá nhân|người phụ thuộc|npt)/.test(q) && /\d/.test(q)) {
+      const year=q.match(/\b(?:19|20)\d{2}\b/)?.[0] || state.periodStart?.slice(0,4);
+      if(year && year!=='2026')return {text:'Chưa xác minh chính sách lương năm '+year+'. Không áp dụng bảng tính 2026 cho năm này.',mode:'local',source:'Kiểm tra kỳ lương',links};
+      if(/\bnet\b|thực (?:lĩnh|nhận)|sau thuế/.test(q)&&!/gross|trước thuế/.test(q))
+        return {text:'Số tiền thực nhận chưa đủ để suy ra lương Gross. Hãy cung cấp lương trước thuế, người phụ thuộc và mức đóng bảo hiểm.',mode:'local',source:'Kiểm tra cơ sở lương',links};
       const amounts = q.match(/\d{1,3}(?:[., ]\d{3}){2,}|\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|tỷ|ty|k)(?!\p{L})|\d{7,}/gu)||[];
       const depMatch = q.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt|con)/);
       const gross = amounts.length===1 ? parseVnMoneyFromText(amounts[0].replace(/^(?:\d{1,3})(?:[., ]\d{3}){2,}$/,m=>m.replace(/\D/g,''))) : 0;

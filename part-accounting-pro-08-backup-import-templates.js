@@ -14,7 +14,7 @@
     if (!Array.isArray(rawData.accounts) || !Array.isArray(rawData.journalEntries)) {
       return { ok: false, error: 'Thiếu dữ liệu accounts hoặc journalEntries hợp lệ của Accounting Pro.' };
     }
-    const optionalArrays = ['vouchers', 'inventoryItems', 'inventoryTxns', 'arApItems', 'fixedAssets', 'employees', 'lockedPeriods', 'logs'];
+    const optionalArrays = ['vouchers', 'inventoryItems', 'inventoryTxns', 'arApItems', 'fixedAssets', 'employees', 'lockedPeriods', 'logs', 'bankStatements', 'workingPapers'];
     for (const k of optionalArrays) {
       if (rawData[k] !== undefined && !Array.isArray(rawData[k])) {
         return { ok: false, error: `Trường dữ liệu "${k}" trong file backup không đúng định dạng mảng.` };
@@ -68,7 +68,6 @@
         }
       }
     }
-    if(o.validateOnly===true)return {ok:true};
     const activeWs = getActiveWorkspaceId();
     if (o.requireWorkspaceId && !payload.workspaceId) {
       return { ok: false, error: 'File backup thiếu workspaceId — không xác định được hồ sơ công ty.' };
@@ -76,6 +75,7 @@
     if (payload.workspaceId && payload.workspaceId !== activeWs) {
       return { ok: false, error: `File backup thuộc hồ sơ "${payload.workspaceId}", không khớp hồ sơ đang mở "${activeWs}". Hãy chuyển đúng hồ sơ trước khi khôi phục.` };
     }
+    if(o.validateOnly===true)return {ok:true};
     const lockCheck=validateRestoreLocks(rawData);
     if(!lockCheck.ok)return lockCheck;
     const prevState = state;
@@ -106,7 +106,8 @@
     const discount = Math.min(netBeforeDisc, rawDiscount);
     const discountCapped = rawDiscount > netBeforeDisc;
     const netAfterDisc = Math.max(0, netBeforeDisc - discount);
-    const vatAmt = vatRate > 0 ? Math.round((netAfterDisc * vatRate) / 100) : 0;
+    const vatAmt = isGross && !discount ? Math.round(grossOrNet)-netBeforeDisc
+      : Math.round((netAfterDisc * vatRate) / 100);
     const totalReceivable = netAfterDisc + vatAmt;
     const paidNow = Math.max(0, Math.min(totalReceivable, Number(o.paidNow) || 0));
     const creditLeft = totalReceivable - paidNow;
@@ -136,7 +137,8 @@
     const discount = Math.min(netBeforeDisc, rawDiscount);
     const discountCapped = rawDiscount > netBeforeDisc;
     const netAfterDisc = Math.max(0, netBeforeDisc - discount);
-    const vatAmt = vatRate > 0 ? Math.round((netAfterDisc * vatRate) / 100) : 0;
+    const vatAmt = isGross && !discount ? Math.round(grossOrNet)-netBeforeDisc
+      : Math.round((netAfterDisc * vatRate) / 100);
     const totalPayable = netAfterDisc + vatAmt;
     const paidNow = Math.max(0, Math.min(totalPayable, Number(o.paidNow) || 0));
     const creditLeft = totalPayable - paidNow;

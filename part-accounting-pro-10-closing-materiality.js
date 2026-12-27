@@ -90,10 +90,13 @@
 
   function postClosingEntries(closingDate) {
     if (!state) loadState();
+    if(closingDate!==undefined && !isValidIsoDate(closingDate))return {ok:false,error:'Ngày kết chuyển không hợp lệ.'};
+    if(closingDate!==undefined && closingDate!==state.periodEnd)return {ok:false,error:'Chỉ kết chuyển vào ngày cuối kỳ đang mở.'};
     const preview = buildClosingEntries(closingDate);
     if (!preview.entries.length) return { ok: false, error: 'Không có số dư doanh thu/chi phí nào cần kết chuyển.' };
     if (isPeriodLocked(preview.date)) return { ok: false, error: `Kỳ ${preview.date.slice(0, 7)} ĐÃ KHÓA — không thể ghi bút toán kết chuyển.` };
-    createAutoBackup(`Trước khi kết chuyển kỳ ${state.periodLabel}`);
+    const backup=createAutoBackup(`Trước khi kết chuyển kỳ ${state.periodLabel}`);
+    if(!backup.ok)return backup;
     const prevJournalEntries = JSON.parse(JSON.stringify(state.journalEntries || []));
     const prevLogs = JSON.parse(JSON.stringify(state.logs || []));
     let posted = 0;
@@ -216,6 +219,12 @@
         buckets[bk].amount += Math.round(cashDelta);
         return;
       }
+      // Customer receipts include output VAT. Do not split the tax into other income.
+      if(cashDelta>0 && nonCash.some(x=>/^511/.test(x.account)&&x.sign>0) &&
+         nonCash.every(x=>/^(511|3331|131|521)/.test(x.account))){
+        buckets.cfo_in_sales.amount+=Math.round(cashDelta);
+        return;
+      }
       const totalW = nonCash.reduce((s, x) => s + x.weight, 0) || 1;
       let allocated = 0;
       nonCash.forEach((x, idx) => {
@@ -307,6 +316,9 @@
     const amt = Math.max(0, Number(inp.amount) || 0);
     const vatPct = inp.vatPct !== undefined && inp.vatPct !== '' && Number.isFinite(Number(inp.vatPct)) ? Number(inp.vatPct) : cat.vatPct;
     const citPct = inp.citPct !== undefined && inp.citPct !== '' && Number.isFinite(Number(inp.citPct)) ? Number(inp.citPct) : cat.citPct;
+    if(!Number.isFinite(amt)||amt<=0 || [vatPct,citPct].some(r=>r<0||r>=100) ||
+       [inp.vatPct,inp.citPct].some(x=>x!=null&&x!==''&&!Number.isFinite(Number(x))))
+      return {ok:false,error:'Giá trị hợp đồng phải dương và thuế suất từ 0 đến dưới 100%.'};
     const vr = vatPct / 100;
     const cr = citPct / 100;
     let vatBase = 0, vatTax = 0, citBase = 0, citTax = 0, netToVendor = 0, grossCost = 0;
@@ -330,7 +342,7 @@
       grossCost = Math.round(amt + citTax + vatTax);
     }
     return {
-      category: catKey,
+      ok:true, category: catKey,
       categoryLabel: cat.label,
       priceMode,
       contractAmount: Math.round(amt),

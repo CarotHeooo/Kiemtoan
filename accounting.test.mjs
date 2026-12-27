@@ -6,9 +6,10 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('./accounting-pro.js', import.meta.url), 'utf8');
-function fresh() {
+function fresh(hook) {
   const mem = new Map();
   const window = { localStorage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k), key: (i) => [...mem.keys()][i] ?? null, get length() { return mem.size; } } };
+  if(hook)hook(window.localStorage);
   const ctx = { window, localStorage: window.localStorage, console };
   vm.createContext(ctx); vm.runInContext(source, ctx);
   const A = window.AccountingPro; assert.equal(A.setActivePeriod('2026-12').ok, true);
@@ -229,3 +230,102 @@ test('AI bỏ bút toán hủy và ngoài kỳ',()=>{
 });
 for(const [q,re] of [['2 người phụ thuộc lương 25 triệu',/25.000.000/],['lương 25.000.000 đồng',/25.000.000/],['trọng yếu theo doanh thu',/Chọn mẫu/],['tiền thuế GTGT',/GTGT đầu vào/]])
  test('AI '+q,()=>assert.match(fresh().queryAiLocal(q).text,re));
+
+// 12.40 • kiểm thử hồi quy từng tình huống
+const checkRow=(a,id)=>a.computeClosingChecklist().items.find(x=>x.id===id).status;
+const area40=(a,id,o)=>a.computeAuditMatrix(o).areas.find(x=>x.id===id);
+test('01 Kết chuyển không xóa tổng thể kiểm toán doanh thu',()=>{
+ const a=scenario();ok(a.postClosingEntries('2026-12-31'));
+ assert.equal(area40(a,'revenue').bookValue,100000000);
+});
+test('02 Ma trận không bỏ hàng gửi bán',()=>{
+ const a=fresh();a.getState().accounts.push({code:'1579',openD:20000});
+ assert.equal(area40(a,'inventory').bookValue,20000);
+});
+test('03 Không kết luận rủi ro thấp nếu thiếu PM',()=>{
+ const a=fresh();ok(je(a,'Vốn','1121','411',10000000));
+ assert.equal(area40(a,'cash').risk,'Chưa đánh giá');
+});
+test('04 MUS cảnh báo khi sai sót dự kiến vượt PM',()=>{
+ const row=area40(scenario(),'cash',{performanceMateriality:1000,expectedMisstatement:900});
+ assert.match(row.flags.join(' '),/MUS/);
+});
+test('05 Không dự phóng khi mẫu lớn hơn tổng thể',()=>assert.equal(fresh().projectMisstatement(10,200,100).ok,false));
+test('06 Không biến sai sót nhập lỗi thành 0',()=>assert.equal(fresh().projectMisstatement('abc',200,500).ok,false));
+test('07 Không tự ký bằng tên khác khoảng trắng',()=>{
+ const a=fresh(),r=a.createWorkingPaper({title:'Kiểm tra kho',preparer:'Lê An'});ok(r);
+ assert.equal(a.signWorkingPaper(r.workingPaper.id,'reviewer','LÊ   AN').ok,false);
+});
+test('08 Không ký giấy tháng 12 trong kỳ khác',()=>{
+ const a=fresh(),r=a.createWorkingPaper({title:'Kho',preparer:'An'});ok(r);ok(a.setActivePeriod('2027-01'));
+ assert.equal(a.signWorkingPaper(r.workingPaper.id,'reviewer','Bình').ok,false);
+});
+test('09 Chặn kết chuyển sớm lấy cả doanh thu tương lai',()=>{
+ const a=scenario();assert.equal(a.postClosingEntries('2026-12-01').ok,false);
+});
+test('10 Không tự đổi ngày kết chuyển sai thành cuối kỳ',()=>assert.equal(scenario().postClosingEntries('2026-12-32').ok,false));
+test('11 Sao lưu không thành công phải dừng kết chuyển',()=>{
+ let ls;const a=fresh(x=>ls=x);ok(je(a,'Bán hàng','1121','511',1000000));
+ const set=ls.setItem;ls.setItem=(k,v)=>{if(k.includes('auto_backups'))throw Error('quota');set(k,v)};
+ assert.equal(a.postClosingEntries('2026-12-31').ok,false);assert.equal(a.getState().journalEntries.length,1);
+});
+test('12 Sai chỉ mục không được khôi phục bản 0',()=>{
+ const a=fresh();ok(a.createAutoBackup());ok(je(a,'Vốn','1121','411',150000));
+ assert.equal(a.restoreAutoBackup('sai').ok,false);assert.equal(a.getState().journalEntries.length,1);
+});
+test('13 Sao lưu tự động kiểm cân đối trước khôi phục',()=>{
+ const a=fresh();ok(je(a,'Vốn','1121','411',150000));
+ a.getState().journalEntries[0].lines[0].debit=1;
+ const r=a.createAutoBackup();if(r.ok)assert.equal(a.restoreAutoBackup(0).ok,false);
+});
+test('14 Xác minh backup từ chối công ty khác',()=>{
+ const a=fresh(),data=plain(a.getState());
+ assert.equal(a.importJsonBackup({data,workspaceId:'other',checksum:a.checksumString(JSON.stringify(data))},{validateOnly:true,requireWorkspaceId:true}).ok,false);
+});
+test('15 Backup sai cấu trúc sao kê',()=>{
+ const a=fresh(),data=plain(a.getState());data.bankStatements={};
+ assert.equal(a.importJsonBackup({data,checksum:a.checksumString(JSON.stringify(data))},{validateOnly:true}).ok,false);
+});
+test('16 Checklist không chặn vì chứng từ kỳ sau',()=>{
+ const a=fresh();a.getState().vouchers=[bill('A','TM',{docDate:'2027-01-01'})];
+ assert.equal(checkRow(a,'voucher'),'pass');
+});
+test('17 Sửa sổ sau tự soát phải yêu cầu soát lại',()=>{
+ const a=fresh();ok(a.markSelfReviewed('x'));ok(je(a,'Vốn','1121','411',150000));
+ assert.equal(checkRow(a,'selfreview'),'warn');
+});
+test('18 Không báo đã tự soát khi hết chỗ lưu',()=>{
+ let ls;const a=fresh(x=>ls=x);ls.setItem=()=>{throw Error('quota')};
+ assert.equal(a.markSelfReviewed('x').ok,false);assert.equal(checkRow(a,'selfreview'),'warn');
+});
+test('19 Giá gồm VAT không tăng giảm do làm tròn hai lần',()=>{
+ const a=fresh();
+ for(const amount of [1000005,1000006,1000010,1000001,1000004,1000007]){
+ const o={amount,vatRate:10};assert.equal(a.buildSaleJournalLines(o).totalReceivable,amount);assert.equal(a.buildPurchaseJournalLines(o).totalPayable,amount);}
+});
+test('20 Giá thành và dở dang phải bảo toàn chi phí',()=>{
+ const r=fresh().computeCosting(10001,0,0,0,0,1,'avg',{wipCloseQty:1,equivPct:100});
+ assert.equal(r.totalZ+r.wipCloseValue,10001);
+});
+test('21 Dở dang thiếu % hoàn thành không phải 0%',()=>assert.equal(fresh().computeCosting(10001,0,0,0,0,1,'avg',{wipCloseQty:1,equivPct:''}).ok,false));
+test('22 Thiếu biến phí không được tính hòa vốn',()=>assert.equal(fresh().computeBreakEven('10000','500','').ok,false));
+test('23 FCT sai tiền không được báo thuế bằng 0',()=>assert.equal(fresh().computeFct({amount:'abc'}).ok,false));
+test('24 B03 tiền thu bán hàng gồm VAT',()=>{
+ const a=fresh();ok(a.postJournalEntry({date:'2026-12-02',desc:'Thu bán hàng',lines:a.buildSaleJournalLines({amount:11000000,paidNow:11000000,vatRate:10}).lines}));
+ assert.equal(a.computeCashFlowStatement().items.find(i=>i.code==='01').amount,11000000);
+});
+test('25 AI không coi lương net là gross',()=>assert.doesNotMatch(fresh().queryAiLocal('lương net 25 triệu').text,/Lương Gross: 25/));
+test('26 AI không dùng biểu năm 2026 cho câu hỏi 2025',()=>assert.doesNotMatch(fresh().queryAiLocal('lương năm 2025 là 25 triệu').text,/Tính thuế TNCN năm 2026/));
+test('Đối chứng dương sau các chốt kiểm tra 12.40',()=>{
+ const a=scenario();
+ assert.equal(a.computeBreakEven(10000,500,0).bepQty,20);
+ assert.equal(a.computeFct({amount:100000000,priceMode:'gross',category:'service_saas'}).ok,true);
+ assert.equal(a.projectMisstatement(-100,1000,5000).projected,500);
+ assert.equal(area40(a,'cash').risk,'Cao');
+ const w=a.createWorkingPaper({title:'Tiền',preparer:'An'});ok(w);
+ ok(a.signWorkingPaper(w.workingPaper.id,'reviewer','Bình'));
+ ok(a.signWorkingPaper(w.workingPaper.id,'partner','Chi'));
+ ok(a.createAutoBackup());ok(a.restoreAutoBackup(0));
+ assert.equal(a.getState().workingPapers[0].status,'partner_signed');
+ const b=fresh();ok(b.markSelfReviewed('Đã rà soát'));assert.equal(checkRow(b,'selfreview'),'pass');
+});

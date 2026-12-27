@@ -806,6 +806,7 @@
       const amtVal = parseMoneyVN(amtEl ? amtEl.value : '0');
       const res = computeFct({ category: catEl ? catEl.value : 'service_saas', priceMode: modeEl ? modeEl.value : 'net', amount: amtVal });
       if (outEl) {
+        if(!res.ok){outEl.textContent=res.error;return;}
         outEl.innerHTML = `<div class="ap-acc-note info"><strong>${esc(res.categoryLabel)} (${res.priceMode.toUpperCase()})</strong><br/>`
           + `GTGT nhà thầu (${res.vatPct}%): <strong>${fmt(res.vatTax)}</strong> (cơ sở ${fmt(res.vatBase)})<br/>`
           + `TNDN nhà thầu (${res.citPct}%): <strong>${fmt(res.citTax)}</strong> (cơ sở ${fmt(res.citBase)})<br/>`

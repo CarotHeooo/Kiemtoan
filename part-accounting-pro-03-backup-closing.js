@@ -26,8 +26,12 @@
       const ls = getStorage();
       if (!ls) return { ok: false, error: 'Trình duyệt không hỗ trợ lưu trữ cục bộ.' };
       ls.setItem(autoBackupKeyForWorkspace(wsId), JSON.stringify(list));
+      const oldAt=state.lastAutoBackupAt;
       state.lastAutoBackupAt = snap.at;
-      saveState();
+      if(!saveState()){
+        state.lastAutoBackupAt=oldAt;
+        return {ok:false,error:'Đã ghi bản sao nhưng chưa lưu được sổ. Kiểm tra dung lượng trước khi tiếp tục.'};
+      }
       return { ok: true, at: snap.at, count: list.length, workspaceId: wsId };
     } catch (e) {
       return { ok: false, error: 'Không tạo được sao lưu tự động: ' + (e && e.message ? e.message : String(e)) };
@@ -82,13 +86,17 @@ function protectedRows(book,months) {
   function restoreAutoBackup(index) {
     const wsId = getActiveWorkspaceId();
     const list = listAutoBackups(wsId);
-    const snap = list[Number(index) || 0];
+    if(index===undefined)index=0;
+    if(!/^(0|[1-9]\d*)$/.test(String(index)))return {ok:false,error:'Vị trí bản sao không hợp lệ.'};
+    const snap = list[Number(index)];
     if (!snap) return { ok: false, error: 'Chưa có bản sao lưu tự động nào cho hồ sơ này.' };
     if (snap.workspaceId && snap.workspaceId !== wsId) {
       return { ok: false, error: `Bản sao lưu thuộc hồ sơ "${snap.workspaceId}", không khớp hồ sơ đang mở "${wsId}".` };
     }
     const dataJson = JSON.stringify(snap.data);
     if (checksumString(dataJson) !== snap.checksum) return { ok: false, error: 'Bản sao lưu tự động đã hỏng (checksum không khớp), không khôi phục.' };
+    const validation=importJsonBackup(snap,{validateOnly:true});
+    if(!validation.ok)return validation;
     const check=validateRestoreLocks(snap.data);
     if(!check.ok)return check;
     const before = createAutoBackup('Trước khi khôi phục sao lưu tự động');
@@ -103,6 +111,13 @@ function protectedRows(book,months) {
     return { ok: true, at: snap.at, workspaceId: wsId };
   }
 
+  function reviewFingerprint(){
+    // Exclude logs, volatile UI and backup timestamps. Any change in evidence requires review.
+    const keys=['periodStart','periodEnd','regime','accounts','journalEntries','vouchers','bankStatements',
+      'inventoryItems','inventoryTxns','invMethod','arApItems','fixedAssets','employees','payrollPolicy',
+      'taxPolicy','openingVatCredit','agingBuckets'];
+    return checksumString(JSON.stringify(keys.map(k=>state[k])));
+  }
   function computeClosingChecklist(period) {
     if (!state) loadState();
     const ym = String(period || state.periodLabel || '').slice(0, 7);
@@ -110,8 +125,9 @@ function protectedRows(book,months) {
     const diags = runDiagnostics();
     const errCount = diags.filter((d) => d.sev === 'err').length;
     const warnCount = diags.filter((d) => d.sev === 'warn').length;
-    const draftJe = (state.journalEntries || []).filter((j) => j && !j.voided && !isPostedJE(j)).length;
-    const vouchers = (state.vouchers || []).filter((v) => v && !v.voided);
+    const relevant=date=>!isValidIsoDate(date)||date.slice(0,7)===ym;
+    const draftJe = (state.journalEntries || []).filter((j) => j && !j.voided && relevant(j.date) && !isPostedJE(j)).length;
+    const vouchers = (state.vouchers || []).filter((v) => v && !v.voided && relevant(v.docDate));
     const jeRefs = new Set();
     for(const j of state.journalEntries||[])if(isPostedJE(j)&&!j.reversesId&&!j.reversedById){
       if(j.voucherId)jeRefs.add('id:'+j.voucherId);
@@ -122,7 +138,7 @@ function protectedRows(book,months) {
     const inv = computeInventorySummary();
     const negInv = inv.filter((i) => i.negative).length;
     const badInv = inv.filter((i) => i.invalidOpening || i.invalidTxns > 0).length;
-    const ar = computeAging('AR'); const ap = computeAging('AP');
+    const ar = computeAging('AR',state.periodEnd); const ap = computeAging('AP',state.periodEnd);
     const tax = computeTaxSummary();
     const badFa = (state.fixedAssets || []).filter((a) => {
       const cost = Number(a && a.cost) || 0;
@@ -133,7 +149,8 @@ function protectedRows(book,months) {
     const bankLines = Array.isArray(state.bankStatements) ? state.bankStatements : [];
     const periodBank=bankLines.filter(x=>!x||!isValidIsoDate(x.date)||x.date.slice(0,7)===ym);
     const unreconciledBank=periodBank.length-reconcileBank(bankLines,{preview:true}).exact.filter(x=>x.bank.date.slice(0,7)===ym).length;
-    const review = (state.selfReview && state.selfReview[ym]) || null;
+    const savedReview=state.selfReview?.[ym];
+    const review=savedReview?.fingerprint && savedReview.fingerprint===reviewFingerprint()?savedReview:null;
     const item = (id, label, status, detail, module) => ({ id, label, status, detail, module });
     const items = [
       item('tb', 'Bảng cân đối phát sinh cân', fs.balancedTB ? 'pass' : 'fail', fs.balancedTB ? 'Tổng Nợ bằng tổng Có.' : ('Đầu kỳ/phát sinh/cuối kỳ đang lệch' + ((fs.unbalancedEntries || []).length ? `; ${fs.unbalancedEntries.length} bút toán lệch Nợ/Có: ${fs.unbalancedEntries.map((x) => x.code).join(', ')}` : '') + '.'), 'reports'),
@@ -174,7 +191,9 @@ function protectedRows(book,months) {
     const check = computeClosingChecklist(state.periodLabel);
     if (check.failCount) return { ok: false, error: `Còn ${check.failCount} mục lỗi nặng trong checklist, chưa thể đánh dấu Đã tự soát.`, checklist: check };
     if (!state.selfReview || typeof state.selfReview !== 'object') state.selfReview = {};
+    const prior={...state.selfReview}, logs=state.logs.slice();
     state.selfReview[state.periodLabel] = {
+      fingerprint:reviewFingerprint(),
       status: 'Đã tự soát',
       at: new Date().toISOString(),
       note: String(note || ''),
@@ -182,7 +201,10 @@ function protectedRows(book,months) {
       warnCount: check.warnCount
     };
     addAccLog('Tự soát kỳ kế toán', `Kỳ ${state.periodLabel} • Đạt ${check.passCount} • Cảnh báo ${check.warnCount}`);
-    if (!saveState()) return { ok: false, error: 'Không lưu được trạng thái tự soát (bộ nhớ đầy).' };
+    if (!saveState()) {
+      state.selfReview=prior;state.logs=logs;
+      return { ok: false, error: 'Không lưu được trạng thái tự soát (bộ nhớ đầy).' };
+    }
     return { ok: true, review: state.selfReview[state.periodLabel], checklist: check };
   }
 

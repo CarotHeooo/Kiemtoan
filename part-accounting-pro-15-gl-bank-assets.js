@@ -257,7 +257,7 @@
   const AUDIT_AREAS = [
     { id: 'cash', name: 'Tiền & ngân hàng', accounts: ['111', '112'], assertions: ['Hiện hữu (Existence)', 'Đầy đủ (Completeness)', 'Quyền (Rights)', 'Trình bày (Presentation)'] },
     { id: 'receivables', name: 'Phải thu', accounts: ['131', '136', '138'], assertions: ['Hiện hữu', 'Đầy đủ', 'Đánh giá/dự phòng (Valuation)', 'Cắt kỳ (Cut-off)'] },
-    { id: 'inventory', name: 'Hàng tồn kho', accounts: ['152', '153', '154', '155', '156'], assertions: ['Hiện hữu', 'Đầy đủ', 'Quyền', 'Đánh giá (NRV/giá gốc)'] },
+    { id: 'inventory', name: 'Hàng tồn kho', accounts: ['151', '152', '153', '154', '155', '156', '157'], assertions: ['Hiện hữu', 'Đầy đủ', 'Quyền', 'Đánh giá (NRV/giá gốc)'] },
     { id: 'fixedassets', name: 'TSCĐ & chi phí trả trước 242', accounts: ['211', '213', '214', '242'], assertions: ['Hiện hữu', 'Quyền', 'Đánh giá/khấu hao', 'Đầy đủ'] },
     { id: 'payables', name: 'Phải trả & vay', accounts: ['331', '334', '338', '341'], assertions: ['Đầy đủ', 'Hiện hữu/Nghĩa vụ', 'Đánh giá', 'Cắt kỳ'] },
     { id: 'equity', name: 'Vốn chủ sở hữu', accounts: ['411', '421'], assertions: ['Hiện hữu', 'Quyền/Nghĩa vụ', 'Trình bày & công bố'] },
@@ -278,9 +278,17 @@
     const tb = computeAccountBalances();
     const rc = revenueCostCheck();
     const tax = computeTaxSummary();
+    // P&L populations are period movements. Closing entries empty nominal accounts.
+    const movement=new Map();
+    for(const j of state.journalEntries){
+      if(!isPostedJE(j)||j.isClosing||!isValidIsoDate(j.date)||j.date<state.periodStart||j.date>state.periodEnd||
+         j.lines.some(l=>String(l.account).startsWith('911')))continue;
+      for(const l of j.lines)movement.set(l.account,(movement.get(l.account)||0)+Number(l.debit||0)-Number(l.credit||0));
+    }
     const areas = AUDIT_AREAS.map((area) => {
       const rows = tb.filter((r) => area.accounts.some((p) => String(r.code).startsWith(p)));
-      const bookValue = Math.round(rows.reduce((a, r) => a + Math.abs((r.closeD || 0) - (r.closeC || 0)), 0));
+      const flow=['revenue','cogs'].includes(area.id);
+      const bookValue = Math.round(rows.reduce((a,r)=>a+Math.abs(flow?(movement.get(r.code)||0):((r.closeD||0)-(r.closeC||0))),0));
       const flags = [];
       if (area.id === 'revenue' && rc.revenue511 > 0 && rc.cogs632 <= 0) flags.push('511 không có 632');
       if (area.id === 'tax' && tax.duplicateCount > 0) flags.push(tax.duplicateCount + ' HĐ nghi trùng VAT');
@@ -291,9 +299,18 @@
       if (flags.length && risk === 'Thấp') risk = 'Trung bình';
       if (flags.length && bookValue >= pm && pm > 0) risk = 'Cao';
       const denom = pm - expected * 1.6;
-      const musN = (bookValue > 0 && denom > 0) ? Math.max(1, Math.ceil((bookValue * rf) / denom)) : 0;
+      if(!pm && bookValue>0){
+        risk='Chưa đánh giá';
+        flags.push('Thiếu trọng yếu thực hiện (PM)');
+      }
+      if(bookValue>0 && pm && denom<=0)flags.push('Không tính được MUS vì PM không vượt 1,6 lần sai sót dự kiến. Xem lại giả định.');
+      let musN = (bookValue > 0 && denom > 0) ? Math.max(1, Math.ceil((bookValue * rf) / denom)) : 0;
+      if(!Number.isSafeInteger(musN)||musN>bookValue){
+        flags.push('MUS có khoảng chọn dưới 1 đồng. Xem xét kiểm tra toàn bộ.');
+        musN=0;
+      }
       const interval = musN > 0 ? Math.floor(bookValue / musN) : 0;
-      const randomN = bookValue > 0 ? (risk === 'Cao' ? 59 : (risk === 'Trung bình' ? 36 : 25)) : 0;
+      const randomN = pm>0 && bookValue > 0 ? (risk === 'Cao' ? 59 : (risk === 'Trung bình' ? 36 : 25)) : 0;
       return {
         id: area.id, name: area.name, accounts: area.accounts.slice(), assertions: area.assertions.slice(),
         bookValue, risk, flags,
@@ -305,12 +322,15 @@
     return {
       materiality: { benchmark: mat.benchmark, baseLabel: mat.baseLabel, base: mat.base, overall: mat.overall, performance: pm, trivial: mat.trivial },
       areas,
-      note: 'MUS: n = BV x RF / (PM - sai sót dự kiến x 1,6); RF=3,0 ở rủi ro chấp nhận sai 5%. Cỡ mẫu ngẫu nhiên 59/36/25 chỉ là mức tham chiếu ước tính (giả định tổng thể lớn, 0 sai lệch kỳ vọng) — chưa thay thế tính toán thống kê theo quy mô tổng thể thực tế. KTV phải hiệu chỉnh theo đánh giá rủi ro (VSA 320/530).'
+      note: 'Doanh thu và chi phí dùng phát sinh thuần theo tài khoản trước kết chuyển. Các phần hành khác dùng số dư cuối kỳ. MUS: n = BV x RF / (PM - sai sót dự kiến x 1,6); RF=3,0 ở rủi ro chấp nhận sai 5%. Cỡ mẫu ngẫu nhiên 59/36/25 chỉ là mức tham chiếu ước tính (giả định tổng thể lớn, 0 sai lệch kỳ vọng) — chưa thay thế tính toán thống kê theo quy mô tổng thể thực tế. KTV phải hiệu chỉnh theo đánh giá rủi ro (VSA 320/530).'
     };
   }
 
   function projectMisstatement(sampleError, sampleValue, populationValue) {
-    const se = Math.abs(Number(sampleError) || 0);
+    if([sampleError,sampleValue,populationValue].some(x=>x==null||!String(x).trim()||!Number.isFinite(Number(x)))||
+       Number(sampleValue)<=0||Number(populationValue)<=0||Number(sampleValue)>Number(populationValue))
+      return {ok:false,error:'Cần sai sót hợp lệ và giá trị mẫu dương không vượt tổng thể.',projected:0};
+    const se = Math.abs(Number(sampleError));
     const sv = Math.abs(Number(sampleValue) || 0);
     const pv = Math.abs(Number(populationValue) || 0);
     if (!(sv > 0) || !(pv > 0)) return { ok: false, projected: 0, error: 'Giá trị mẫu và tổng thể phải > 0.' };
@@ -328,6 +348,7 @@
     const o = opts || {};
     if (o.sampleError !== undefined) {
       const proj = projectMisstatement(o.sampleError, o.sampleValue, o.populationValue);
+      if(!proj.ok)return {ok:false,error:proj.error,items,projectedTotal:null};
       if (proj.ok) items.push({ type: 'projected', label: 'Sai sót dự phóng từ mẫu (projected)', code: 'PROJECTED', title: `Dự phóng ${fmt(proj.projected)} từ sai sót mẫu ${fmt(proj.sampleError)}/${fmt(proj.sampleValue)} trên tổng thể ${fmt(proj.populationValue)}`, amount: proj.projected, action: 'So với PM; nếu vượt PM phải mở rộng mẫu/yêu cầu điều chỉnh.' });
     }
     const sum = (t) => items.filter((x) => x.type === t).reduce((a, x) => a + (x.amount || 0), 0);
@@ -342,7 +363,7 @@
     if (!title || !preparer) return { ok: false, error: 'Cần tiêu đề giấy tờ làm việc và tên người lập (Preparer).' };
     if (!Array.isArray(state.workingPapers)) state.workingPapers = [];
     const wp = {
-      id: uid('wp'), area: String(inp.area || '').trim(), title, status: 'prepared',
+      id: uid('wp'), period:state.periodLabel, area: String(inp.area || '').trim(), title, status: 'prepared',
       preparer, preparedAt: new Date().toISOString(),
       reviewer: '', reviewedAt: '', partner: '', partnerAt: '', note: String(inp.note || '').trim()
     };
@@ -362,6 +383,8 @@
     if (!state) loadState();
     const wp = (state.workingPapers || []).find((x) => x && x.id === id);
     if (!wp) return { ok: false, error: 'Không tìm thấy giấy tờ làm việc.' };
+    if(wp.period && wp.period!==state.periodLabel)return {ok:false,error:'Cần mở kỳ '+wp.period+' để ký.'};
+    const normalizeName=s=>String(s||'').normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();
     const who = String(name || '').trim();
     if (!who) return { ok: false, error: 'Cần tên người ký soát xét.' };
     const _wpSnap = { status: wp.status, reviewer: wp.reviewer, reviewedAt: wp.reviewedAt, partner: wp.partner, partnerAt: wp.partnerAt };
@@ -369,11 +392,11 @@
     const r = String(role || '').toLowerCase();
     if (r === 'reviewer') {
       if (wp.status !== 'prepared') return { ok: false, error: `Chỉ Reviewer ký được khi trạng thái là prepared (hiện: ${wp.status}).` };
-      if (who.toLowerCase() === String(wp.preparer).toLowerCase()) return { ok: false, error: 'Reviewer phải KHÁC Preparer (phân quyền soát xét).' };
+      if (normalizeName(who) === normalizeName(wp.preparer)) return { ok: false, error: 'Reviewer phải KHÁC Preparer (phân quyền soát xét).' };
       wp.reviewer = who; wp.reviewedAt = new Date().toISOString(); wp.status = 'reviewed';
     } else if (r === 'partner') {
       if (wp.status !== 'reviewed') return { ok: false, error: `Partner chỉ ký sau Reviewer (hiện: ${wp.status}).` };
-      if (who.toLowerCase() === String(wp.reviewer).toLowerCase() || who.toLowerCase() === String(wp.preparer).toLowerCase()) return { ok: false, error: 'Partner phải KHÁC Preparer và Reviewer.' };
+      if (normalizeName(who) === normalizeName(wp.reviewer) || normalizeName(who) === normalizeName(wp.preparer)) return { ok: false, error: 'Partner phải KHÁC Preparer và Reviewer.' };
       wp.partner = who; wp.partnerAt = new Date().toISOString(); wp.status = 'partner_signed';
     } else {
       return { ok: false, error: 'Vai trò ký phải là reviewer hoặc partner.' };
