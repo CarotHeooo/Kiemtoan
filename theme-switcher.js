@@ -2,9 +2,9 @@
 (function () {
   const STORAGE_KEY = 'auditpro_theme_v1';
   const META_COLORS = {
-    navy: '#EBF0F5',
-    emerald: '#EBF2EF',
-    slate: '#EAEEF2',
+    navy: '#F0F4F8',
+    emerald: '#EDF5F0',
+    slate: '#EEF1F5',
     dark: '#0F172A'
   };
 
