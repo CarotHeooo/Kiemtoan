@@ -153,7 +153,7 @@ function enrichSmartLocalKnowledge(q,add){
  }
  // 3. Weighted retrieval from LAW_LIBRARY & PROCEDURES
  if(lib&&Array.isArray(lib.LAW_LIBRARY)){
-  var topLaws=lib.LAW_LIBRARY.map(function(l){
+  var topLaws=lib.LAW_LIBRARY.filter(l=>dateEligible(l,q)).map(function(l){
    return {l:l,s:apScoreText(qTokens,qCodes,qExpanded,(l.topic||'')+' '+(l.code||'')+' '+(l.title||'')+' '+(l.note||''))};
   }).filter(function(x){return x.s>=4;}).sort(function(a,b){return b.s-a.s;}).slice(0,2);
   if(topLaws.length){
@@ -409,6 +409,12 @@ function analyzeLocal(question){
    for(const doc of set.unmatched)add('trung','Chưa ghép hồ sơ',cfBrief(doc)+' · Kiểm tra tham chiếu, hợp đồng, MST.');
   }
  }catch(_){readErrors.push('Không đọc được hồ sơ Smart Scan');}
+ if(global.DirectorReview?.brief){
+   try{
+    const brief=global.DirectorReview.brief();
+    for(const item of brief.top)add('thongtin','Góc điều hành · '+item.title,item.source+' · '+item.proof);
+   }catch{readErrors.push('Chưa kiểm tra được nguồn ở Góc điều hành.');}
+ }
  var hasAnyData=(vouchers.length+jes.length+docs.length+fds.length)>0;
  if(readErrors.length||!hasAnyData){
   var reason=readErrors.length?('Lỗi đọc dữ liệu ('+readErrors.join('; ')+')'):'Chưa có dữ liệu sổ sách/chứng từ trong app để kiểm chứng câu hỏi.';
@@ -505,7 +511,7 @@ function dateEligible(law,question){
  const date=d?_extractIsoDateFromQ(d[0]):raw.match(/\b20\d\d-\d\d-\d\d\b/)?.[0]||raw.match(/(?:năm|kỳ)\s+(20\d{2})/iu)?.[1]?.concat('-12-31')||getState()?.periodEnd;
  const iso=x=>String(x||'').trim().replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/,(_,d,m,y)=>y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'));
  const from=iso(law.effective),until=iso(law.expires);
- if(law.revoked||law.status==='draft'||law.status==='withdrawn')return false;
+ if(law.revoked||/draft|withdrawn|dự thảo|bãi bỏ|hết hiệu lực/iu.test(law.status||''))return false;
  const valid=x=>/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x;
  if(!valid(date)||!valid(from)||until&&!valid(until))return false;
  return from<=date&&(!until||date<=until);
@@ -675,6 +681,7 @@ function explainCash(st){
  const groups=[[/^131/,'Phải thu khách hàng'],[/^331/,'Phải trả nhà cung cấp'],[/^15/,'Hàng tồn kho'],[/^(21[1237]|241)/,'Tài sản dài hạn'],[/^34[13]/,'Vay và nợ'],[/^214/,'Hao mòn'],[/^(133|333)/,'Thuế'],[/^41/,'Vốn chủ sở hữu']].map(([re,name])=>({re,name,n:0,refs:[]}));
  let cash=0;
  for(const j of js){
+  if(j.isClosing||j.lines?.some(l=>/^911/.test(l.account)))continue;
   let balance=0;
   if(!j.lines?.length||!j.date)return missing('Kiểm tra '+(j.code||j.id));
   for(const l of j.lines){
@@ -696,7 +703,7 @@ function explainCash(st){
  if(rest)rows.push('Còn lại chưa phân loại '+fmt(rest));
  return {concl:'Lãi/lỗ '+fmt(fs.netProfit)+' · Tiền đầu kỳ '+fmt(cf.openingCash)+' → cuối kỳ '+fmt(cf.closingCash)+' · Tăng/giảm '+fmt(cash/100),
  focus:[st.periodLabel||[st.periodStart,st.periodEnd].join(' – '),'Chênh giữa biến động tiền và lãi/lỗ '+fmt(cash/100-fs.netProfit),...rows].join('\n'),
- note:'Số âm làm giảm tiền so với lợi nhuận. Đây là phân tích biến động số dư theo sổ, có thể gồm bù trừ phi tiền tệ. Kiểm tra sao kê và chứng từ trước khi kết luận.'};
+ note:'Ưu tiên rà lịch thu 131, phiếu nhập xuất kho và lịch trả 331 theo các dòng liên quan. Số âm làm giảm tiền so với lợi nhuận. Đây là phân tích biến động số dư theo sổ, có thể gồm bù trừ phi tiền tệ. Kiểm tra sao kê và chứng từ trước khi kết luận.'};
 }
 function invoiceChecks(v,j,analysis,gross,d,c){
  const id=String(v.id),flags=(analysis?.findings||[]).filter(f=>f.voucherIds?.includes(id));
@@ -722,7 +729,21 @@ function invoiceChecks(v,j,analysis,gross,d,c){
  return {notes,simulation};
 }
 function answerWithEvidence(raw,q,analysis){
- if(/\b(dong tien|thieu tien|tien di dau|tien giam|het tien|can tien)\b/.test(q)&&/\b(lai|loi nhuan|vi sao|tai sao|phan tich|giai thich|tien di dau)\b/.test(q)&&!/(hoa don|chung tu)\s+(so )?\d/.test(q)){
+ if((!q||/^(can uu tien|viec gi|hom nay can|uu tien gi|du bao dong tien|lich thu chi)/.test(q))&&global.DirectorReview?.brief){
+  try{
+   const r=global.DirectorReview.brief();
+   if(/du bao|lich thu chi/.test(q)){
+    if(!r.forecast.length)return {concl:'THIẾU BẰNG CHỨNG · Cần số dư cân đối và lịch nợ hợp lệ trong kỳ hiện hành.',focus:r.gaps.join(' · ')};
+    return {concl:'Dự báo từ '+r.today+' · Tiền theo sổ '+fmt(r.cash),checks:{notes:r.forecast},note:r.assumptions};
+   }
+   const [first,...others]=r.top;
+   return {concl:first?first.title+' · '+first.action:'Chưa có việc ưu tiên theo các kiểm tra đã chạy.',
+    checks:{notes:[first,...others].filter(Boolean).map(i=>[i.title,i.source,i.proof,i.action].join(' · '))},
+    focus:r.gaps.join(' · '),note:'Xem chứng từ gốc trong Góc điều hành. Các dấu hiệu có thể trùng nhau.'};
+  }catch{return {concl:'TẠM DỪNG · Tải lại sổ đúng công ty và kỳ.'};}
+ }
+ 
+ if(/\b(dong tien|khong co tien|thieu tien|tien di dau|tien giam|het tien|can tien)\b/.test(q)&&/\b(lai|loi nhuan|vi sao|tai sao|phan tich|giai thich|tien di dau)\b/.test(q)&&!/(hoa don|chung tu)\s+(so )?\d/.test(q)){
   try{return explainCash(getState());}catch{return {concl:'TẠM DỪNG · Không đọc đủ sổ và lưu chuyển tiền tệ.'};}
  }
  const pending=focus=>({concl:'CẦN XÁC NHẬN',focus});
@@ -772,7 +793,7 @@ function answerWithEvidence(raw,q,analysis){
 
 function _answerDirectQuestion(question,analysis){
  var raw=String(question||'').trim();
- if(!raw)return null;
+ if(!raw)return global.DirectorReview?.brief?answerWithEvidence('','',analysis):null;
  var q=_vnNorm(raw);
  const exact=answerWithEvidence(raw,q,analysis);
  if(exact)return exact;
@@ -1096,7 +1117,7 @@ async function askCloud(provider,system,user,opts){
  if(!data||data.ok===false)throw new Error((data&&(data.error||data.message))||'Cloud AI khong tra noi dung');
  var text=String(data.text||'').trim();
  if(!text)throw new Error('Cloud AI tra ve rong');
- return {text:text,source:'Cloud '+(data.provider||provider)+(data.model?'/'+data.model:'')};
+ return {text:text,provider:data.provider||provider,source:'Cloud '+(data.provider||provider)+(data.model?'/'+data.model:'')};
 }
 async function askAI(expert,question,analysis,prior,index,exhaustedMap,allowSend){
  if(allowSend===false)return null;
@@ -1223,12 +1244,14 @@ function councilRoutes(){
 async function askCouncilBatched(selected,question,analysis,allowSend,plan){
  if(!allowSend)return null;
  const channels=plan?.channels||councilRoutes(),base=plan?.context||sharedContext(question,analysis);
- const parsed={},sources={},trace=[],deadline=Date.now()+(selected.length>=6?90000:60000);
+ const parsed={},sources={},providers={},trace=[],deadline=Date.now()+(selected.length>=6?90000:60000);
  const drafts=selected.filter(e=>e.id!=='reviewer'),review=selected.filter(e=>e.id==='reviewer');
  let cloudBlocked=false;
  for(const [index,roles] of [drafts,review].entries()){
   if(!roles.length)continue;
-  const ordered=channels.slice().sort((a,b)=>index?Number(!!a.used)-Number(!!b.used):0);
+  const usedProviders=new Set(channels.filter(c=>c.used).map(c=>c.actual||c.provider));
+  const cost=c=>2*Number(usedProviders.has(c.provider))+Number(!!c.used);
+  const ordered=channels.slice().sort((a,b)=>index?cost(a)-cost(b):0);
   for(const route of ordered){
    const left=roles.filter(x=>!parsed[x.id]);
    const remaining=deadline-Date.now();
@@ -1240,7 +1263,7 @@ async function askCouncilBatched(selected,question,analysis,allowSend,plan){
    const prior=Object.fromEntries(Object.entries(parsed).filter(([,x])=>{
     const text=[x.conclusion,x.risk,x.action,x.detail].join(' ');
     const refs=[...text.matchAll(/\bE(\d+)\b/g)].map(m=>analysis.findings[Number(m[1])-1]);
-    return refs.every(Boolean)&&!unsupportedAmounts(text,refs.map(f=>f.title+' '+f.detail).join(' '));
+    return refs.length>0&&refs.every(Boolean)&&!unsupportedAmounts(text,refs.map(f=>f.title+' '+f.detail).join(' '));
    }).map(([id,x])=>[id,[x.conclusion,x.risk,x.action,x.detail].map(s=>s.slice(0,400))]));
    const user=base+'\n'+redactCouncil(JSON.stringify({completed:prior,pending:left.map(x=>({id:x.id,scope:x.scope}))}));
    if(user.length>79000)break;
@@ -1251,9 +1274,9 @@ async function askCouncilBatched(selected,question,analysis,allowSend,plan){
      global.callSingleProvider({...route,system,userText:user,timeoutMs}).then(text=>({text,source:'AI '+route.provider}));
     const res=await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),timeoutMs);})]);
     const got=completeRoles(res.text,left),done=Object.keys(got);
-    for(const id of done){parsed[id]=got[id];sources[id]=res.source;}
+    for(const id of done){parsed[id]=got[id];sources[id]=res.source;providers[id]=res.provider||route.provider;}
     trace.push({source:res.source,done});
-    route.used=true;
+    route.used=true;route.actual=res.provider||route.provider;
     if(done.length<left.length)route.failed=true;
    }catch(err){
     const msg=String(err?.message||'');
@@ -1266,7 +1289,7 @@ async function askCouncilBatched(selected,question,analysis,allowSend,plan){
    }finally{clearTimeout(timer);}
   }
  }
- return {parsed,sources,trace,source:[...new Set(Object.values(sources))].join(', ')};
+ return {parsed,sources,providers,trace,source:[...new Set(Object.values(sources))].join(', ')};
 }
 async function runCouncil(question,onProgress,opts){
  guardScope();
@@ -1320,7 +1343,9 @@ async function runCouncil(question,onProgress,opts){
    }else if(legal){
     concl='CẦN XÁC NHẬN · Chưa kiểm chứng văn bản và điều kiện áp dụng.';
     act='Đối chiếu điều khoản, ngày hiệu lực và ngoại lệ tại https://vbpl.vn/.';rsk='Chưa kết luận nghĩa vụ thuế.';det='Chưa sử dụng nhận định pháp lý tự sinh.';
-   }else if(ex.id==='tax'||!evidence.length||evidence.some(i=>i<1||i>analysis.findings.length||!allowedEvidence.has(i)||
+   }else if(!evidence.length){
+    concl='CẦN XÁC NHẬN · Chưa dẫn mã bằng chứng.';det='';act='Đối chiếu nguồn gốc trước khi thực hiện.';rsk='Chưa xác định.';
+   }else if(ex.id==='tax'||evidence.some(i=>i<1||i>analysis.findings.length||!allowedEvidence.has(i)||
      /Câu hỏi\/tình huống|Tiền lệ đã học|Phạm vi dữ liệu đã kiểm/.test(analysis.findings[i-1].title))||
      analysis.insufficientData||/\b(?:NĐ|TT|QH|BTC)\b|thông tư|nghị định|điều \d+/iu.test([concl,act,rsk,det].join(' ')))
     concl='CẦN XÁC NHẬN · '+concl;
@@ -1342,8 +1367,16 @@ async function runCouncil(question,onProgress,opts){
    risk:classifyRiskLevel('',analysis?analysis.riskScore:null)
   };
  });
+ const reviewer=outputs.find(x=>x.id==='reviewer'&&x.ai);
+ const independent=reviewer&&batch?.providers?.reviewer&&outputs.some(x=>x.ai&&x.id!=='reviewer')&&!outputs.some(x=>x.ai&&x.id!=='reviewer'&&(x.source===reviewer.source||batch.providers[x.id]===batch.providers.reviewer));
  const liveRisk=new Set(outputs.filter(o=>o.ai).map(o=>o.risk.code));
  var summary=buildExecutiveSummary(outputs,analysis);
+ const held=outputs.filter(x=>x.ai&&/CẦN XÁC NHẬN|THIẾU BẰNG CHỨNG|TẠM DỪNG/.test(x.conclusion)).length;
+ if(held)summary.headline='CẦN XÁC NHẬN · '+held+'/'+summary.aiCount+' phản hồi AI chưa đủ căn cứ. Xem đối chiếu tại máy.';
+ if(selected.length>1&&!independent){
+   summary.headline+=' · Chưa xác minh nguồn phản biện độc lập';
+   summary.points.unshift('Kiểm tra số liệu tại máy và chứng từ gốc.');
+ }
  if(localCheck)summary.points.unshift([localCheck.concl,...(localCheck.checks?.notes||[]),localCheck.focus,localCheck.note].filter(Boolean).join(' · '));
  if(liveRisk.size>1)summary.headline+=' · CẦN XÁC NHẬN · Các vai trò đánh giá rủi ro khác nhau. Đối chiếu chứng từ gốc.';
  if(selected.length>1&&!outputs.some(x=>x.ai&&x.id==='reviewer'))summary.headline+=' · Chưa có phản biện AI';
@@ -1352,7 +1385,7 @@ async function runCouncil(question,onProgress,opts){
  var reportText='BÁO CÁO PHÂN TÍCH ('+selected.length+' VAI TRÒ) AUDITPRO\nNgày: '+new Date().toLocaleString('vi-VN')+'\n'+summary.headline+'\n\nKẾT LUẬN CHÍNH:\n'+summary.points.map(function(pt){return '- '+pt;}).join('\n')+'\n\nBẢNG SO SÁNH:\n'+outputs.map(function(o){return '- '+o.name+' ['+(o.source||'Rule cục bộ')+']: '+o.conclusion+' | Rủi ro: '+o.riskNote;}).join('\n')+'\n\n'+outputs.map(function(o){return '===== '+o.name+' (Nguồn: '+(o.source||'Rule cục bộ')+') =====\n'+o.text;}).join('\n\n');
  const references=analysis.findings.map((f,i)=>'E'+(i+1)+' · '+f.title+' · '+f.detail);
  reportText+='\n\nCĂN CỨ ĐỐI CHIẾU\n'+(references.join('\n')||'CẦN XÁC NHẬN');
- var result={references,analysis:analysis,outputs:outputs,summary:summary,report:reportText,question:question||'',batched:true,cached:false,selectedCount:selected.length};
+ var result={localCheck,references,analysis:analysis,outputs:outputs,summary:summary,report:reportText,question:question||'',batched:true,cached:false,selectedCount:selected.length};
  lastCouncilOut=result;
  lastReport=reportText;
  result.trace=batch?.trace||[];
@@ -1479,6 +1512,7 @@ function buildUI(){
    var sec=((Date.now()-t0)/1000).toFixed(1);
    var chatItems=out.outputs.slice().sort((a,b)=>Number(b.id==='reviewer')-Number(a.id==='reviewer')).slice(0,3).map(function(o,ix){return {kind:ix===0?'concl':(ix===1?'focus':'law'),label:o.name.replace(/^AI\s+/i,'').toUpperCase(),text:String(o.conclusion||'').slice(0,220)};});
    var firstNote=out.outputs.find(x=>x.id==='reviewer'&&x.ai)?.action||out.outputs[0]?.action||'Đối chiếu chứng từ gốc trước khi ghi sổ.';
+   if(out.localCheck)chatItems.unshift({kind:'focus',label:'ĐỐI CHIẾU TẠI MÁY',text:[out.localCheck.concl,...(out.localCheck.checks?.notes||[]),out.localCheck.focus,out.localCheck.note].filter(Boolean).join('\n')});
    renderChatBubble(q,chatItems,firstNote,atts);
    var _qi2=document.getElementById('expertQuestion');if(_qi2&&_qi2.value.trim()===q)_qi2.value='';
    prog.textContent=(out.cached?'[Cache 0đ] ':'['+sec+'s] ')+out.summary.headline;
@@ -1487,7 +1521,7 @@ function buildUI(){
   }catch(e){prog.textContent='CẦN XÁC NHẬN · '+e.message;}
   finally{busy=false;buttons.forEach(x=>x.disabled=false);renderHistory();}
  }
- document.getElementById('expertRun').onclick=function(){_execCouncil(this,false);};
+ document.getElementById('expertRun').onclick=function(){_execCouncil(this,true);};
 
 }
 if(typeof document!=='undefined'){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',buildUI);else buildUI();}

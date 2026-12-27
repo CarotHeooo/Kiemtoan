@@ -426,7 +426,12 @@
         if (!res.ok) notify(res.error, 'error');
         else { notify(`Đã mở khóa kỳ ${ym} trên máy. Đồng bộ Cloud để cập nhật máy chủ.`, 'success'); render(); }
       } else {
-        const res = lockPeriod(ym, 'Người dùng');
+        const check=closingEvidence(ym);
+        const list=status=>check.items.filter(x=>x.status===status).map(x=>'• '+x.label+' — '+x.detail).join('\n');
+        if(check.failCount){global.alert('Chưa thể khóa '+ym+'\n'+list('fail'));return;}
+        const reason=check.warnCount?global.prompt('Giải trình '+check.warnCount+' cảnh báo để khóa '+ym+'\n'+list('warn')):'';
+        if(reason===null||(!check.warnCount&&!global.confirm('Khóa kỳ '+ym+' và lưu kết quả kiểm tra?')))return;
+        const res = lockPeriod(ym, 'Người dùng',reason);
         if (!res.ok) notify(res.error, 'error');
         else { notify(`Đã khóa kỳ ${ym} trên máy. Đồng bộ Cloud để bảo vệ tệp trên máy chủ.`, 'success'); render(); }
       }
@@ -618,7 +623,7 @@
     } else if (act === 'add-vc') {
       const res = addVoucher({
         type: val('accVcType'), docNo: val('accVcNo'), docDate: val('accVcDate'),
-        party: val('accVcParty'), amount: val('accVcAmount'), vatRate: val('accVcVat'),
+        party: val('accVcParty'), amount: val('accVcAmount'), vatIncluded:true, vatRate: val('accVcVat'),
         debitAcc: val('accVcDebit'), creditAcc: val('accVcCredit'), desc: val('accVcDesc')
       });
       if (!res.ok) {

@@ -142,10 +142,10 @@
     if (!sellerTax) warnings.push('Thiếu MST người bán (NBan/MST).');
     const _has8PctXml = Number(vatRate) === 8 || (Array.isArray(taxBreakdown) && taxBreakdown.some((t) => Number(t.rate) === 8));
     if (_has8PctXml && docDate && String(docDate) >= '2026-12-25' && String(docDate) <= '2026-12-31') {
-      warnings.push('CẢNH BÁO GIAO THỜI · Hóa đơn XML áp 8% theo NQ 204/2025/QH15 (hết hạn 31/12/2026). CV 20931/BTC-CST (22/12/2026) không gia hạn năm 2027; từ 01/01/2027 quay về 10% (Luật Thuế GTGT 48/2024/QH15).');
+      warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     }
     if (_has8PctXml && docDate && String(docDate) >= '2027-01-01') {
-      warnings.push('Thuế suất 8% từ 01/01/2027 đã hết hiệu lực sau 31/12/2026 (NQ 204/2025/QH15; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn) — từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15.');
+      warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     }
     if (_isCashXml && total >= 5000000) {
       warnings.push(`Thanh toán tiền mặt (${total.toLocaleString('vi-VN')}đ) >= 5.000.000đ — rủi ro không đủ điều kiện khấu trừ GTGT (NĐ 181/2025).`);

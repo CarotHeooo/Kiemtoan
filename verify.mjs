@@ -983,7 +983,11 @@ await runTest('T41', 'P0: Ngày cuối kỳ thực (28/29/30/31) & Khóa kỳ k�
   assert.equal(AP.lastDayOfMonth('2026-04'), '2026-04-30');
   assert.equal(AP.lastDayOfMonth('2026-12'), '2026-12-31');
   AP.resetState('TT99_2025');
-  assert.equal(AP.lockPeriod('2026-12', 'KTT').ok, true);
+  assert.equal(AP.lockPeriod('2026-12','KTT','  ').ok,false);
+  const lockResult=AP.lockPeriod('2026-12', 'KTT','Đã đối chiếu sổ thử nghiệm');
+  assert.equal(lockResult.ok,true);
+  assert.ok(lockResult.lock.evidence.items.length>0);
+  assert.equal(lockResult.lock.evidence.reason,'Đã đối chiếu sổ thử nghiệm');
   assert.equal(AP.isPeriodLocked('2026-12-15'), true);
   assert.equal(AP.postJournalEntry({ date: '2026-12-15', desc: 'Test locked', lines: [{ account: '111', debit: 100000, credit: 0 }, { account: '511', debit: 0, credit: 100000 }] }).ok, false);
   assert.equal(AP.addVoucher({ docNo: 'PT-LOCK', docDate: '2026-12-15', postDate: '2026-12-15', type: 'PT', amount: 100000, desc: 'Locked' }).ok, false);
@@ -1365,7 +1369,7 @@ await runTest('T66', 'Audit v9.11: Chẩn đoán số dư đầu kỳ cha+con v�
 
 await runTest('T67', 'Audit v9.11: Chứng từ kỳ khóa hạch toán kỳ sau có cảnh báo kỳ ghi nhận', () => {
   const ap = makeAccFullYear();
-  ap.lockPeriod('2026-06', 'KTT');
+  assert.equal(ap.lockPeriod('2026-06', 'KTT','Kiểm tra lệch kỳ trong sổ năm').ok,true);
   const r = ap.addVoucher({ docNo: 'V1', docDate: '2026-06-15', postDate: '2026-07-01', type: 'PT', party: 'A', amount: 100 });
   assert.equal(r.ok, true);
   assert.ok(r.warnings.some((w) => w.includes('đã khóa')));
@@ -2737,6 +2741,10 @@ await runTest('T182', 'v9.67: TAX-CIT-01 — Tạm tính thuế TNDN theo bậc 
   assert.strictEqual(tc.cit.citRatePct, 15, 'DT 1 tỷ <= 3 tỷ phải áp mức 15%');
   assert.strictEqual(tc.cit.profitBeforeTax, 400000000);
   assert.strictEqual(tc.cit.estimatedCit, 42000000, 'TNDN 2026: 400tr * 15% = 60tr, giảm 30% NĐ 398/2026 = 42tr');
+  st.periodStart='2026-12-01';
+  const month=ap.computeTaxCompliance();
+  assert.equal(month.cit.estimatedCit,60000000);
+  assert.equal(month.cit.citReduction30,0);
   return 'CIT tier 15%/17%/20% calculation OK';
 });
 
@@ -2847,6 +2855,10 @@ await runTest('T191', 'v9.71: May tinh GTGT/TNDN/TNCN2026/FIFO/hoa von', async (
   assert.strictEqual(lib.citRate(2000000000), 15);
   assert.strictEqual(lib.citRate(10000000000), 17);
   assert.strictEqual(lib.citRate(100000000000), 20);
+  assert.equal(lib.calcCit(1000000000,2000000000,2026).tax,150000000);
+  assert.equal(lib.calcCit(1000000000,2000000000,2026,10000000000).tax,105000000);
+  assert.equal(lib.calcCit(1000000000,2000000000,2026,10000000001).tax,150000000);
+  assert.ok(lib.calcCit(1,'abc',2026,1).error);
   assert.strictEqual(lib.calcCit(1000000000, 2000000000, 2026, 2000000000).tax, 105000000);
   assert.strictEqual(lib.calcCit(1000000000, 2000000000, 2025, 2000000000).tax, 150000000);
   const pit = lib.calcPit2026(40000000, 1, 0);
@@ -2989,6 +3001,34 @@ await runTest('T205','Chặn ghi sổ Smart Scan khi Nợ Có cân nhưng thiế
  assert.equal(a.postScanVoucher(v,null).ok,false);
  const r=a.postScanVoucher(v,j);assert.match(r.errors.join(' '),/VAT khác TK 133/);
  assert.equal(a.getState().journalEntries.length,n);
+});
+await runTest('T206','Gợi ý chỉ lưu khi đồng ý, tách công ty, dừng khi sửa khác',()=>{
+ let ws='A';
+ const c={console,AccountingPro:{getState:()=>({regime:'TT99_2025'}),getActiveWorkspaceId:()=>ws},
+   localStorage:{getItem:()=>null,setItem:()=>{}}};
+ c.window=c;
+ // Expose private helpers in this test VM only.
+ const source=fs.readFileSync(path.join(dir,'smart-scan-accounting.js'),'utf8')
+   .replace('    hydrateRecordImages, scanEvidence,','    learnApproved, learnedKey, hydrateRecordImages, scanEvidence,');
+ vm.runInNewContext(source,c);
+ const scan=c.SmartScanAccounting,s=scan.loadStore();
+ s.settings.companyMst='0100109106';
+ const rec={id:'R',rawText:'Hóa đơn\nSố HĐ: 123',docTypeId:'vat_in',accountChoice:'156',accountEdited:true,
+ fields:{sellerMst:{value:'0301442379'},docNo:{verified:true,value:'123'}}};
+ const key=scan.learnedKey(rec);
+ assert.ok(key);
+ scan.learnApproved(rec,false);assert.ok(!s.caseRules?.[key]);
+ scan.learnApproved(rec,true);const rule=s.caseRules[key];assert.equal(rule.account,'156');
+ ws='B';assert.notEqual(scan.learnedKey(rec),key);
+ ws='A';scan.learnApproved({...rec,id:'R2',accountChoice:'152',accountPrediction:{value:'156',source:'R',at:rule.at}},true);
+ assert.equal(rule.suspended,true);assert.equal(rule.accepted,0);
+});
+await runTest('T207','Ngày cuối kỳ áp dụng của NĐ 174 và ngày ngay sau đó',()=>{
+ const {c,e}=assistantFixture();
+ vm.runInNewContext(fs.readFileSync(path.join(dir,'expert-library.js'),'utf8'),c);
+ const has=d=>e.buildLibraryContext('Giảm thuế giá trị gia tăng 174/2025/NĐ-CP '+d,50).laws.some(x=>x.code==='174/2025/NĐ-CP');
+ assert.equal(has('30/06/2025'),false);assert.equal(has('01/07/2025'),true);
+ assert.equal(has('31/12/2026'),true);assert.equal(has('01/01/2027'),false);
 });
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);

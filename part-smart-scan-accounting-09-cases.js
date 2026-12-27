@@ -305,8 +305,8 @@
     if(account?.taxCode && taxKey(account.taxCode)!==own)need(r,'Công ty','MST trong hồ sơ kế toán khớp Smart Scan');
     if(account && (date<account.periodStart || date>account.periodEnd || (!r.linkedJournalId && global.AccountingPro.isPeriodLocked(date))))
       need(r,'Kỳ kế toán','Mở đúng kỳ của hóa đơn');
-    if(rate===8 && date>='2026-12-25' && date<='2026-12-31')need(r,'Thuế suất 8% giao thời','NQ 204/2025/QH15 hết hạn 31/12/2026; CV 20931/BTC-CST (22/12/2026) không gia hạn');
-    if(rate===8 && date>='2027-01-01')need(r,'Thuế suất 8% hết hạn','Hết hạn 31/12/2026 (CV 20931/BTC-CST ngày 22/12/2026) — áp 10% theo Luật GTGT 48/2024/QH15');
+    if(rate===8 && date>='2026-12-25' && date<='2026-12-31')need(r,'Kiểm tra thuế suất 8%','Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
+    if(rate===8 && date>='2027-01-01')need(r,'Kiểm tra thuế suất 8%','Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     if(caseRole(r)==='invoice' && (r.quality?.checks||[]).some(x=>x.status==='fail'))
       for(const x of r.quality.checks.filter(x=>x.status==='fail'))flag(r,x.name,x.msg,'Kiểm tra đạt','Đối chiếu bản gốc.');
     for(const [i,line] of (r.lineItems||[]).entries()){
@@ -586,7 +586,7 @@
     return set;
   }
 
-  function learnApproved(r){
+  function learnApproved(r,allowLearning){
     const key=learnedKey(r),labels=learnLabels(r);
     const prediction=r.accountPrediction,prior=store.caseRules?.[key];
     if(prior&&prediction&&!r.learningChecked&&prediction.source===prior.source&&prediction.at===prior.at){
@@ -597,7 +597,7 @@
       r.learningChecked={at:new Date().toISOString(),accepted,source:prior.source};
       if(!accepted)return;
     }
-    if(!key||!(r.typeCorrected||r.accountEdited||Object.keys(labels).length))return;
+    if(!allowLearning||!key||!(r.typeCorrected||r.accountEdited||Object.keys(labels).length))return;
     store.caseRules ||= {};
     store.ruleUndo ||= [];
     store.ruleUndo.push({key,owner:currentProfileId(),previous:store.caseRules[key]||null,source:r.id});
@@ -683,6 +683,8 @@
       const preview=previewBatch(targets);
       const message='Duyệt '+targets.length+' hóa đơn sau khi kiểm tra bản gốc và định khoản? Các ngoại lệ còn lại giữ nguyên.\n\n'+preview;
       if(!await confirmLedgerList(message))return {ok:false,error:'Chưa xác nhận.'};
+      const candidates=targets.filter(({root:r})=>learnedKey(r)&&(r.typeCorrected||r.accountEdited||Object.keys(learnLabels(r)).length));
+      const consent=candidates.length>0&&global.confirm('Lưu gợi ý nhận dạng và tài khoản từ '+candidates.length+' hóa đơn đã duyệt cho riêng hồ sơ này? Mỗi lần ghi sổ vẫn cần bạn duyệt. Chọn Hủy để tiếp tục ghi sổ mà không học mẫu mới.');
       const beforePost=()=>owner===currentProfileId()&&api.getState()===ledger&&approvalUser===caseUser()&&
         !['viewer','readonly','read_only'].includes(global.getCloudSession?.()?.user?.role);
       if(!beforePost())throw Error('Đã đổi phiên, công ty hoặc quyền ghi sổ.');
@@ -715,8 +717,10 @@
         finally{deferScanSave=false;}
         processed++;
         if(last.journalOk){
-          count++;learnApproved(r);
+          count++;
           if(!last.storeSaved)throw Error('Không lưu được liên kết, kiểm tra lại sổ.');
+          learnApproved(r,consent);
+          if(targets.length===1&&!saveStore())throw Error('Đã ghi sổ nhưng chưa lưu được phản hồi. Tải lại hồ sơ.');
 
         }else errors.push(cf(r,'docNo')+' · '+(last.error||last.journalError||'CẦN XÁC NHẬN'));
         if(targets.length>1 && (processed%10===0 || processed===targets.length)){

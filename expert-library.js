@@ -3,6 +3,8 @@
 'use strict';
 var LAW_UPDATED = '23/12/2026';
 var LAW_RAW = [
+['Thuế GTGT','174/2025/NĐ-CP','Giảm thuế giá trị gia tăng','01/07/2025','Điều 1 quy định phạm vi và ngoại lệ. Khoản 1 Điều 2 quy định thời hạn đến hết 31/12/2026.'],
+['Thuế GTGT','204/2025/QH15','Giảm thuế giá trị gia tăng','01/07/2025','Đối chiếu điều kiện tại Nghị định 174/2025/NĐ-CP và văn bản sửa đổi.'],
 ['Kế toán','88/2015/QH13','Luật Kế toán','01/01/2017','Luật gốc về kế toán, chứng từ, sổ sách, báo cáo tài chính'],
 ['Kế toán','99/2025/TT-BTC','Thông tư hướng dẫn Chế độ kế toán doanh nghiệp','01/01/2026','Áp dụng cho năm tài chính bắt đầu từ/sau 01/01/2026, thay thế TT 200/2014/TT-BTC trừ chuyển tiếp'],
 ['Kế toán','200/2014/TT-BTC','Chế độ kế toán doanh nghiệp (giai đoạn trước 2026)','01/01/2015','Dùng cho kỳ trước 2026 và trường hợp chuyển tiếp theo TT 99/2025'],
@@ -41,8 +43,13 @@ var LAW_RAW = [
 ['Kế toán','90/2025/QH15','Luật sửa đổi bổ sung một số điều của các luật thuế','Theo điều khoản chuyển tiếp','Sửa đổi liên quan GTGT và các luật thuế, dùng bản hợp nhất'],
 ['Thuế','09/2026/QH16','Luật sửa đổi TNCN, GTGT, TNDN, tiêu thụ đặc biệt','24/04/2026','Theo tra cứu 12/2026, bắt buộc đối chiếu bản hợp nhất mới nhất của từng luật thuế']
 ];
+const official=new Map([
+ ['174/2025/NĐ-CP','https://vanban.chinhphu.vn/?classid=1&docid=214310&pageid=27160&typegroupid=4'],
+ ['204/2025/QH15','https://vanban.chinhphu.vn/default.aspx?docid=214209&pageid=27160'],
+ ['99/2025/TT-BTC','https://congbao.chinhphu.vn/van-ban/thong-tu-so-99-2025-tt-btc-46529/59652.htm']
+]);
 var LAW_LIBRARY = LAW_RAW.map(function (r) {
-  return { topic: r[0], code: r[1], title: r[2], effective: r[3], note: r[4] };
+  return { topic: r[0], code: r[1], title: r[2], effective: r[3], note: r[4],url:official.get(r[1]),expires:/^(174|204)\/2025/.test(r[1])?"2026-12-31":undefined };
 });
 
 var CASE_BASES = {
@@ -271,7 +278,7 @@ var PROCEDURES = [
 function calcVat(amountIncl, ratePercent) {
   var a = Number(amountIncl) || 0; if (a < 0 || !(Number(ratePercent) >= 0 && Number(ratePercent) <= 100)) return { error: 'Số tiền và thuế suất GTGT (0-100%) không hợp lệ' }; var r = (Number(ratePercent) || 0) / 100;
   var net = r === 0 ? a : a / (1 + r);
-  return { net: Math.round(net), vat: Math.round(a - net), gross: a, rate: Number(ratePercent) || 0 };
+  return { net: Math.round(net), vat: a - Math.round(net), gross: a, rate: Number(ratePercent) || 0 };
 }
 function citRate(prevYearRevenue, taxYear) {
   var rev = Number(prevYearRevenue) || 0;
@@ -284,11 +291,12 @@ function citRate(prevYearRevenue, taxYear) {
 function calcCit(taxableIncome, prevYearRevenue, taxYear, currentYearRevenue) {
   var yr = (taxYear === undefined || taxYear === null || taxYear === '') ? 2026 : Number(taxYear);
   var hasCur = currentYearRevenue !== undefined && currentYearRevenue !== null && currentYearRevenue !== '';
-  var curRev = hasCur ? Number(currentYearRevenue) : Number(prevYearRevenue);
+  var curRev = hasCur ? Number(currentYearRevenue) : null;
+  if(![taxableIncome,prevYearRevenue,currentYearRevenue].every((x,i)=>i>0&&(x==null||x==='')||/^\d+$/.test(String(x))&&Number.isSafeInteger(+x))||!Number.isInteger(yr))return {error:'Kiểm tra số tiền nguyên không âm và năm tính thuế.'};
   var rate = citRate(prevYearRevenue, yr);
   var before = Math.round(Math.max(0, Number(taxableIncome) || 0) * rate / 100);
-  var hasRevFor30 = hasCur || (prevYearRevenue !== undefined && prevYearRevenue !== null && prevYearRevenue !== '');
-  var elig30 = (yr === 2026 || yr === 2027) && hasRevFor30 && Number.isFinite(curRev) && curRev >= 0 && curRev <= 10000000000 && rate > 0 && before > 0;
+  var hasRevFor30 = hasCur && String(currentYearRevenue).trim()!=='';
+  var elig30 = (yr === 2026 || yr === 2027) && hasRevFor30 && Number.isFinite(curRev) && curRev > 0 && curRev <= 10000000000 && rate > 0 && before > 0;
   var red30 = elig30 ? Math.round(before * 0.30) : 0;
   var after = before - red30;
   return {
@@ -382,11 +390,12 @@ function buildLibraryUI() {
     '<div class="lib-panel" data-libpanel="laws" style="display:none">' +
     '<div class="lib-row"><input id="libLawQ" placeholder="Tìm số hiệu, tên văn bản..."><select id="libLawTopic">' +
     lawTopics.map(function (t) { return '<option>' + esc(t) + '</option>'; }).join('') + '</select></div>' +
+    '<button type="button" id="apLawCheck">Kiểm tra 3 nguồn Chính phủ</button><p id="apLawStatus" role="status"></p><small>So tiêu đề, ngày hiệu lực và liên kết PDF với mốc đầu tiên. Có thể dùng dữ liệu đệm 6 giờ. Cần kiểm tra sửa đổi và điều khoản chuyển tiếp riêng.</small>'+
     '<div id="libLawList"></div></div>' +
 
     '<div class="lib-panel" data-libpanel="calc" style="display:none">' +
     '<div class="lib-calc"><b>Tách thuế GTGT</b><div class="lib-row"><input id="cVatAmt" inputmode="numeric" placeholder="Tổng tiền gồm GTGT"><input id="cVatRate" inputmode="numeric" placeholder="Thuế suất % (10)"></div><button id="cVatBtn">Tính</button><div id="cVatOut" class="lib-out"></div></div>' +
-    '<div class="lib-calc"><b>Thuế TNDN theo Luật 2025</b><div class="lib-row"><input id="cCitTaxable" inputmode="numeric" placeholder="Thu nhập tính thuế"><input id="cCitRev" inputmode="numeric" placeholder="Doanh thu năm trước liền kề"></div><button id="cCitBtn">Tính</button><div id="cCitOut" class="lib-out"></div></div>' +
+    '<div class="lib-calc"><b>Thuế TNDN tạm tính</b><div class="lib-row"><input id="cCitTaxable" inputmode="numeric" placeholder="Thu nhập tính thuế"><input id="cCitRev" inputmode="numeric" placeholder="Doanh thu năm trước liền kề"></div><div class="lib-row"><input id="cCitCurrent" inputmode="numeric" placeholder="Doanh thu cả năm tính thuế"><select id="cCitYear" aria-label="Năm tính thuế"><option>2026</option><option>2027</option></select></div><button id="cCitBtn">Tính</button><div id="cCitOut" class="lib-out"></div></div>' +
     '<div class="lib-calc"><b>Thuế TNCN lương 2026 (5 bậc)</b><div class="lib-row"><input id="cPitIncome" inputmode="numeric" placeholder="Thu nhập tháng"><input id="cPitDep" inputmode="numeric" placeholder="Số người phụ thuộc"><input id="cPitIns" inputmode="numeric" placeholder="BHXH/BHYT/BHTN"></div><button id="cPitBtn">Tính</button><div id="cPitOut" class="lib-out"></div></div>' +
     '<div class="lib-calc"><b>Điểm hòa vốn</b><div class="lib-row"><input id="cBeFixed" inputmode="numeric" placeholder="Định phí"><input id="cBePrice" inputmode="numeric" placeholder="Giá bán"><input id="cBeVar" inputmode="numeric" placeholder="Biến phí/đơn vị"></div><button id="cBeBtn">Tính</button><div id="cBeOut" class="lib-out"></div></div>' +
     '<div class="lib-calc"><b>Xuất kho FIFO</b><div class="lib-row"><input id="cFifoLayers" placeholder="Lớp tồn: 100x50000, 50x60000"><input id="cFifoOut" inputmode="numeric" placeholder="Số lượng xuất"></div><button id="cFifoBtn">Tính</button><div id="cFifoOutBox" class="lib-out"></div></div>' +
@@ -400,10 +409,34 @@ function buildLibraryUI() {
 
   body.appendChild(sec);
 
+  const lawStatus=document.getElementById('apLawStatus');
+  let checking=false,lastCheck=0;
+  async function watch(){
+    if(checking||Date.now()-lastCheck<15000)return;
+    checking=true;lastCheck=Date.now();
+    lawStatus.textContent='Đang đối chiếu ba trang văn bản…';
+    try{
+      const out=await global.cloudApiFetch('/api/legal/watch',{timeoutMs:12000});
+      const lines=LAW_LIBRARY.filter(l=>l.url).map(l=>{
+        const row=out.rows.find(x=>x.code===l.code&&x.url===l.url);
+        const key='ap:law:baseline:'+l.code;
+        if(!row?.read||!row.fingerprint)return l.code+' · Chưa đọc được nguồn';
+        const old=localStorage.getItem(key);
+        if(!old)localStorage.setItem(key,row.fingerprint);
+        if(row.effective!==l.effective)return l.code+' · Ngày hiệu lực khác thư viện. Kiểm tra lại.';
+        if(old&&old!==row.fingerprint)return l.code+' · Thông tin trang đã đổi. Mở bản gốc để kiểm tra.';
+        return l.code+(old?' · Chưa thấy thay đổi thông tin trang':' · Đã lưu mốc so sánh đầu tiên');
+      });
+      lawStatus.textContent=new Date(out.checkedAt).toLocaleString('vi-VN')+' · '+lines.join(' • ');
+    }catch{lawStatus.textContent='Chưa kiểm tra trực tuyến. Xem bản gốc bên dưới và kiểm tra kết nối Cloud.';}
+    finally{checking=false;}
+  }
+  document.getElementById('apLawCheck').onclick=watch;
   sec.querySelectorAll('[data-libtab]').forEach(function (b) {
     b.onclick = function () {
       sec.querySelectorAll('.lib-tab').forEach(function (x) { x.classList.remove('active'); });
       b.classList.add('active');
+      if(b.getAttribute('data-libtab')==='laws')watch();
       sec.querySelectorAll('[data-libpanel]').forEach(function (p) {
         p.style.display = p.getAttribute('data-libpanel') === b.getAttribute('data-libtab') ? '' : 'none';
       });
@@ -438,6 +471,8 @@ function buildLibraryUI() {
     document.getElementById('libLawList').innerHTML = rows.map(function (l) {
       return '<div class="lib-law"><b>' + esc(l.code) + '</b> — ' + esc(l.title) +
         '<div class="expert-sub">' + esc(l.topic) + ' • Hiệu lực: ' + esc(l.effective) + '</div>' +
+        (l.url?'<a target="_blank" rel="noopener noreferrer" href="'+esc(l.url)+'">Bản gốc Chính phủ</a>':'')+
+        (l.expires?'<div>Hết mốc áp dụng theo thư viện '+esc(l.expires)+'</div>':'')+
         '<div class="lib-note">' + esc(l.note) + '</div>' +
         '<div class="expert-actions"><button data-lawcopy="' + esc(l.code) + '">Sao chép số hiệu</button>' +
         '<button data-lawweb="' + esc(l.code + ' ' + l.title) + '">Tra cứu bản mới</button></div></div>';
@@ -470,14 +505,27 @@ function buildLibraryUI() {
   renderProc();
 
   function val(id) { return parseMoney(document.getElementById(id).value); }
+  function integerVnd(id){
+    const raw=document.getElementById(id).value.trim();
+    if(!raw)return null;
+    if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+|\d{1,3}(?: \d{3})+)$/.test(raw))return NaN;
+    const n=Number(raw.replace(/[. ]/g,''));
+    return Number.isSafeInteger(n)?n:NaN;
+  }
   document.getElementById('cVatBtn').onclick = function () {
-    var r = calcVat(val('cVatAmt'), val('cVatRate') || 10);
-    document.getElementById('cVatOut').textContent = 'Chưa GTGT: ' + fmt(r.net) + ' • GTGT ' + r.rate + '%: ' + fmt(r.vat);
+    const amt=integerVnd('cVatAmt'),rate=document.getElementById('cVatRate').value.trim().replace(',','.');
+    const out=document.getElementById('cVatOut');
+    if(!Number.isSafeInteger(amt)||!/^\d{1,3}(?:\.\d{1,2})?$/.test(rate)||+rate>100){out.textContent='Kiểm tra tổng tiền và thuế suất từ 0 đến 100%.';return;}
+    const r=calcVat(amt,+rate);
+    out.textContent='Chưa GTGT '+fmt(r.net)+' • GTGT '+r.rate+'% · '+fmt(r.vat);
   };
   document.getElementById('cCitBtn').onclick = function () {
-    var prevRaw = String(document.getElementById('cCitRev').value || '').trim();
-    var r = calcCit(val('cCitTaxable'), prevRaw === '' ? '' : val('cCitRev'));
-    document.getElementById('cCitOut').textContent = 'Thuế suất ' + r.rate + '% • Thuế TNDN: ' + fmt(r.tax) + ' • ' + r.basis;
+    const income=integerVnd('cCitTaxable'),prev=integerVnd('cCitRev'),cur=integerVnd('cCitCurrent');
+    const out=document.getElementById('cCitOut');
+    if(income===null||prev===null){out.textContent='Cần thu nhập tính thuế và doanh thu năm trước.';return;}
+    const r=calcCit(income,prev,document.getElementById('cCitYear').value,cur);
+    if(r.error){out.textContent=r.error;return;}
+    out.textContent='Thuế suất tham khảo '+r.rate+'% • Trước giảm '+fmt(r.taxBeforeReduction)+(cur===null?' • Chưa xét giảm 30% do thiếu doanh thu năm tính thuế.':r.isNd398Eligible?' • Nếu đủ điều kiện giảm '+fmt(r.reduction30)+' còn '+fmt(r.tax):' • Chưa tính giảm 30%.')+' • '+r.basis+' • Kiểm tra doanh thu hợp nhất và điều kiện riêng trước khi kê khai.';
   };
   document.getElementById('cPitBtn').onclick = function () {
     var r = calcPit2026(val('cPitIncome'), val('cPitDep'), val('cPitIns'));

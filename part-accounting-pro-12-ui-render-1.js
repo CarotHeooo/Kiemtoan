@@ -6,7 +6,7 @@
     }
     if (activeModule === 'overview') {
       const diags = runDiagnostics();
-      const closing = computeClosingChecklist(state.periodLabel);
+      const closing = closingEvidence(state.periodLabel);
       return `
         <div class="ap-acc-kpi-grid">
           <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tiền mặt & NH</div><div class="ap-acc-kpi-val">${fmt(fs.cashTotal)}</div></div>
@@ -44,6 +44,7 @@
           </summary>
           <div class="ap-acc-collapse-body">
             <div class="ap-acc-note">Quy trình: <strong>1 Quét/nhập → 2 Hạch toán → 3 Xem cảnh báo → 4 Tự soát → 5 Khóa kỳ</strong>.</div>
+            ${(()=>{const l=state.lockedPeriods?.find(x=>x.period===state.periodLabel);return l?.evidence?`<details class="ap-acc-note"><summary>Biên bản khóa kỳ · ${esc(l.lockedBy)}</summary><p>${esc(l.lockedAt)} · ${esc(l.evidence.reason||'Không có ngoại lệ')}</p>${l.evidence.items.map(x=>`<p>${esc(x.label)} · ${esc(x.detail)}</p>`).join('')}</details>`:'';})()}
             <div class="ap-acc-checklist">
               ${closing.items.map((x) => `<button type="button" class="ap-acc-check ${x.status}" data-acc-nav="${esc(x.module)}"><span>${x.status === 'pass' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>' : (x.status === 'warn' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#90b4d4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="rgba(144,180,212,0.14)" stroke="#90b4d4"/><path d="M12 8v4m0 4h.01"/></svg>' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9fa8da" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="rgba(159,168,218,0.16)" stroke="#9fa8da"/><path d="m9 9 6 6m0-6-6 6"/></svg>')}</span><span><strong>${esc(x.label)}</strong><small>${esc(x.detail)}</small></span></button>`).join('')}
             </div>
@@ -407,7 +408,7 @@
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Thuế suất TNDN áp dụng</div><div class="ap-acc-kpi-val">${tc.cit.citRatePct}%</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">TNDN trước giảm</div><div class="ap-acc-kpi-val">${fmt(tc.cit.citBeforeReduction != null ? tc.cit.citBeforeReduction : tc.cit.estimatedCit)}</div></div>
             ${tc.cit.isCit30Eligible ? `<div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Giảm 30% (NĐ 398/2026)</div><div class="ap-acc-kpi-val pos">-${fmt(tc.cit.citReduction30)}</div></div>` : ''}
-            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">${tc.cit.isCit30Eligible ? 'TNDN sau giảm' : 'TNDN tạm tính'}</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">${tc.cit.isCit30Eligible ? 'TNDN nếu đủ điều kiện giảm' : 'TNDN tạm tính'}</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT rủi ro (HĐ ≥ 5tr)</div><div class="ap-acc-kpi-val ${tc.vatAtRisk ? 'neg' : 'pos'}">${fmt(tc.vatAtRisk)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT nghi trùng tạm loại</div><div class="ap-acc-kpi-val ${tc.dupVatExcluded ? 'warn' : 'pos'}">${fmt(tc.dupVatExcluded || 0)}</div></div>
           </div>

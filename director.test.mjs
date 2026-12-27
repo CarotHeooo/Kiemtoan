@@ -86,3 +86,48 @@ test('audit remediation respects company, closed status and missing evidence',()
  globalThis.APP={findings:[f,{...f,workspaceId:'other'},{...f,status:'Đã đóng'},{...f,status:'Đã khắc phục'},{...f,due_date:''}]};
  try{assert.deepEqual(rules(run(A)),['AUDIT_LATE','VERIFY_FIX','AUDIT_MISSING']);}finally{delete globalThis.APP;}
 });
+
+test('forecast 7/30/90, overdue, partial, boundaries, stale and duplicates',()=>{
+ const A=fresh(),s=A.getState();
+ assert.ok(je(A,'Vốn','1121','411',1000000).ok);
+ const row=(days,kind,amount)=>({...debt,id:kind+days,docNo:kind+days,dueDate:new Date(Date.parse(today)+86400000*days).toISOString().slice(0,10),paid:0,kind,amount});
+ s.arApItems=[debt,row(-1,'AR',200000),row(0,'AR',300000),row(7,'AP',50000),row(30,'AR',400000),row(89,'AP',50000),row(90,'AP',1)];
+ const r=run(A);
+ assert.deepEqual(r.forecast.map(f=>[f.low,f.base,f.high]),[[100000,400000,600000],[50000,350000,550000],[0,700000,900000]]);
+ assert.equal(r.schedule.length,6);
+ assert.deepEqual(run(A,'2027-01-01').forecast,[]);
+ for(const x of [debt,{...debt,paid:1200000},{...debt,dueDate:''},{...debt,amount:-1}]){
+  s.arApItems.push(x);assert.deepEqual(run(A).forecast,[]);s.arApItems.pop();
+ }
+});
+test('source-linked draft and cross-month duplicate suppression',()=>{
+ const A=fresh(),s=A.getState();
+ const v={...inv,debitAcc:'156',creditAcc:'331',amountExVat:1000000,vatAmount:100000};
+ s.vouchers=[v];
+ const draft=()=>run(A).issues.find(x=>x.rule==='NO_LINK').draft;
+ assert.deepEqual(draft().lines.map(x=>[x.account,x.debit,x.credit]),[['156',1000000,0],['331',0,1100000],['1331',100000,0]]);
+ assert.equal(s.journalEntries.length,0);
+ s.vouchers.push({...v,id:'o',docDate:'2026-11-10'});
+ assert.ok(rules(run(A)).includes('CROSS_DUP'));assert.equal(draft(),undefined);
+ s.vouchers.pop();v.amountExVat=900000;assert.equal(draft(),undefined);
+ v.amountExVat=1000000;s.lockedPeriods=[{period:'2026-12'}];assert.equal(draft(),undefined);
+});
+test('staff match and split heuristic use active, distinct invoices and reference threshold',()=>{
+ const A=fresh(),s=A.getState();assert.ok(je(A,'Bán','1121','511',200000000).ok);
+ s.vouchers=[inv,{...inv,id:'v2',docNo:'02'}];
+ s.payrollRows=[{id:'staff1',name:inv.party,periodLabel:s.periodLabel}];
+ const r=run(A);assert.equal(r.threshold,2000000);
+ const item=r.issues.find(x=>x.rule==='SPLIT');assert.equal(item.value,2200000);assert.equal(item.material,true);
+ assert.equal(rules(r).filter(x=>x==='STAFF_NAME').length,2);
+ s.vouchers[1].voided=true;s.payrollRows[0].periodLabel='2025-01';
+ assert.ok(!rules(run(A)).some(x=>['SPLIT','STAFF_NAME'].includes(x)));
+});
+
+test('day 12 cash shortfall even when 30-day balance is positive',()=>{
+ const A=fresh();assert.ok(je(A,'Vốn','1121','411',500000).ok);
+ A.getState().arApItems=[{...debt,dueDate:'2026-12-26'},{...debt,id:'d2',kind:'AR',dueDate:'2026-12-27'}];
+ const r=run(A);assert.equal(r.forecast[1].base,500000);
+ const gap=r.issues.find(x=>x.rule==='CASH_GAP');
+ assert.equal(gap.value,400000);assert.match(gap.title,/2026-12-26/);
+ assert.ok(gap.entries.some(x=>x.includes('d1')));assert.ok(!gap.entries.some(x=>x.includes('d2')));
+});

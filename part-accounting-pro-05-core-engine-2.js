@@ -314,7 +314,8 @@
           (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`)));
     const citBeforeReduction = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
     const citReductionEligibleYear = (_periodYear === 2026 || _periodYear === 2027);
-    const isCit30Eligible = Boolean(citReductionEligibleYear && rev > 0 && rev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
+    const wholeYear=state.periodStart===_periodYear+"-01-01"&&state.periodEnd===_periodYear+"-12-31";
+    const isCit30Eligible = Boolean(wholeYear && citReductionEligibleYear && rev > 0 && rev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
     const citReduction30 = isCit30Eligible ? Math.round(citBeforeReduction * 0.30) : 0;
     const citAfterReduction = citBeforeReduction - citReduction30;
     const estimatedCit = citAfterReduction;
@@ -361,25 +362,28 @@
         msg: 'Đang áp miễn thuế TNDN 0% (DT năm trước ≤ 1 tỷ — NĐ 141/2026/NĐ-CP, hiệu lực 01/01/2026). Lưu ý loại trừ: không áp dụng nếu là công ty con hoặc có quan hệ liên kết với DN không đáp ứng điều kiện miễn thuế.'
       });
     }
+    if (!wholeYear && citReductionEligibleYear && citBeforeReduction>0) {
+      risks.push({sev:'info',code:'CIT_ANNUAL_SCOPE',msg:'Chưa tính giảm 30% theo Điều 3 NĐ 398/2026/NĐ-CP vì kỳ đang chọn chưa đủ năm. Đối chiếu doanh thu năm toàn doanh nghiệp và các điều kiện áp dụng.'});
+    }
     if (isCit30Eligible) {
       risks.push({
         sev: 'info',
         code: 'CIT_ND398_REDUCTION_APPLIED',
-        msg: `Đã áp giảm 30% thuế TNDN theo Nghị định 398/2026/NĐ-CP (Điều 3, kỳ ${_periodYear}, DT ≤ 10 tỷ): trước giảm ${fmt(citBeforeReduction)}, số giảm ${fmt(citReduction30)}, sau giảm ${fmt(citAfterReduction)}.`
+        msg: `Mô phỏng giảm 30% thuế TNDN theo Nghị định 398/2026/NĐ-CP (Điều 3, kỳ ${_periodYear}, DT ≤ 10 tỷ): trước giảm ${fmt(citBeforeReduction)}, số giảm ${fmt(citReduction30)}, sau giảm ${fmt(citAfterReduction)}. Cần xác minh doanh thu tổng hợp, chia tách và các điều kiện khác.`
       });
     }
     if (Array.isArray(tax.transition8PctVouchers) && tax.transition8PctVouchers.length) {
       risks.push({
         sev: 'info',
         code: 'VAT_RATE_TRANSITION_8PCT',
-        msg: `${tax.transition8PctVouchers.length} hóa đơn giai đoạn giao thời 25–31/12/2026 đang áp 8% (NQ 204/2025/QH15 hết hạn 31/12/2026; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn). Từ 01/01/2027 quay về 10% (Luật GTGT 48/2024/QH15).`
+        msg: `${tax.transition8PctVouchers.length} hóa đơn giai đoạn giao thời 25–31/12/2026 đang áp 8%. Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.`
       });
     }
     if (Array.isArray(tax.expired8PctVouchers) && tax.expired8PctVouchers.length) {
       risks.push({
         sev: 'warn',
         code: 'VAT_RATE_EXPIRED_8PCT',
-        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8%. Hết hạn 31/12/2026 theo CV 20931/BTC-CST (22/12/2026) — từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15.`
+        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8%. Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.`
       });
     }
     if (Array.isArray(tax.unusualRateVouchers) && tax.unusualRateVouchers.length) {

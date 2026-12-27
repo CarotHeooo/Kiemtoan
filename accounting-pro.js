@@ -309,23 +309,51 @@
     return Array.isArray(state.lockedPeriods) && state.lockedPeriods.some((p) => p && p.period === ym);
   }
 
-  function lockPeriod(ym, actor) {
+  function closingEvidence(period){
+    const check=computeClosingChecklist(period);
+    try{
+      const extra=global.DirectorReview?.closing?.()||[];
+      check.items.push(...extra);
+      check.failCount+=extra.filter(i=>i.status==='fail').length;
+      check.warnCount+=extra.filter(i=>i.status==='warn').length;
+      check.readyToLock=!check.failCount;
+    }catch{
+      check.items.push({id:'read',label:'Đối chiếu',status:'fail',detail:'Không đọc được sổ hiện tại. Hãy tải lại.'});
+      check.readyToLock=false;check.failCount++;
+    }
+    return check;
+  }
+  function lockActor(actor) {
+    const user=global.getCloudSession?.()?.user;
+    if(user && !['user','admin','owner','accountant'].includes(String(user.role||'').toLowerCase()))return '';
+    return String(user?.username||user?.id||actor||'Người dùng').trim();
+  }
+  function lockPeriod(ym, actor, reason='') {
+    actor=lockActor(actor);
+    if(!actor)return {ok:false,error:'Tài khoản không được phép khóa kỳ.'};
     if (!state) loadState();
     const p = String(ym || '').slice(0, 7);
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(p)) return { ok: false, error: 'Kỳ kế toán không đúng định dạng YYYY-MM (tháng 01-12).' };
     if (!Array.isArray(state.lockedPeriods)) state.lockedPeriods = [];
     if (isPeriodLocked(p)) return { ok: false, error: `Kỳ ${p} đã bị khóa trước đó.` };
-    const closing = computeClosingChecklist(p);
+    const closing = closingEvidence(p);
     if (!closing.readyToLock) return { ok: false, error: `Chưa thể khóa kỳ ${p}: còn ${closing.failCount} mục lỗi nặng trong checklist khóa sổ.`, checklist: closing };
-    createAutoBackup('Trước khi khóa kỳ ' + p);
-    const entry = { period: p, lockedBy: String(actor || 'Người dùng').trim(), lockedAt: new Date().toISOString() };
+    const note=String(reason||'').trim();
+    if(closing.warnCount&&!note)return {ok:false,error:'Cần giải trình các cảnh báo trước khi khóa kỳ.',checklist:closing};
+    const backup=createAutoBackup('Trước khi khóa kỳ ' + p);
+    if(!backup.ok)return {ok:false,error:backup.error};
+    const evidence={start:state.periodStart,end:state.periodEnd,reason:note,items:closing.items,backupAt:backup.at};
+    const oldLogs=state.logs.slice();
+    const entry = { evidence, period: p, lockedBy: String(actor || 'Người dùng').trim(), lockedAt: new Date().toISOString() };
     state.lockedPeriods.push(entry);
-    addAccLog('Khóa kỳ kế toán', `Đã khóa kỳ ${p} bởi ${entry.lockedBy}`);
-    if (!saveState()) { state.lockedPeriods = state.lockedPeriods.filter((x) => x !== entry); return { ok: false, error: 'Không lưu được trạng thái khóa kỳ (bộ nhớ đầy).' }; }
+    addAccLog('Khóa kỳ kế toán', `Đã khóa kỳ ${p} bởi ${entry.lockedBy} • ${closing.warnCount} cảnh báo • ${note}`);
+    if (!saveState()) { state.logs=oldLogs;state.lockedPeriods = state.lockedPeriods.filter((x) => x !== entry); return { ok: false, error: 'Không lưu được trạng thái khóa kỳ (bộ nhớ đầy).' }; }
     return { ok: true, lock: entry };
   }
 
   function unlockPeriod(ym, actor, reason) {
+    actor=lockActor(actor);
+    if(!actor)return {ok:false,error:'Tài khoản không được phép mở kỳ.'};
     if (!state) loadState();
     const p = String(ym || '').slice(0, 7);
     const r = String(reason || '').trim();
@@ -333,10 +361,12 @@
     if (!Array.isArray(state.lockedPeriods)) state.lockedPeriods = [];
     const idx = state.lockedPeriods.findIndex((x) => x && x.period === p);
     if (idx < 0) return { ok: false, error: `Kỳ ${p} hiện chưa bị khóa.` };
-    createAutoBackup('Trước khi mở khóa kỳ ' + p);
+    const backup=createAutoBackup('Trước khi mở khóa kỳ ' + p);
+    if(!backup.ok)return {ok:false,error:backup.error};
+    const oldLogs=state.logs.slice();
     const removed = state.lockedPeriods.splice(idx, 1)[0];
     addAccLog('Mở khóa kỳ kế toán', `Đã mở khóa kỳ ${p} bởi ${String(actor || 'Người dùng').trim()} • Lý do: ${r}`);
-    if (!saveState()) { state.lockedPeriods.splice(idx, 0, removed); return { ok: false, error: 'Không lưu được trạng thái mở khóa (bộ nhớ đầy).' }; }
+    if (!saveState()) { state.logs=oldLogs;state.lockedPeriods.splice(idx, 0, removed); return { ok: false, error: 'Không lưu được trạng thái mở khóa (bộ nhớ đầy).' }; }
     return { ok: true, period: p };
   }
 
@@ -1211,15 +1241,15 @@
       (v.isAdjustment && /2026/.test(String(v.adjustmentNote || v.desc || '')))
     );
     if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2026-12-25' && String(v.docDate) <= '2026-12-31') {
-      warnings.push(`CẢNH BÁO GIAO THỜI · Hóa đơn ngày ${v.docDate} áp 8% theo NQ 204/2025/QH15 (hết hạn 31/12/2026). Theo CV 20931/BTC-CST (22/12/2026), Bộ Tài chính KHÔNG gia hạn năm 2027; từ 01/01/2027 quay về 10% (Luật Thuế GTGT 48/2024/QH15).`);
+      warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     }
     if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2027-01-01') {
       if (_isAdj2026) {
         warnings.push('Hóa đơn ngày từ 01/01/2027 áp dụng 8% theo diện điều chỉnh/thay thế cho giao dịch năm 2026 — lưu hồ sơ gốc kèm theo.');
       } else if (v.confirmExpired8Pct === true) {
-        warnings.push('Đã xác nhận ngoại lệ 8% sau 31/12/2026. Cần lưu hồ sơ căn cứ pháp lý (CV 20931/BTC-CST ngày 22/12/2026 không gia hạn giảm 2% GTGT năm 2027).');
+        warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
       } else {
-        errors.push(`CẦN XÁC NHẬN · Thuế suất GTGT 8% ngày ${v.docDate} đã hết hiệu lực sau 31/12/2026 (NQ 204/2025/QH15; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn). Từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15 (trừ hóa đơn điều chỉnh/thay thế giao dịch 2026).`);
+        errors.push('CẦN XÁC NHẬN · Thuế suất GTGT 8% · Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
       }
     }
     if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
@@ -1404,7 +1434,7 @@
     if(o.metaOnly && ['vatAmount','amountExVat'].some(k=>p[k]!==undefined&&String(p[k])!==String(v[k]??'')))
       errors.push('Không thay đổi số tiền bằng cập nhật thông tin phụ.');
     if(!o.metaOnly&&next.vatRate===8&&next.docDate>='2027-01-01'&&(next.docDate!==v.docDate||next.vatRate!==v.vatRate)&&p.confirmExpired8Pct!==true)
-      errors.push('CẦN XÁC NHẬN · Thuế suất GTGT 8% đã hết hiệu lực sau 31/12/2026 (NQ 204/2025/QH15; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn). Từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15 (trừ hóa đơn điều chỉnh/thay thế giao dịch 2026).');
+      errors.push('CẦN XÁC NHẬN · Thuế suất GTGT 8% · Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     if(!o.metaOnly&&next.amountExVat!=null&&next.vatAmount!=null&&next.vatRate!=null&&
       Math.round(next.amountExVat*next.vatRate/100)!==next.vatAmount&&!String(p.vatMismatchReason||'').trim())
       errors.push('Tiền thuế không khớp. Đối chiếu từng dòng và căn cứ điều chỉnh.');
@@ -1987,7 +2017,8 @@
           (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`)));
     const citBeforeReduction = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
     const citReductionEligibleYear = (_periodYear === 2026 || _periodYear === 2027);
-    const isCit30Eligible = Boolean(citReductionEligibleYear && rev > 0 && rev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
+    const wholeYear=state.periodStart===_periodYear+"-01-01"&&state.periodEnd===_periodYear+"-12-31";
+    const isCit30Eligible = Boolean(wholeYear && citReductionEligibleYear && rev > 0 && rev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
     const citReduction30 = isCit30Eligible ? Math.round(citBeforeReduction * 0.30) : 0;
     const citAfterReduction = citBeforeReduction - citReduction30;
     const estimatedCit = citAfterReduction;
@@ -2034,25 +2065,28 @@
         msg: 'Đang áp miễn thuế TNDN 0% (DT năm trước ≤ 1 tỷ — NĐ 141/2026/NĐ-CP, hiệu lực 01/01/2026). Lưu ý loại trừ: không áp dụng nếu là công ty con hoặc có quan hệ liên kết với DN không đáp ứng điều kiện miễn thuế.'
       });
     }
+    if (!wholeYear && citReductionEligibleYear && citBeforeReduction>0) {
+      risks.push({sev:'info',code:'CIT_ANNUAL_SCOPE',msg:'Chưa tính giảm 30% theo Điều 3 NĐ 398/2026/NĐ-CP vì kỳ đang chọn chưa đủ năm. Đối chiếu doanh thu năm toàn doanh nghiệp và các điều kiện áp dụng.'});
+    }
     if (isCit30Eligible) {
       risks.push({
         sev: 'info',
         code: 'CIT_ND398_REDUCTION_APPLIED',
-        msg: `Đã áp giảm 30% thuế TNDN theo Nghị định 398/2026/NĐ-CP (Điều 3, kỳ ${_periodYear}, DT ≤ 10 tỷ): trước giảm ${fmt(citBeforeReduction)}, số giảm ${fmt(citReduction30)}, sau giảm ${fmt(citAfterReduction)}.`
+        msg: `Mô phỏng giảm 30% thuế TNDN theo Nghị định 398/2026/NĐ-CP (Điều 3, kỳ ${_periodYear}, DT ≤ 10 tỷ): trước giảm ${fmt(citBeforeReduction)}, số giảm ${fmt(citReduction30)}, sau giảm ${fmt(citAfterReduction)}. Cần xác minh doanh thu tổng hợp, chia tách và các điều kiện khác.`
       });
     }
     if (Array.isArray(tax.transition8PctVouchers) && tax.transition8PctVouchers.length) {
       risks.push({
         sev: 'info',
         code: 'VAT_RATE_TRANSITION_8PCT',
-        msg: `${tax.transition8PctVouchers.length} hóa đơn giai đoạn giao thời 25–31/12/2026 đang áp 8% (NQ 204/2025/QH15 hết hạn 31/12/2026; CV 20931/BTC-CST ngày 22/12/2026 không gia hạn). Từ 01/01/2027 quay về 10% (Luật GTGT 48/2024/QH15).`
+        msg: `${tax.transition8PctVouchers.length} hóa đơn giai đoạn giao thời 25–31/12/2026 đang áp 8%. Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.`
       });
     }
     if (Array.isArray(tax.expired8PctVouchers) && tax.expired8PctVouchers.length) {
       risks.push({
         sev: 'warn',
         code: 'VAT_RATE_EXPIRED_8PCT',
-        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8%. Hết hạn 31/12/2026 theo CV 20931/BTC-CST (22/12/2026) — từ 01/01/2027 áp 10% theo Luật Thuế GTGT 48/2024/QH15.`
+        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8%. Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.`
       });
     }
     if (Array.isArray(tax.unusualRateVouchers) && tax.unusualRateVouchers.length) {
@@ -5764,7 +5798,7 @@
     }
     if (activeModule === 'overview') {
       const diags = runDiagnostics();
-      const closing = computeClosingChecklist(state.periodLabel);
+      const closing = closingEvidence(state.periodLabel);
       return `
         <div class="ap-acc-kpi-grid">
           <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tiền mặt & NH</div><div class="ap-acc-kpi-val">${fmt(fs.cashTotal)}</div></div>
@@ -5802,6 +5836,7 @@
           </summary>
           <div class="ap-acc-collapse-body">
             <div class="ap-acc-note">Quy trình: <strong>1 Quét/nhập → 2 Hạch toán → 3 Xem cảnh báo → 4 Tự soát → 5 Khóa kỳ</strong>.</div>
+            ${(()=>{const l=state.lockedPeriods?.find(x=>x.period===state.periodLabel);return l?.evidence?`<details class="ap-acc-note"><summary>Biên bản khóa kỳ · ${esc(l.lockedBy)}</summary><p>${esc(l.lockedAt)} · ${esc(l.evidence.reason||'Không có ngoại lệ')}</p>${l.evidence.items.map(x=>`<p>${esc(x.label)} · ${esc(x.detail)}</p>`).join('')}</details>`:'';})()}
             <div class="ap-acc-checklist">
               ${closing.items.map((x) => `<button type="button" class="ap-acc-check ${x.status}" data-acc-nav="${esc(x.module)}"><span>${x.status === 'pass' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>' : (x.status === 'warn' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#90b4d4" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="rgba(144,180,212,0.14)" stroke="#90b4d4"/><path d="M12 8v4m0 4h.01"/></svg>' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9fa8da" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;flex-shrink:0;" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="rgba(159,168,218,0.16)" stroke="#9fa8da"/><path d="m9 9 6 6m0-6-6 6"/></svg>')}</span><span><strong>${esc(x.label)}</strong><small>${esc(x.detail)}</small></span></button>`).join('')}
             </div>
@@ -6165,7 +6200,7 @@
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Thuế suất TNDN áp dụng</div><div class="ap-acc-kpi-val">${tc.cit.citRatePct}%</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">TNDN trước giảm</div><div class="ap-acc-kpi-val">${fmt(tc.cit.citBeforeReduction != null ? tc.cit.citBeforeReduction : tc.cit.estimatedCit)}</div></div>
             ${tc.cit.isCit30Eligible ? `<div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Giảm 30% (NĐ 398/2026)</div><div class="ap-acc-kpi-val pos">-${fmt(tc.cit.citReduction30)}</div></div>` : ''}
-            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">${tc.cit.isCit30Eligible ? 'TNDN sau giảm' : 'TNDN tạm tính'}</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">${tc.cit.isCit30Eligible ? 'TNDN nếu đủ điều kiện giảm' : 'TNDN tạm tính'}</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT rủi ro (HĐ ≥ 5tr)</div><div class="ap-acc-kpi-val ${tc.vatAtRisk ? 'neg' : 'pos'}">${fmt(tc.vatAtRisk)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT nghi trùng tạm loại</div><div class="ap-acc-kpi-val ${tc.dupVatExcluded ? 'warn' : 'pos'}">${fmt(tc.dupVatExcluded || 0)}</div></div>
           </div>
@@ -6894,7 +6929,12 @@
         if (!res.ok) notify(res.error, 'error');
         else { notify(`Đã mở khóa kỳ ${ym} trên máy. Đồng bộ Cloud để cập nhật máy chủ.`, 'success'); render(); }
       } else {
-        const res = lockPeriod(ym, 'Người dùng');
+        const check=closingEvidence(ym);
+        const list=status=>check.items.filter(x=>x.status===status).map(x=>'• '+x.label+' — '+x.detail).join('\n');
+        if(check.failCount){global.alert('Chưa thể khóa '+ym+'\n'+list('fail'));return;}
+        const reason=check.warnCount?global.prompt('Giải trình '+check.warnCount+' cảnh báo để khóa '+ym+'\n'+list('warn')):'';
+        if(reason===null||(!check.warnCount&&!global.confirm('Khóa kỳ '+ym+' và lưu kết quả kiểm tra?')))return;
+        const res = lockPeriod(ym, 'Người dùng',reason);
         if (!res.ok) notify(res.error, 'error');
         else { notify(`Đã khóa kỳ ${ym} trên máy. Đồng bộ Cloud để bảo vệ tệp trên máy chủ.`, 'success'); render(); }
       }
@@ -7086,7 +7126,7 @@
     } else if (act === 'add-vc') {
       const res = addVoucher({
         type: val('accVcType'), docNo: val('accVcNo'), docDate: val('accVcDate'),
-        party: val('accVcParty'), amount: val('accVcAmount'), vatRate: val('accVcVat'),
+        party: val('accVcParty'), amount: val('accVcAmount'), vatIncluded:true, vatRate: val('accVcVat'),
         debitAcc: val('accVcDebit'), creditAcc: val('accVcCredit'), desc: val('accVcDesc')
       });
       if (!res.ok) {

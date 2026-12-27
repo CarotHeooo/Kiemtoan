@@ -26,3 +26,7 @@
 html body [data-director] button{background:#e6f1fc!important;border:1px solid #cbd9e6!important;color:#18466f!important;min-height:44px;border-radius:9px;font-weight:650;width:100%;cursor:pointer}
 .ap-acc-root>[data-director]{margin:10px 0}
 @media(max-width:360px){.dr-heading strong{font-size:14px}.dr-main>summary,.dr-inner{padding:9px}.dr-level,.dr-count{font-size:11px}.dr-main{font-size:13px}}
+.dr-forecast p{white-space:pre-line;border-top:1px solid #cbd9e6;padding-top:8px;font-variant-numeric:tabular-nums}
+.dr-proof .dr-draft{background:#fff;border-radius:8px;padding:0 10px 8px;margin:10px 0}
+#apLawStatus{overflow-wrap:anywhere;color:#1c3249;font-size:14px}
+#expertLib .lib-law a{color:#18466f;text-decoration:underline;display:inline-block;padding-block:10px}
