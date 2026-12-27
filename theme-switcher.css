@@ -118,15 +118,15 @@
     --surface: #182235 !important;
     --surface-2: #1E293B !important;
     --surface-3: #1E293B !important;
-    --selected: rgba(56, 189, 248, 0.16) !important;
+    --selected: rgba(107, 163, 214, 0.16) !important;
     --border: #2C3B54 !important;
-    --border-strong: #38BDF8 !important;
+    --border-strong: #6BA3D6 !important;
     --text: #F1F5F9 !important;
     --text-muted: #A3B3C6 !important;
     --text-soft: #8EA1B8 !important;
-    --primary: #38BDF8 !important;
-    --primary-dark: #0EA5E9 !important;
-    --accent: #38BDF8 !important;
+    --primary: #6BA3D6 !important;
+    --primary-dark: #4F88BC !important;
+    --accent: #6BA3D6 !important;
     --primary-text: #0B1220 !important;
     --warning: #F59E0B !important;
     --warning-bg: rgba(245, 158, 11, 0.14) !important;
@@ -134,7 +134,7 @@
     --warn-border: rgba(245, 158, 11, 0.36) !important;
     --warn-text: #FCD34D !important;
     --danger-text: #F87171 !important;
-    --theme-dot: #38BDF8 !important;
+    --theme-dot: #6BA3D6 !important;
     --hdr-bg: rgba(15, 23, 42, 0.94) !important;
     --bar-bg: #131D2E !important;
     --graphite-canvas: var(--bg) !important;
@@ -498,4 +498,95 @@ html[data-theme] body .app-header .hdr-theme-btn:active {
     min-width: 34px;
     min-height: 34px;
   }
+}
+
+/* =====================================================================
+   v12.33 — Đồng bộ các nút & vùng sót màu từ ảnh chụp iPhone thực tế
+   (Hồ sơ + Thêm mới, Smart Scan Chụp ảnh & bộ đếm, Trợ lý AI lịch sử & kẹp giấy)
+   ===================================================================== */
+html[data-theme] body :is(
+  .btn-primary,
+  .ap-btn-primary,
+  .ssa-action-tile.primary,
+  #expertFab,
+  .ap-acc-hero #expertFab,
+  .ap-controls #expertFab
+),
+html[data-theme] body .view :is(.btn-primary, .ap-btn-primary):not(:disabled),
+html[data-theme] body .modal-backdrop .btn-primary {
+  background: var(--primary) !important;
+  border-color: var(--primary) !important;
+  color: var(--primary-text) !important;
+  -webkit-text-fill-color: var(--primary-text) !important;
+}
+html[data-theme] body :is(.btn-primary, .ap-btn-primary, .ssa-action-tile.primary, #expertFab) * {
+  color: var(--primary-text) !important;
+  -webkit-text-fill-color: var(--primary-text) !important;
+}
+html[data-theme] body :is(.ssa-action-tile:not(.primary)) {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+}
+
+/* Dark mode: bảng đếm Smart Scan (Chứng từ đã quét / Đang chờ xử lý / Cần kiểm tra lại) */
+html[data-theme="dark"] body .ssa-review-counts {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+}
+html[data-theme="dark"] body .ssa-review-counts button,
+html[data-theme="dark"] body .ssa-review-counts button span {
+  background: transparent !important;
+  color: var(--text) !important;
+  -webkit-text-fill-color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+html[data-theme="dark"] body .ssa-review-counts button span:last-child {
+  background: var(--surface-2) !important;
+  color: var(--primary) !important;
+  -webkit-text-fill-color: var(--primary) !important;
+  border: 1px solid var(--border) !important;
+}
+
+/* Dark mode: màn Trợ lý AI (#expertSheet) — lịch sử phân tích, nút kẹp giấy, thẻ & thư viện */
+html[data-theme="dark"] body #expertSheet .expert-head .expert-close {
+  background: rgba(11, 18, 32, 0.16) !important;
+  border-color: rgba(11, 18, 32, 0.28) !important;
+  color: var(--primary-text) !important;
+}
+html[data-theme="dark"] body #expertSheet :is(
+  .expert-case,
+  .expert-attach-btn,
+  .expert-out,
+  .expert-card,
+  .expert-collapse,
+  .eap-chip,
+  .ec-att-file,
+  .lib-law,
+  .lib-calc
+) {
+  background: var(--surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
+}
+html[data-theme="dark"] body #expertSheet .expert-case :is(b, span, small, div),
+html[data-theme="dark"] body #expertSheet .expert-collapse > summary,
+html[data-theme="dark"] body #expertSheet .expert-collapse > summary::after,
+html[data-theme="dark"] body #expertSheet .expert-attach-btn,
+html[data-theme="dark"] body #expertSheet .lib-note,
+html[data-theme="dark"] body #expertSheet .lib-out {
+  color: var(--text) !important;
+  -webkit-text-fill-color: var(--text) !important;
+}
+html[data-theme="dark"] body #expertSheet .expert-case small {
+  color: var(--text-muted) !important;
+  -webkit-text-fill-color: var(--text-muted) !important;
+}
+html[data-theme="dark"] body #expertSheet .expert-attach-btn {
+  background: var(--surface-2) !important;
+}
+html[data-theme="dark"] body #expertSheet .lib-tab:not(.active) {
+  background: var(--surface-2) !important;
+  border-color: var(--border) !important;
+  color: var(--text) !important;
 }
