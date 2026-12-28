@@ -975,7 +975,8 @@ await runTest('T40', 'Thanh công cụ đáy tự chuyển theo 2 chế độ Ki
   }
   assert.match(accJs,/data-acc-nav="ai">AI Kế toán<[^]*?data-acc-nav="tax">Thuế</);
   const groups = accJs.split('const moduleGroups = [')[1].split('];')[0];
-  for (const key of ['journal','profile']) assert.ok(groups.includes("'"+key+"'"));
+  assert.ok(groups.includes("'journal'") && !groups.includes("'profile'"));
+  assert.match(accJs,/ap-controls ap-shortcuts[^]*?ap-menu ap-export[^]*?ap-menu ap-profile[^]*?id="accSearchInput"/);
   for (const key of ['overview','smart_scan','vouchers','ai','tax']) assert.ok(!groups.includes("'"+key+"'"));
   assert.ok(htmlText.includes('id="accountingAssistant"'));
   for (const mod of ['overview', 'smart_scan', 'vouchers', 'reports']) {

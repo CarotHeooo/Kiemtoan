@@ -10,10 +10,9 @@
     ['Báo cáo', ['costing','reports','mgmt']],
     ['Quản lý', ['cashbank','arap','inventory']],
     ['Kế toán', ['journal','ledgers','payroll']],
-    ['Kiểm tra và thiết lập', ['profile','auditmatrix','coa']]
+    ['Kiểm tra và thiết lập', ['auditmatrix','coa']]
   ];
   function moduleLink(id) {
-    if (id === 'profile') return '<button type="button" data-profile-open aria-controls="accProfilePanel">Hồ sơ &amp; tìm ›</button>';
     const m = MODULES.find(x => x.id === id);
     return `<button type="button" data-acc-nav="${id}" ${activeModule===id?'aria-current="page"':''}>${id === 'journal' ? 'Ghi sổ' : esc(m.title)}</button>`;
   }
@@ -56,22 +55,18 @@
           <div class="ap-acc-hero-top">
             <div class="ap-acc-hero-title-row">
               <h2>${esc(MODULES.find(m=>m.id===activeModule)?.title || 'Kế toán')}</h2>
-              ${activeModule === 'overview' ? `<details class="ap-menu ap-export" name="ap-controls"><summary>Xuất báo cáo</summary><div class="ap-acc-actions-2col">
-              <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">In A4 ký tay &amp; Chọn định dạng</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-xlsx">Xuất Excel (.xlsx)</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-pdf">Xuất PDF (.pdf)</button>
-              <button type="button" class="btn-secondary btn-sm ap-span-2" data-acc-act="export-csv">Xuất NKC (.csv)</button></div></details>` : ''}
               <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
             </div>
           </div>
-          <div class="ap-controls">
-            <details class="ap-menu" name="ap-controls">
-              <summary>Phân hệ</summary>
-              <div class="ap-menu-list">
-                ${moduleGroups.map(([label,ids])=>`<section><h3>${label}</h3>${ids.map(moduleLink).join('')}</section>`).join('')}
-              </div>
-              <div class="ap-acc-inline-panel" id="accProfilePanel" hidden>
-                <button type="button" class="btn-secondary btn-sm" data-profile-back>‹ Phân hệ</button>
+          <div class="ap-controls ap-shortcuts">
+            <details class="ap-menu ap-export" name="ap-controls"><summary>Xuất báo cáo</summary><div class="ap-acc-actions-2col">
+              <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">In A4 ký tay &amp; Chọn định dạng</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-xlsx">Xuất Excel (.xlsx)</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-pdf">Xuất PDF (.pdf)</button>
+              <button type="button" class="btn-secondary btn-sm ap-span-2" data-acc-act="export-csv">Xuất NKC (.csv)</button></div></details>
+            <details class="ap-menu ap-profile" name="ap-controls">
+              <summary>Hồ sơ &amp; tìm</summary>
+              <div class="ap-acc-inline-panel" id="accProfilePanel">
                 <div class="ap-acc-toolbar" style="margin:0;">
                   <select id="accWorkspaceSelect" aria-label="Chọn hồ sơ công ty">
                     ${listWorkspaces().map((w) => `<option value="${esc(w.id)}" ${w.id === getActiveWorkspaceId() ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}
@@ -85,6 +80,14 @@
                 </div>
               </div>
             </details>
+          </div>
+          <div class="ap-controls">
+            <details class="ap-menu" name="ap-controls">
+              <summary>Phân hệ</summary>
+              <div class="ap-menu-list">
+                ${moduleGroups.map(([label,ids])=>`<section><h3>${label}</h3>${ids.map(moduleLink).join('')}</section>`).join('')}
+              </div>
+            </details>
             <button type="button" class="btn-secondary" data-acc-nav="ai">AI Kế toán</button>
             <button type="button" class="btn-primary" data-acc-nav="tax">Thuế</button>
           </div>
@@ -94,17 +97,6 @@
       </div>`;
     bindEvents(root);
     bindJournalDraft(root);
-    const menu = root.querySelector('.ap-controls .ap-menu');
-    const profile = menu.querySelector('#accProfilePanel');
-    const list = menu.querySelector('.ap-menu-list');
-    const showProfile = (open) => {
-      profile.hidden = !open;
-      list.hidden = open;
-      if (menu.open) menu.querySelector(open ? '[data-profile-back]' : '[data-profile-open]').focus({preventScroll:true});
-    };
-    menu.querySelector('[data-profile-open]').onclick = () => showProfile(true);
-    menu.querySelector('[data-profile-back]').onclick = () => showProfile(false);
-    menu.querySelector('summary').onclick = () => { if (!menu.open) showProfile(false); };
     root.onkeydown = event => {
       if (event.key !== 'Escape') return;
       const menu = event.target.closest('.ap-menu[open]');
