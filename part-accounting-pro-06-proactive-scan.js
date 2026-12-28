@@ -7,7 +7,7 @@
       const m={...j.glInfo},d=norm([j.desc,...(j.lines||[]).map(l=>l.note)].join(' '));
       const documentRef=(d.match(/\(((?:HD|MV|INV)[A-Z0-9_/-]*\d)\)$/)||[])[1];
       const inv=norm(m.invoice)||documentRef||(d.match(/\b(?:HOA DON|HD|INV(?:OICE)?)\s*(?:SO\s*)?[:#_-]?\s*([A-Z]{0,6}[-_]?\d+[A-Z0-9_/-]*)\b/)||[])[1]||'';
-      const party=norm(m.party)||(d.match(/\b(?:NCC|KHACH HANG|NHA CUNG CAP|KH|VENDOR)\b\s*[:#-]?\s*([A-Z0-9_-]+(?: [A-Z]+){0,3}?)(?=\s+(?:HD|HOA DON|DOT|LAN|SO|NGAY|PHAN)|[,.;|/]|$)/)||[])[1]||'';
+      const party=norm(m.party||m.mst)||(d.match(/\b(?:NCC|KHACH HANG|NHA CUNG CAP|KH|VENDOR)\b\s*[:#-]?\s*([A-Z0-9_-]+(?: [A-Z]+){0,3}?)(?=\s+(?:HD|HOA DON|DOT|LAN|SO|NGAY|PHAN)|[,.;|/]|$)/)||[])[1]||'';
       const sum=(re,k)=>j.lines.reduce((s,l)=>s+(re.test(String(l.account))?Number(l[k]||0):0),0);
       const dr=re=>sum(re,'debit'),cr=re=>sum(re,'credit');
       const deliveryHint=d.match(/\bBAN GIAO(?: THUC TE)?(?: NGAY)?\s*[:]?\s*(\d{4}-\d\d-\d\d|\d{1,2}\/\d{1,2}\/\d{4})\b/);
@@ -367,18 +367,28 @@
     // Deduplicate exposure per unique evidence ref so overlapping warnings never inflate risk totals
     const _seenExposureRefs = new Set();
     let _uniqueExposureTotal = 0;
+    let _subledgerGapTotal = 0;
+    let _subledgerGapCount = 0;
     const _bySev = { P0: 0, P1: 0, P2: 0, P3: 0 };
     exceptions.forEach((e) => {
       if (_bySev[e.sev] !== undefined) _bySev[e.sev]++;
+      const _val = Math.max(0, Number(e.exposure ?? e.amount) || 0);
+      if (String(e.code || '').startsWith('SUB_')) {
+        _subledgerGapCount++;
+        _subledgerGapTotal += _val;
+        return;
+      }
       const refKey = e.evidenceRefs.length ? e.evidenceRefs.slice().sort().join('|') : `${e.code}|${e.title}`;
       if (_seenExposureRefs.has(refKey)) return;
       _seenExposureRefs.add(refKey);
-      _uniqueExposureTotal += Math.max(0, Number(e.exposure ?? e.amount) || 0);
+      _uniqueExposureTotal += _val;
     });
     const riskSummary = {
       bySeverity: _bySev,
       factualTotal: exceptions.filter((e) => e.misstatementType === 'factual').reduce((s, e) => s + (Number(e.amount) || 0), 0),
       uniqueExposureTotal: Math.round(_uniqueExposureTotal),
+      subledgerGapCount: _subledgerGapCount,
+      subledgerGapTotal: Math.round(_subledgerGapTotal),
       verifiedCount: exceptions.filter((e) => e.rootCauseStatus === 'verified').length,
       hypothesisCount: exceptions.filter((e) => e.rootCauseStatus === 'hypothesis').length
     };
@@ -387,7 +397,7 @@
     const durationMs = Math.max(0, Math.round(t1 - t0));
 
     const aiPromptCompact = [
-      `Tổng hợp rủi ro (không cộng trùng theo mã bằng chứng): ${riskSummary.bySeverity.P0} P0 • ${riskSummary.bySeverity.P1} P1 • ${riskSummary.bySeverity.P2} P2 • ${riskSummary.bySeverity.P3} P3 | Sai sót chắc chắn: ${fmt(riskSummary.factualTotal)} | Phơi nhiễm duy nhất (cần xác minh): ${fmt(riskSummary.uniqueExposureTotal)}`,
+      `Tổng hợp rủi ro (không cộng trùng theo mã bằng chứng): ${riskSummary.bySeverity.P0} P0 • ${riskSummary.bySeverity.P1} P1 • ${riskSummary.bySeverity.P2} P2 • ${riskSummary.bySeverity.P3} P3 | Sai sót chắc chắn: ${fmt(riskSummary.factualTotal)} | Phơi nhiễm duy nhất GL (không gồm thiếu sổ chi tiết): ${fmt(riskSummary.uniqueExposureTotal)}` + (riskSummary.subledgerGapCount ? ` | Thiếu sổ chi tiết (${riskSummary.subledgerGapCount} mục, chưa kết luận sai): ${fmt(riskSummary.subledgerGapTotal)}` : ''),
       ...exceptions.slice(0, 12).map((e, i) => {
         const tag = e.rootCauseStatus === 'verified' ? 'ĐÃ XÁC MINH' : 'GIẢ THUYẾT';
         const refTxt = e.evidenceRefs.length ? ` | Nguồn: ${e.evidenceRefs.slice(0, 5).join(', ')}` : ' | Nguồn: CHƯA ĐỦ DỮ LIỆU';
