@@ -1,5 +1,29 @@
+  // Infer only dense, fixed-width series. Never manufacture missing journal rows.
+  function journalSequenceGaps(entries) {
+    const series=new Map(), gaps=[];
+    for(const j of entries){
+      const match=/^([A-Za-z][A-Za-z_-]{0,19})([0-9]{3,12})$/.exec(String(j.code||'').trim());
+      if(!match)continue;
+      const [,prefix,digits]=match, key=prefix+':'+digits.length;
+      if(!series.has(key))series.set(key,{prefix,width:digits.length,values:new Set()});
+      series.get(key).values.add(Number(digits));
+    }
+    for(const {prefix,width,values} of series.values()){
+      const ids=[...values].sort((a,b)=>a-b);
+      if(ids.length<5||ids.length<0.8*(ids.at(-1)-ids[0]+1))continue;
+      const code=n=>prefix+String(n).padStart(width,'0');
+      for(let i=1;i<ids.length;i++){
+        const left=ids[i-1],right=ids[i];
+        if(right-left<=1)continue;
+        const missing=right-left===2?code(left+1):code(left+1)+' – '+code(right-1);
+        gaps.push({before:code(left),after:code(right),missing,count:right-left-1});
+      }
+    }
+    return gaps;
+  }
+
   // Screening only. Exposure is never included in confirmed or projected misstatements.
-  function screenJournal(entries,start,end) {
+  function screenJournal(entries,start,end,recipientGaps=[]) {
     const hits=[],cashRisks=new Set(),seen=new Map(),groups=new Map(),originals=new Set(),stocks=new Map();
     const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'D').toUpperCase().replace(/\s+/g,' ').trim();
     const list=entries.filter(j=>isPostedJE(j)&&!j.isClosing&&!j.reversesId&&!j.reversedById&&
@@ -42,9 +66,14 @@
         const _legacyThr=(typeof AuditInput!=='undefined'&&AuditInput.taxRules)?AuditInput.taxRules.legacyCashThreshold:20000000;
         const band=cash<_nonCashThr?_nonCashThr:_legacyThr;
         const purpose=d.split(/\b(?:DOT|LAN|HOA DON|HD|INV)\b/)[0].replace(/[^A-Z0-9 ]/g,'').trim();
-        const key=JSON.stringify([j.date,band,party||purpose||j.code]);
+        // Do not infer a common payee from a shared expense description.
+        const mst=String(m.mst||'').trim();
+        const recipient=!/^0+$/.test(mst)&&/^\d{10}(?:-?\d{3})?$/.test(mst) ? 'mst:'+mst.replace('-','') :
+          party && !/^(?:0+|NULL|UNKNOWN|NONE|NA|N\/A|KHONG RO|CHUA RO|KHACH LE|KHACH VANG LAI|-+)$/.test(party) ? 'party:'+party : '';
+        const stage=(d.match(/\b(?:DOT|LAN)\s*(\d+)\b/)||[])[1];
+        const key=JSON.stringify([j.date,band,recipient,recipient?'':purpose||j.code,recipient?'':!!stage]);
         if(!groups.has(key))groups.set(key,[]);
-        groups.get(key).push(x);
+        groups.get(key).push({...x,stage});
       }
       const part=/\b(TRA GOP|TUNG PHAN|TRA DAN|DOT \d+|MOT PHAN)\b/.test(d);
       if(inv&&!adj&&!part&&(paid||(!dr(/^131/)&&!cr(/^131/)&&expense&&!dr(/^632/))||cr(/^511/))){
@@ -68,6 +97,8 @@
         add(x,'WRONG_NATURE','Nghi sai bản chất hạch toán',amt,label+' · '+j.desc,'Đối chiếu hợp đồng, biên bản, điều kiện ghi nhận và tài khoản đối ứng.');
       if(m.delivery&&cr(/^511/)&&j.date.slice(0,7)!==m.delivery.slice(0,7))
         add(x,'CUTOFF_REV','Doanh thu và bàn giao khác kỳ',cr(/^511/),'Bàn giao '+m.delivery,'Kiểm tra thời điểm chuyển quyền và nghiệm thu.');
+      if(m.delivery&&dr(/^(6[234]|8)/)&&j.date.slice(0,7)!==m.delivery.slice(0,7))
+        add(x,"CUTOFF_EXP","Chi phí và bàn giao khác kỳ",dr(/^(6[234]|8)/),"Bàn giao "+m.delivery,"Đối chiếu nghiệm thu, thời gian sử dụng dịch vụ và khoản trích trước.");
       if(m.expected!==undefined&&dr(/^632/)!==m.expected)
         add(x,'WRONG_COGS','Giá vốn khác giá trị đối chiếu',Math.abs(dr(/^632/)-m.expected),'Nợ 632 '+fmt(dr(/^632/))+' · tham chiếu '+fmt(m.expected),'Tính lại giá xuất theo chính sách kho.');
       if(adj&&(inv||m.original||/HOA DON|\bHD\b/.test(d))){
@@ -93,13 +124,21 @@
     }
     for(const [gk,items] of groups.entries()){
       if(items.length<2)continue;
-      const band=JSON.parse(gk)[1];
+      const [,band,recipient]=JSON.parse(gk);
       const total=items.reduce((s,x)=>s+x.cash,0);
       if(total<band)continue;
       const refs=items.map(x=>x.j.code);
-      for(const x of items)add(x,'SPLIT_TX','Cụm chi sát ngưỡng',x.cash,
-        items.length+' khoản cùng ngày · tổng '+fmt(total)+' · '+refs.slice(0,8).join(', ')+(x.party?'':' · chưa xác định cùng bên nhận'),
-        'Đối chiếu người nhận, đơn hàng, hợp đồng và các lần chi.',refs.slice(0,8).filter(v=>v!==x.j.code));
+      const numbered=new Set(items.map(x=>Number(x.stage)).filter(n=>n>0)).size>=2;
+      if(!recipient&&!numbered){
+        recipientGaps.push({date:items[0].j.date,refs,total,band});
+        continue;
+      }
+      const basis=recipient ? (recipient.startsWith('mst:')?'cùng MST':'cùng đối tác theo dữ liệu') :
+        'các đợt đánh số · chưa xác định cùng bên nhận';
+      const threshold=fmt(band)+(band===20000000?' (mốc lịch sử)':'');
+      for(const x of items)add(x,'SPLIT_TX','Cụm chi tiền mặt cần đối chiếu',x.cash,
+        items.length+' khoản cùng ngày · '+basis+' · tổng '+fmt(total)+' · ngưỡng sàng lọc '+threshold+' · '+refs.slice(0,8).join(', '),
+        'Đối chiếu người nhận, đơn hàng, hợp đồng và các lần chi. Chưa kết luận vi phạm.',refs.slice(0,8).filter(v=>v!==x.j.code));
     }
     const balances=new Map();
     for(const row of stocks.values()){
@@ -166,7 +205,7 @@
       const _vGross = (v.vatIncluded === false || v.amountIncludesVat === false)
         ? (Number(v.amount) || 0) + (Number.isFinite(Number(v.vatAmount)) && v.vatAmount !== '' && v.vatAmount != null ? Number(v.vatAmount) : Math.round((Number(v.amount) || 0) * (Number(v.vatRate) || 0) / 100))
         : Number(v.amount);
-      return j.date !== v.docDate || total('debit') !== toMinor(_vGross) || total('credit') !== toMinor(_vGross);
+      return j.date !== (v.postDate || v.docDate) || total('debit') !== toMinor(_vGross) || total('credit') !== toMinor(_vGross);
     });
 
     // Bước 3: Tìm hóa đơn trùng & giao dịch bất thường
@@ -261,9 +300,15 @@
     const multiFlagCount = Array.from(flagCountById.values()).filter((c) => c >= 2).length;
 
     // Bước 6: Tổng hợp danh sách sai lệch thực sự cần chú ý
-    const glHits=screenJournal(postedJEs,state.periodStart,state.periodEnd);
+    const sequenceGaps=journalSequenceGaps((state.journalEntries||[]).filter(j=>j&&j.date>=state.periodStart&&j.date<=state.periodEnd));
+    const recipientGaps=[];
+    const glHits=screenJournal(postedJEs,state.periodStart,state.periodEnd,recipientGaps);
     const exceptions = [...glHits];
-    if (!fs.balancedTB) {
+    if(fs.integrity.length){
+      exceptions.push({sev:'P0',code:'LEDGER_INTEGRITY',amount:0,title:'Dữ liệu sổ không đủ điều kiện đối chiếu',
+        why:fs.integrity.slice(0,8).join(' · '),action:'Kiểm tra danh mục tài khoản, ngày và dòng bút toán trước khi khóa sổ.'});
+    }
+    if (!fs.balancedTB && (!fs.integrity.length || fs.unbalancedEntries.length || fs.totals.diff)) {
       exceptions.push({
         sev: 'P0', code: 'TB_UNBALANCED', amount: Math.abs((fs.totals.totalCloseD || 0) - (fs.totals.totalCloseC || 0)),
         title: 'Bảng cân đối phát sinh KHÔNG cân Nợ/Có',
@@ -374,7 +419,7 @@
     const sevOrder = { P0: 0, P1: 1, P2: 2, P3: 3 };
     exceptions.sort((a, b) => ((sevOrder[a.sev] ?? 9) - (sevOrder[b.sev] ?? 9)) || ((b.exposure??b.amount) - (a.exposure??a.amount)));
     // Deduplicate exposure per unique evidence ref so overlapping warnings never inflate risk totals
-    const _seenExposureRefs = new Set();
+    const maxExposure = new Map();
     let _uniqueExposureTotal = 0;
     let _subledgerGapTotal = 0;
     let _subledgerGapCount = 0;
@@ -387,10 +432,14 @@
         _subledgerGapTotal += _val;
         return;
       }
-      const refKey = e.evidenceRefs.length ? e.evidenceRefs.slice().sort().join('|') : `${e.code}|${e.title}`;
-      if (_seenExposureRefs.has(refKey)) return;
-      _seenExposureRefs.add(refKey);
-      _uniqueExposureTotal += _val;
+      // Related entries explain the finding. Only this entry carries its own exposure.
+      const refKey = JSON.stringify(e.journal ? ['GL',e.journal] :
+        e.evidenceRefs.length ? ['refs',...e.evidenceRefs.slice().sort()] : ['rule',e.code,e.title]);
+      const previous=maxExposure.get(refKey)||0;
+      if(_val>previous){
+        maxExposure.set(refKey,_val);
+        _uniqueExposureTotal+=_val-previous;
+      }
     });
     const riskSummary = {
       bySeverity: _bySev,
@@ -406,7 +455,8 @@
     const durationMs = Math.max(0, Math.round(t1 - t0));
 
     const aiPromptCompact = [
-      `Tổng hợp rủi ro (không cộng trùng theo mã bằng chứng): ${riskSummary.bySeverity.P0} P0 • ${riskSummary.bySeverity.P1} P1 • ${riskSummary.bySeverity.P2} P2 • ${riskSummary.bySeverity.P3} P3 | Sai sót chắc chắn: ${fmt(riskSummary.factualTotal)} | Phơi nhiễm duy nhất GL (không gồm thiếu sổ chi tiết): ${fmt(riskSummary.uniqueExposureTotal)}` + (riskSummary.subledgerGapCount ? ` | Thiếu sổ chi tiết (${riskSummary.subledgerGapCount} mục, chưa kết luận sai): ${fmt(riskSummary.subledgerGapTotal)}` : ''),
+      `Tổng hợp rủi ro (không cộng trùng theo mã bằng chứng): ${riskSummary.bySeverity.P0} P0 • ${riskSummary.bySeverity.P1} P1 • ${riskSummary.bySeverity.P2} P2 • ${riskSummary.bySeverity.P3} P3 | Sai sót chắc chắn: ${fmt(riskSummary.factualTotal)} | Giá trị cần đối chiếu (mỗi bút toán lấy mức lớn nhất, không gồm chênh lệch sổ chi tiết, không phải thiệt hại): ${fmt(riskSummary.uniqueExposureTotal)}` + (riskSummary.subledgerGapCount ? ` | Thiếu sổ chi tiết (${riskSummary.subledgerGapCount} mục, chưa kết luận sai): ${fmt(riskSummary.subledgerGapTotal)}` : ''),
+      ...(recipientGaps.length ? [recipientGaps.length+' nhóm chi thiếu thông tin bên nhận. Chưa đủ căn cứ kết luận cùng nhà cung cấp hoặc chia nhỏ giao dịch.'] : []),
       ...exceptions.slice(0, 12).map((e, i) => {
         const tag = e.rootCauseStatus === 'verified' ? 'ĐÃ XÁC MINH' : 'GIẢ THUYẾT';
         const refTxt = e.evidenceRefs.length ? ` | Nguồn: ${e.evidenceRefs.slice(0, 5).join(', ')}` : ' | Nguồn: CHƯA ĐỦ DỮ LIỆU';
@@ -419,7 +469,7 @@
       stages: [
         { step: 1, name: 'AI 1 — Đọc & phân loại', status: 'DONE', summary: `${inPeriod.length} CT trong kỳ (${counts.inInv} mua vào, ${counts.outInv} bán ra, ${counts.other} khác), ${invalidVouchers.length} lỗi, ${outOfPeriod.length} ngoài kỳ.` },
         { step: 2, name: 'AI 2 — Đối chiếu chứng từ ↔ sổ', status: unpostedInvoices.length ? 'WARN' : 'DONE', summary: `${postedJEs.length} bút toán đã ghi sổ • ${unpostedInvoices.length} hóa đơn chưa khớp sổ.` },
-        { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (glHits.length || cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${glHits.length} cảnh báo GL • ${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr chưa rõ thanh toán qua NH • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
+        { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (recipientGaps.length || glHits.length || cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${glHits.length} cảnh báo GL${recipientGaps.length ? " • "+recipientGaps.length+" nhóm thiếu bên nhận (xem CSV, chưa tính rủi ro)" : ""} • ${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr chưa rõ thanh toán qua NH • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
         { step: 4, name: 'AI 4 — Bản chất & căn cứ KT', status: (!fs.balancedTB || (xchk.mismatches && xchk.mismatches.length)) ? 'ERR' : (sensitiveCit.length ? 'WARN' : 'DONE'), summary: `CĐPS ${fs.balancedTB ? 'cân' : 'LỆCH'} • ${(xchk.mismatches || []).length} lệch sổ chi tiết ↔ sổ cái • ${sensitiveCit.length} CP nhạy cảm TNDN.` },
         { step: 5, name: 'AI 5 — Kiểm tra chéo', status: multiFlagCount ? 'WARN' : 'DONE', summary: `${multiFlagCount} chứng từ dính từ 2 cờ rủi ro trở lên (đã ưu tiên rà soát).` },
         { step: 6, name: 'AI 6 — Tổng hợp & kết luận', status: exceptions.some((e) => e.sev === 'P0') ? 'ERR' : (exceptions.length ? 'WARN' : 'DONE'), summary: `${exceptions.filter((e) => e.sev === 'P0').length} P0 • ${exceptions.filter((e) => e.sev === 'P1').length} P1 • ${exceptions.filter((e) => e.sev === 'P2').length} P2 (${durationMs}ms, 0 token).` }
@@ -442,6 +492,8 @@
           return { id, sev, code: v.code || id, docDate: v.docDate || '', partner: v.partner || '', amount: Math.round(Number(v.amount) || 0), flagCount: cnt, reasons };
         })
         .sort((a, b) => ({ P0: 0, P1: 1, P2: 2 }[a.sev] - { P0: 0, P1: 1, P2: 2 }[b.sev]) || (b.flagCount - a.flagCount) || ((b.exposure??b.amount) - (a.exposure??a.amount))),
+      sequenceGaps,
+      recipientGaps,
       riskSummary,
       exceptions,
       aiPromptCompact

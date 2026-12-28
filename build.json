@@ -15,6 +15,7 @@
   "part-accounting-pro-12-ui-render-1.js",
   "part-accounting-pro-13-ui-render-2.js",
   "part-accounting-pro-14-r2-sync.js",
+  "part-accounting-pro-14a-report-trace.js",
   "part-accounting-pro-15-gl-bank-assets.js"
  ],
  "smart-scan-accounting.js": [

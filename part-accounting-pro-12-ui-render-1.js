@@ -514,6 +514,7 @@
           </div>
           <div class="ap-acc-note ${fs.balancedBS ? 'ok' : 'warn'}">${fs.balancedBS ? 'Bảng cân đối kế toán cân bằng (Tài sản = Nợ + VCSH + LN chưa kết chuyển).' : 'Cảnh báo: Tổng Tài sản chưa bằng Nợ + VCSH + LN chưa kết chuyển — kiểm tra bút toán kết chuyển/đầu kỳ.'}</div>
           ${(fs.fsWarnings && fs.fsWarnings.length) ? `<div class="ap-acc-note warn">${fs.fsWarnings.map((w) => '⚠️ ' + esc(w)).join('<br/>')}</div>` : ''}
+          ${renderReportTrace(fs)}
           <div class="ap-acc-actions" style="margin-top:6px;">
             <button type="button" class="btn-primary btn-sm" data-acc-act="closing-preview">⚡ Xem trước kết chuyển 911 → 421</button>
             ${closingPreviewEntries && closingPreviewEntries.entries.length ? `<button type="button" class="btn-accent btn-sm" data-acc-act="closing-post"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Xác nhận ghi sổ kết chuyển (${closingPreviewEntries.entries.length} BT)</button>` : ''}
@@ -665,11 +666,13 @@
             const p0 = p.exceptions.filter((e) => e.sev === 'P0').length;
             const p1 = p.exceptions.filter((e) => e.sev === 'P1').length;
             const p2 = p.exceptions.filter((e) => e.sev === 'P2').length;
+            const renderProof = renderFindingProof();
             const filteredEx = aiExFilter === 'ALL' ? p.exceptions : p.exceptions.filter((e) => e.sev === aiExFilter);
             const mf = p.multiFlagItems || [];
             const pillStyle = (k) => aiExFilter === k ? 'class="btn-primary btn-sm"' : 'class="btn-secondary btn-sm"';
             return `<div class="ap-acc-note" style="margin-bottom:8px;">
               <strong>Quy trình tự tìm lỗi 6 bước (${p.durationMs}ms • 0 token):</strong> ${p0} P0 • ${p1} P1 • ${p2} P2<br/>
+              ${p.sequenceGaps.length ? `<details><summary>Kiểm tra dãy mã · ${p.sequenceGaps.length} khoảng trống</summary><p>Kiểm tra quy tắc đánh số và phạm vi dữ liệu. Chưa đủ căn cứ xác định thiếu giao dịch.</p>${p.sequenceGaps.slice(0,20).map(g=>`<p>Không thấy ${esc(g.missing)} trong kỳ, giữa ${esc(g.before)} và ${esc(g.after)}.</p>`).join('')}${p.sequenceGaps.length>20?'Xem đầy đủ trong CSV sai lệch.':''}</details>` : ''}
               ${p.stages.map((st) => `• <strong>${esc(st.name)}</strong> [${esc(st.status)}]: ${esc(st.summary)}`).join('<br/>')}
               <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-top:8px;">
                 <label class="btn-secondary btn-sm" style="cursor:pointer; display:flex; align-items:center; justify-content:center; margin:0; text-align:center;">
@@ -691,8 +694,8 @@
                 <button type="button" ${pillStyle('P1')} data-acc-act="ai-ex-filter" data-ex-sev="P1">P1 (${p1})</button>
                 <button type="button" ${pillStyle('P2')} data-acc-act="ai-ex-filter" data-ex-sev="P2">P2 (${p2})</button>
               </div>
-              ${filteredEx.length ? `<div style="margin-top:6px;"><strong>Vấn đề cần chú ý trước:</strong><br/>${filteredEx.slice(0, 8).map((e) => `• <strong>[${esc(e.sev)}] ${esc(e.title)}</strong> — ${esc(e.why)} <em>(Xử lý: ${esc(e.action)})</em>`).join('<br/>')}</div>` : '<div style="margin-top:6px;"><em>Không có sai lệch nào ở bộ lọc này.</em></div>'}
-              ${filteredEx.length>8?`<details><summary>Xem thêm ${filteredEx.length-8} cảnh báo</summary>${filteredEx.slice(8).map(e=>`<p><strong>[${esc(e.sev)}] ${esc(e.title)}</strong><br>${esc(e.why)}<br>${esc(e.action)}</p>`).join('')}</details>`:''}
+              ${filteredEx.length ? `<div style="margin-top:6px;"><strong>Vấn đề cần chú ý trước:</strong><br/>${filteredEx.slice(0, 8).map(renderProof).join('')}</div>` : '<div style="margin-top:6px;"><em>Không có sai lệch nào ở bộ lọc này.</em></div>'}
+              ${filteredEx.length>8?`<details><summary>Xem thêm ${filteredEx.length-8} cảnh báo</summary>${filteredEx.slice(8).map(renderProof).join('')}</details>`:''}
               <details><summary>Hướng dẫn nhập GL</summary><p>Mỗi MaBT và Ngay là một bút toán. Sáu cột cũ vẫn dùng được. Cột bổ sung ghi một lần cho mỗi bút toán, tách mã bút toán khi khác mặt hàng hoặc đối tác. TonDau là số lượng đầu kỳ, SLNhap và SLXuat là số lượng phát sinh, GiaVonChuan là tổng giá vốn đối chiếu. Không tự tạo thẻ kho hoặc sổ công nợ.</p><p>Cảnh báo GL là dấu hiệu cần xác minh. Số tiền liên quan không phải số tiền sai. Không cộng các cảnh báo để tính thiệt hại.</p></details>
               ${mf.length ? `<div style="margin-top:6px; padding-top:6px; border-top:1px solid rgba(255,255,255,0.12);"><strong>AI 5 — Chứng từ dính nhiều cờ nhất (ưu tiên số 1):</strong><br/>${mf.slice(0, 5).map((it) => `• <strong>${esc(it.code)}</strong> (${esc(it.docDate)} • ${fmt(it.amount)}) — ${esc(it.reasons.join(', '))}`).join('<br/>')}</div>` : ''}
               ${p0+p1 ? `<div class="ap-acc-actions" style="margin-top:8px;"><button type="button" class="btn-primary btn-sm" style="width:100%;" data-acc-act="ai-explain-exceptions">Giải thích P0/P1 tại máy</button></div>` : ''}

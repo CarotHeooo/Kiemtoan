@@ -214,3 +214,104 @@ test('GL supplemental fields: delivery, stock, expected cost, adjustments, inval
  assert.equal(A.importBulkInvoicesCsv(csv).added,0);
  assert.equal(A.getState().vouchers.length,0);
 });
+
+function screenCashPayments(payments) {
+ const A=fresh();
+ const csv=['MaBT,Ngay,DienGiai,TKNo,TKCo,SoTien,MaDoiTuong,MST','OPEN,2026-12-01,Vốn,1111,411,100000000,,',...payments.map(
+   ([amount,party='',mst='',memo='Bảo trì'],i)=>`P${i},2026-12-02,${memo} HĐ MV${100+i},6427,1111,${amount},${party},${mst}`
+ )].join('\n');
+ assert.equal(A.importBulkJournalCsv(csv).added,payments.length+1);
+ return A.runProactiveAuditPipeline();
+}
+test('GL: cùng diễn giải thiếu bên nhận chỉ là yêu cầu bổ sung dữ liệu',()=>{
+ const p=screenCashPayments([[1611360],[3553200]]);
+ assert.equal(p.exceptions.filter(e=>e.code==='SPLIT_TX').length,0);
+ assert.equal(p.riskSummary.uniqueExposureTotal,0);
+ assert.deepEqual(plain(p.recipientGaps[0].refs),['P0','P1']);
+ assert.equal(p.recipientGaps[0].total,5164560);
+});
+test('GL: đạt đúng ngưỡng cùng nhà cung cấp, cộng mỗi bút toán một lần',()=>{
+ const p=screenCashPayments([[2000000,'A'],[3000000,'A']]);
+ assert.equal(p.exceptions.filter(e=>e.code==='SPLIT_TX').length,2);
+ assert.equal(p.riskSummary.uniqueExposureTotal,5000000);
+ assert.equal(p.riskSummary.factualTotal,0);
+});
+test('GL: khác MST không gom theo tên trùng, cùng MST nhận ra hai bí danh',()=>{
+ const pairs=(a,b)=>screenCashPayments([a,b]).exceptions.filter(e=>e.code==='SPLIT_TX').length;
+ assert.equal(pairs([3000000,'A','0101234567'],[3000000,'A','0101234568']),0);
+ assert.equal(pairs([3000000,'A','0101234567'],[3000000,'B','0101234567']),2);
+ assert.equal(pairs([2500000,'A'],[2499999,'A']),0);
+});
+test('GL: phân biệt đợt đánh số với chi cùng mô tả, không kết luận thiệt hại',()=>{
+ const p=screenCashPayments([[4800000,'','','Mua đợt 1'],[4900000,'','','Mua đợt 2'],[2500000,'','','Mua']]);
+ const rows=p.exceptions.filter(e=>e.code==='SPLIT_TX');
+ assert.equal(rows.length,2);
+ assert(rows.every(e=>e.rootCauseStatus==='hypothesis'&&e.why.includes('chưa xác định')&&e.amount===0));
+ assert.equal(p.riskSummary.uniqueExposureTotal,9700000);
+});
+
+function chatHarness(cloud=false){
+ const mem=new Map();
+ const ctx={console,setTimeout,clearTimeout,localStorage:{getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)},
+   getAiPool:()=>[{provider:'openai',key:'mock'}],confirmAiDataSend:async()=>true};
+ ctx.window=ctx;vm.createContext(ctx);
+ vm.runInContext(readFileSync(new URL('./expert-library.js',import.meta.url),'utf8')+'\n'+source,ctx);
+ if(cloud){
+   ctx.getCloudSession=()=>({token:'test',user:{id:'A'}});
+   ctx.getCloudSyncConfig=()=>({url:'https://example.invalid'});
+ }
+ const A=ctx.AccountingPro;
+ A.setActivePeriod('2026-12');
+ const csv='MaBT,Ngay,DienGiai,TKNo,TKCo,SoTien\nTX001,2026-12-01,Vốn,1111,411,50000000\nTX002,2026-12-02,Nộp phạt QDVP12,6427,1111,550000';
+ assert.equal(A.importBulkJournalCsv(csv).added,2);
+ return {A,ctx};
+}
+for(const cloud of [false,true])test('AI đối chiếu tại máy, bỏ câu bịa, giữ nguyên sổ · '+(cloud?'Cloud':'trực tiếp'),async()=>{
+ const {A,ctx}=chatHarness(cloud);
+ let raw,calls=0;
+ ctx.callSingleProvider=async()=>{assert(!cloud);calls++;return raw;};
+ ctx.cloudApiFetch=async()=>{assert(cloud);calls++;return {ok:true,text:raw};};
+ const before=JSON.stringify(A.getState());
+ for(raw of ['Đã xác minh TX999. Đóng hồ sơ.','{"checks":[999]}','{"checks":[1],"amount":123456789}','{"checks":[-1]}']){
+  const r=await A.askAi('Kiểm tra sai lệch');
+  assert.equal(r.mode,'local');assert.doesNotMatch(r.text,/TX999|123456789|Đóng hồ sơ/);
+ }
+ raw='{"checks":[1,1]}';
+ const r=await A.askAi('Kiểm tra sai lệch');
+ assert.equal(r.mode,'live');assert.match(r.text,/TX002/);assert.match(r.text,/550[.,]000/);
+ assert.equal(calls,5);
+ assert.equal(JSON.stringify(A.getState()),before);
+});
+test('Tra mã bút toán chỉ trong kỳ và không gửi ra ngoài',async()=>{
+ const {A,ctx}=chatHarness();
+ let calls=0;ctx.confirmAiDataSend=()=>{calls++;return false;};
+ assert.match((await A.askAi('GL TX002')).text,/TK 6427/);
+ assert.match((await A.askAi('GL TX000')).text,/Không xác định/);
+ A.setActivePeriod('2027-01');
+ assert.match((await A.askAi('GL TX002')).text,/Không xác định/);
+ assert.equal(calls,0);
+});
+test('Tra số hiệu có kiểm tra thời gian và giới hạn xác minh',()=>{
+ const {A}=chatHarness();
+ assert.match(A.queryAiLocal('174/2025/NĐ-CP').text,/Chưa đối chiếu trực tuyến/);
+ A.setActivePeriod('2027-01');assert.match(A.queryAiLocal('174/2025/NĐ-CP').text,/sau mốc/);
+ A.setActivePeriod('2025-01');assert.match(A.queryAiLocal('99/2025/TT-BTC').text,/trước ngày/);
+ assert.match(A.queryAiLocal('9999/2025/TT-BTC').text,/Chưa có số hiệu/);
+});
+test('AI bỏ phản hồi khi sổ thay đổi trong lúc chờ',async()=>{
+ const {A,ctx}=chatHarness();
+ ctx.callSingleProvider=async()=>{je(A,'Vốn bổ sung','1111','411',300000);return '{"checks":[1]}';};
+ const reply=await A.askAi('Kiểm tra sai lệch');
+ assert.match(reply.text,/Sổ đã thay đổi/);
+});
+test('Dãy mã cùng tiền tố, cùng độ dài, đủ dày và không cộng vào số tiền',()=>{
+ const A=fresh();
+ const ids=['BT009','BT002','BT001','BT007','BT005','BT003','BT004','BT008','BT06','KH006','BT9999'];
+ const csv=['MaBT,Ngay,DienGiai,TKNo,TKCo,SoTien',...ids.map((code,i)=>code+',2026-12-01,Vốn '+i+',1111,411,'+(10000+i))].join('\n');
+ assert.equal(A.importBulkJournalCsv(csv).added,ids.length);
+ const p=A.runProactiveAuditPipeline();
+ assert.deepEqual(plain(p.sequenceGaps),[{before:'BT005',after:'BT007',missing:'BT006',count:1}]);
+ assert.equal(p.riskSummary.uniqueExposureTotal,0);
+ A.setActivePeriod('2027-01');
+ assert.equal(A.runProactiveAuditPipeline().sequenceGaps.length,0);
+});

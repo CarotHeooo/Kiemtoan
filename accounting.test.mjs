@@ -555,3 +555,84 @@ test('47 Hết dung lượng khi chuyển hồ sơ không tạo công ty rỗng'
  ls.setItem=(k,v)=>{if(k==='auditpro_acc_active_ws_v1')throw Error('Quota');original(k,v)};
  assert.equal(a.createWorkspace('CT B').ok,false);assert.equal(a.listWorkspaces().length,1);assert.equal(a.getActiveWorkspaceId(),'default');
 });
+
+test('6A • cùng khóa chỉ được phát lại đúng nội dung',()=>{
+ const a=fresh(),x={date:'2026-12-01',desc:'Vốn',idempotencyKey:'retry',lines:[{account:'1111',debit:90},{account:'411',credit:90}]};
+ ok(a.postJournalEntry(x));
+ assert.equal(a.postJournalEntry(x).duplicate,true);
+ for(const changes of [{date:'2026-12-02'},{lines:[{account:'1111',debit:91},{account:'411',credit:91}]},{voucherId:'other'}])
+   assert.equal(a.postJournalEntry({...x,...changes}).ok,false);
+ assert.equal(a.getState().journalEntries.length,1);
+});
+test('6A • cùng nguồn chứng từ đổi số tiền không được báo đã lưu',()=>{
+ const a=fresh(),v={docNo:'HD1',party:'A',docDate:'2026-12-01',type:'PT',amount:100,sourceRef:'doc:01'};
+ ok(a.addVoucher(v));assert(a.addVoucher(v).duplicate);
+ assert.equal(a.addVoucher({...v,amount:200}).ok,false);
+ assert.equal(a.getState().vouchers[0].amount,100);
+});
+test('6A • hai TK không tồn tại không được báo cân hoặc khóa kỳ',()=>{
+ const a=fresh();ok(je(a,'Vốn','1121','411',500));
+ a.getState().journalEntries[0].lines.forEach((l,i)=>l.account='88888'+i);
+ const fs=a.computeFinancialStatements();
+ assert.equal(fs.balancedTB,false);assert.equal(fs.balancedBS,false);
+ assert.equal(a.lockPeriod('2026-12','A','Đã soát').ok,false);
+});
+test('6A • ngày không tồn tại không được tính là sổ hợp lệ',()=>{
+ const a=fresh();ok(je(a,'Vốn','1121','411',500));
+ a.getState().journalEntries[0].date='2026-02-31';
+ assert.equal(a.computeFinancialStatements().balancedTB,false);
+});
+
+const traceFixture={assets:629000000,liabilities:64000000,equity:500000000,unclosedProfit:65000000,revenue:100000000,expenses:35000000,netProfit:65000000,cashTotal:495000000,cash111:0,bank112:495000000,ar131:110000000,ap331:54000000};
+for(const [metric,expected] of Object.entries(traceFixture))test('6A • truy nguyên trước và sau kết chuyển '+metric,()=>{
+ const a=scenario();
+ for(const closed of [false,true]){
+  if(closed)ok(a.postClosingEntries('2026-12-31'));
+  const t=a.reportTrace(metric);
+  ok(t);assert.equal(t.diff,0);
+  const total=closed&&metric==='equity'?565000000:closed&&metric==='unclosedProfit'?0:expected;
+  assert.equal(t.total,total);assert.equal(t.rows.reduce((n,r)=>n+r.delta,0),total);
+ }
+});
+test('6A • đầu sổ, kỳ trước và kỳ hiện tại không cộng trùng',()=>{
+ const a=scenario();a.setActivePeriod('2027-01');
+ ok(je(a,'Thu', '1121','511',12345,'2027-01-02'));
+ assert.equal(a.reportTrace('revenue').total,12345);
+ const t=a.reportTrace('bank112');
+ assert.equal(t.total,495012345);assert(t.rows.some(x=>x.source==='Trước kỳ'));
+ assert.equal(a.reportTrace('__proto__').ok,false);
+});
+test('6B • tổng công nợ cân nhưng hai khách bị lệch ngược chiều',()=>{
+ const a=fresh(),s=a.getState();
+ for(const [party,amount] of [['Công ty A',80],['Công ty B',120]]){
+  ok(a.postJournalEntry({date:'2026-12-02',desc:party,glInfo:{party},lines:[{account:'131',debit:amount},{account:'511',credit:amount}]}));
+  s.arApItems.push({id:party,kind:'AR',party,amount:100,paid:0,dueDate:'2026-12-31'});
+ }
+ const r=a.reportControls().filter(x=>x.area==='TK 131');
+ assert.deepEqual(plain(r.map(x=>x.value)),[20,-20]);assert(r.every(x=>x.status==='Lệch'));
+});
+test('6B • chi phí khác tháng bàn giao chỉ là giả thuyết',()=>{
+ const a=fresh();ok(je(a,'Vốn','1121','411',50000));
+ ok(a.postJournalEntry({desc:'Dịch vụ',glInfo:{delivery:'2027-01-01'},date:'2026-12-10',lines:[{account:'6427',debit:1000},{account:'1121',credit:1000}]}));
+ const hit=a.runProactiveAuditPipeline().exceptions.find(x=>x.code==='CUTOFF_EXP');
+ assert.equal(hit.exposure,1000);assert.equal(hit.rootCauseStatus,'hypothesis');
+});
+test('6C • liên kết ngân hàng và hóa đơn, loại kỳ khác, tách nhà cung cấp',()=>{
+ const a=fresh(),s=a.getState();ok(je(a,'Vốn','1121','411',50000));
+ for(const [i,party] of ['A','B','A'].entries()){
+  const code='PAY'+i;
+  ok(a.postJournalEntry({code,date:'2026-12-05',desc:'Trả '+i,glInfo:{party,invoice:'HD100'},lines:[{account:'331',debit:800},{account:'1121',credit:800}]}));
+  s.bankStatements.push({date:'2026-12-05',amount:-800,ref:code,desc:'Trả '+i});
+ }
+ s.bankStatements.push({date:'2027-01-01',amount:100,ref:'Khác kỳ'});
+ const before=JSON.stringify(s),r=a.reportControls();
+ assert.equal(r[0].value,'3 / 3');
+ const hits=r.filter(x=>x.area==='Chi lặp');
+ assert.equal(hits.length,1);assert.equal(hits[0].ref,'PAY0 / PAY2');assert.match(hits[0].subject,/2 khớp/);
+ assert.equal(JSON.stringify(s),before);
+});
+test('6D • sao lưu, thay đổi, khôi phục và truy lại 12 chỉ tiêu',()=>{
+ const a=scenario();ok(a.createAutoBackup('Phục hồi'));ok(je(a,'Bổ sung','1121','411',5000));
+ ok(a.restoreAutoBackup(0));
+ for(const [metric,total] of Object.entries(traceFixture))assert.equal(a.reportTrace(metric).total,total);
+});

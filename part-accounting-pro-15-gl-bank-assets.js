@@ -3,7 +3,7 @@
     if (!state) loadState();
     let revenue511 = 0, cogs632 = 0;
     (state.journalEntries || []).forEach((e) => {
-      if (!isPostedJE(e) || e.isClosing) return;
+      if (!isPostedJE(e) || isClosingEntry(e)) return;
       if (state.periodStart && state.periodEnd && e.date && (e.date < state.periodStart || e.date > state.periodEnd)) return;
       (e.lines || []).forEach((ln) => {
         const code = String(ln.account || '');
@@ -594,6 +594,8 @@
     resetState: function (regimeId) { const original=state||loadState(); if (state) createAutoBackup('Trước khi đặt lại dữ liệu kế toán'); state = defaultState(); if (regimeId && REGIMES[regimeId]) { state.regime = regimeId; state.accounts = seedAccountsForRegime(regimeId); } if(!saveState())state=original; return state; },
     seedAccountsForRegime,
     computeAccountBalances,
+    reportTrace,
+    reportControls,
     auditTrialBalance,
     validateJournalEntry,
     postJournalEntry,

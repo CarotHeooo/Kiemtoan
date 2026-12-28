@@ -196,6 +196,15 @@
     return postLinkedEntry(entry, null);
   }
 
+  function sameJournalRequest(saved,entry){
+    const shape=x=>JSON.stringify([x.date,String(x.desc||'').trim(),x.voucherId||'',!!x.isClosing,
+      (x.lines||[]).filter(l=>Number(l.debit)||Number(l.credit)).map(l=>[String(l.account).trim(),Number(l.debit||0),Number(l.credit||0),String(l.note||'').trim()]),
+      Object.entries(x.glInfo||{}).sort()]);
+    const valid=v=>v==null||v===''||(['string','number'].includes(typeof v)&&/^\d+(?:\.\d+)?$/.test(String(v).trim())&&Number.isFinite(Number(v)));
+    return isPostedJE(saved)&&!saved.reversedById&&(!entry.code||entry.code===saved.code)&&
+      Array.isArray(entry.lines)&&entry.lines.every(l=>l&&valid(l.debit)&&valid(l.credit))&&shape(saved)===shape(entry);
+  }
+
   function postLinkedEntry(entry, inventoryRow, link, batch) {
     if (!state) loadState();
     if (entry && typeof entry === 'object') {
@@ -203,6 +212,8 @@
     }
     if (entry && entry.idempotencyKey) {
       const existing = state.journalEntries.find((j) => j.idempotencyKey === entry.idempotencyKey && !j.voided && (!j.reversedById || !/^(payroll|dep):/.test(entry.idempotencyKey)));
+      if(existing&&!sameJournalRequest(existing,entry))
+        return {ok:false,errors:['Khóa ghi sổ đã dùng cho nội dung khác hoặc bút toán đã đảo. Kiểm tra bản gốc.'],warnings:[]};
       if (existing) return { ok: true, entry: existing, duplicate: true, warnings: ['Bút toán đã ghi trước đó (chặn ghi trùng).'] };
     }
     if (entry && entry.code && (batch ? batch.codes.has(entry.code) : state.journalEntries.some((j) => String(j.code || '').trim() === entry.code && !j.voided))) {
@@ -450,6 +461,13 @@
     if (!v.postDate && v.postingDate) v = Object.assign({}, v, { postDate: v.postingDate });
     if (v.sourceRef) {
       const existing = state.vouchers.find((x) => x.sourceRef === v.sourceRef && !x.voided);
+      if(existing){
+        const shape=x=>JSON.stringify([String(x.docNo||'').trim(),x.docDate,x.postDate||x.docDate,x.type,
+          String(x.party||'').trim(),Number(x.amount),Number(x.vatRate||0),String(x.series||x.docSerial||'').trim(),
+          String(x.debitAcc||'').trim(),String(x.creditAcc||'').trim(),String(x.paymentMethod||x.payMethod||x.paymentType||'').trim()]);
+        if(shape(existing)!==shape(v)||['sellerMst','buyerMst','vatAmount','amountExVat','amountIncludesVat','vatIncluded'].some(k=>v[k]!=null&&String(v[k]).trim()!==String(existing[k])))
+          return {ok:false,errors:['Cùng nguồn chứng từ nhưng dữ liệu khác. Kiểm tra bản đã lưu.'],warnings:[]};
+      }
       if (existing) return { ok: true, voucher: existing, duplicate: true, warnings: ['Chứng từ đã lưu trước đó (chặn trùng).'] };
     }
     const warnings = [];

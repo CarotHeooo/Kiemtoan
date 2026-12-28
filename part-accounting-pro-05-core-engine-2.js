@@ -592,10 +592,6 @@
   function computeFinancialStatements() {
     if (!state) loadState();
     const tb = computeAccountBalances();
-    const sumGrpClose = (prefixes, side) => tb
-      .filter((r) => prefixes.some((p) => r.code === p || (r.level === 1 && r.code.startsWith(p))))
-      .reduce((s, r) => s + (side === 'D' ? r.closeD : r.closeC), 0);
-
     // BUG-FS-01 (v9.73): computeAccountBalances cộng trực tiếp theo TK ghi trên dòng
     // bút toán, KHÔNG rollup cha/con. Lọc "TK lá" cũ loại mất TK cha có phát sinh
     // trực tiếp (vd 642, 111) nên CĐPS báo cân giả. Totals phải cộng TOÀN BỘ dòng tb.
@@ -611,13 +607,13 @@
     const wipAsset = Math.max(0, wipCost);
     const wipCreditBalance = Math.max(0, -wipCost);
     const fsWarnings = [];
+    const integrity = ledgerIntegrity(tb);
+    if(integrity.length)fsWarnings.push('Có '+integrity.length+' bút toán cần kiểm tra. '+integrity.slice(0,4).join(' · '));
     if (wipCreditBalance > 0) fsWarnings.push(`TK 621/622/627 đang có số dư Có ${fmt(wipCreditBalance)} — kết chuyển vượt chi phí phát sinh; số dư Có được trình bày bên nguồn vốn để không làm âm tài sản, cần rà soát bút toán kết chuyển.`);
     const assets = leafTb.filter((r) => r.group === '1' || r.group === '2').reduce((s, r) => s + (r.closeD - r.closeC), 0) + wipAsset;
     const liabilities = leafTb.filter((r) => r.group === '3').reduce((s, r) => s + (r.closeC - r.closeD), 0) + wipCreditBalance;
     const equity = leafTb.filter((r) => r.group === '4').reduce((s, r) => s + (r.closeC - r.closeD), 0);
     // ACC-01 & BCTC-01: Loại trừ bút toán kết chuyển 911 và không đưa 621/622/627 (chi phí SX dở dang) vào CP KQKD
-    const isClosingEntry = (e) => !!(e && (e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))));
-    const isWipCostAcc = (code) => code.startsWith('621') || code.startsWith('622') || code.startsWith('627');
     let revenue = 0, expenses = 0, hasClosingInPeriod = false;
     (state.journalEntries || []).forEach((e) => {
       if (!isPostedJE(e)) return;
@@ -651,7 +647,8 @@
       tb,
       totals: { totalOpenD, totalOpenC, totalPerD, totalPerC, totalCloseD, totalCloseC, diff: totalCloseD - totalCloseC },
       unbalancedEntries,
-      balancedTB: Math.round(totalPerD) === Math.round(totalPerC) && Math.round(totalCloseD) === Math.round(totalCloseC) && unbalancedEntries.length === 0,
+      integrity,
+      balancedTB: !integrity.length && Math.round(totalPerD) === Math.round(totalPerC) && Math.round(totalCloseD) === Math.round(totalCloseC) && unbalancedEntries.length === 0,
       assets: Math.round(assets),
       wipCost: Math.round(wipCost),
       wipAsset: Math.round(wipAsset),
@@ -659,7 +656,7 @@
       fsWarnings,
       liabilities: Math.round(liabilities),
       equity: Math.round(equity),
-      balancedBS: Math.round(assets) === Math.round(liabilities + equity + unclosedProfit),
+      balancedBS: !integrity.length && !unbalancedEntries.length && Math.round(assets) === Math.round(liabilities + equity + unclosedProfit),
       revenue: Math.round(revenue),
       expenses: Math.round(expenses),
       netProfit: Math.round(netProfit),

@@ -48,6 +48,13 @@ const official=new Map([
  ['204/2025/QH15','https://vanban.chinhphu.vn/default.aspx?docid=214209&pageid=27160'],
  ['99/2025/TT-BTC','https://congbao.chinhphu.vn/van-ban/thong-tu-so-99-2025-tt-btc-46529/59652.htm']
 ]);
+const lawChecks = new Map();
+function lawStatusFor(code){
+  const check=lawChecks.get(code);
+  if(!Number.isFinite(check?.at) || Date.now()-check.at>21600000 || check.at>Date.now()) return "Chưa đối chiếu trực tuyến hoặc kết quả đã cũ.";
+  return check.status;
+}
+
 var LAW_LIBRARY = LAW_RAW.map(function (r) {
   return { topic: r[0], code: r[1], title: r[2], effective: r[3], note: r[4],url:official.get(r[1]),expires:/^(174|204)\/2025/.test(r[1])?"2026-12-31":undefined };
 });
@@ -439,7 +446,7 @@ function buildLibraryUI() {
   let checking=false,lastCheck=0;
   async function watch(){
     if(checking||Date.now()-lastCheck<15000)return;
-    checking=true;lastCheck=Date.now();
+    checking=true;lastCheck=Date.now();lawChecks.clear();
     lawStatus.textContent='Đang đối chiếu ba trang văn bản…';
     try{
       const out=await global.cloudApiFetch('/api/legal/watch',{timeoutMs:12000});
@@ -447,11 +454,15 @@ function buildLibraryUI() {
         const row=out.rows.find(x=>x.code===l.code&&x.url===l.url);
         const key='ap:law:baseline:'+l.code;
         if(!row?.read||!row.fingerprint)return l.code+' · Chưa đọc được nguồn';
+        const remember=status=>{
+          lawChecks.set(l.code,{status,at:new Date(out.checkedAt).getTime()});
+          return l.code+' · '+status;
+        };
+        if(row.effective!==l.effective)return remember('Ngày hiệu lực khác thư viện. Kiểm tra lại.');
         const old=localStorage.getItem(key);
         if(!old)localStorage.setItem(key,row.fingerprint);
-        if(row.effective!==l.effective)return l.code+' · Ngày hiệu lực khác thư viện. Kiểm tra lại.';
-        if(old&&old!==row.fingerprint)return l.code+' · Thông tin trang đã đổi. Mở bản gốc để kiểm tra.';
-        return l.code+(old?' · Chưa thấy thay đổi thông tin trang':' · Đã lưu mốc so sánh đầu tiên');
+        if(old&&old!==row.fingerprint)return remember('Thông tin trang đã đổi. Mở bản gốc để kiểm tra.');
+        return remember(old?'Chưa thấy thay đổi thông tin trang':'Đã lưu mốc so sánh đầu tiên');
       });
       lawStatus.textContent=new Date(out.checkedAt).toLocaleString('vi-VN')+' · '+lines.join(' • ');
     }catch{lawStatus.textContent='Chưa kiểm tra trực tuyến. Xem bản gốc bên dưới và kiểm tra kết nối Cloud.';}
@@ -590,7 +601,7 @@ if (typeof document !== 'undefined') {
 }
 
 global.AuditProLibrary = {
-  LAW_LIBRARY: LAW_LIBRARY, LAW_UPDATED: LAW_UPDATED, CASE_BASES: CASE_BASES,
+  lawStatusFor, LAW_LIBRARY: LAW_LIBRARY, LAW_UPDATED: LAW_UPDATED, CASE_BASES: CASE_BASES,
   allCases: allCases, searchCases: searchCases, searchLaws: searchLaws,
   PROCEDURES: PROCEDURES, calcVat: calcVat, calcCit: calcCit, citRate: citRate,
   calcPit2026: calcPit2026, calcBreakEven: calcBreakEven, calcFifo: calcFifo,

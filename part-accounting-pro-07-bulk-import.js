@@ -89,8 +89,12 @@
         return !total('debit')||total('debit')!==total('credit')||j.lines.some(l=>l.debit<0||l.credit<0||l.debit&&l.credit);
       });
       if(invalid.length)return 'GL · '+invalid.length+' bút toán sai Nợ/Có. Kiểm tra '+invalid[0].code+'.';
-      const hits=screenJournal(parsed.entries);
-      return 'GL · '+parsed.entries.length+' bút toán · '+hits.length+' cảnh báo sơ bộ trong tệp. '+hits.slice(0,3).map(e=>e.journal+' · '+e.title).join(' / ')+' Xem chi tiết tại Kế toán → Nhập GL.';
+      const series=journalSequenceGaps(parsed.entries);
+      const sequenceNote=series.length?'Mã không thấy trong tệp: '+series.slice(0,3).map(g=>g.missing).join(', ')+(series.length>3?'…':'')+'. Kiểm tra quy tắc đánh số. ':'';
+      const gaps=[];
+      const hits=screenJournal(parsed.entries,undefined,undefined,gaps);
+      const note=gaps.length ? gaps.length+' nhóm thiếu bên nhận, chưa tính vào cảnh báo. ' : '';
+      return 'GL · '+parsed.entries.length+' bút toán · '+hits.length+' cảnh báo sơ bộ trong tệp. '+note+sequenceNote+hits.slice(0,3).map(e=>e.journal+' · '+e.title).join(' / ')+' Xem chi tiết tại Kế toán → Nhập GL.';
     }
     const parsed=parseBulkInvoicesCsv(text);
     if(parsed.warning)return parsed.warning;
@@ -193,6 +197,16 @@
     p.exceptions.forEach((e) => {
       rows.push([e.sev, e.journal?e.code:e.misstatementLabel, e.journal||e.code,e.date||'',e.party||'', e.exposure??e.amount??0,1,e.why,e.action,e.misstatementLabel,(e.refs||[]).slice(1).join(' / ')]);
     });
+    for(const gap of p.sequenceGaps){
+      rows.push(['INFO','SEQUENCE_GAP',gap.before,'','','',0,
+        'Không thấy mã trong kỳ: '+gap.missing,'Kiểm tra dãy số, các kỳ khác và phạm vi nhập. Chưa kết luận thiếu giao dịch.',
+        'Kiểm tra tính liên tục',gap.after]);
+    }
+    for(const gap of p.recipientGaps){
+      rows.push(['INFO','MISSING_RECIPIENT',gap.refs[0],gap.date,'','',0,
+        'Cùng ngày và diễn giải · tổng chi '+fmt(gap.total)+' · chưa xác định cùng bên nhận',
+        'Bổ sung mã đối tác hoặc MST và kiểm tra chứng từ gốc.','Thiếu dữ liệu',gap.refs.slice(1).join(' / ')]);
+    }
     const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
