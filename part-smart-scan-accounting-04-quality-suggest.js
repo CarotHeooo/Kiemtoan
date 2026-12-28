@@ -149,7 +149,15 @@
     // 12. Contradictions & NĐ 181/2025 cash threshold
     const contradictions = [];
     if (sellerMst && buyerMst && sellerMst === buyerMst) contradictions.push('MST người bán trùng MST người mua.');
-    if (isInv && (payMethod.includes('tien mat') || /(^|\s)tm(\s|$)/.test(payMethod)) && total >= 5000000) {
+    const _accApiQ = global.AccountingPro;
+    const _payKindQ = (_accApiQ && typeof _accApiQ.vatPaymentKind === 'function')
+      ? _accApiQ.vatPaymentKind(getFieldVal(rec, 'paymentMethod'))
+      : (/\b(chua|khong|not|unpaid|pending|tra sau|tra cham)\b/.test(payMethod) && !/^(?:thanh toan )?khong dung tien mat[.]?$/.test(payMethod)
+          ? 'pending'
+          : (/^(?:thanh toan )?khong dung tien mat[.]?$/.test(payMethod) || /\b(chuyen khoan|ngan hang|bank|ck|112\d*)\b/.test(payMethod)
+              ? 'bank'
+              : (/\b(tien mat|cash|tm|111\d*)\b/.test(payMethod) ? 'cash' : 'pending')));
+    if (isInv && _payKindQ === 'cash' && total >= 5000000) {
       contradictions.push('HĐ >= 5.000.000đ thanh toán tiền mặt (cảnh báo điều kiện khấu trừ GTGT theo NĐ 181/2025/NĐ-CP).');
     }
     checks.push({

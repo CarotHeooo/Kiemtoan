@@ -48,7 +48,9 @@
       const part=/\b(TRA GOP|TUNG PHAN|TRA DAN|DOT \d+|MOT PHAN)\b/.test(d);
       if(inv&&!adj&&!part&&(paid||(!dr(/^131/)&&!cr(/^131/)&&expense&&!dr(/^632/))||cr(/^511/))){
         const code=paid?'DOUBLE_PAY_NEG_AP':'DUP_INV',amount=paid||total;
-        const key=JSON.stringify([code,party,inv,amount,!!cr(/^511/)]);
+        const _invRaw=String(inv||'').trim().toLowerCase().replace(/\s+/g,'');
+        const _invKey=/^\d+$/.test(_invRaw)?_invRaw.replace(/^0+(?=\d)/,''):_invRaw;
+        const key=JSON.stringify([code,party,_invKey,amount,!!cr(/^511/)]);
         const prev=seen.get(key);
         if(prev)add(x,code,paid?'Nghi thanh toán trùng TK 331':'Nghi trùng hóa đơn',amount,
           'Cùng số và tiền với '+prev.code+' ngày '+prev.date+(party?'':' · thiếu mã đối tác'),
@@ -158,7 +160,10 @@
       if (linked.length !== 1) return true;
       const j = linked[0];
       const total = side => (j.lines || []).reduce((n,l) => n + toMinor(l[side] || 0), 0);
-      return j.date !== v.docDate || total('debit') !== toMinor(v.amount) || total('credit') !== toMinor(v.amount);
+      const _vGross = (v.vatIncluded === false || v.amountIncludesVat === false)
+        ? (Number(v.amount) || 0) + (Number.isFinite(Number(v.vatAmount)) && v.vatAmount !== '' && v.vatAmount != null ? Number(v.vatAmount) : Math.round((Number(v.amount) || 0) * (Number(v.vatRate) || 0) / 100))
+        : Number(v.amount);
+      return j.date !== v.docDate || total('debit') !== toMinor(_vGross) || total('credit') !== toMinor(_vGross);
     });
 
     // Bước 3: Tìm hóa đơn trùng & giao dịch bất thường
@@ -238,8 +243,9 @@
     // Bước 4: Kiểm tra bản chất nghiệp vụ & căn cứ kế toán
     const fs = computeFinancialStatements();
     const xchk = (typeof crossCheckSubledgers === 'function') ? crossCheckSubledgers() : { ok: true, mismatches: [] };
-    const citRe = /(vi phạm hành chính|phạt chậm nộp|tiền phạt|truy thu thuế|không có hóa đơn|không hóa đơn|chi cá nhân|tiếp khách|quà tặng|biếu tặng)/i;
-    const sensitiveCit = inPeriod.filter((v) => v.type !== 'Hóa đơn đầu ra' && citRe.test(String(v.desc || '')));
+    const citRe = /(vi pham hanh chinh|phat cham nop|tien phat|truy thu thue|khong co hoa don|khong hoa don|chi ca nhan|tiep khach|qua tang|bieu tang)/;
+    const _normCitDesc = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').replace(/\b(?:khong|chua)\s+(?:co|phat sinh|chi|ghi nhan)\s+(?:chi ca nhan|tien phat|phat cham nop|vi pham hanh chinh|truy thu thue|tiep khach|qua tang|bieu tang)\b/g, ' ');
+    const sensitiveCit = inPeriod.filter((v) => v.type !== 'Hóa đơn đầu ra' && citRe.test(_normCitDesc(v.desc)));
     unpostedInvoices.forEach((v) => addFlag(v.id, 'Chưa khớp bút toán ghi sổ'));
     sensitiveCit.forEach((v) => addFlag(v.id, 'Chi phí nhạy cảm TNDN'));
 

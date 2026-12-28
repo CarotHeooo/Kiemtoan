@@ -191,9 +191,12 @@ async function runAiCrossCheck() {
       // 6. Rủi ro thuế GTGT (NĐ 181/2025): thanh toán tiền mặt >= 5 triệu (gồm VAT)
       const cashVatThr = 5000000;
       docs.forEach((d) => {
-        const pm = String(d.payment_method || '').trim().toLowerCase();
+        const pmRaw = String(d.payment_method || '').trim().toLowerCase();
+        const pmNorm = pmRaw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').replace(/\s+/g, ' ');
+        const isNonCashPhrase = /^(?:thanh toan )?khong dung tien mat[.]?$/.test(pmNorm);
+        const isCashPm = !isNonCashPhrase && /^(?:thanh toan )?(?:tm|tien mat|cash|111\d*)$/.test(pmNorm);
         const tot = Number(d.total) || 0;
-        if (pm === 'tiền mặt' && tot >= cashVatThr) {
+        if (isCashPm && tot >= cashVatThr) {
           findings.push({
             level: 'Cao',
             type: 'Rủi ro khấu trừ thuế GTGT',
