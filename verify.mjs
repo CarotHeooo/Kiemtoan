@@ -973,7 +973,10 @@ await runTest('T40', 'Thanh công cụ đáy tự chuyển theo 2 chế độ Ki
     const body=htmlText.split('id="'+bar+'"')[1].split('</div>')[0];
     assert.equal((body.match(/<button /g)||[]).length,5);
   }
-  assert.ok(accJs.includes('class="ap-journal-link" data-acc-nav="journal"'));
+  assert.match(accJs,/data-acc-nav="ai">AI Kế toán<[^]*?data-acc-nav="tax">Thuế</);
+  const groups = accJs.split('const moduleGroups = [')[1].split('];')[0];
+  for (const key of ['journal','profile']) assert.ok(groups.includes("'"+key+"'"));
+  for (const key of ['overview','smart_scan','vouchers','ai','tax']) assert.ok(!groups.includes("'"+key+"'"));
   assert.ok(htmlText.includes('id="accountingAssistant"'));
   for (const mod of ['overview', 'smart_scan', 'vouchers', 'reports']) {
     assert.ok(htmlText.includes(`data-acc-bottom="${mod}"`), `Thiếu nút Kế toán đáy: ${mod}`);

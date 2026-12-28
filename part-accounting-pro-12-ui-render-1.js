@@ -21,12 +21,7 @@
           </div>
           ${diags.map((d) => `<div class="ap-acc-note ${d.sev}">${esc(d.msg)}</div>`).join('')}
           <div class="ap-acc-drawer-grid">
-            <details class="ap-acc-drawer" name="acc-data"><summary>Xuất báo cáo</summary><div class="ap-acc-actions-2col">
-              <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">In A4 ký tay &amp; Chọn định dạng</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-xlsx">Xuất Excel (.xlsx)</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-live-pdf">Xuất PDF (.pdf)</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">Xuất NKC (.csv)</button></div></details>
-<details class="ap-acc-drawer" name="acc-data"><summary>Sao lưu & dữ liệu</summary><div class="ap-acc-actions-2col">
+            <details class="ap-acc-drawer" name="acc-data"><summary>Sao lưu & dữ liệu</summary><div class="ap-acc-actions-2col">
               <button type="button" class="btn-secondary btn-sm" data-acc-act="auto-backup">Sao lưu ngay</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="restore-auto-backup">Khôi phục bản gần nhất</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">Xuất JSON</button>
