@@ -684,6 +684,10 @@
                   <input type="file" accept=".csv,.tsv,.txt" style="display:none;" data-ap-chg="apImportJe" />
                   📒 Nhập CSV bút toán (GL)
                 </label>
+                <label class="btn-secondary btn-sm" style="cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;margin:0">
+                  <input type="file" accept=".csv,.tsv,.txt" style="display:none" data-ap-chg="apScanGl" />
+                  Quét GL và xuất CSV · không ghi sổ
+                </label>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-template-invoices">⬇ Mẫu CSV hóa đơn</button>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-template-journal">⬇ Mẫu CSV bút toán (GL)</button>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-template-bank">⬇ Mẫu CSV sao kê NH</button>

@@ -374,7 +374,7 @@
           detail.push('TK '+a.code+' · Nợ / Có\nĐầu kỳ '+fmt(a.openD)+' / '+fmt(a.openC)+'\nPhát sinh '+fmt(a.perD)+' / '+fmt(a.perC)+'\nCuối kỳ '+fmt(a.closeD)+' / '+fmt(a.closeC));
       }
       return '<div style="margin:8px 0;overflow-wrap:anywhere"><strong>['+esc(e.sev)+'] '+esc(e.title)+'</strong> · '+label+'<br>'+esc(e.why)+
-        (detail.length?'<details class="ap-proof"><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">▸ Đối chiếu sổ · '+esc(state.periodLabel)+'</summary><div style="white-space:pre-wrap">'+esc(detail.join('\n\n'))+'</div></details>':'')+
+        (detail.length?'<details class="ap-proof"><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">▸ Đối chiếu sổ · '+esc(state.periodLabel)+'</summary><div style="white-space:pre-wrap">'+esc([...detail,e.basis.confidence,e.basis.law].join('\n\n'))+'</div></details>':'')+
         '<em>Đề xuất kiểm tra · '+esc(e.action)+'</em></div>';
     };
   }
@@ -405,6 +405,12 @@
   }
 
   // A provider may select checks. Amounts, labels and actions always come from the local ledger.
+  function explainFinding(e){
+    const b=e.basis||findingBasis(e);
+    return '### '+e.sev+' · '+e.title.replace('Lệch sổ chi tiết ↔ sổ cái: ','')+'\n'+e.why+
+      '\nNguồn: '+b.source+'\n'+b.confidence+'\n'+b.law+'\n**Kiểm tra** · '+e.action;
+  }
+
   function groundedChatReply(raw,q,findings){
     const fb=answerAccountingQueryLocal(q);
     let result;
@@ -417,8 +423,7 @@
     const sections=[fb.text];
     for(const id of new Set(ids)){
       const e=findings[id-1];
-      sections.push('### '+e.title+' · '+(e.rootCauseStatus==='verified'?'Kiểm tra số học':'Cần xác minh')+
-        '\n'+e.why+'\nNguồn: '+(e.evidenceRefs.join(', ')||'Tổng hợp kỳ '+state.periodLabel+' · chưa có mã chứng từ')+'\nĐề xuất: '+e.action);
+      sections.push(explainFinding(e));
     }
     return {...fb,mode:'live',text:sections.join('\n\n'),source:'AI chọn mục đối chiếu · '+state.periodLabel+' · '+fb.source};
   }
@@ -434,7 +439,8 @@
       'Chưa xác định nguyên nhân. Đối chiếu chứng từ gốc trước khi điều chỉnh.',
       ...(rows.some(e=>e.code.startsWith('SUB_')) ?
         ['Chênh lệch = sổ chi tiết − sổ cái. Số 0 có thể do thiếu dữ liệu chi tiết.'] : []),
-      ...rows.map(e=>'### '+e.sev+' · '+e.title.replace('Lệch sổ chi tiết ↔ sổ cái: ','')+'\n'+e.why+'\n**Kiểm tra** · '+e.action)
+      ...rows.slice(0,100).map(explainFinding),
+      ...(rows.length>100?['Hiển thị 100 mục đầu. Xuất CSV để kiểm tra đầy đủ '+rows.length+' mục.']:[])
     ].join('\n\n');
     if (aiChatHistory.at(-1)?.mode !== 'priority' || aiChatHistory.at(-1).text !== text) {
       const time = new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});

@@ -71,8 +71,8 @@
     const isSingleLineFormat = (iDebitAcc >= 0 && iCreditAcc >= 0 && iAmount >= 0);
     if(isSingleLineFormat && (iAcc>=0||iDebit>=0||iCredit>=0))return {entries:[],skipped:rows.length};
     const metaCols={
-      invoice:['sohd','sohoadon','invoice','invoiceno'],party:['madoituong','mancckh','mancc','makh','partnerid','doitac','tendoitac','tenncc','tenkh','partner','vendor','khachhang','nhacungcap'],mst:['mst','taxcode','masothue'],
-      original:['sohdgoc','sohoadongoc'],delivery:['ngaybangiao','ngaybangiaothucte'],
+      series:['kyhieu','kyhieuhoadon','series'],invoice:['sohd','sohoadon','invoice','invoiceno'],party:['madoituong','mancckh','mancc','makh','partnerid','doitac','tendoitac','tenncc','tenkh','partner','vendor','khachhang','nhacungcap'],mst:['mst','taxcode','masothue'],
+      originalSeries:['kyhieugoc'],original:['sohdgoc','sohoadongoc'],delivery:['ngaybangiao','ngaybangiaothucte'],
       sku:['mahang','sku'],open:['tondau','tondauky'],inQty:['slnhap'],outQty:['slxuat'],expected:['giavonchuan']
     };
     const metaIndexes=Object.entries(metaCols).map(([k,names])=>[k,names.map(n=>headers.indexOf(n)).filter(i=>i>=0)]);
@@ -152,7 +152,7 @@
         if (!res.ok) return reject(e.code+' · '+res.errors.join(' '));
       }
       stagingScan=false;
-      if (!saveState()) return reject('Không lưu được. Đã hoàn tác toàn bộ lô.');
+      if (!saveState()) return reject('Không lưu được. Đã hoàn tác toàn bộ lô. Nếu bộ nhớ đầy, chọn Quét GL và xuất CSV để kiểm tra riêng tệp.');
       committed=true;
     } finally {
       stagingScan=false;
@@ -167,7 +167,7 @@
 
   const CSV_TEMPLATES = {
     invoices: 'code,docDate,type,partner,amount,vatRate,paymentMethod,desc\nHD-001,2026-12-01,Hóa đơn đầu vào,Công ty ABC,110000000,10,Chuyển khoản,Mua hàng hóa\nHD-002,2026-12-02,Hóa đơn đầu ra,Khách hàng XYZ,220000000,10,Chuyển khoản,Bán hàng hóa\n',
-    journal: 'MaBT,Ngay,DienGiai,TK,No,Co,MaHang,MaDoiTuong,SoHD,SoHDGoc,NgayBanGiao,TonDau,SLNhap,SLXuat,GiaVonChuan\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,1121,110000000,0,,KH01,HD001,,2026-12-01,,,,\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,511,0,100000000,,,,,,,,,\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,3331,0,10000000,,,,,,,,,\nBT-002,2026-12-01,Giá vốn hàng bán,632,70000000,0,SP01,KH01,HD001,,,10,,1,70000000\nBT-002,2026-12-01,Giá vốn hàng bán,156,0,70000000,,,,,,,,,\n',
+    journal: 'MaBT,Ngay,DienGiai,TK,No,Co,MaHang,MaDoiTuong,SoHD,SoHDGoc,NgayBanGiao,TonDau,SLNhap,SLXuat,GiaVonChuan,MST,KyHieu,KyHieuGoc\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,1121,110000000,0,,KH01,HD001,,2026-12-01,,,,,,,\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,511,0,100000000,,,,,,,,,,,,\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,3331,0,10000000,,,,,,,,,,,,\nBT-002,2026-12-01,Giá vốn hàng bán,632,70000000,0,SP01,KH01,HD001,,,10,,1,70000000,,,\nBT-002,2026-12-01,Giá vốn hàng bán,156,0,70000000,,,,,,,,,,,,\n',
     bank: 'Ngay,DienGiai,No,Co,SoDu,ThamChieu\n2026-12-01,Khach hang XYZ chuyen khoan,0,110000000,500000000,FT26120001\n2026-12-02,Phi dich vu ngan hang,110000,0,499890000,FT26120002\n'
   };
   function downloadCsvTemplate(kind) {

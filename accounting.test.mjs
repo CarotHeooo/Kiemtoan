@@ -636,3 +636,41 @@ test('6D • sao lưu, thay đổi, khôi phục và truy lại 12 chỉ tiêu',
  ok(a.restoreAutoBackup(0));
  for(const [metric,total] of Object.entries(traceFixture))assert.equal(a.reportTrace(metric).total,total);
 });
+
+function checkGl7(items){
+ const a=fresh();
+ for(const [i,[debit,credit,amount,glInfo,desc]] of items.entries()){
+  ok(a.postJournalEntry({code:'GL'+i,date:'2026-12-'+String(i+1).padStart(2,'0'),desc:desc||'Nghiệp vụ '+i,glInfo,
+   lines:[{account:debit,debit:amount},{account:credit,credit:amount}]}));
+ }
+ return a.runProactiveAuditPipeline().exceptions.filter(x=>x.journal);
+}
+const ref7={invoice:'000007',party:'A',mst:'1234567890',series:'K1'};
+const buy7=(m=ref7,n=100)=>['6427','331',n,m];
+const pay7=(n,m=ref7)=>['331','1121',n,m];
+test('7B • cùng tên khác MST không ghép',()=>assert.equal(checkGl7([buy7(),buy7({...ref7,mst:'2345678901'})]).length,0));
+test('7B • khác ký hiệu không ghép',()=>assert.equal(checkGl7([buy7(),buy7({...ref7,series:'K2'})]).length,0));
+test('7B • một MST đổi tên, số có số 0 đầu',()=>assert.equal(checkGl7([buy7(),buy7({...ref7,party:'B',invoice:'7'})])[0]?.code,'DUP_INV'));
+test('7B • hai khoản trả khác nhau vượt hóa đơn, dừng tại phần vượt',()=>{
+ const h=checkGl7([buy7(),pay7(60),pay7(55)]).find(e=>e.code==='AP_OVERPAY');
+ assert.equal(h?.exposure,15);assert.deepEqual(plain(h.evidenceRefs),['GL2','GL0','GL1']);
+});
+test('7B • trả đủ hoặc thiếu căn cứ không báo vượt',()=>{
+ for(const a of [[buy7(),pay7(60),pay7(40)],[pay7(60),pay7(55)],[buy7(),pay7(60),pay7(55,{...ref7,series:'K2'})]])
+  assert(!checkGl7(a).some(e=>e.code==='AP_OVERPAY'));
+});
+test('7C • doanh thu đối tác khác không che mất giá vốn chưa ghép',()=>{
+ const hits=checkGl7([['131','511',150,ref7],['632','156',100,{...ref7,mst:'2345678901'},'Giá vốn']]);
+ assert.equal(hits[0]?.code,'WRONG_COGS');
+});
+test('7C • không ghép điều chỉnh với hóa đơn phát hành sau',()=>{
+ const h=checkGl7([['331','6427',10,{...ref7,invoice:'9',original:'000007'},'Điều chỉnh'],buy7()]);
+ assert.equal(h[0]?.code,'ADJ_INV');
+});
+test('7C • tồn đầu mâu thuẫn phải báo thiếu tin cậy',()=>{
+ const h=checkGl7([['156','331',10,{sku:'X',open:20,inQty:1}],['632','156',10,{sku:'X',open:30,outQty:25}]]);
+ assert.deepEqual(plain(h.map(x=>x.code)),['STOCK_OPEN_CONFLICT']);
+});
+test('7C • tồn đầu bằng 0 và không có tồn đầu là hai trạng thái khác nhau',()=>{
+ for(const [m,count] of [[{open:0},1],[{},0]])assert.equal(checkGl7([['632','156',10,{sku:'X',...m,outQty:1}]]).length,count);
+});

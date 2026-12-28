@@ -112,7 +112,7 @@
 
   function bindEvents(root) {
     bindReportTrace(root);
-    const readers = {apImportBank:importBankStatementFile, apImportInv:importBulkInvoicesFile, apImportJe:importBulkJournalFile};
+    const readers = {apImportBank:importBankStatementFile, apImportInv:importBulkInvoicesFile, apImportJe:importBulkJournalFile, apScanGl:scanJournalFile};
     root.querySelectorAll('input[type=file][data-ap-chg]').forEach(input => {
       const read = readers[input.dataset.apChg];
       if (read) input.onchange = () => read(input);

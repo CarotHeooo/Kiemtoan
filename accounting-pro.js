@@ -2682,7 +2682,9 @@ function beUnitsExact(f,p,v) {
 
   // Screening only. Exposure is never included in confirmed or projected misstatements.
   function screenJournal(entries,start,end,recipientGaps=[]) {
-    const hits=[],cashRisks=new Set(),seen=new Map(),groups=new Map(),originals=new Set(),stocks=new Map();
+    const hits=[],cashRisks=new Set(),seen=new Map(),groups=new Map(),originals=new Map(),stocks=new Map();
+    const payables=new Map(), openings=new Map(), conflicts=new Set();
+    const invoiceRef=(vendor,series,number)=>JSON.stringify([vendor,series,AuditInput.invoiceKey(number)]);
     const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'D').toUpperCase().replace(/\s+/g,' ').trim();
     const list=entries.filter(j=>isPostedJE(j)&&!j.isClosing&&!j.reversesId&&!j.reversedById&&
       isValidIsoDate(j.date)&&(!start||j.date>=start)&&(!end||j.date<=end)).map(j=>{
@@ -2699,16 +2701,26 @@ function beUnitsExact(f,p,v) {
       }
       const cash=cr(/^111/),paid=Math.min(dr(/^331/),cr(/^11[12]/)),total=dr(/./);
       const adj=!!m.original||/\b(DIEU CHINH|THAY THE|GIAM GIA|TRA LAI)\b/.test(d);
-      if(inv&&!adj&&!paid&&!dr(/^632/)&&!cr(/^131/))originals.add(JSON.stringify([party,inv]));
-      return {j,m,d,inv,party,dr,cr,cash,paid,total,adj};
+      const tax=String(m.mst||'').trim();
+      const vendor=/^\d{10}(?:-?\d{3})?$/.test(tax)&&!/^0+$/.test(tax.replace('-',''))?'mst:'+tax.replace('-',''):party?'party:'+party:'';
+      const series=norm(m.series),key=invoiceRef(vendor,series,inv);
+      const x={j,m,d,inv,party,dr,cr,cash,paid,total,adj,vendor,series,key};
+      if(inv&&!adj&&!paid&&!dr(/^632/)&&!cr(/^131/)){
+        if(!originals.has(key)||originals.get(key)>j.date)originals.set(key,j.date);
+        if(vendor&&cr(/^331/)){
+          // Multiple credits are ambiguous. Never select one arbitrarily.
+          payables.set(key,payables.has(key)?null:{source:j,due:toMinor(cr(/^331/)),paid:0,refs:[]});
+        }
+      }
+      return x;
     }).sort((a,b)=>a.j.date.localeCompare(b.j.date)||String(a.j.code).localeCompare(String(b.j.code)));
     const add=(x,code,title,amount,why,action,related=[])=>{
       const {j,party,inv}=x;
       const refs=[j.code,...related].filter(Boolean);
       hits.push({code,sev:'P1',title,amount:0,exposure:amount,journal:j.code,date:j.date,party,refs,
-        why:[j.code,j.date,party,inv?'HĐ '+inv:'',fmt(amount),why].filter(Boolean).join(' · '),action});
+        why:[j.code,j.date,party,x.series?'Ký hiệu '+x.series:'',inv?'HĐ '+inv:'',fmt(amount),why].filter(Boolean).join(' · '),action});
     };
-    const sales=new Set(list.filter(x=>x.inv&&x.cr(/^511/)&&!x.adj).map(x=>x.inv));
+    const sales=new Set(list.filter(x=>x.inv&&x.cr(/^511/)&&!x.adj).map(x=>x.key));
     for(const x of list){
       const {j,m,d,inv,party,dr,cr,cash,paid,total,adj}=x;
       const expense=dr(/^(15|21|24|6|8)/);
@@ -2736,13 +2748,23 @@ function beUnitsExact(f,p,v) {
       const part=/\b(TRA GOP|TUNG PHAN|TRA DAN|DOT \d+|MOT PHAN)\b/.test(d);
       if(inv&&!adj&&!part&&(paid||(!dr(/^131/)&&!cr(/^131/)&&expense&&!dr(/^632/))||cr(/^511/))){
         const code=paid?'DOUBLE_PAY_NEG_AP':'DUP_INV',amount=paid||total;
-        const _invKey=(typeof AuditInput!=='undefined'&&AuditInput.invoiceKey)?AuditInput.invoiceKey(inv):String(inv||'').trim().toLowerCase().replace(/\s+/g,'').replace(/^0+(?=\d+$)/,'');
-        const key=JSON.stringify([code,party,_invKey,amount,!!cr(/^511/)]);
+        const key=JSON.stringify([code,x.key,toMinor(amount),!!cr(/^511/)]);
         const prev=seen.get(key);
         if(prev)add(x,code,paid?'Nghi thanh toán trùng TK 331':'Nghi trùng hóa đơn',amount,
           'Cùng số và tiền với '+prev.code+' ngày '+prev.date+(party?'':' · thiếu mã đối tác'),
           paid?'Kiểm tra lịch trả từng đợt, sao kê và dư chi tiết 331. Chưa xác định dư âm.':'Đối chiếu MST, ký hiệu, bản thay thế và hóa đơn gốc.',[prev.code]);
         else seen.set(key,j);
+      }
+      const ap=paid&&inv&&!adj&&payables.get(x.key);
+      if(ap&&ap.source.date<=j.date){
+        const before=ap.paid;
+        ap.paid+=toMinor(paid);
+        if(ap.paid>ap.due&&before<=ap.due){
+          add(x,'AP_OVERPAY','Thanh toán lũy kế vượt khoản phải trả trên hóa đơn',fromMinor(ap.paid-ap.due),
+            'Tổng trả '+fmt(fromMinor(ap.paid))+' · Có 331 '+fmt(fromMinor(ap.due))+' · '+(ap.refs.length+1)+' lần trả',
+            'Kiểm tra ứng trước, bù trừ, các kỳ khác và sao kê. Chưa kết luận trả thừa.',[ap.source.code,...ap.refs.slice(-7)]);
+        }
+        ap.refs.push(j.code);
       }
       const _expNatRe=/^(642[278]|641|627)/;
       const nature=[
@@ -2762,21 +2784,30 @@ function beUnitsExact(f,p,v) {
       if(adj&&(inv||m.original||/HOA DON|\bHD\b/.test(d))){
         const decrease=/DIEU CHINH GIAM|GIAM GIA HANG BAN/.test(d)&&cr(/^511/)>0;
         const original=m.original||(d.match(/\b(?:CHO|GOC)\s+((?:HD|MV)\d+)/)||[])[1];
-        if(decrease||!original||norm(original)===inv||!originals.has(JSON.stringify([party,norm(original)])))
+        const originKey=invoiceRef(x.vendor,norm(m.originalSeries||x.series),norm(original));
+        const issued=originals.get(originKey);
+        if(decrease||!original||originKey===x.key||!issued||issued>j.date)
           add(x,'ADJ_INV','Kiểm tra hóa đơn điều chỉnh',total,
-            (decrease?'Diễn giải giảm nhưng Có 511 '+fmt(cr(/^511/))+' · ':'')+(original?'Tham chiếu '+original:'Thiếu số HĐ gốc'),
+            (decrease?'Diễn giải giảm nhưng Có 511 '+fmt(cr(/^511/))+' · ':'')+(original?'Tham chiếu '+original+(issued&&issued>j.date?' ghi nhận sau ngày điều chỉnh':''):'Thiếu số HĐ gốc'),
             'Đối chiếu bản gốc, chiều điều chỉnh và thuế. Kiểm tra cả kỳ trước.');
       }
       if((!m.sku||!m.outQty)&&dr(/^632/)&&cr(/^15/)&&/CHUA CO PHIEU NHAP|CHUA NHAP KHO|XUAT TRUOC NHAP/.test(d))
         add(x,'NEG_INV','Cần kiểm tra thứ tự nhập xuất',dr(/^632/),j.desc,'Diễn giải gợi ý thiếu phiếu nhập. Chưa đủ số lượng và tồn đầu để kết luận âm kho.');
-      if(m.expected===undefined&&dr(/^632/)&&cr(/^15/)&&/GIA VON/.test(d)&&inv&&!sales.has(inv))
-        add(x,'WRONG_COGS','Giá vốn chưa ghép được doanh thu',dr(/^632/),'Không thấy Có 511 cùng số hóa đơn trong phạm vi quét','Đối chiếu kỳ bán, thẻ kho và đơn giá. Chưa xác định số tiền sai.');
+      if(m.expected===undefined&&dr(/^632/)&&cr(/^15/)&&/GIA VON/.test(d)&&inv&&!sales.has(x.key))
+        add(x,'WRONG_COGS','Giá vốn chưa ghép được doanh thu',dr(/^632/),'Không thấy Có 511 khớp số hóa đơn, ký hiệu và đối tác trong phạm vi quét','Đối chiếu kỳ bán, thẻ kho và đơn giá. Chưa xác định số tiền sai.');
       if(m.sku&&(m.open!==undefined||m.inQty||m.outQty)){
         const k=JSON.stringify([m.sku,j.date]);
         if(!stocks.has(k))stocks.set(k,{sku:m.sku,delta:0});
         const row=stocks.get(k);
         row.delta+=(m.inQty||0)-(m.outQty||0);
-        if(m.open!==undefined)row.open=m.open;
+        if(m.open!==undefined){
+          if(openings.has(m.sku)&&openings.get(m.sku).qty!==m.open&&!conflicts.has(m.sku)){
+            conflicts.add(m.sku);
+            const prior=openings.get(m.sku);
+            add(x,'STOCK_OPEN_CONFLICT','Tồn đầu kỳ không nhất quán',0,m.sku+' · '+prior.qty+' và '+m.open,
+              'Kiểm tra tồn đầu trước khi tính tồn âm.',[prior.code]);
+          }else if(!openings.has(m.sku))openings.set(m.sku,{qty:m.open,code:j.code});
+        }
         if(m.outQty)row.source=x;
       }
     }
@@ -2800,8 +2831,8 @@ function beUnitsExact(f,p,v) {
     }
     const balances=new Map();
     for(const row of stocks.values()){
-      if(!balances.has(row.sku)&&row.open===undefined)continue;
-      const bal=(balances.get(row.sku)??row.open)+row.delta;
+      if(conflicts.has(row.sku)||!openings.has(row.sku))continue;
+      const bal=(balances.get(row.sku)??openings.get(row.sku).qty)+row.delta;
       balances.set(row.sku,bal);
       if(bal< -1e-8&&row.source)add(row.source,'NEG_INV','Tồn cuối ngày âm',row.source.total,row.sku+' · tồn '+bal,'Đối chiếu tồn đầu kỳ và toàn bộ nhập xuất của mã hàng.');
     }
@@ -2817,6 +2848,19 @@ function beUnitsExact(f,p,v) {
   }
 
   /* ==================== v9.61: QUÉT CHỦ ĐỘNG 6 BƯỚC (0 TOKEN + 5.000+ HĐ) ==================== */
+  function findingBasis(e){
+    const source=e.evidenceRefs.length?'Nhật ký · '+e.evidenceRefs.join(', '):'Tổng hợp kỳ '+state.periodLabel+' · chưa có mã bút toán';
+    const confidence=e.rootCauseStatus==='verified'?'Đã đối chiếu số học':
+      e.code.startsWith('SUB_')?'Chênh lệch sổ, chưa rõ nguyên nhân':
+      e.journal?'Dấu hiệu trên sổ, chưa xác minh bản gốc':'Giả thuyết cần xác minh';
+    let law='Chưa đối chiếu căn cứ pháp lý cho giao dịch';
+    if((e.code==='SPLIT_TX'||(e.code==='NON_DEDUCT_EXP'&&e.why.includes('Có 111')))&&e.date>='2025-07-01'){
+      const rule=global.AuditProLibrary?.LAW_LIBRARY?.find(l=>l.code==='181/2025/NĐ-CP');
+      if(rule&&(!rule.expires||e.date<=rule.expires))law='Tham khảo GTGT · Điều 26 '+rule.code+' · thư viện cục bộ, cần kiểm tra hiệu lực và ngoại lệ. Không kết luận về TNDN.';
+    }
+    return {source,confidence,law};
+  }
+
   function runProactiveAuditPipeline() {
     if (!state) loadState();
     const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -3073,6 +3117,7 @@ function beUnitsExact(f,p,v) {
         e.evidenceRefs = Array.isArray(e.refs) && e.refs.length ? e.refs.slice() : (e.journal ? [e.journal] : []);
       }
       e.rootCauseStatus = e.misstatementType === 'factual' ? 'verified' : 'hypothesis';
+      e.basis=findingBasis(e);
     });
     const sevOrder = { P0: 0, P1: 1, P2: 2, P3: 3 };
     exceptions.sort((a, b) => ((sevOrder[a.sev] ?? 9) - (sevOrder[b.sev] ?? 9)) || ((b.exposure??b.amount) - (a.exposure??a.amount)));
@@ -3339,15 +3384,56 @@ function beUnitsExact(f,p,v) {
 
   function importBulkInvoicesFile(input) { readAccountingCsv(input,importBulkInvoicesCsv,'Nhập chứng từ hợp lệ'); }
 
+  // File review runs independently of storage quota and never posts entries.
+  async function scanJournalFile(input){
+    const file=input.files?.[0];
+    if(!file||input.disabled)return;
+    input.value='';
+    input.disabled=true;
+    try{
+      const text=await file.text();
+      if(!input.isConnected)return;
+      if(!text.trim()||text.includes('�'))return notify('Tệp trống hoặc sai mã UTF-8.','warn');
+      const {entries,skipped}=parseBulkJournalCsv(text);
+      if(skipped||!entries.length)return notify('Không quét. Kiểm tra cột GL, ngày, tiền và dòng trùng.','warn');
+      const codes=new Set();
+      let debit=0,credit=0;
+      for(const j of entries){
+        let d=0,c=0;
+        for(const l of j.lines){
+          d+=toMinor(l.debit); c+=toMinor(l.credit);
+          if(l.debit<0||l.credit<0||!!l.debit===!!l.credit)return notify('Sai dòng Nợ/Có · '+j.code,'warn');
+        }
+        if(codes.has(j.code)||!d||d!==c||!Number.isSafeInteger(debit+d))return notify('Mã trùng, lệch Nợ/Có hoặc vượt giới hạn · '+j.code,'warn');
+        codes.add(j.code);debit+=d;credit+=c;
+      }
+      const recipientGaps=[],exceptions=screenJournal(entries,undefined,undefined,recipientGaps);
+      for(const e of exceptions){
+        e.evidenceRefs=e.refs;e.misstatementLabel='Cần xác minh từ chứng từ gốc';
+        e.basis=findingBasis(e);e.basis.source='Tệp GL · '+e.refs.join(', ');
+      }
+      const summary=entries.length+' bút toán · Nợ '+fmt(fromMinor(debit))+' · Có '+fmt(fromMinor(credit))+' · '+exceptions.length+' cảnh báo GL';
+      if(global.confirm(file.name+'\n'+summary+'\nChỉ quét dữ liệu trong tệp, không đối chiếu với sổ. Xuất CSV?'))
+        downloadFindings({exceptions,recipientGaps,sequenceGaps:journalSequenceGaps(entries)},summary,file.name);
+    }catch(err){
+      console.warn('GL review',err.name);notify('Không thể đọc hoặc xuất kết quả quét GL. Sổ được giữ nguyên.','error');
+    }finally{input.disabled=false;}
+  }
+
   function exportExceptionsCsv() {
-    const p = runProactiveAuditPipeline();
+    if(!ledgerIsCurrent()||state.recoveryNotice)return notify('Tải lại đúng sổ trước khi xuất.','warn');
+    return downloadFindings(runProactiveAuditPipeline());
+  }
+
+  function downloadFindings(p,summary,fileName) {
     const csvCell = (v) => {
       let t = String(v ?? '');
       if (/^[\s]*[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t.trim())) t = "'" + t;
       return '"' + t.replace(/"/g, '""') + '"';
     };
-    const header = ['MucDo', 'LoaiSaiSot', 'MaChungTu', 'Ngay', 'DoiTac', 'SoTien', 'SoCoRuiRo', 'LyDoViSaoCoLoi', 'HuongXuLy', 'TrangThai', 'MaLienQuan'];
+    const header = ['MucDo', 'LoaiSaiSot', 'MaChungTu', 'Ngay', 'DoiTac', 'SoTien', 'SoCoRuiRo', 'LyDoViSaoCoLoi', 'HuongXuLy', 'TrangThai', 'MaLienQuan','NguonSo','MucXacMinh','CanCuThamKhao'];
     const rows = [header];
+    if(summary)rows.push(['INFO','GL_FILE','','','','',0,summary,'Chỉ quét dữ liệu trong tệp. Chưa đối chiếu với sổ.','Không ghi sổ','',fileName]);
     if (p.flaggedItems && p.flaggedItems.length) {
       p.flaggedItems.forEach((it) => {
         const action = it.sev === 'P0' ? 'Kiểm tra chứng từ gốc trước khi điều chỉnh' : (it.sev === 'P1' ? 'Bổ sung hồ sơ/ủy nhiệm chi/hạch toán đầy đủ' : 'Chọn mẫu xác minh thực tế giao dịch');
@@ -3355,7 +3441,7 @@ function beUnitsExact(f,p,v) {
       });
     }
     p.exceptions.forEach((e) => {
-      rows.push([e.sev, e.journal?e.code:e.misstatementLabel, e.journal||e.code,e.date||'',e.party||'', e.exposure??e.amount??0,1,e.why,e.action,e.misstatementLabel,(e.refs||[]).slice(1).join(' / ')]);
+      rows.push([e.sev, e.journal?e.code:e.misstatementLabel, e.journal||e.code,e.date||'',e.party||'', e.exposure??e.amount??0,1,e.why,e.action,e.misstatementLabel,(e.refs||[]).slice(1).join(' / '),e.basis.source,e.basis.confidence,e.basis.law]);
     });
     for(const gap of p.sequenceGaps){
       rows.push(['INFO','SEQUENCE_GAP',gap.before,'','','',0,
@@ -3367,16 +3453,17 @@ function beUnitsExact(f,p,v) {
         'Cùng ngày và diễn giải · tổng chi '+fmt(gap.total)+' · chưa xác định cùng bên nhận',
         'Bổ sung mã đối tác hoặc MST và kiểm tra chứng từ gốc.','Thiếu dữ liệu',gap.refs.slice(1).join(' / ')]);
     }
+    for(const row of rows)while(row.length<header.length)row.push('');
     const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `BaoCao_SaiLech_AuditPro_${todayISO()}.csv`;
+    a.download = summary ? `Quet_GL_${todayISO()}.csv` : `BaoCao_SaiLech_AuditPro_${todayISO()}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(url);
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
     notify(`Đã xuất báo cáo sai lệch (${rows.length - 1} dòng).`, 'success');
     return rows.length - 1;
   }
@@ -6092,7 +6179,7 @@ function beUnitsExact(f,p,v) {
           detail.push('TK '+a.code+' · Nợ / Có\nĐầu kỳ '+fmt(a.openD)+' / '+fmt(a.openC)+'\nPhát sinh '+fmt(a.perD)+' / '+fmt(a.perC)+'\nCuối kỳ '+fmt(a.closeD)+' / '+fmt(a.closeC));
       }
       return '<div style="margin:8px 0;overflow-wrap:anywhere"><strong>['+esc(e.sev)+'] '+esc(e.title)+'</strong> · '+label+'<br>'+esc(e.why)+
-        (detail.length?'<details class="ap-proof"><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">▸ Đối chiếu sổ · '+esc(state.periodLabel)+'</summary><div style="white-space:pre-wrap">'+esc(detail.join('\n\n'))+'</div></details>':'')+
+        (detail.length?'<details class="ap-proof"><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">▸ Đối chiếu sổ · '+esc(state.periodLabel)+'</summary><div style="white-space:pre-wrap">'+esc([...detail,e.basis.confidence,e.basis.law].join('\n\n'))+'</div></details>':'')+
         '<em>Đề xuất kiểm tra · '+esc(e.action)+'</em></div>';
     };
   }
@@ -6123,6 +6210,12 @@ function beUnitsExact(f,p,v) {
   }
 
   // A provider may select checks. Amounts, labels and actions always come from the local ledger.
+  function explainFinding(e){
+    const b=e.basis||findingBasis(e);
+    return '### '+e.sev+' · '+e.title.replace('Lệch sổ chi tiết ↔ sổ cái: ','')+'\n'+e.why+
+      '\nNguồn: '+b.source+'\n'+b.confidence+'\n'+b.law+'\n**Kiểm tra** · '+e.action;
+  }
+
   function groundedChatReply(raw,q,findings){
     const fb=answerAccountingQueryLocal(q);
     let result;
@@ -6135,8 +6228,7 @@ function beUnitsExact(f,p,v) {
     const sections=[fb.text];
     for(const id of new Set(ids)){
       const e=findings[id-1];
-      sections.push('### '+e.title+' · '+(e.rootCauseStatus==='verified'?'Kiểm tra số học':'Cần xác minh')+
-        '\n'+e.why+'\nNguồn: '+(e.evidenceRefs.join(', ')||'Tổng hợp kỳ '+state.periodLabel+' · chưa có mã chứng từ')+'\nĐề xuất: '+e.action);
+      sections.push(explainFinding(e));
     }
     return {...fb,mode:'live',text:sections.join('\n\n'),source:'AI chọn mục đối chiếu · '+state.periodLabel+' · '+fb.source};
   }
@@ -6152,7 +6244,8 @@ function beUnitsExact(f,p,v) {
       'Chưa xác định nguyên nhân. Đối chiếu chứng từ gốc trước khi điều chỉnh.',
       ...(rows.some(e=>e.code.startsWith('SUB_')) ?
         ['Chênh lệch = sổ chi tiết − sổ cái. Số 0 có thể do thiếu dữ liệu chi tiết.'] : []),
-      ...rows.map(e=>'### '+e.sev+' · '+e.title.replace('Lệch sổ chi tiết ↔ sổ cái: ','')+'\n'+e.why+'\n**Kiểm tra** · '+e.action)
+      ...rows.slice(0,100).map(explainFinding),
+      ...(rows.length>100?['Hiển thị 100 mục đầu. Xuất CSV để kiểm tra đầy đủ '+rows.length+' mục.']:[])
     ].join('\n\n');
     if (aiChatHistory.at(-1)?.mode !== 'priority' || aiChatHistory.at(-1).text !== text) {
       const time = new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
@@ -7074,6 +7167,10 @@ function beUnitsExact(f,p,v) {
                   <input type="file" accept=".csv,.tsv,.txt" style="display:none;" data-ap-chg="apImportJe" />
                   📒 Nhập CSV bút toán (GL)
                 </label>
+                <label class="btn-secondary btn-sm" style="cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center;margin:0">
+                  <input type="file" accept=".csv,.tsv,.txt" style="display:none" data-ap-chg="apScanGl" />
+                  Quét GL và xuất CSV · không ghi sổ
+                </label>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-template-invoices">⬇ Mẫu CSV hóa đơn</button>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-template-journal">⬇ Mẫu CSV bút toán (GL)</button>
                 <button type="button" class="btn-secondary btn-sm" data-acc-act="ai-template-bank">⬇ Mẫu CSV sao kê NH</button>
@@ -7224,7 +7321,7 @@ function beUnitsExact(f,p,v) {
 
   function bindEvents(root) {
     bindReportTrace(root);
-    const readers = {apImportBank:importBankStatementFile, apImportInv:importBulkInvoicesFile, apImportJe:importBulkJournalFile};
+    const readers = {apImportBank:importBankStatementFile, apImportInv:importBulkInvoicesFile, apImportJe:importBulkJournalFile, apScanGl:scanJournalFile};
     root.querySelectorAll('input[type=file][data-ap-chg]').forEach(input => {
       const read = readers[input.dataset.apChg];
       if (read) input.onchange = () => read(input);
@@ -8285,7 +8382,7 @@ function beUnitsExact(f,p,v) {
       const bankRow=bankByJournal.get(j.id);
       if(bankRow&&doc)add('Thanh toán',doc.docNo+' · '+(doc.party||''),bankOut,j.code+' ↔ '+bankRow.ref,'Khớp sao kê');
       if(!vendor||!invoice)continue;
-      const key=JSON.stringify([vendor,norm(doc?.series||''),AuditInput.invoiceKey(invoice),toMinor(bankOut)]);
+      const key=JSON.stringify([vendor,norm(doc?.series||j.glInfo?.series||''),AuditInput.invoiceKey(invoice),toMinor(bankOut)]);
       if(!paymentGroups.has(key))paymentGroups.set(key,[]);
       paymentGroups.get(key).push({j,invoice,vendor,bankOut,verified:!!bankRow});
     }
@@ -8481,8 +8578,8 @@ function beUnitsExact(f,p,v) {
     const isSingleLineFormat = (iDebitAcc >= 0 && iCreditAcc >= 0 && iAmount >= 0);
     if(isSingleLineFormat && (iAcc>=0||iDebit>=0||iCredit>=0))return {entries:[],skipped:rows.length};
     const metaCols={
-      invoice:['sohd','sohoadon','invoice','invoiceno'],party:['madoituong','mancckh','mancc','makh','partnerid','doitac','tendoitac','tenncc','tenkh','partner','vendor','khachhang','nhacungcap'],mst:['mst','taxcode','masothue'],
-      original:['sohdgoc','sohoadongoc'],delivery:['ngaybangiao','ngaybangiaothucte'],
+      series:['kyhieu','kyhieuhoadon','series'],invoice:['sohd','sohoadon','invoice','invoiceno'],party:['madoituong','mancckh','mancc','makh','partnerid','doitac','tendoitac','tenncc','tenkh','partner','vendor','khachhang','nhacungcap'],mst:['mst','taxcode','masothue'],
+      originalSeries:['kyhieugoc'],original:['sohdgoc','sohoadongoc'],delivery:['ngaybangiao','ngaybangiaothucte'],
       sku:['mahang','sku'],open:['tondau','tondauky'],inQty:['slnhap'],outQty:['slxuat'],expected:['giavonchuan']
     };
     const metaIndexes=Object.entries(metaCols).map(([k,names])=>[k,names.map(n=>headers.indexOf(n)).filter(i=>i>=0)]);
@@ -8562,7 +8659,7 @@ function beUnitsExact(f,p,v) {
         if (!res.ok) return reject(e.code+' · '+res.errors.join(' '));
       }
       stagingScan=false;
-      if (!saveState()) return reject('Không lưu được. Đã hoàn tác toàn bộ lô.');
+      if (!saveState()) return reject('Không lưu được. Đã hoàn tác toàn bộ lô. Nếu bộ nhớ đầy, chọn Quét GL và xuất CSV để kiểm tra riêng tệp.');
       committed=true;
     } finally {
       stagingScan=false;
@@ -8577,7 +8674,7 @@ function beUnitsExact(f,p,v) {
 
   const CSV_TEMPLATES = {
     invoices: 'code,docDate,type,partner,amount,vatRate,paymentMethod,desc\nHD-001,2026-12-01,Hóa đơn đầu vào,Công ty ABC,110000000,10,Chuyển khoản,Mua hàng hóa\nHD-002,2026-12-02,Hóa đơn đầu ra,Khách hàng XYZ,220000000,10,Chuyển khoản,Bán hàng hóa\n',
-    journal: 'MaBT,Ngay,DienGiai,TK,No,Co,MaHang,MaDoiTuong,SoHD,SoHDGoc,NgayBanGiao,TonDau,SLNhap,SLXuat,GiaVonChuan\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,1121,110000000,0,,KH01,HD001,,2026-12-01,,,,\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,511,0,100000000,,,,,,,,,\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,3331,0,10000000,,,,,,,,,\nBT-002,2026-12-01,Giá vốn hàng bán,632,70000000,0,SP01,KH01,HD001,,,10,,1,70000000\nBT-002,2026-12-01,Giá vốn hàng bán,156,0,70000000,,,,,,,,,\n',
+    journal: 'MaBT,Ngay,DienGiai,TK,No,Co,MaHang,MaDoiTuong,SoHD,SoHDGoc,NgayBanGiao,TonDau,SLNhap,SLXuat,GiaVonChuan,MST,KyHieu,KyHieuGoc\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,1121,110000000,0,,KH01,HD001,,2026-12-01,,,,,,,\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,511,0,100000000,,,,,,,,,,,,\nBT-001,2026-12-01,Bán hàng thu chuyển khoản,3331,0,10000000,,,,,,,,,,,,\nBT-002,2026-12-01,Giá vốn hàng bán,632,70000000,0,SP01,KH01,HD001,,,10,,1,70000000,,,\nBT-002,2026-12-01,Giá vốn hàng bán,156,0,70000000,,,,,,,,,,,,\n',
     bank: 'Ngay,DienGiai,No,Co,SoDu,ThamChieu\n2026-12-01,Khach hang XYZ chuyen khoan,0,110000000,500000000,FT26120001\n2026-12-02,Phi dich vu ngan hang,110000,0,499890000,FT26120002\n'
   };
   function downloadCsvTemplate(kind) {

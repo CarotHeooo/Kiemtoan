@@ -142,7 +142,7 @@
       const bankRow=bankByJournal.get(j.id);
       if(bankRow&&doc)add('Thanh toán',doc.docNo+' · '+(doc.party||''),bankOut,j.code+' ↔ '+bankRow.ref,'Khớp sao kê');
       if(!vendor||!invoice)continue;
-      const key=JSON.stringify([vendor,norm(doc?.series||''),AuditInput.invoiceKey(invoice),toMinor(bankOut)]);
+      const key=JSON.stringify([vendor,norm(doc?.series||j.glInfo?.series||''),AuditInput.invoiceKey(invoice),toMinor(bankOut)]);
       if(!paymentGroups.has(key))paymentGroups.set(key,[]);
       paymentGroups.get(key).push({j,invoice,vendor,bankOut,verified:!!bankRow});
     }

@@ -24,7 +24,9 @@
 
   // Screening only. Exposure is never included in confirmed or projected misstatements.
   function screenJournal(entries,start,end,recipientGaps=[]) {
-    const hits=[],cashRisks=new Set(),seen=new Map(),groups=new Map(),originals=new Set(),stocks=new Map();
+    const hits=[],cashRisks=new Set(),seen=new Map(),groups=new Map(),originals=new Map(),stocks=new Map();
+    const payables=new Map(), openings=new Map(), conflicts=new Set();
+    const invoiceRef=(vendor,series,number)=>JSON.stringify([vendor,series,AuditInput.invoiceKey(number)]);
     const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'D').toUpperCase().replace(/\s+/g,' ').trim();
     const list=entries.filter(j=>isPostedJE(j)&&!j.isClosing&&!j.reversesId&&!j.reversedById&&
       isValidIsoDate(j.date)&&(!start||j.date>=start)&&(!end||j.date<=end)).map(j=>{
@@ -41,16 +43,26 @@
       }
       const cash=cr(/^111/),paid=Math.min(dr(/^331/),cr(/^11[12]/)),total=dr(/./);
       const adj=!!m.original||/\b(DIEU CHINH|THAY THE|GIAM GIA|TRA LAI)\b/.test(d);
-      if(inv&&!adj&&!paid&&!dr(/^632/)&&!cr(/^131/))originals.add(JSON.stringify([party,inv]));
-      return {j,m,d,inv,party,dr,cr,cash,paid,total,adj};
+      const tax=String(m.mst||'').trim();
+      const vendor=/^\d{10}(?:-?\d{3})?$/.test(tax)&&!/^0+$/.test(tax.replace('-',''))?'mst:'+tax.replace('-',''):party?'party:'+party:'';
+      const series=norm(m.series),key=invoiceRef(vendor,series,inv);
+      const x={j,m,d,inv,party,dr,cr,cash,paid,total,adj,vendor,series,key};
+      if(inv&&!adj&&!paid&&!dr(/^632/)&&!cr(/^131/)){
+        if(!originals.has(key)||originals.get(key)>j.date)originals.set(key,j.date);
+        if(vendor&&cr(/^331/)){
+          // Multiple credits are ambiguous. Never select one arbitrarily.
+          payables.set(key,payables.has(key)?null:{source:j,due:toMinor(cr(/^331/)),paid:0,refs:[]});
+        }
+      }
+      return x;
     }).sort((a,b)=>a.j.date.localeCompare(b.j.date)||String(a.j.code).localeCompare(String(b.j.code)));
     const add=(x,code,title,amount,why,action,related=[])=>{
       const {j,party,inv}=x;
       const refs=[j.code,...related].filter(Boolean);
       hits.push({code,sev:'P1',title,amount:0,exposure:amount,journal:j.code,date:j.date,party,refs,
-        why:[j.code,j.date,party,inv?'HĐ '+inv:'',fmt(amount),why].filter(Boolean).join(' · '),action});
+        why:[j.code,j.date,party,x.series?'Ký hiệu '+x.series:'',inv?'HĐ '+inv:'',fmt(amount),why].filter(Boolean).join(' · '),action});
     };
-    const sales=new Set(list.filter(x=>x.inv&&x.cr(/^511/)&&!x.adj).map(x=>x.inv));
+    const sales=new Set(list.filter(x=>x.inv&&x.cr(/^511/)&&!x.adj).map(x=>x.key));
     for(const x of list){
       const {j,m,d,inv,party,dr,cr,cash,paid,total,adj}=x;
       const expense=dr(/^(15|21|24|6|8)/);
@@ -78,13 +90,23 @@
       const part=/\b(TRA GOP|TUNG PHAN|TRA DAN|DOT \d+|MOT PHAN)\b/.test(d);
       if(inv&&!adj&&!part&&(paid||(!dr(/^131/)&&!cr(/^131/)&&expense&&!dr(/^632/))||cr(/^511/))){
         const code=paid?'DOUBLE_PAY_NEG_AP':'DUP_INV',amount=paid||total;
-        const _invKey=(typeof AuditInput!=='undefined'&&AuditInput.invoiceKey)?AuditInput.invoiceKey(inv):String(inv||'').trim().toLowerCase().replace(/\s+/g,'').replace(/^0+(?=\d+$)/,'');
-        const key=JSON.stringify([code,party,_invKey,amount,!!cr(/^511/)]);
+        const key=JSON.stringify([code,x.key,toMinor(amount),!!cr(/^511/)]);
         const prev=seen.get(key);
         if(prev)add(x,code,paid?'Nghi thanh toán trùng TK 331':'Nghi trùng hóa đơn',amount,
           'Cùng số và tiền với '+prev.code+' ngày '+prev.date+(party?'':' · thiếu mã đối tác'),
           paid?'Kiểm tra lịch trả từng đợt, sao kê và dư chi tiết 331. Chưa xác định dư âm.':'Đối chiếu MST, ký hiệu, bản thay thế và hóa đơn gốc.',[prev.code]);
         else seen.set(key,j);
+      }
+      const ap=paid&&inv&&!adj&&payables.get(x.key);
+      if(ap&&ap.source.date<=j.date){
+        const before=ap.paid;
+        ap.paid+=toMinor(paid);
+        if(ap.paid>ap.due&&before<=ap.due){
+          add(x,'AP_OVERPAY','Thanh toán lũy kế vượt khoản phải trả trên hóa đơn',fromMinor(ap.paid-ap.due),
+            'Tổng trả '+fmt(fromMinor(ap.paid))+' · Có 331 '+fmt(fromMinor(ap.due))+' · '+(ap.refs.length+1)+' lần trả',
+            'Kiểm tra ứng trước, bù trừ, các kỳ khác và sao kê. Chưa kết luận trả thừa.',[ap.source.code,...ap.refs.slice(-7)]);
+        }
+        ap.refs.push(j.code);
       }
       const _expNatRe=/^(642[278]|641|627)/;
       const nature=[
@@ -104,21 +126,30 @@
       if(adj&&(inv||m.original||/HOA DON|\bHD\b/.test(d))){
         const decrease=/DIEU CHINH GIAM|GIAM GIA HANG BAN/.test(d)&&cr(/^511/)>0;
         const original=m.original||(d.match(/\b(?:CHO|GOC)\s+((?:HD|MV)\d+)/)||[])[1];
-        if(decrease||!original||norm(original)===inv||!originals.has(JSON.stringify([party,norm(original)])))
+        const originKey=invoiceRef(x.vendor,norm(m.originalSeries||x.series),norm(original));
+        const issued=originals.get(originKey);
+        if(decrease||!original||originKey===x.key||!issued||issued>j.date)
           add(x,'ADJ_INV','Kiểm tra hóa đơn điều chỉnh',total,
-            (decrease?'Diễn giải giảm nhưng Có 511 '+fmt(cr(/^511/))+' · ':'')+(original?'Tham chiếu '+original:'Thiếu số HĐ gốc'),
+            (decrease?'Diễn giải giảm nhưng Có 511 '+fmt(cr(/^511/))+' · ':'')+(original?'Tham chiếu '+original+(issued&&issued>j.date?' ghi nhận sau ngày điều chỉnh':''):'Thiếu số HĐ gốc'),
             'Đối chiếu bản gốc, chiều điều chỉnh và thuế. Kiểm tra cả kỳ trước.');
       }
       if((!m.sku||!m.outQty)&&dr(/^632/)&&cr(/^15/)&&/CHUA CO PHIEU NHAP|CHUA NHAP KHO|XUAT TRUOC NHAP/.test(d))
         add(x,'NEG_INV','Cần kiểm tra thứ tự nhập xuất',dr(/^632/),j.desc,'Diễn giải gợi ý thiếu phiếu nhập. Chưa đủ số lượng và tồn đầu để kết luận âm kho.');
-      if(m.expected===undefined&&dr(/^632/)&&cr(/^15/)&&/GIA VON/.test(d)&&inv&&!sales.has(inv))
-        add(x,'WRONG_COGS','Giá vốn chưa ghép được doanh thu',dr(/^632/),'Không thấy Có 511 cùng số hóa đơn trong phạm vi quét','Đối chiếu kỳ bán, thẻ kho và đơn giá. Chưa xác định số tiền sai.');
+      if(m.expected===undefined&&dr(/^632/)&&cr(/^15/)&&/GIA VON/.test(d)&&inv&&!sales.has(x.key))
+        add(x,'WRONG_COGS','Giá vốn chưa ghép được doanh thu',dr(/^632/),'Không thấy Có 511 khớp số hóa đơn, ký hiệu và đối tác trong phạm vi quét','Đối chiếu kỳ bán, thẻ kho và đơn giá. Chưa xác định số tiền sai.');
       if(m.sku&&(m.open!==undefined||m.inQty||m.outQty)){
         const k=JSON.stringify([m.sku,j.date]);
         if(!stocks.has(k))stocks.set(k,{sku:m.sku,delta:0});
         const row=stocks.get(k);
         row.delta+=(m.inQty||0)-(m.outQty||0);
-        if(m.open!==undefined)row.open=m.open;
+        if(m.open!==undefined){
+          if(openings.has(m.sku)&&openings.get(m.sku).qty!==m.open&&!conflicts.has(m.sku)){
+            conflicts.add(m.sku);
+            const prior=openings.get(m.sku);
+            add(x,'STOCK_OPEN_CONFLICT','Tồn đầu kỳ không nhất quán',0,m.sku+' · '+prior.qty+' và '+m.open,
+              'Kiểm tra tồn đầu trước khi tính tồn âm.',[prior.code]);
+          }else if(!openings.has(m.sku))openings.set(m.sku,{qty:m.open,code:j.code});
+        }
         if(m.outQty)row.source=x;
       }
     }
@@ -142,8 +173,8 @@
     }
     const balances=new Map();
     for(const row of stocks.values()){
-      if(!balances.has(row.sku)&&row.open===undefined)continue;
-      const bal=(balances.get(row.sku)??row.open)+row.delta;
+      if(conflicts.has(row.sku)||!openings.has(row.sku))continue;
+      const bal=(balances.get(row.sku)??openings.get(row.sku).qty)+row.delta;
       balances.set(row.sku,bal);
       if(bal< -1e-8&&row.source)add(row.source,'NEG_INV','Tồn cuối ngày âm',row.source.total,row.sku+' · tồn '+bal,'Đối chiếu tồn đầu kỳ và toàn bộ nhập xuất của mã hàng.');
     }
@@ -159,6 +190,19 @@
   }
 
   /* ==================== v9.61: QUÉT CHỦ ĐỘNG 6 BƯỚC (0 TOKEN + 5.000+ HĐ) ==================== */
+  function findingBasis(e){
+    const source=e.evidenceRefs.length?'Nhật ký · '+e.evidenceRefs.join(', '):'Tổng hợp kỳ '+state.periodLabel+' · chưa có mã bút toán';
+    const confidence=e.rootCauseStatus==='verified'?'Đã đối chiếu số học':
+      e.code.startsWith('SUB_')?'Chênh lệch sổ, chưa rõ nguyên nhân':
+      e.journal?'Dấu hiệu trên sổ, chưa xác minh bản gốc':'Giả thuyết cần xác minh';
+    let law='Chưa đối chiếu căn cứ pháp lý cho giao dịch';
+    if((e.code==='SPLIT_TX'||(e.code==='NON_DEDUCT_EXP'&&e.why.includes('Có 111')))&&e.date>='2025-07-01'){
+      const rule=global.AuditProLibrary?.LAW_LIBRARY?.find(l=>l.code==='181/2025/NĐ-CP');
+      if(rule&&(!rule.expires||e.date<=rule.expires))law='Tham khảo GTGT · Điều 26 '+rule.code+' · thư viện cục bộ, cần kiểm tra hiệu lực và ngoại lệ. Không kết luận về TNDN.';
+    }
+    return {source,confidence,law};
+  }
+
   function runProactiveAuditPipeline() {
     if (!state) loadState();
     const t0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -415,6 +459,7 @@
         e.evidenceRefs = Array.isArray(e.refs) && e.refs.length ? e.refs.slice() : (e.journal ? [e.journal] : []);
       }
       e.rootCauseStatus = e.misstatementType === 'factual' ? 'verified' : 'hypothesis';
+      e.basis=findingBasis(e);
     });
     const sevOrder = { P0: 0, P1: 1, P2: 2, P3: 3 };
     exceptions.sort((a, b) => ((sevOrder[a.sev] ?? 9) - (sevOrder[b.sev] ?? 9)) || ((b.exposure??b.amount) - (a.exposure??a.amount)));
