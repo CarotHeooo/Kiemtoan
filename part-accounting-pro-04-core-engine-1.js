@@ -775,38 +775,7 @@
     return {exact,partial,ambiguous,bankOnly,ledgerOnly,dupBank,invalidRows};
   }
 
-  function parseMoneyVN(raw) {
-    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
-    if (typeof raw !== 'string') return NaN;
-    let t = raw.trim().replace(/^(?:vnd|vnđ|đ|₫)\s*|\s*(?:vnd|vnđ|đ|₫)$/gi, '');
-    const parentheses = /^\(.*\)$/.test(t);
-    const neg = parentheses || t.startsWith('-');
-    t = parentheses ? t.slice(1,-1).trim() : t.replace(/^[+-]/,'').trim();
-    if (/\s/.test(t)) {
-      if (!/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/.test(t)) return NaN;
-      t = t.replace(/\s/g,'');
-    }
-    if (t.includes('.') && t.includes(',') &&
-        !/^\d{1,3}(?:\.\d{3})+,\d+$|^\d{1,3}(?:,\d{3})+\.\d+$/.test(t)) return NaN;
-    if (!/^[\d.,]+$/.test(t)) return NaN;
-    if (/^[.,]|[.,]$|[.,]{2}/.test(t)) return NaN;
-    if ((t.match(/\./g) || []).length > 1 && !/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return NaN;
-    if ((t.match(/,/g) || []).length > 1 && !/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return NaN;
-    if (t.includes(',') && t.includes('.')) {
-      if (t.lastIndexOf('.') > t.lastIndexOf(',')) {
-        t = t.replace(/,/g, ''); // Định dạng quốc tế: 1,234,567.89
-      } else {
-        t = t.replace(/\./g, '').replace(',', '.'); // Định dạng Việt Nam: 1.234.567,89
-      }
-    } else if (t.includes(',')) {
-      if ((t.match(/,/g) || []).length > 1 || /^[1-9]\d{0,2}(,\d{3})+$/.test(t)) t = t.replace(/,/g, '');
-      else t = t.replace(',', '.');
-    } else if ((t.match(/\./g) || []).length > 1 || /^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) {
-      t = t.replace(/\./g, '');
-    }
-    const n = Number(t);
-    return Number.isFinite(n) ? (neg ? -n : n) : NaN;
-  }
+  function parseMoneyVN(raw) { return AuditInput.decimal(raw); }
 
   // Older versions could record an actual settlement with a future date.
   // Reconstruct the paid amount at cutoff, without modifying the source records.

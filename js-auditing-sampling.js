@@ -59,34 +59,7 @@
       const rawLines = document.getElementById('smpItemsText').value.split('\n').map((l) => l.trim()).filter(Boolean);
       const items = rawLines.map((line, i) => {
         const p = line.split('|').map((x) => x.trim());
-        const _parseAmtFlex = (raw) => {
-          let t = String(raw ?? '').trim().replace(/^(vnd|vnđ|đ|usd|₫)+|(vnd|vnđ|đ|usd|₫)+$/gi, '');
-          t=t.trim();
-          if (/\s/.test(t)&&!/^[-+]?\d{1,3}(?:\s\d{3})+(?:[.,]\d+)?$/.test(t))return NaN;
-          t=t.replace(/\s/g,'');
-          if (!t) return NaN;
-          let neg = false;
-          if (/^\(.*\)$/.test(t)) { neg = true; t = t.slice(1, -1); }
-          if (t.startsWith('-')) { neg = true; t = t.slice(1); }
-          if (t.startsWith('+')) t = t.slice(1);
-          if (/[a-zA-Z]/.test(t) || !/^[\d.,]+$/.test(t)) return NaN;
-          if (/^[.,]|[.,]$|[.,]{2}/.test(t)) return NaN;
-          if (/([.,]).*\1/.test(t) || (t.includes(',') && t.includes('.'))) {
-            if (!/^\d{1,3}(?:,\d{3})+(?:\.\d+)?$|^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(t)) return NaN;
-          }
-          if (t.includes(',') && t.includes('.')) {
-            if (t.lastIndexOf('.') > t.lastIndexOf(',')) t = t.replace(/,/g, '');
-            else t = t.replace(/\./g, '').replace(',', '.');
-          } else if (t.includes(',')) {
-            if ((t.match(/,/g) || []).length > 1 || /^[1-9]\d{0,2}(,\d{3})+$/.test(t)) t = t.replace(/,/g, '');
-            else t = t.replace(',', '.');
-          } else if ((t.match(/\./g) || []).length > 1 || /^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) {
-            t = t.replace(/\./g, '');
-          }
-          const n = Number(t);
-          return Number.isFinite(n) ? (neg ? -n : n) : NaN;
-        };
-        const vnum = _parseAmtFlex(p[2]);
+        const vnum = AuditInput.vnd(p[2]);
         return { code: p[0] || `M-${i+1}`, desc: p[1] || '', value: Number.isFinite(vnum) ? vnum : NaN, invalid: p.length !== 3 || !p[0] || !Number.isFinite(vnum) || vnum < 0 || vnum > Number.MAX_SAFE_INTEGER };
       });
       if (!items.length) return toast('Nhập danh sách tổng thể (hoặc bấm Nạp từ chứng từ)', 'warn');

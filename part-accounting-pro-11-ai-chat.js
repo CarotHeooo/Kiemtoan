@@ -107,19 +107,6 @@
     ].join('\n');
   }
 
-  function parseVnMoneyFromText(raw) {
-    const s = String(raw || '').toLowerCase().replace(/,/g, '.');
-    const m = s.match(/(\d+(?:\.\d+)?)\s*(tỷ|ty|triệu|trieu|tr|củ|cu|nghìn|nghin|k)?(?!\p{L})/u);
-    if (!m) return 0;
-    const num = parseFloat(m[1]);
-    if (!isFinite(num) || num <= 0) return 0;
-    const unit = m[2] || '';
-    if (unit === 'tỷ' || unit === 'ty') return Math.round(num * 1e9);
-    if (unit === 'triệu' || unit === 'trieu' || unit === 'tr' || unit === 'củ' || unit === 'cu') return Math.round(num * 1e6);
-    if (unit === 'nghìn' || unit === 'nghin' || unit === 'k') return Math.round(num * 1e3);
-    return Math.round(num);
-  }
-
   function answerAccountingQueryLocal(question) {
     if (!state) loadState();
     const qRaw = String(question || '').trim();
@@ -141,11 +128,12 @@
       const month=q.match(/(?:tháng|thang)\s*(\d{1,2})\b/)?.[1]||q.match(/\b20\d{2}-(\d{1,2})\b/)?.[1]||q.match(/\b(\d{1,2})\/20\d{2}\b/)?.[1];
       if(month&&(+month<1||+month>12))return askPayroll('Tháng lương cần từ 1 đến 12.');
       const payDate=month?lastDayOfMonth(year+'-'+month.padStart(2,'0')):state.periodEnd;
-      const amounts = q.match(/\d{1,3}(?:[., ]\d{3}){2,}|\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|tỷ|ty|k)(?!\p{L})|\d{7,}/gu)||[];
+      if(/\/\s*(?:năm|nam)\b|(?:cả năm|hàng năm|mỗi năm|một năm|1 năm(?!\s+20\d\d))/u.test(q))return askPayroll('Cần xác nhận lương tháng để tính đúng trần bảo hiểm.');
+      const gross = AuditInput.questionMoney(q);
+      if(!Number.isSafeInteger(gross)||gross<=0)return askPayroll('Cần xác nhận một mức lương Gross bằng VND.');
       const depMatch = q.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt|con\b)/) ||
         q.match(/(?:người phụ thuộc|nguoi phu thuoc|npt)\s*(?:là|:|=)?\s*(\d+)/);
       if(depMatch&&+depMatch[1]>20)return askPayroll('Số người phụ thuộc vượt 20. Cần xác nhận trước khi tính.');
-      const gross = amounts.length===1 ? parseVnMoneyFromText(amounts[0].replace(/^(?:\d{1,3})(?:[., ]\d{3}){2,}$/,m=>m.replace(/\D/g,''))) : 0;
       const deps = depMatch ? Math.min(20, Math.max(0, parseInt(depMatch[1], 10))) : 0;
       if (gross >= 1000000) {
         const pr = computePayroll(gross, deps, 0, 0, payDate);

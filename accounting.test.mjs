@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('./accounting-pro.js', import.meta.url), 'utf8');
+const inputSource=readFileSync(new URL('./js-input-rules.js',import.meta.url),'utf8')+'\n';
+const source = inputSource+readFileSync(new URL('./accounting-pro.js', import.meta.url), 'utf8');
 function fresh(hook) {
   const mem = new Map();
   const window = { localStorage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k), key: (i) => [...mem.keys()][i] ?? null, get length() { return mem.size; } } };
@@ -401,7 +402,7 @@ test('41 Đối chứng hợp lệ từng đường ghi',()=>{
 });
 
 // 12.42 • independent regression cases from review of 12.40
-const lib42={};vm.runInNewContext(readFileSync(new URL('./expert-library.js',import.meta.url),'utf8'),lib42);
+const lib42={};vm.runInNewContext(inputSource+readFileSync(new URL('./expert-library.js',import.meta.url),'utf8'),lib42);
 const lib=lib42.AuditProLibrary;
 for(const [key,params] of [
  ['calcPit2026',['abc',0,0]],['calcPit2026',[30000000,'abc',0]],['calcBreakEven',['abc',100,10]],

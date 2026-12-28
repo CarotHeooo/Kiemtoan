@@ -64,16 +64,13 @@
       for (let i = 1; i < lines.length; i++) {
         const cols = lines[i];
         const rawAmt = cols[iAmt];
-        const _parsedAmt = window.AccountingPro.parseMoneyVN(rawAmt);
+        const _parsedAmt = AuditInput.vnd(rawAmt);
         const amtValid = cols.length===headers.length && Number.isSafeInteger(_parsedAmt);
         const amt = amtValid ? _parsedAmt : null;
         if (!amtValid) {
           invalidAmounts.push({ row: i + 1, ref: cols[iRef] || `ROW-${i}`, raw: String(rawAmt == null ? '' : rawAmt) });
         }
-        let dstr = String(cols[iDate] || '').trim();
-        const dm = dstr.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
-        if (dm) dstr = dm[3] + '-' + dm[2].padStart(2, '0') + '-' + dm[1].padStart(2, '0');
-        if(!/^\d{4}-\d{2}-\d{2}$/.test(dstr)||!Number.isFinite(Date.parse(dstr))||new Date(dstr).toISOString().slice(0,10)!==dstr)dstr='';
+        const dstr = AuditInput.date(cols[iDate]);
         rows.push({
           ref: cols[iRef] || `ROW-${i}`,
           date: dstr,

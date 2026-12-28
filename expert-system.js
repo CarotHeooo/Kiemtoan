@@ -499,7 +499,7 @@ function _rankTop(indexed,qTokens,qBigrams,lim){
 }
 function dateEligible(law,question){
  const raw=String(question||'');
- const d=raw.match(/\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/);
+ const d=raw.match(/\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b/);
  const date=d?_extractIsoDateFromQ(d[0]):raw.match(/\b20\d\d-\d\d-\d\d\b/)?.[0]||raw.match(/(?:năm|kỳ)\s+(20\d{2})/iu)?.[1]?.concat('-12-31')||getState()?.periodEnd;
  const iso=x=>String(x||'').trim().replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/,(_,d,m,y)=>y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'));
  const from=iso(law.effective),until=iso(law.expires);
@@ -609,39 +609,11 @@ function quickContext(question){
  return ctx;
 }
 function _parseVnAmount(raw){
- if(!raw)return 0;
- var s=String(raw).trim().toLowerCase();
- var neg=/^\s*(?:[−-]|(?:âm|am|lỗ|lo)\b)/i.test(s);
- var re=/(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)\s*(tỷ|ty|tỉ|ti|triệu|trieu|tr|nghìn|nghin|ngàn|ngan|k|đồng|dong|vnđ|vnd|đ|₫)?(?:\s*(rưỡi|ruoi)\b)?/gi;
- var total=0,found=false,m;
- while((m=re.exec(s))!==null){
-  var numStr=m[1];
-  var unit=(m[2]||'').toLowerCase();
-  var half=Boolean(m[3]);
-  if(!unit&&found)break;
-  var val=/^\d{1,3}(?:[.,]\d{3})+$/.test(numStr)?Number(numStr.replace(/[.,]/g,'')):Number(numStr.replace(',','.'));
-  if(!Number.isFinite(val))continue;
-  var mult=1;
-  if(unit==='tỷ'||unit==='ty'||unit==='tỉ'||unit==='ti')mult=1e9;
-  else if(unit==='triệu'||unit==='trieu'||unit==='tr')mult=1e6;
-  else if(unit==='nghìn'||unit==='nghin'||unit==='ngàn'||unit==='ngan'||unit==='k')mult=1e3;
-  val*=mult;
-  if(half&&mult>1)val+=0.5*mult;
-  total+=val;found=true;
-  if(!unit)break;
- }
- if(!found)return 0;
- return Math.round(neg?-total:total);
+ const n=AuditInput.phrase(raw);
+ return Number.isFinite(n)?n:0;
 }
 function _fmtVnd(n){return (Math.round(Number(n)||0)).toLocaleString('vi-VN')+' đ';}
-function _extractIsoDateFromQ(question){
- var s=String(question||'');
- var iso=s.match(/\b(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/);
- if(iso)return iso[0];
- var dmy=s.match(/\b(0?[1-9]|[12]\d|3[01])\/(0?[1-9]|1[0-2])\/(20\d{2})\b/);
- if(dmy)return dmy[3]+'-'+String(dmy[2]).padStart(2,'0')+'-'+String(dmy[1]).padStart(2,'0');
- return '';
-}
+function _extractIsoDateFromQ(question){return AuditInput.dateFromText(question);}
 function _calcPit2026Local(income,deps,ins){
  if(global.AuditProLibrary&&typeof global.AuditProLibrary.calcPit2026==='function'){
   return global.AuditProLibrary.calcPit2026(income,deps,ins);
@@ -739,8 +711,7 @@ function answerWithEvidence(raw,q,analysis){
   try{return explainCash(getState());}catch{return {concl:'TẠM DỪNG · Không đọc đủ sổ và lưu chuyển tiền tệ.'};}
  }
  const pending=focus=>({concl:'CẦN XÁC NHẬN',focus});
- const date=raw.match(/\b(?:\d{1,2}\/\d{1,2}\/20\d{2}|20\d{2}-\d\d-\d\d)\b/);
- if(date){
+ for(const date of raw.matchAll(/\b(?:\d{1,2}[/-]\d{1,2}[/-]20\d{2}|20\d{2}-\d\d-\d\d)\b/gu)){
   const iso=_extractIsoDateFromQ(date[0]);
   if(!iso||!Number.isFinite(Date.parse(iso))||new Date(iso).toISOString().slice(0,10)!==iso)
    return pending('Ngày không hợp lệ '+date[0]+'. Kiểm tra lại ngày trên chứng từ.');
@@ -770,12 +741,11 @@ function answerWithEvidence(raw,q,analysis){
    note:'Đối chiếu tổng tiền. Kiểm tra riêng tài khoản, thuế và chứng từ gốc.'};
  }
  const rate=[...raw.matchAll(/(\d+(?:[.,]\d+)?)\s*%/g)];
- const money=[...raw.matchAll(/([−-]?\d+(?:[., ]\d{3})*(?:[.,]\d{1,2})?)\s*(triệu|trieu|tỷ|tỉ|nghìn|đồng|vnđ|vnd|đ(?!\p{L})|₫)(?!\p{L})/giu)];
- if(/\b(vat|gtgt)\b/.test(q)&&/\b(tinh|tach|bao nhieu)\b/.test(q)&&money.length&&rate.length&&!/\b(tncn|tndn)\b/.test(q)){
+ if(/\b(vat|gtgt)\b/.test(q)&&/\b(tinh|tach|bao nhieu)\b/.test(q)&&rate.length&&!/\b(tncn|tndn)\b/.test(q)){
   const net=/\b(chua (?:gom |bao gom |co |bao |tinh )?|truoc |khong bao gom )(thue|vat|gtgt)\b/.test(q);
   const gross=/\b(da bao gom|da gom|da co|da tinh|gom|bao gom|sau) (thue|vat|gtgt)\b/.test(q.replace(/\b(?:chua|khong) (?:bao )?gom /g,''));
-  const n=_parseVnAmount(money[0][0].replace(/(\d) +(?=\d)/g,'$1')),r=Number(rate[0][1]);
-  if(/(?:[.,]\d+|[-−])%/.test(raw)||/\d\s*(?:tỷ|triệu)\s*\d/iu.test(raw)||net===gross||money.length!==1||rate.length!==1||!Number.isSafeInteger(n*100)||n<=0||![0,5,8,10].includes(r)||/\b(chiet khau|giam gia|ngoai te|usd|ty gia|am)\b/.test(q))
+  const n=AuditInput.questionMoney(raw.replace(rate[0][0],' ')),r=Number(rate[0][1]);
+  if(/(?:[.,−-]|\d)\s*$/.test(raw.slice(0,rate[0].index))||net===gross||rate.length!==1||!Number.isSafeInteger(n*100)||n<=0||![0,5,8,10].includes(r)||/\b(chiet khau|giam gia|ngoai te|usd|ty gia|am)\b/.test(q))
    return pending('Cần một số tiền VND, một thuế suất và ghi rõ giá trước thuế hay đã gồm VAT.');
   const base=net?n:Math.round(n*100/(100+r)),tax=net?Math.round(n*r/100):n-base;
   return {concl:'Tiền thuế GTGT '+_fmtVnd(tax),focus:'Trước thuế '+_fmtVnd(base)+' · VAT '+r+'% · Tổng thanh toán '+_fmtVnd(base+tax),
@@ -796,11 +766,9 @@ function _answerDirectQuestion(question,analysis){
   const yr=raw.match(/\b20\d{2}\b/);
   if(yr&&yr[0]!=='2026')return {concl:'CẦN XÁC NHẬN · Chưa tính TNCN cho năm '+yr[0],focus:'Kiểm tra biểu thuế và mức giảm trừ đúng kỳ.'};
   var isYearly=/\b(mot nam|ca nam|hang nam|thu nhap nam|luong nam|1 nam)\b/.test(q.replace(/nam 20\d{2}/g,''))||/\/\s*(?:năm|nam)\b/iu.test(raw);
-  const incomeText=raw.replace(/(?:năm|nam)\s+20\d\d/giu,'').replace(/(\d) +(?=\d{3}(?:\D|$))/g,'$1');
-  var incM=incomeText.match(/(?:lương|luong|thu nhập|thu nhap)[^\d−-]{0,18}([−-]?\d+(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?(?:\s*(?:tỷ|ty|tỉ|ti|triệu|trieu|tr|nghìn|nghin|ngàn|k|đồng|vnđ|vnd|đ|₫))+)/i)
-   ||incomeText.match(/(\d+(?:[.,\s]\d{3})*(?:[.,]\d{1,2})?\s*(?:tỷ|ty|tỉ|ti|triệu|trieu|tr|nghìn|nghin|ngàn|k|đồng|vnđ|vnd|đ|₫))/i);
-  var rawIncome=incM?_parseVnAmount(incM[1]):0;
-  if(incM&&(!Number.isSafeInteger(rawIncome)||rawIncome<=0||rawIncome<1000&&!/[a-zđ₫]/iu.test(incM[1])||/\b(usd|eur|jpy)\b/i.test(raw)))return {concl:'CẦN XÁC NHẬN · Ghi rõ lương dương và đơn vị tiền VND.'};
+   var insM=raw.match(/(?:bhxh|bảo hiểm|bao hiem)[^\d−-]{0,15}([−-]?\d+(?:[., ]\d{3})*(?:[.,]\d{1,2})?\s*(?:triệu|trieu|tr|nghìn|k|đồng|đ|vnd|%)?)/i);
+  var rawIncome=AuditInput.questionMoney(insM?raw.replace(insM[0],' '):raw);
+  if(/\d/.test(raw)&&(!Number.isSafeInteger(rawIncome)||rawIncome<1000))return {concl:'CẦN XÁC NHẬN · Ghi rõ lương dương và đơn vị tiền VND.'};
   if(isNet){
    return {
     concl:'Cần quy đổi lương NET sang GROSS trước khi tính thuế TNCN.',
@@ -812,17 +780,22 @@ function _answerDirectQuestion(question,analysis){
   }
   var monthlyIncome=isYearly?Math.round(rawIncome/12):rawIncome;
   if(monthlyIncome>0){
-   var depM=raw.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt)/i);
-   var deps=depM?Number(depM[1]):0;
-   var insM=raw.match(/(?:bhxh|bảo hiểm|bao hiem)[^\d−-]{0,15}([−-]?\d+(?:[., ]\d{3})*(?:[.,]\d{1,2})?\s*(?:triệu|trieu|tr|nghìn|k|đồng|đ|vnd|%)?)/i);
-   if(!Number.isSafeInteger(rawIncome)||insM&&(/%/.test(insM[1])||isYearly||/^[−-]/.test(insM[1])))return {concl:'CẦN XÁC NHẬN',focus:'Nhập lương GROSS tháng và số tiền bảo hiểm thực trừ cùng tháng.'};
-   var ins=insM?_parseVnAmount(insM[1].replace(/(\d) +(?=\d)/g,'$1')):Math.round(monthlyIncome*0.105);
-   if(ins>monthlyIncome)return {concl:'CẦN XÁC NHẬN · Bảo hiểm vượt thu nhập tháng.'};
-   var insLabel=insM?('BH '+_fmtVnd(ins)):('BH giả định 10,5% '+_fmtVnd(ins));
-   var r=_calcPit2026Local(monthlyIncome,deps,ins);
-   var assumeNote=' (mô phỏng 2026, '+deps+' NPT'+(insM?'':', giả định BH 10,5%')+')';
+   const depM=raw.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt|con\b)/iu)||raw.match(/(?:người phụ thuộc|nguoi phu thuoc|npt)\s*(?:là|:|=)?\s*(\d+)/iu);
+   const deps=depM?Number(depM[1]):0;
+   const month=raw.match(/(?:tháng|thang)\s*(\d{1,2})\b/iu)?.[1]||raw.match(/\b2026-(\d{1,2})\b/)?.[1]||raw.match(/\b(\d{1,2})\/2026\b/)?.[1];
+   const state=getState(),period=state?.periodEnd;
+   if(deps>20||month&&(+month<1||+month>12)||!yr&&period&&period.slice(0,4)!=='2026'||insM&&(/%/.test(insM[1])||isYearly||/^[−-]/.test(insM[1])))return {concl:'CẦN XÁC NHẬN',focus:'Kiểm tra kỳ lương 2026, người phụ thuộc và bảo hiểm thực trừ.'};
+   const payDate=month?'2026-'+month.padStart(2,'0')+'-01':period?.startsWith('2026-')?period:'2026-12-31';
+   const payroll=!insM&&!isYearly&&global.AccountingPro?.computePayroll?.(monthlyIncome,deps,0,0,payDate);
+   const ins=insM?AuditInput.phrase(insM[1]):payroll?payroll.empIns:Math.round(monthlyIncome*0.105);
+   if(!Number.isSafeInteger(ins)||ins<0||ins>monthlyIncome||isYearly&&monthlyIncome>46800000)return {concl:'CẦN XÁC NHẬN · Cung cấp mức đóng bảo hiểm từng tháng.'};
+   const insLabel=(insM?'BH ':payroll?'BH theo cấu hình '+payDate.slice(0,7)+' ':'BH giả định 10,5% ')+_fmtVnd(ins);
+   const r=payroll?{tax:payroll.pit,taxable:payroll.taxable,basis:'Bảng lương 2026 theo cấu hình công ty'}:_calcPit2026Local(monthlyIncome,deps,ins);
+   const personal=payroll?state.payrollPolicy.personalDeduction:15500000;
+   const perDep=payroll?state.payrollPolicy.dependentDeduction:6200000;
+   const assumeNote=' (mô phỏng 2026, '+deps+' NPT'+(insM||payroll?'':', giả định BH 10,5%')+')';
    var yearInfo=isYearly?(' Quy đổi năm ('+_fmtVnd(rawIncome)+'/12 tháng = '+_fmtVnd(monthlyIncome)+'/tháng) → Cả năm: '+_fmtVnd(r.tax*12)+'.'):'';
-   var detail='Thu nhập tháng '+_fmtVnd(monthlyIncome)+' − '+insLabel+' − giảm trừ bản thân '+_fmtVnd(15500000)+(deps?' − '+deps+' NPT ('+_fmtVnd(6200000*deps)+')':'')+' = TNTT '+_fmtVnd(r.taxable)+'. Thuế TNCN tháng: '+_fmtVnd(r.tax)+'.'+yearInfo;
+   var detail='Thu nhập tháng '+_fmtVnd(monthlyIncome)+' − '+insLabel+' − giảm trừ bản thân '+_fmtVnd(personal)+(deps?' − '+deps+' NPT ('+_fmtVnd(perDep*deps)+')':'')+' = TNTT '+_fmtVnd(r.taxable)+'. Thuế TNCN tháng: '+_fmtVnd(r.tax)+'.'+yearInfo;
    return {
     concl:'Thuế TNCN tạm tính: '+_fmtVnd(isYearly?r.tax*12:r.tax)+(isYearly?'/năm ('+_fmtVnd(r.tax)+'/tháng)':'/tháng')+assumeNote,
     focus:detail,
@@ -842,7 +815,7 @@ function _answerDirectQuestion(question,analysis){
   const explicit=raw.match(/(?:thuế suất|thue suat|tndn)\s*[:=]?\s*(\d{1,2})\s*%/iu);
   const base=raw.match(/(?:thu nhập tính thuế|thu nhap tinh thue|tntt)\s*(?:là|la|:|=)?\s*([\d., ]+\s*(?:tỷ|triệu|tr|đồng|vnd|đ))/iu);
   if(base&&explicit&&!/\b(giam|mien|uu dai)\b/.test(q)&&raw.split('%').length===2){
-   const n=_parseVnAmount(base[1].replace(/(\d) +(?=\d)/g,'$1')),rate=Number(explicit[1]);
+   const n=AuditInput.questionMoney(raw.replace(explicit[0]," ")),rate=Number(explicit[1]);
    if(n>0&&Number.isSafeInteger(n*rate)&&[15,17,20].includes(rate))return {concl:'TNDN mô phỏng '+_fmtVnd(Math.round(n*rate/100)),focus:_fmtVnd(n)+' × '+rate+'% theo dữ liệu nhập. Chưa xác minh thuế suất và ưu đãi.'};
   }
   return {concl:'CẦN XÁC NHẬN · Chưa đủ căn cứ tính số thuế TNDN phải nộp.',

@@ -165,15 +165,7 @@
 
   const MAX_SAFE_MONEY = 9e13; // 90 nghìn tỷ (x100 <= MAX_SAFE_INTEGER)
 
-  function isValidIsoDate(str) {
-    const s = String(str || '').trim();
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-    if (!m) return false;
-    const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
-    if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
-    const dt = new Date(Date.UTC(y, mo - 1, d));
-    return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === mo && dt.getUTCDate() === d;
-  }
+  function isValidIsoDate(str) { return AuditInput.isISO(str); }
 
   function isSafeMoneyAmount(val) {
     const n = Number(val);

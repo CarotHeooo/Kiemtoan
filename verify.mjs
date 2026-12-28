@@ -7,6 +7,8 @@ const dir = path.dirname(new URL(import.meta.url).pathname);
 const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
 const sw = fs.readFileSync(path.join(dir, 'sw.js'), 'utf8');
 
+const inputRules=vm.runInNewContext(fs.readFileSync(path.join(dir,'js-input-rules.js'),'utf8')+'\nAuditInput');
+const withInput=ctx=>Object.assign(ctx,{AuditInput:inputRules});
 const results = [];
 // Isolated FE CI cannot read the other repository. Default full runs still require it.
 const frontendOnly = process.argv.includes('--frontend-only');
@@ -99,7 +101,7 @@ const ctx = {
   toast: () => {}, fmtMoney: (n) => `${n}đ`, fmtDate: (d) => d, esc: (s) => String(s || ''),
 };
 vm.createContext(ctx);
-vm.runInContext(helpers, ctx);
+vm.runInContext(helpers, withInput(ctx));
 
 await runTest('T1', 'Cú pháp JS hợp lệ & sw.js có CACHE_NAME hợp lệ', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
@@ -509,7 +511,7 @@ function makeAccSandbox() {
   };
   sbx.window = sbx;
   vm.createContext(sbx);
-  vm.runInContext(accJs, sbx);
+  vm.runInContext(accJs, withInput(sbx));
   sbx.AccountingPro.resetState('TT99_2025');
   // Pin period for deterministic tests
   const st = sbx.AccountingPro.getState();
@@ -666,7 +668,7 @@ function makeSsaSandbox(apOverride) {
   ctx.window = ctx;
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(ssaCode, ctx, { filename: 'smart-scan-accounting.js' });
+  vm.runInContext(ssaCode, withInput(ctx), { filename: 'smart-scan-accounting.js' });
   ctx.SmartScanAccounting.loadStore();
   return ctx.SmartScanAccounting;
 }
@@ -894,7 +896,7 @@ await runTest('T35', 'iPhone Safari 5MB-safe: tách ảnh gốc/xử lý khỏi 
   };
   ctx.window = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
-  vm.runInContext(ssaCode, ctx);
+  vm.runInContext(ssaCode, withInput(ctx));
   const ssa = ctx.SmartScanAccounting;
   ssa.loadStore();
   const stripped = ssa.stripHeavyBlobsForLocalStorage({
@@ -985,7 +987,7 @@ await runTest('T41', 'P0: Ngày cuối kỳ thực (28/29/30/31) & Khóa kỳ k�
   const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
   sandbox.global = sandbox; sandbox.self = sandbox;
-  vm.runInNewContext(code, sandbox);
+  vm.runInNewContext(code, withInput(sandbox));
   const AP = sandbox.window.AccountingPro;
   assert.equal(AP.lastDayOfMonth('2026-02'), '2026-02-28');
   assert.equal(AP.lastDayOfMonth('2024-02'), '2024-02-29');
@@ -1010,7 +1012,7 @@ await runTest('T42', 'P0: Bút toán đảo bất biến (Storno) giữ nguyên 
   const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
   sandbox.global = sandbox; sandbox.self = sandbox;
-  vm.runInNewContext(code, sandbox);
+  vm.runInNewContext(code, withInput(sandbox));
   const AP = sandbox.window.AccountingPro;
   AP.resetState('TT99_2025');
   const st = AP.getState();
@@ -1033,7 +1035,7 @@ await runTest('T43', 'P0: Số học tiền tệ chính xác (0.1 + 0.2 === 0.3,
   const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
   sandbox.global = sandbox; sandbox.self = sandbox;
-  vm.runInNewContext(code, sandbox);
+  vm.runInNewContext(code, withInput(sandbox));
   const AP = sandbox.window.AccountingPro;
   AP.resetState('TT99_2025');
   const st = AP.getState();
@@ -1050,7 +1052,7 @@ await runTest('T44', 'P1/P2: AI kiểm tra chéo 4 lớp độc lập & 0 consol
   assert.equal(accJs.includes('console.log('), false, 'Còn console.log() trong accounting-pro.js');
   const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
   sandbox.global = sandbox; sandbox.self = sandbox;
-  vm.runInNewContext(accJs, sandbox);
+  vm.runInNewContext(accJs, withInput(sandbox));
   const AP = sandbox.window.AccountingPro;
   AP.resetState('TT99_2025');
   const review = AP.runFourLayerReview();
@@ -1064,7 +1066,7 @@ await runTest('T45', 'Fix V99-P0-01: postJournalEntry giữ nguyên phần thậ
   const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
   sandbox.global = sandbox; sandbox.self = sandbox;
-  vm.runInNewContext(code, sandbox);
+  vm.runInNewContext(code, withInput(sandbox));
   const AP = sandbox.window.AccountingPro;
   AP.resetState('TT99_2025');
   AP.getState().periodStart = '2026-01-01'; AP.getState().periodEnd = '2026-12-31';
@@ -1080,7 +1082,7 @@ await runTest('T46', 'Fix V99-P0-02: Chặn số tiền vượt ngưỡng an to�
   const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
   sandbox.global = sandbox; sandbox.self = sandbox;
-  vm.runInNewContext(code, sandbox);
+  vm.runInNewContext(code, withInput(sandbox));
   const AP = sandbox.window.AccountingPro;
   AP.resetState('TT99_2025');
   AP.getState().periodStart = '2026-01-01'; AP.getState().periodEnd = '2026-12-31';
@@ -1094,7 +1096,7 @@ await runTest('T47', 'Fix V99-P1-01: Chặn ngày không tồn tại trên lịc
   const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
   sandbox.global = sandbox; sandbox.self = sandbox;
-  vm.runInNewContext(code, sandbox);
+  vm.runInNewContext(code, withInput(sandbox));
   const AP = sandbox.window.AccountingPro;
   AP.resetState('TT99_2025');
   AP.getState().periodStart = '2026-01-01'; AP.getState().periodEnd = '2026-12-31';
@@ -1110,7 +1112,7 @@ await runTest('T48', 'Fix V99-P1-02: Chặn đảo ngược lại chính bút to
   const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   const sandbox = { window: {}, document: null, console: { log: () => {}, warn: () => {}, error: () => {} }, localStorage: { _d: {}, getItem(k){return this._d[k]||null;}, setItem(k,v){this._d[k]=String(v);}, removeItem(k){delete this._d[k];} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
   sandbox.global = sandbox; sandbox.self = sandbox;
-  vm.runInNewContext(code, sandbox);
+  vm.runInNewContext(code, withInput(sandbox));
   const AP = sandbox.window.AccountingPro;
   AP.resetState('TT99_2025');
   AP.getState().periodStart = '2026-01-01'; AP.getState().periodEnd = '2026-12-31';
@@ -1166,7 +1168,7 @@ await runTest('T52', 'P0: Lưu thất bại (quota) thì hoàn tác, không báo
   const code = fs.readFileSync(path.join(BASE, 'accounting-pro.js'), 'utf8');
   const sbx = { window: {}, console, localStorage: { getItem: () => null, setItem: () => { throw new Error('QuotaExceeded'); }, removeItem: () => {} }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
   sbx.global = sbx; sbx.self = sbx;
-  vm.runInNewContext(code, sbx);
+  vm.runInNewContext(code, withInput(sbx));
   const AP = sbx.window.AccountingPro;
   AP.resetState('TT99_2025');
   AP.getState().periodStart = '2026-01-01'; AP.getState().periodEnd = '2026-12-31';
@@ -1181,7 +1183,7 @@ await runTest('T53', 'P0: Dữ liệu hỏng được cách ly, không bị ghi 
   const mem = { auditpro_accounting_v1: '{"accounts":[CORRUPT' };
   const sbx = { window: {}, console, localStorage: { getItem: (k) => mem[k] || null, setItem: (k, val) => { mem[k] = String(val); }, removeItem: (k) => delete mem[k] }, setTimeout, clearTimeout, Date, Math, JSON, Array, Object, Number, String, RegExp, Boolean, Error, Infinity, isNaN, isFinite };
   sbx.global = sbx; sbx.self = sbx;
-  vm.runInNewContext(code, sbx);
+  vm.runInNewContext(code, withInput(sbx));
   const AP = sbx.window.AccountingPro;
   const st = AP.getState();
   assert.ok(st.recoveryNotice && st.recoveryNotice.includes('cách ly'));
@@ -1803,7 +1805,7 @@ await runTest('T104', 'v9.67: Sửa lỗi đơ Đang phân tích — buildAccoun
     localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
     console, Date, Math, JSON, Array, Object, String, Number, RegExp, Map, Set, parseInt, parseFloat, isFinite, Promise, setTimeout, clearTimeout
   };
-  vm.runInNewContext(accJs, ctx, { filename: 'accounting-pro.js' });
+  vm.runInNewContext(accJs, withInput(ctx), { filename: 'accounting-pro.js' });
   const AP = ctx.window.AccountingPro;
   AP.resetState('tt99');
   const rLive = await AP.askAi('Sổ sách hôm nay thế nào');
@@ -1855,7 +1857,7 @@ await runTest('T106', 'v9.67: Chặn bút toán NaN/chuỗi rác & parseMoneyVN 
 await runTest('T107', 'v9.67: Đọc trực tiếp HĐĐT XML chuẩn Tổng cục Thuế (MST, số HĐ, ngày, thuế, tổng, cảnh báo ngoại tệ)', () => {
   const ssaJs = fs.readFileSync(path.join(BASE, 'smart-scan-accounting.js'), 'utf8');
   const ctx = { window: {}, localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} }, console, Date, Math, JSON, Array, Object, String, Number, RegExp, Map, Set, parseInt, parseFloat, isFinite };
-  vm.runInNewContext(ssaJs, ctx, { filename: 'smart-scan-accounting.js' });
+  vm.runInNewContext(ssaJs, withInput(ctx), { filename: 'smart-scan-accounting.js' });
   const SSA = ctx.window.SmartScanAccounting;
   const sampleXml = `<HDon><DLHDon><TTChung><KHMSHDon>1</KHMSHDon><KHHDon>C26TAA</KHHDon><SHDon>00001234</SHDon><NLap>2026-12-15</NLap><DVTTe>VND</DVTTe></TTChung><NDHDon><NBan><Ten>Công ty TNHH ABC</Ten><MST>0312345678</MST></NBan><NMua><Ten>Công ty XYZ</Ten><MST>0398765432</MST></NMua><DSHHDVu><HHDVu><THHDVu>Dịch vụ kế toán</THHDVu><TSuat>10%</TSuat></HHDVu></DSHHDVu><TToan><TgTCThue>10000000</TgTCThue><TgTThue>1000000</TgTThue><TgTTTBSo>11000000</TgTTTBSo></TToan></NDHDon></DLHDon></HDon>`;
   const r = SSA.parseVietnamEInvoiceXml(sampleXml);
@@ -2224,7 +2226,7 @@ await runTest('T135', 'v9.67: Gửi báo cáo Telegram khi chưa mở tab Kế t
   const src = fs.readFileSync('accounting-pro.js', 'utf8');
   const w = {}; const store = {};
   const ls = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
-  const AP = new Function('window', 'globalThis', 'localStorage', src + '; return window.AccountingPro;')(w, w, ls);
+  const AP = new Function('window', 'globalThis', 'localStorage', 'AuditInput', src + '; return window.AccountingPro;')(w, w, ls, inputRules);
   // Gọi trực tiếp computeFinancialStatements / computeAccountBalances / computeTaxSummary khi CHƯA gọi loadState()
   const fsCold = AP.computeFinancialStatements();
   const txCold = AP.computeTaxSummary();
@@ -2252,7 +2254,7 @@ await runTest('T137', 'v9.67: Cold-start fuzz test — gọi mọi hàm truy v�
   const src = fs.readFileSync('accounting-pro.js', 'utf8');
   const w = {}; const store = {};
   const ls = { getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
-  const AP = new Function('window', 'globalThis', 'localStorage', src + '; return window.AccountingPro;')(w, w, ls);
+  const AP = new Function('window', 'globalThis', 'localStorage', 'AuditInput', src + '; return window.AccountingPro;')(w, w, ls, inputRules);
   assert.ok(AP.computeAccountBalances().length > 0);
   assert.ok(AP.computeAging('AR') && Array.isArray(AP.computeAging('AR').rows));
   assert.ok(AP.computePayroll(20000000, 0, 0, 0).net > 0);
@@ -2669,11 +2671,23 @@ await runTest('T172', 'v9.67: dbPut() nhân bản record trước khi ghi & ch�
   return 'dbPut clone-before-commit OK';
 });
 
-await runTest('T173', 'v9.67: Service Worker controllerchange không reload cắt ngang lúc đang nhập form (ap_sw_reloaded_v955)', () => {
-  const html = fullSrc;
-  assert.ok(html.includes('ap_sw_reloaded_v955'), 'Phải cập nhật cờ reload sang ap_sw_reloaded_v955');
-  assert.ok(html.includes("ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable"), 'Phải hoãn reload khi đang nhập liệu');
-  return 'Safe SW controllerchange guard OK';
+await runTest('T173', 'Đổi Service Worker giữ dữ liệu chưa lưu và báo tải lại', () => {
+  const part = fs.readFileSync(new URL('./part-init-00-startup.js',import.meta.url),'utf8');
+  const begin=part.indexOf('let controlled =');
+  const end=part.indexOf('navigator.serviceWorker.register',begin);
+  assert.ok(begin>=0 && end>begin);
+  for(const initial of [null,{}]){
+    let change;
+    const messages=[];
+    const serviceWorker={controller:initial,addEventListener(name,cb){assert.equal(name,'controllerchange');change=cb}};
+    vm.runInNewContext(part.slice(begin,end),{navigator:{serviceWorker},toast:msg=>messages.push(msg)});
+    change();
+    assert.equal(messages.length,initial?1:0);
+    change();
+    assert.match(messages.at(-1),/lưu.*tải lại/);
+  }
+  return 'Không tự tải lại khi đang làm việc';
+
 });
 
 
@@ -2833,7 +2847,7 @@ await runTest('T187', 'v9.68: analyzeLocal + council 8 outputs', async () => {
     ], journalEntries: [{ date: '2026-12-02', desc: 'sai', lines: [{ debit: 100 }, { credit: 90 }] }] }),
       computeInventorySummary: () => [], computeFinancialStatements: () => ({ revenue: 0, expenses: 0 }), runDiagnostics: () => [] },
     APP: { documents: [], findings: [] } };
-  ctx.globalThis = ctx; vm2.createContext(ctx); vm2.runInContext(code, ctx);
+  ctx.globalThis = ctx; vm2.createContext(ctx); vm2.runInContext(code, withInput(ctx));
   const a = ctx.AuditProExperts.analyzeLocal('kiem tra');
   const titles = a.findings.map((f) => f.title).join(' | ');
   assert.ok(titles.includes('trùng') && titles.includes('5tr') && titles.includes('không cân'), titles);
@@ -2850,7 +2864,7 @@ await runTest('T188', 'v9.68: SW precache expert-system', () => {
 await runTest('T189', 'v9.71: Thu vien tinh huong to hop 3072 tu 96 goc', async () => {
   const vm2 = await import('node:vm');
   const ctx = { console, module: { exports: {} } }; ctx.globalThis = ctx; vm2.createContext(ctx);
-  vm2.runInContext(fs.readFileSync(path.join(BASE, 'expert-library.js'), 'utf8'), ctx);
+  vm2.runInContext(fs.readFileSync(path.join(BASE, 'expert-library.js'), 'utf8'), withInput(ctx));
   const lib = ctx.AuditProLibrary;
   assert.strictEqual(Object.keys(lib.CASE_BASES).length, 12);
   assert.strictEqual(lib.allCases().length, 3072);
@@ -2861,7 +2875,7 @@ await runTest('T189', 'v9.71: Thu vien tinh huong to hop 3072 tu 96 goc', async 
 await runTest('T190', 'v9.71: Kho van ban phap luat 2025-2026', async () => {
   const vm2 = await import('node:vm');
   const ctx = { console, module: { exports: {} } }; ctx.globalThis = ctx; vm2.createContext(ctx);
-  vm2.runInContext(fs.readFileSync(path.join(BASE, 'expert-library.js'), 'utf8'), ctx);
+  vm2.runInContext(fs.readFileSync(path.join(BASE, 'expert-library.js'), 'utf8'), withInput(ctx));
   const lib = ctx.AuditProLibrary;
   assert.ok(lib.LAW_LIBRARY.length >= 30);
   ['99/2025/TT-BTC','48/2024/QH15','181/2025/NĐ-CP','67/2025/QH15','320/2025/NĐ-CP','109/2025/QH15','254/2026/NĐ-CP'].forEach((c)=>{
@@ -2873,7 +2887,7 @@ await runTest('T190', 'v9.71: Kho van ban phap luat 2025-2026', async () => {
 await runTest('T191', 'v9.71: May tinh GTGT/TNDN/TNCN2026/FIFO/hoa von', async () => {
   const vm2 = await import('node:vm');
   const ctx = { console, module: { exports: {} } }; ctx.globalThis = ctx; vm2.createContext(ctx);
-  vm2.runInContext(fs.readFileSync(path.join(BASE, 'expert-library.js'), 'utf8'), ctx);
+  vm2.runInContext(fs.readFileSync(path.join(BASE, 'expert-library.js'), 'utf8'), withInput(ctx));
   const lib = ctx.AuditProLibrary;
   const vat = lib.calcVat(11000000,10);
   assert.strictEqual(vat.net, 10000000); assert.strictEqual(vat.vat, 1000000);
@@ -2929,7 +2943,7 @@ function assistantFixture(){
     AccountingPro:{getState:()=>state},navigator:{onLine:false}};
   c.window=c;
   for(const file of ['smart-scan-accounting.js','expert-system.js'])
-    vm.runInNewContext(fs.readFileSync(path.join(dir,file),'utf8'),c);
+    vm.runInNewContext(fs.readFileSync(path.join(dir,file),'utf8'),withInput(c));
   const e=c.AuditProExperts;
   return {c,state,e,scan:c.SmartScanAccounting,ask:q=>e.quickSummaryReport(q,e.analyzeLocal(q))};
 }
@@ -3035,7 +3049,7 @@ await runTest('T206','Gợi ý chỉ lưu khi đồng ý, tách công ty, dừng
  // Expose private helpers in this test VM only.
  const source=fs.readFileSync(path.join(dir,'smart-scan-accounting.js'),'utf8')
    .replace('    hydrateRecordImages, scanEvidence,','    learnApproved, learnedKey, hydrateRecordImages, scanEvidence,');
- vm.runInNewContext(source,c);
+ vm.runInNewContext(source,withInput(c));
  const scan=c.SmartScanAccounting,s=scan.loadStore();
  s.settings.companyMst='0100109106';
  const rec={id:'R',rawText:'Hóa đơn\nSố HĐ: 123',docTypeId:'vat_in',accountChoice:'156',accountEdited:true,
@@ -3050,7 +3064,7 @@ await runTest('T206','Gợi ý chỉ lưu khi đồng ý, tách công ty, dừng
 });
 await runTest('T207','Ngày cuối kỳ áp dụng của NĐ 174 và ngày ngay sau đó',()=>{
  const {c,e}=assistantFixture();
- vm.runInNewContext(fs.readFileSync(path.join(dir,'expert-library.js'),'utf8'),c);
+ vm.runInNewContext(fs.readFileSync(path.join(dir,'expert-library.js'),'utf8'),withInput(c));
  const has=d=>e.buildLibraryContext('Giảm thuế giá trị gia tăng 174/2025/NĐ-CP '+d,50).laws.some(x=>x.code==='174/2025/NĐ-CP');
  assert.equal(has('30/06/2025'),false);assert.equal(has('01/07/2025'),true);
  assert.equal(has('31/12/2026'),true);assert.equal(has('01/01/2027'),false);
@@ -3132,7 +3146,7 @@ function r2Fixture() {
  const w={TextEncoder,TextDecoder,btoa,atob,getCloudSyncConfig:()=>({url:'https://example.test',token:'test'})};
  const store=new Map([['auditpro_acc_active_ws_v1','companyB'],['auditpro_acc_r2_lastkey_ws_companyB','evidence/u/123_abc_accounting_companyA.json']]);
  w.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
- w.window=w;vm.createContext(w);vm.runInContext(accJs,w);
+ w.window=w;vm.createContext(w);vm.runInContext(accJs,withInput(w));
  const ap=w.AccountingPro;
  ap.loadState();
  const data=JSON.parse(JSON.stringify(ap.getState()));

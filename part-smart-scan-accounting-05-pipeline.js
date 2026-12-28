@@ -276,9 +276,14 @@
     }
     // Luôn tính lại gợi ý theo trường người dùng đã sửa (không dùng gợi ý cũ)
     rec.suggestion = caseSuggestion(rec,suggestAccountingEntry(rec));
-    const total = parseNumberVN(getFieldVal(rec, 'total')) || rec.suggestion.totalAmount || 0;
+    const total = AuditInput.vnd(getFieldVal(rec,'total'));
+    if (!AuditInput.isISO(getFieldVal(rec,'docDate')))return {ok:false,error:'Ngày chứng từ không hợp lệ.'};
+    for(const key of ['subtotal','vatAmount','vatRate']){
+      const raw=cf(rec,key);
+      if(raw!=='' && !(AuditInput.vnd(raw)>=0))return {ok:false,error:'Kiểm tra tiền hàng, thuế và thuế suất trước khi ghi sổ.'};
+    }
     if (!Number.isFinite(total) || total <= 0) {
-      return { ok: false, error: 'Chưa ghi sổ — tổng tiền phải lớn hơn 0.' };
+      return { ok: false, error: 'Chưa ghi sổ — tổng tiền phải là số nguyên VND lớn hơn 0.' };
     }
     if (rec.docTypeId === 'bank_statement' && (!Array.isArray(rec.transactions) || rec.transactions.length === 0)) {
       return { ok: false, error: 'Chưa ghi sổ — sao kê ngân hàng chưa có dòng giao dịch hợp lệ.' };

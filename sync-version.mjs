@@ -1,73 +1,46 @@
-#!/usr/bin/env node
-/**
- * sync-version.mjs — Đồng bộ CACHE_NAME và toàn bộ ?v=... giữa index.html và sw.js
- * Cách dùng:
- *   node sync-version.mjs --check   (chỉ kiểm tra lệch phiên bản)
- *   node sync-version.mjs 1031      (đồng bộ tất cả lên ?v=1031 và CACHE_NAME v10.31)
- */
+// Release classic scripts, styles and manifest under a single cache version.
 import fs from 'node:fs';
 import path from 'node:path';
-
-const arg = process.argv[2] || '--check';
-const dir = path.dirname(new URL(import.meta.url).pathname);
-const htmlPath = path.join(dir, 'index.html');
-const swPath = path.join(dir, 'sw.js');
-
-const extractMap = (txt) => {
-  const map = new Map();
-  for (const m of txt.matchAll(/\.\/([A-Za-z0-9_.-]+\.(?:js|css|json))\?v=([A-Za-z0-9_.-]+)/g)) {
-    map.set(m[1], m[2]);
-  }
-  return map;
-};
-
-let html = fs.readFileSync(htmlPath, 'utf8');
-let sw = fs.readFileSync(swPath, 'utf8');
-
-if (arg === '--check') {
-  const hm = extractMap(html);
-  const sm = extractMap(sw);
-  const all = new Set([...hm.keys(), ...sm.keys()]);
-  const mismatches = [];
-  for (const f of all) {
-    if (hm.get(f) !== sm.get(f)) {
-      mismatches.push({ file: f, html: hm.get(f) || 'MISSING', sw: sm.get(f) || 'MISSING' });
-    }
-  }
-  const cacheMatch = sw.match(/const\s+CACHE_NAME\s*=\s*'([^']+)'/);
-  const version=cacheMatch?.[1]?.match(/^auditpro-cache-v(\d+)\.(\d+)$/);
-  const expected=version ? version[1]+version[2] : null;
-  for (const f of all) {
-    if (!expected || hm.get(f)!==expected || !fs.existsSync(path.join(dir,f)))
-      mismatches.push({file:f,expected,actual:hm.get(f)});
-  }
-  console.log('CACHE_NAME:', cacheMatch ? cacheMatch[1] : 'NOT_FOUND');
-  console.log('TOTAL_ASSETS:', all.size, 'MISMATCHES:', mismatches.length);
-  if (mismatches.length) {
-    console.table(mismatches);
-    process.exit(1);
-  }
-  process.exit(0);
-}
-
-const verNum = String(arg).replace(/[^0-9]/g, '');
-if (!verNum) {
-  console.error('Phiên bản không hợp lệ. Ví dụ: node sync-version.mjs 1031');
+import {fileURLToPath} from 'node:url';
+const root=fileURLToPath(new URL('./',import.meta.url));
+const page=path.join(root,'index.html'),worker=path.join(root,'sw.js');
+const arg=process.argv[2]??'--check';
+const update=arg!=='--check';
+if(process.argv.length>3||update&&!/^[1-9]\d+\.?\d{2}$/.test(arg)){
+  console.error('Dùng --check hoặc mã phát hành như 1245 hay 12.45');
   process.exit(1);
 }
-const dotted = verNum.length >= 4
-  ? `${verNum.slice(0, verNum.length - 2)}.${verNum.slice(-2)}`
-  : verNum;
-
-const bumpQuery = (txt) =>
-  txt.replace(/(\.\/[A-Za-z0-9_.-]+\.(?:js|css|json))\?v=[A-Za-z0-9_.-]+/g, `$1?v=${verNum}`);
-
-html = bumpQuery(html);
-sw = bumpQuery(sw).replace(
-  /const\s+CACHE_NAME\s*=\s*'[^']+'/,
-  `const CACHE_NAME = 'auditpro-cache-v${dotted}'`
-);
-
-fs.writeFileSync(htmlPath, html, 'utf8');
-fs.writeFileSync(swPath, sw, 'utf8');
-console.log(`SYNCED_OK: CACHE_NAME=auditpro-cache-v${dotted}, all ?v=${verNum}`);
+let html=fs.readFileSync(page,'utf8'),sw=fs.readFileSync(worker,'utf8');
+const cache=/^const\s+CACHE_NAME\s*=\s*'auditpro-cache-v([1-9]\d+)\.(\d{2})'\s*;/m;
+const header=sw.match(cache);
+const version=update?arg.replace('.',''):header?.slice(1).join('');
+const errors=[];
+if(!header)errors.push('CACHE_NAME');
+const versioned=/(\.\/[\w.-]+\.(?:js|css|json))\?v=[\w.-]+(?=['"])/g;
+if(update){
+  html=html.replace(versioned,'$1?v='+version);
+  sw=sw.replace(versioned,'$1?v='+version).replace(cache,"const CACHE_NAME = 'auditpro-cache-v"+version.slice(0,-2)+'.'+version.slice(-2)+"';");
+}
+function inventory(urls,source){
+  const files=new Set();
+  for(const url of urls){
+    if(/^(?:https?:)?\/\//i.test(url)||!/\.(?:js|css|json)(?:[?#]|$)/i.test(url))continue;
+    const file=url.split(/[?#]/)[0].replace(/^\.\//,'');
+    if(files.has(file)||!/^[\w-][\w.-]*$/.test(file)||url!=='./'+file+'?v='+version||!fs.statSync(path.join(root,file),{throwIfNoEntry:false})?.isFile())errors.push(source+' '+url);
+    files.add(file);
+  }
+  if(!files.size)errors.push(source+' trống');
+  return files;
+}
+const tags=html.replace(/<!--[\s\S]*?-->/g,'').matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)\s*=\s*["']([^"']+)["']/gi);
+const core=sw.match(/^const\s+CORE_ASSETS\s*=\s*\[([\s\S]*?)\]\s*;/m)?.[1]||'';
+const urls=core.replace(/^\s*\/\/.*$/gm,'').replace(/\/\*[\s\S]*?\*\//g,'').matchAll(/['"]([^'"]+)['"]/g);
+const hm=inventory(Array.from(tags,x=>x[1]),'index.html');
+const sm=inventory(Array.from(urls,x=>x[1]),'CORE_ASSETS');
+for(const file of new Set([...hm,...sm]))if(!hm.has(file)||!sm.has(file))errors.push('Thiếu '+file);
+console.log('CACHE_NAME:',sw.match(cache)?.[0],'TOTAL_ASSETS:',hm.size,'MISMATCHES:',errors.length);
+if(errors.length){console.error(errors);process.exit(1)}
+if(update){
+  fs.writeFileSync(page,html);
+  fs.writeFileSync(worker,sw);
+}

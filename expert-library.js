@@ -384,13 +384,7 @@ function calcLatePayment(taxAmount, days) {
 
 function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 function fmt(n) { return (Number(n) || 0).toLocaleString('vi-VN').replace(/,/g, '.') + 'đ'; }
-function parseMoney(s) {
-  if(global.AccountingPro?.parseMoneyVN)return global.AccountingPro.parseMoneyVN(s);
-  let t=String(s??'').trim().replace(/\s*(?:vnđ|vnd|đ|₫)$/i,'').replace(/^(-)\s+/,'$1');
-  if(/^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(t))t=t.replace(/\./g,'');
-  if(!/^-?\d+(?:[.,]\d+)?$/.test(t))return NaN;
-  return Number(t.replace(',','.'));
-}
+function parseMoney(s) { return AuditInput.decimal(s); }
 
 function buildLibraryUI() {
   var sheet = document.getElementById('expertSheet');
@@ -540,9 +534,8 @@ function buildLibraryUI() {
   function integerVnd(id){
     const raw=document.getElementById(id).value.trim();
     if(!raw)return null;
-    if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+|\d{1,3}(?: \d{3})+)$/.test(raw))return NaN;
-    const n=Number(raw.replace(/[. ]/g,''));
-    return Number.isSafeInteger(n)?n:NaN;
+    const n=AuditInput.vnd(raw);
+    return n>=0?n:NaN;
   }
   document.getElementById('cVatBtn').onclick = function () {
     const amt=integerVnd('cVatAmt'),rate=document.getElementById('cVatRate').value.trim().replace(',','.');

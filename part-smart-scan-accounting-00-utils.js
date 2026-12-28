@@ -94,24 +94,7 @@
   }
 
   function parseNumberVN(raw) {
-    if (raw === null || raw === undefined || raw === '') return 0;
-    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
-    let s = String(raw).replace(/[^\d.,-]/g, '').trim();
-    if (!s) return 0;
-    const lastDot = s.lastIndexOf('.');
-    const lastComma = s.lastIndexOf(',');
-    if (lastDot > -1 && lastComma > -1) {
-      if (lastComma > lastDot) s = s.replace(/\./g, '').replace(',', '.');
-      else s = s.replace(/,/g, '');
-    } else if (lastComma > -1) {
-      const parts = s.split(',');
-      if (parts.length === 2 && parts[1].length <= 2) s = s.replace(',', '.');
-      else s = s.replace(/,/g, '');
-    } else if (lastDot > -1) {
-      const parts = s.split('.');
-      if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && !/^-?0$/.test(parts[0]))) s = s.replace(/\./g, '');
-    }
-    const n = Number(s);
-    return Number.isFinite(n) ? n : 0;
+    if(raw==null||raw==='')return 0;
+    return AuditInput.decimal(raw);
   }
 

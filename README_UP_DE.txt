@@ -1,9 +1,9 @@
-AuditPro 12.44 · Bản vá từ FE 12.43 và API 2.4.30
+AuditPro 12.45 · Bản vá từ FE 12.44 và API 2.4.30
 Sao lưu từng công ty trước khi cập nhật.
 Chép các tệp trong Kiemtoan-main vào gốc kho frontend, giữ nguyên đường dẫn và các tệp khác.
-API giữ bản 2.4.30. Chỉ thêm workflow trong .github của kho API.
+API giữ bản 2.4.30. Gói này chỉ cập nhật frontend.
 Kiểm tra bằng node build.mjs --check và node sync-version.mjs --check.
-Khi Pages triển khai xong, mở /Kiemtoan/?v=1244 và tải lại các tab cũ.
+Khi Pages triển khai xong, mở /Kiemtoan/?v=1245 và tải lại các tab cũ.
 Không xóa dữ liệu trang web khi còn bản ghi chưa đồng bộ.
 
 Kiểm tra cả hai kho với Node 24, Python 3.12, tên thư mục backend auditpro-api-main hoặc auditpro-api bên cạnh frontend. Từ thư mục frontend chạy

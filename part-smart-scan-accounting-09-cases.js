@@ -9,10 +9,8 @@
   const taxKey = s => String(s||'').replace(/[.\s-]/g,'');
   const caseRole = r => caseRoles[r.docTypeId] || '';
   const caseMoney = (r,k) => {
-    const v=cf(r,k);
-    if(!/^(?:\d+|\d{1,3}(?:[., ]\d{3})+)$/.test(v)) return null;
-    const n=Number(v.replace(/[., ]/g,''));
-    return Number.isSafeInteger(n)?n:null;
+    const n=AuditInput.vnd(cf(r,k));
+    return n>=0?n:null;
   };
   const caseRecords = (owner=currentProfileId()) => (store.records||[]).filter(r=>r.profileId===owner && r.batchSource && !r.deletedAt);
   const refNo = r => refKey(cf(r,'invoiceRef'));

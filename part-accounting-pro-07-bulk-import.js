@@ -1,13 +1,7 @@
   /* ==================== v9.65: NHẬP HÀNG LOẠT CSV 5.000+ HĐ & XUẤT BÁO CÁO SAI LỆCH ==================== */
   let aiExFilter = 'ALL';
 
-  function _normalizeImportDate(raw) {
-    const s = String(raw || '').trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-    const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-    return s;
-  }
+  function _normalizeImportDate(raw) { return AuditInput.date(raw); }
 
   function parseBulkInvoicesCsv(text) {
     const raw = String(text || '').replace(/^\uFEFF/, '');

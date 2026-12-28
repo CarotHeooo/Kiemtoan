@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('./accounting-pro.js', import.meta.url), 'utf8');
+const inputSource=readFileSync(new URL('./js-input-rules.js',import.meta.url),'utf8')+'\n';
+const source = inputSource+readFileSync(new URL('./accounting-pro.js', import.meta.url), 'utf8');
 function fresh() {
   const mem = new Map();
   const window = { localStorage: { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k), key: (i) => [...mem.keys()][i] ?? null, get length() { return mem.size; } } };

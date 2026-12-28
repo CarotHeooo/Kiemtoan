@@ -29,11 +29,7 @@
     else checks.push({ id: 1, name: 'Cấu trúc số chứng từ/HĐ', status: 'pass', msg: `Hợp lệ (${docNo}).` });
 
     // 2. Date validity
-    const dateOk = /^\d{4}-\d{2}-\d{2}$/.test(docDate || '') && (() => {
-      const [y, m, d] = docDate.split('-').map(Number);
-      const dt = new Date(Date.UTC(y, m - 1, d));
-      return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-    })();
+    const dateOk = AuditInput.isISO(docDate);
     if (!docDate || !dateOk) {
       checks.push({ id: 2, name: 'Ngày chứng từ hợp lý', status: 'fail', msg: 'Thiếu, sai định dạng hoặc ngày không tồn tại trên lịch (VD 31/02).' });
     } else if (docDate > todayISO()) {

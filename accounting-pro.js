@@ -277,15 +277,7 @@
 
   const MAX_SAFE_MONEY = 9e13; // 90 nghìn tỷ (x100 <= MAX_SAFE_INTEGER)
 
-  function isValidIsoDate(str) {
-    const s = String(str || '').trim();
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-    if (!m) return false;
-    const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
-    if (mo < 1 || mo > 12 || d < 1 || d > 31) return false;
-    const dt = new Date(Date.UTC(y, mo - 1, d));
-    return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === mo && dt.getUTCDate() === d;
-  }
+  function isValidIsoDate(str) { return AuditInput.isISO(str); }
 
   function isSafeMoneyAmount(val) {
     const n = Number(val);
@@ -1615,38 +1607,7 @@ function protectedRows(book,months) {
     return {exact,partial,ambiguous,bankOnly,ledgerOnly,dupBank,invalidRows};
   }
 
-  function parseMoneyVN(raw) {
-    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
-    if (typeof raw !== 'string') return NaN;
-    let t = raw.trim().replace(/^(?:vnd|vnđ|đ|₫)\s*|\s*(?:vnd|vnđ|đ|₫)$/gi, '');
-    const parentheses = /^\(.*\)$/.test(t);
-    const neg = parentheses || t.startsWith('-');
-    t = parentheses ? t.slice(1,-1).trim() : t.replace(/^[+-]/,'').trim();
-    if (/\s/.test(t)) {
-      if (!/^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:[.,]\d+)?$/.test(t)) return NaN;
-      t = t.replace(/\s/g,'');
-    }
-    if (t.includes('.') && t.includes(',') &&
-        !/^\d{1,3}(?:\.\d{3})+,\d+$|^\d{1,3}(?:,\d{3})+\.\d+$/.test(t)) return NaN;
-    if (!/^[\d.,]+$/.test(t)) return NaN;
-    if (/^[.,]|[.,]$|[.,]{2}/.test(t)) return NaN;
-    if ((t.match(/\./g) || []).length > 1 && !/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) return NaN;
-    if ((t.match(/,/g) || []).length > 1 && !/^\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) return NaN;
-    if (t.includes(',') && t.includes('.')) {
-      if (t.lastIndexOf('.') > t.lastIndexOf(',')) {
-        t = t.replace(/,/g, ''); // Định dạng quốc tế: 1,234,567.89
-      } else {
-        t = t.replace(/\./g, '').replace(',', '.'); // Định dạng Việt Nam: 1.234.567,89
-      }
-    } else if (t.includes(',')) {
-      if ((t.match(/,/g) || []).length > 1 || /^[1-9]\d{0,2}(,\d{3})+$/.test(t)) t = t.replace(/,/g, '');
-      else t = t.replace(',', '.');
-    } else if ((t.match(/\./g) || []).length > 1 || /^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) {
-      t = t.replace(/\./g, '');
-    }
-    const n = Number(t);
-    return Number.isFinite(n) ? (neg ? -n : n) : NaN;
-  }
+  function parseMoneyVN(raw) { return AuditInput.decimal(raw); }
 
   // Older versions could record an actual settlement with a future date.
   // Reconstruct the paid amount at cutoff, without modifying the source records.
@@ -2985,13 +2946,7 @@ function beUnitsExact(f,p,v) {
   /* ==================== v9.65: NHẬP HÀNG LOẠT CSV 5.000+ HĐ & XUẤT BÁO CÁO SAI LỆCH ==================== */
   let aiExFilter = 'ALL';
 
-  function _normalizeImportDate(raw) {
-    const s = String(raw || '').trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-    const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
-    if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-    return s;
-  }
+  function _normalizeImportDate(raw) { return AuditInput.date(raw); }
 
   function parseBulkInvoicesCsv(text) {
     const raw = String(text || '').replace(/^\uFEFF/, '');
@@ -5619,19 +5574,6 @@ function beUnitsExact(f,p,v) {
     ].join('\n');
   }
 
-  function parseVnMoneyFromText(raw) {
-    const s = String(raw || '').toLowerCase().replace(/,/g, '.');
-    const m = s.match(/(\d+(?:\.\d+)?)\s*(tỷ|ty|triệu|trieu|tr|củ|cu|nghìn|nghin|k)?(?!\p{L})/u);
-    if (!m) return 0;
-    const num = parseFloat(m[1]);
-    if (!isFinite(num) || num <= 0) return 0;
-    const unit = m[2] || '';
-    if (unit === 'tỷ' || unit === 'ty') return Math.round(num * 1e9);
-    if (unit === 'triệu' || unit === 'trieu' || unit === 'tr' || unit === 'củ' || unit === 'cu') return Math.round(num * 1e6);
-    if (unit === 'nghìn' || unit === 'nghin' || unit === 'k') return Math.round(num * 1e3);
-    return Math.round(num);
-  }
-
   function answerAccountingQueryLocal(question) {
     if (!state) loadState();
     const qRaw = String(question || '').trim();
@@ -5653,11 +5595,12 @@ function beUnitsExact(f,p,v) {
       const month=q.match(/(?:tháng|thang)\s*(\d{1,2})\b/)?.[1]||q.match(/\b20\d{2}-(\d{1,2})\b/)?.[1]||q.match(/\b(\d{1,2})\/20\d{2}\b/)?.[1];
       if(month&&(+month<1||+month>12))return askPayroll('Tháng lương cần từ 1 đến 12.');
       const payDate=month?lastDayOfMonth(year+'-'+month.padStart(2,'0')):state.periodEnd;
-      const amounts = q.match(/\d{1,3}(?:[., ]\d{3}){2,}|\d+(?:[.,]\d+)?\s*(?:triệu|trieu|tr|tỷ|ty|k)(?!\p{L})|\d{7,}/gu)||[];
+      if(/\/\s*(?:năm|nam)\b|(?:cả năm|hàng năm|mỗi năm|một năm|1 năm(?!\s+20\d\d))/u.test(q))return askPayroll('Cần xác nhận lương tháng để tính đúng trần bảo hiểm.');
+      const gross = AuditInput.questionMoney(q);
+      if(!Number.isSafeInteger(gross)||gross<=0)return askPayroll('Cần xác nhận một mức lương Gross bằng VND.');
       const depMatch = q.match(/(\d+)\s*(?:người phụ thuộc|nguoi phu thuoc|npt|con\b)/) ||
         q.match(/(?:người phụ thuộc|nguoi phu thuoc|npt)\s*(?:là|:|=)?\s*(\d+)/);
       if(depMatch&&+depMatch[1]>20)return askPayroll('Số người phụ thuộc vượt 20. Cần xác nhận trước khi tính.');
-      const gross = amounts.length===1 ? parseVnMoneyFromText(amounts[0].replace(/^(?:\d{1,3})(?:[., ]\d{3}){2,}$/,m=>m.replace(/\D/g,''))) : 0;
       const deps = depMatch ? Math.min(20, Math.max(0, parseInt(depMatch[1], 10))) : 0;
       if (gross >= 1000000) {
         const pr = computePayroll(gross, deps, 0, 0, payDate);

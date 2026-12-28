@@ -5,5 +5,5 @@ const read = (f) => readFileSync(new URL(f, root), 'utf8');
 for (const [target, parts] of Object.entries(JSON.parse(read('build.json')))) {
   const out = parts.map(read).join('');
   if (!process.argv.includes('--check')) writeFileSync(new URL(target, root), out);
-  else if (out !== read(target)) { console.error(target + ' không khớp src/. Chạy: node build.mjs'); process.exitCode = 1; }
+  else if (out !== read(target)) { console.error(target + ' không khớp các phần nguồn trong build.json. Chạy: node build.mjs'); process.exitCode = 1; }
 }

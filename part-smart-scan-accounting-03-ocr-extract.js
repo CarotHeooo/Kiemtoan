@@ -91,7 +91,7 @@
         const qty = parseNumberVN(m[3]);
         const unitPrice = parseNumberVN(m[4]);
         const amount = parseNumberVN(m[5]);
-        if (qty > 0 && amount > 0) {
+        if (qty > 0 && amount > 0 && Number.isFinite(unitPrice)) {
           items.push({
             name: m[1].trim(),
             unit: (m[2] || '').trim(),
@@ -114,6 +114,7 @@
         const dVal = Math.abs(parseNumberVN(m3[4]));
         const cVal = Math.abs(parseNumberVN(m3[5]));
         const bal = parseNumberVN(m3[6]);
+        if (![dVal,cVal,bal].every(Number.isFinite)) continue;
         txs.push({
           date: m3[1],
           txCode: (m3[2] || '').trim(),
@@ -132,6 +133,7 @@
         const rawAmt = String(m[4] || '').trim();
         const absVal = Math.abs(parseNumberVN(rawAmt));
         const val2 = m[5] ? parseNumberVN(m[5]) : 0;
+        if (![absVal,val2].every(Number.isFinite)) continue;
         const desc = m[3].trim();
         const normDesc = normText(desc);
         let direction = 'unknown';
@@ -188,14 +190,7 @@
     const buyerOcc = mstOcc.find((x) => x.role === 'buyer' && (!sellerOcc || x.code !== sellerOcc.code)) || mstOcc.find((x) => (!sellerOcc || x.code !== sellerOcc.code) && x.role !== 'seller');
     const sellerMstVal = sellerOcc ? sellerOcc.code : '';
     const buyerMstVal = buyerOcc ? buyerOcc.code : '';
-    const dateMatch = text.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})/) || text.match(/ngày\s*(\d{1,2})\s*tháng\s*(\d{1,2})\s*năm\s*(20\d{2})/i);
-    let isoDate = '';
-    if (dateMatch) {
-      isoDate = `${dateMatch[3]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[1]).padStart(2, '0')}`;
-      const _p = isoDate.split('-').map(Number);
-      const _chk = new Date(Date.UTC(_p[0], _p[1] - 1, _p[2]));
-      if (_chk.getUTCFullYear() !== _p[0] || _chk.getUTCMonth() !== _p[1] - 1 || _chk.getUTCDate() !== _p[2]) isoDate = '';
-    }
+    const isoDate = AuditInput.dateFromText(text);
 
     const findBox = (val,field) => {
       if (!val || !Array.isArray(wordBoxes) || !wordBoxes.length) return null;
@@ -211,7 +206,7 @@
     const fields = {};
     const addF = (k, val, conf) => {
       const box=findBox(val,k);
-      fields[k] = makeField(val, val ? Math.min(conf,box?.confidence??100) : 0, box, 'ocr');
+      fields[k] = makeField(val, val !== '' && val != null ? Math.min(conf,box?.confidence??100) : 0, box, 'ocr');
     };
 
     let sellerName = matchLine(text, [/(?:tên người bán|đơn vị bán hàng)\s*[:\-]\s*(.+)/i, /(?<!mst\s)(?:người bán)\s*[:\-]\s*(.+)/i], 78);
@@ -221,10 +216,10 @@
     if (docNo.value && !/\d/.test(docNo.value)) docNo = { value: '', confidence: 0 };
     const series = matchLine(text, [/(?:ký hiệu|serial)\s*[:\-]?\s*([A-Z0-9]{2,10})/i], 80);
     const lookupCode = matchLine(text, [/(?:mã tra cứu|mã bí mật|mã cqt)\s*[:\-]?\s*([A-Z0-9\-]{4,40})/i], 78);
-    const subtotalM = matchLine(text, [/(?:cộng tiền hàng|tiền hàng|thành tiền chưa thuế)\s*[:\-]?\s*([\d.,]{4,})/i], 80);
+    const subtotalM = matchLine(text, [/(?:cộng tiền hàng|tiền hàng|thành tiền chưa thuế)[ \t]*:?[ \t]*([^|\r\n]+)/i], 80);
     const vatRateM = matchLine(text, [/(?:thuế suất gtgt|thuế suất|gtgt|vat)\s*[:\-]?\s*(0|5|8|10)\s*%/i], 82);
-    const vatAmtM = matchLine(text, [/(?:tiền thuế gtgt|tiền thuế)\s*[:\-]?\s*([\d.,]{3,})/i], 79);
-    const totalM = matchLine(text, [/(?:tổng cộng tiền thanh toán|tổng tiền thanh toán|tổng thanh toán|tổng tiền|số tiền)\s*[:\-]?\s*([\d.,]{4,})/i], 82);
+    const vatAmtM = matchLine(text, [/(?:tiền thuế gtgt|tiền thuế)[ \t]*:?[ \t]*([^|\r\n]+)/i], 79);
+    const totalM = matchLine(text, [/(?:tổng cộng tiền thanh toán|tổng tiền thanh toán|tổng thanh toán|tổng tiền|số tiền)[ \t]*:?[ \t]*([^|\r\n]+)/i], 82);
     const wordsM = matchLine(text, [/(?:số tiền viết bằng chữ|viết bằng chữ|bằng chữ)\s*[:\-]\s*(.+)/i], 74);
     const payMethodM = matchLine(text, [/(?:hình thức thanh toán|httt)\s*[:\-]\s*(.+)/i], 78);
 
@@ -236,10 +231,14 @@
     const xDocNo = isXmlText ? (xmlTag('SHDon') || (text.match(/Số\s*HĐ\s*:\s*([^|\n]+)/i) || [])[1] || '').trim() : '';
     const xSeries = isXmlText ? (xmlTag('KHHDon') || '').trim() : '';
     const xDateRaw = isXmlText ? (xmlTag('NLap') || (text.match(/Ngày\s*:\s*(\d{4}-\d{2}-\d{2})/i) || [])[1] || '').trim() : '';
-    const xDate = /^\d{4}-\d{2}-\d{2}$/.test(xDateRaw) ? xDateRaw : '';
-    const xSub = isXmlText ? (parseNumberVN(xmlTag('TgTCThue') || (text.match(/Tiền\s*hàng\s*:\s*([\d.,]+)/i) || [])[1] || '') || '') : '';
-    const xVat = isXmlText ? (parseNumberVN(xmlTag('TgTThue') || (text.match(/GTGT\s*\([^)]*\)\s*:\s*([\d.,]+)/i) || [])[1] || '') || '') : '';
-    const xTotal = isXmlText ? (parseNumberVN(xmlTag('TgTTTBSo') || (text.match(/Tổng\s*cộng\s*:\s*([\d.,]+)/i) || [])[1] || '') || '') : '';
+    const xDate = AuditInput.isISO(xDateRaw)?xDateRaw:'';
+    const moneyField=raw=>{
+      const value=AuditInput.vnd(raw);
+      return Number.isFinite(value)?value:'';
+    };
+    const xSub = isXmlText ? moneyField(xmlTag('TgTCThue') || text.match(/Tiền\s*hàng\s*:\s*([^|\r\n]+)/i)?.[1]) : '';
+    const xVat = isXmlText ? moneyField(xmlTag('TgTThue') || text.match(/GTGT\s*\([^)]*\)\s*:\s*([^|\r\n]+)/i)?.[1]) : '';
+    const xTotal = isXmlText ? moneyField(xmlTag('TgTTTBSo') || text.match(/Tổng\s*cộng\s*:\s*([^|\r\n]+)/i)?.[1]) : '';
     const xVatRate = isXmlText ? ((text.match(/GTGT\s*\((\d+(?:[.,]\d+)?)%\)/i) || [])[1] || '') : '';
     const xSeller = isXmlText ? ((text.match(/Người\s*bán\s*:\s*([^|\n]+)/i) || [])[1] || '').trim() : '';
     const xBuyer = isXmlText ? ((text.match(/Người\s*mua\s*:\s*([^|\n]+)/i) || [])[1] || '').trim() : '';
@@ -247,15 +246,15 @@
     addF('docNo', (xDocNo && xDocNo !== '—') ? xDocNo : docNo.value, xDocNo ? 98 : docNo.confidence);
     addF('series', xSeries || series.value, xSeries ? 98 : series.confidence);
     addF('lookupCode', lookupCode.value, lookupCode.confidence);
-    addF('docDate', xDate || isoDate, xDate ? 98 : (isoDate ? 82 : 0));
+    addF('docDate', isXmlText ? xDate : isoDate, xDate ? 98 : (isoDate ? 82 : 0));
     addF('sellerName', (xSeller && xSeller !== '—') ? xSeller : sellerName.value, xSeller ? 96 : sellerName.confidence);
     addF('sellerMst', sellerMstVal, sellerMstVal ? (sellerOcc && sellerOcc.role === 'seller' ? 95 : 72) : 0);
     addF('buyerName', (xBuyer && xBuyer !== '—') ? xBuyer : buyerName.value, xBuyer ? 96 : buyerName.confidence);
     addF('buyerMst', buyerMstVal, buyerMstVal ? (buyerOcc && buyerOcc.role === 'buyer' ? 92 : 68) : 0);
-    addF('subtotal', xSub !== '' ? xSub : (subtotalM.value ? parseNumberVN(subtotalM.value) : ''), xSub !== '' ? 98 : subtotalM.confidence);
+    addF('subtotal', xSub !== '' ? xSub : (subtotalM.value ? moneyField(subtotalM.value) : ''), xSub !== '' ? 98 : subtotalM.confidence);
     addF('vatRate', xVatRate || vatRateM.value, xVatRate ? 98 : vatRateM.confidence);
-    addF('vatAmount', xVat !== '' ? xVat : (vatAmtM.value ? parseNumberVN(vatAmtM.value) : ''), xVat !== '' ? 98 : vatAmtM.confidence);
-    addF('total', xTotal !== '' ? xTotal : (totalM.value ? parseNumberVN(totalM.value) : ''), xTotal !== '' ? 98 : totalM.confidence);
+    addF('vatAmount', xVat !== '' ? xVat : (vatAmtM.value ? moneyField(vatAmtM.value) : ''), xVat !== '' ? 98 : vatAmtM.confidence);
+    addF('total', xTotal !== '' ? xTotal : (totalM.value ? moneyField(totalM.value) : ''), xTotal !== '' ? 98 : totalM.confidence);
     addF('amountInWords', wordsM.value, wordsM.confidence);
     addF('paymentMethod', payMethodM.value, payMethodM.confidence);
 

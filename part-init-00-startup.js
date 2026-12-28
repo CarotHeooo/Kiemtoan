@@ -38,23 +38,14 @@
       initAutoHideTabBar();
 
       if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+        // Keep unsaved edits, including forms where the user has moved focus.
+        let controlled = Boolean(navigator.serviceWorker.controller);
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (controlled) toast('Đã có bản AuditPro mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
+          controlled = true;
+        });
         navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
           if (reg && typeof reg.update === 'function') reg.update().catch(() => {});
         }).catch(() => {});
-        let _swReloaded = false;
-        navigator.serviceWorker.addEventListener('controllerchange', () => {
-          try {
-            if (_swReloaded || sessionStorage.getItem('ap_sw_reloaded_v955') === '1') return;
-            const ae = document.activeElement;
-            const isEditing = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.isContentEditable);
-            if (isEditing) {
-              if (typeof toast === 'function') toast('Đã có bản AuditPro mới — lưu xong dữ liệu rồi tải lại trang.', 'info');
-              return;
-            }
-            _swReloaded = true;
-            sessionStorage.setItem('ap_sw_reloaded_v955', '1');
-            location.reload();
-          } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-init-00-startup]', e && e.message ? e.message : e); }
-        });
       }
 
