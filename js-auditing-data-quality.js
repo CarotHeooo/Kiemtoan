@@ -277,7 +277,7 @@
         }
         if (tot >= 10000000 && tot % 1000000 === 0) roundCount++;
         const pm = String(d.payment_method || '').trim().toLowerCase();
-        const kind=pm.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
+        const kind=pm.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').replace(/\s+/g,' ');
         if (/^(tm|tien mat|cash|111\d*)$/.test(kind)) cashTotal += tot;
         else if (/^(ck|chuyen khoan|khong dung tien mat|ngan hang|bank|112\d*)$/.test(kind)) nonCashTotal += tot;
         if (sub > 0 && d.vat!=null && String(d.vat).trim() && Number.isFinite(vat)) {

@@ -86,16 +86,19 @@
     // AP-22: Trần BHTN theo vùng (I-IV) và ngày hiệu lực (20x lương tối thiểu vùng)
     const _bhtnRegion = ['I', 'II', 'III', 'IV'].includes(String(_po.region || p.region || 'I').toUpperCase())
       ? String(_po.region || p.region || 'I').toUpperCase() : 'I';
-    const _bhtnTable = Array.isArray(p.bhtnCapsByEffectiveDate) && p.bhtnCapsByEffectiveDate.length
-      ? p.bhtnCapsByEffectiveDate
-      : [
-          { from: '2026-01-01', I: 106200000, II: 94600000, III: 82800000, IV: 74000000 },
-          { from: '2027-01-01', I: 114000000, II: 101600000, III: 89000000, IV: 80800000 }
-        ];
+    const _bhtnTable = [
+      { from: '2024-07-01', I: 99200000, II: 88200000, III: 77200000, IV: 69000000 },
+      ...(Array.isArray(p.bhtnCapsByEffectiveDate) && p.bhtnCapsByEffectiveDate.length
+        ? p.bhtnCapsByEffectiveDate
+        : [
+            { from: '2026-01-01', I: 106200000, II: 94600000, III: 82800000, IV: 74000000 },
+            { from: '2027-01-01', I: 114000000, II: 101600000, III: 89000000, IV: 80800000 }
+          ])
+    ];
     const _bhtnRow = _bhtnTable.slice().sort((a, b) => String(a.from).localeCompare(String(b.from))).filter((r) => effDate >= String(r.from)).pop() || _bhtnTable[0];
     const statutoryCapTN = Number(_bhtnRow[_bhtnRegion]) || 106200000;
     const configuredCapTN = dedAmt(p.insCapBhtn, 'Trần BHTN');
-    const knownDefaultBhtn = [106200000, 94600000, 82800000, 74000000, 114000000, 101600000, 89000000, 80800000];
+    const knownDefaultBhtn = [99200000, 88200000, 77200000, 69000000, 106200000, 94600000, 82800000, 74000000, 114000000, 101600000, 89000000, 80800000];
     const capTN = (configuredCapTN && !knownDefaultBhtn.includes(configuredCapTN)) ? configuredCapTN : statutoryCapTN;
     const baseBB = Math.min(insBase, capBB);
     const baseTN = Math.min(insBase, capTN);
@@ -113,13 +116,23 @@
     };
     const empIns = empInsBreakdown.bhxh + empInsBreakdown.bhyt + empInsBreakdown.bhtn;
     const orgIns = orgInsBreakdown.bhxh + orgInsBreakdown.bhyt + orgInsBreakdown.bhtn;
-    const taxable = Math.max(0, totalIncome - empIns - dedAmt(p.personalDeduction, 'Giảm trừ bản thân') - dep * dedAmt(p.dependentDeduction, 'Giảm trừ người phụ thuộc'));
-    // Biểu thuế TNCN lũy tiến 5 bậc từ kỳ tính thuế 2026 (Luật TNCN 109/2025/QH15):
-    // <=10tr 5%, 10-30tr 10%, 30-60tr 20%, 60-100tr 30%, >100tr 35% (thu nhập tính thuế/tháng)
-    const brackets = [
-      [10000000, 0.05], [20000000, 0.10], [30000000, 0.20],
-      [40000000, 0.30], [Infinity, 0.35]
-    ];
+    const _isPre2026Pit = effDate < '2026-01-01';
+    const _cfgPersonal = dedAmt(p.personalDeduction, 'Giảm trừ bản thân');
+    const _cfgDependent = dedAmt(p.dependentDeduction, 'Giảm trừ người phụ thuộc');
+    const _personalDed = (_isPre2026Pit && _cfgPersonal === 15500000) ? 11000000 : _cfgPersonal;
+    const _dependentDed = (_isPre2026Pit && _cfgDependent === 6200000) ? 4400000 : _cfgDependent;
+    if (_isPre2026Pit) warnings.push('Kỳ lương trước 2026: áp dụng giảm trừ 11tr/4,4tr (NQ 954/2020) và biểu TNCN 7 bậc cũ.');
+    const taxable = Math.max(0, totalIncome - empIns - _personalDed - dep * _dependentDed);
+    // Biểu thuế TNCN lũy tiến: trước 2026 dùng 7 bậc (TT 111/2013); từ kỳ tính thuế 2026 dùng 5 bậc (Luật TNCN 109/2025/QH15)
+    const brackets = _isPre2026Pit
+      ? [
+          [5000000, 0.05], [5000000, 0.10], [8000000, 0.15], [14000000, 0.20],
+          [20000000, 0.25], [28000000, 0.30], [Infinity, 0.35]
+        ]
+      : [
+          [10000000, 0.05], [20000000, 0.10], [30000000, 0.20],
+          [40000000, 0.30], [Infinity, 0.35]
+        ];
     let rem = taxable, pit = 0;
     for (const [span, rate] of brackets) {
       if (rem <= 0) break;
@@ -325,9 +338,10 @@
       ? (_isCitExempt2026 ? 0 : (prevRev <= 3000000000 ? 15 : (prevRev <= 50000000000 ? 17 : 20)))
       : 20;
     const _hasCitOverride = Boolean(state.taxPolicy && state.taxPolicy.citRateOverride === true);
-    const policyRate = (state.taxPolicy && Number(state.taxPolicy.citRatePct) > 0 && Number(state.taxPolicy.citRatePct) <= 50)
-      ? Number(state.taxPolicy.citRatePct) : 20;
-    const citRatePct = (_hasCitOverride || policyRate !== 20) ? policyRate : defaultRate;
+    const _rawPolicyRate = state.taxPolicy ? state.taxPolicy.citRatePct : undefined;
+    const _hasValidPolicyRate = _rawPolicyRate !== undefined && _rawPolicyRate !== null && _rawPolicyRate !== '' && Number.isFinite(Number(_rawPolicyRate)) && Number(_rawPolicyRate) >= 0 && Number(_rawPolicyRate) <= 50;
+    const policyRate = _hasValidPolicyRate && (Number(_rawPolicyRate) > 0 || _hasCitOverride) ? Number(_rawPolicyRate) : 20;
+    const citRatePct = (_hasCitOverride && _hasValidPolicyRate) ? policyRate : (policyRate !== 20 ? policyRate : defaultRate);
     const citTierLabel = citRatePct === 0
       ? '0% — Miễn thuế TNDN (DT năm trước ≤ 1 tỷ theo NĐ 141/2026/NĐ-CP; cần kiểm tra điều kiện loại trừ công ty con/liên kết)'
       : (!hasPrevRev && policyRate === 20

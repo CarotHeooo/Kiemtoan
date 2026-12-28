@@ -278,8 +278,16 @@
     const vatAmount = parseNumberVN(getFieldVal(rec, 'vatAmount'));
     const total = parseNumberVN(getFieldVal(rec, 'total')) || (subtotal + vatAmount);
     const payMethod = normText(getFieldVal(rec, 'paymentMethod'));
-    const isCash = payMethod.includes('tien mat') || /(^|\s)tm(\s|$)/.test(payMethod);
-    const payAcc = isCash ? '1111' : (payMethod.includes('chuyen khoan') || payMethod.includes('ck') ? '1121' : '331');
+    const _payKindSsa = (accApi && typeof accApi.vatPaymentKind === 'function')
+      ? accApi.vatPaymentKind(getFieldVal(rec, 'paymentMethod'))
+      : (/\b(chua|khong|not|unpaid|pending|tra sau|tra cham)\b/.test(payMethod) && !/^khong dung tien mat[.]?$/.test(payMethod)
+          ? 'pending'
+          : (/^khong dung tien mat[.]?$/.test(payMethod) || /\b(chuyen khoan|ngan hang|bank|ck|112\d*)\b/.test(payMethod)
+              ? 'bank'
+              : (/\b(tien mat|cash|tm|111\d*)\b/.test(payMethod) ? 'cash' : 'pending')));
+    const isCash = _payKindSsa === 'cash';
+    const isBankPaid = _payKindSsa === 'bank' || _payKindSsa === 'noncash';
+    const payAcc = isCash ? '1111' : (isBankPaid ? '1121' : '331');
 
     let debitAccount = regime === 'TT133_2016' ? '6422' : '6427';
     let creditAccount = payAcc;
@@ -312,7 +320,7 @@
       vatAccount = vatAmount > 0 ? '1331' : '';
       note = `Đề xuất theo chế độ ${regime}; kiểm tra lại mục đích sử dụng trước khi ghi sổ.`;
     } else if (docTypeId === 'vat_out') {
-      debitAccount = isCash ? '1111' : (payMethod.includes('chuyen khoan') ? '1121' : '131');
+      debitAccount = isCash ? '1111' : (isBankPaid ? '1121' : '131');
       creditAccount = '511';
       vatAccount = vatAmount > 0 ? '3331' : '';
       expenseItem = 'Doanh thu bán hàng/dịch vụ';

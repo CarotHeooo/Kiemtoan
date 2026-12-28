@@ -146,7 +146,7 @@
     }
     const paymentMethod = _xmlTag(ttChung, 'HTTToan') || _xmlTag(raw, 'HTTToan') || '';
     const _pmLow = String(paymentMethod).toLowerCase();
-    const mode=_pmLow.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    const mode=_pmLow.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
     const _isCashXml = /^(?:tm|tien mat|cash|111\d*)$/.test(mode);
     const _isBankXml = /^(?:ck|chuyen khoan|ngan hang|bank|112\d*)$/.test(mode);
     const uncertain=!!mode&&!_isCashXml&&!_isBankXml||repeated(raw,['HTTToan']);
@@ -179,7 +179,7 @@
     if (invoiceDirection!=='sale' && !uncertain && _isCashXml && total >= 5000000) {
       warnings.push(`Thanh toán tiền mặt (${total.toLocaleString('vi-VN')}đ) >= 5.000.000đ — rủi ro không đủ điều kiện khấu trừ GTGT (NĐ 181/2025).`);
     }
-    if (subTotal > 0 && vatAmount > 0 && subTotal + vatAmount !== total) {
+    if (subTotal > 0 && vatAmount >= 0 && subTotal + vatAmount !== total) {
       warnings.push(`Lệch cộng tổng: Tiền hàng (${subTotal}) + Thuế (${vatAmount}) ≠ Tổng thanh toán (${total}).`);
     }
 

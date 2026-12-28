@@ -7,7 +7,7 @@
       const m={...j.glInfo},d=norm([j.desc,...(j.lines||[]).map(l=>l.note)].join(' '));
       const documentRef=(d.match(/\(((?:HD|MV|INV)[A-Z0-9_/-]*\d)\)$/)||[])[1];
       const inv=norm(m.invoice)||documentRef||(d.match(/\b(?:HOA DON|HD|INV(?:OICE)?)\s*(?:SO\s*)?[:#_-]?\s*([A-Z]{0,6}[-_]?\d+[A-Z0-9_/-]*)\b/)||[])[1]||'';
-      const party=norm(m.party)||(d.match(/\b(?:NCC|KHACH HANG|NHA CUNG CAP|KH|VENDOR)\s*[:#-]?\s*([A-Z0-9_-]+(?: [A-Z]+){0,3}?)(?=\s+(?:HD|HOA DON|DOT|LAN|SO|NGAY|PHAN)|[,.;|/]|$)/)||[])[1]||'';
+      const party=norm(m.party)||(d.match(/\b(?:NCC|KHACH HANG|NHA CUNG CAP|KH|VENDOR)\b\s*[:#-]?\s*([A-Z0-9_-]+(?: [A-Z]+){0,3}?)(?=\s+(?:HD|HOA DON|DOT|LAN|SO|NGAY|PHAN)|[,.;|/]|$)/)||[])[1]||'';
       const sum=(re,k)=>j.lines.reduce((s,l)=>s+(re.test(String(l.account))?Number(l[k]||0):0),0);
       const dr=re=>sum(re,'debit'),cr=re=>sum(re,'credit');
       const deliveryHint=d.match(/\bBAN GIAO(?: THUC TE)?(?: NGAY)?\s*[:]?\s*(\d{4}-\d\d-\d\d|\d{1,2}\/\d{1,2}\/\d{4})\b/);
@@ -225,8 +225,8 @@
         }
         if (v.type === 'Hóa đơn đầu vào') {
           const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
-          const pay = String(v.paymentMethod || v.payMethod || v.paymentType || '').trim().toLowerCase();
-          const isBank = pay === '112' || pay.includes('chuyển khoản') || pay.includes('chuyen khoan') || pay.includes('bank') || pay.includes('ck');
+          const payKind = vatPaymentKind(v.paymentMethod || v.payMethod || v.paymentType || '');
+          const isBank = payKind === 'bank' || payKind === 'noncash';
           if (amt >= 5000000 && r > 0 && !isBank) {
             cashRisk.push({ id: v.id, code: v.code || v.id, amount: amt, vatAmt: Math.round((amt * r) / (100 + r)) });
             addFlag(v.id, 'Thiếu chứng từ chuyển khoản (≥ 5tr)');
@@ -352,16 +352,43 @@
     exceptions.forEach((e) => {
       e.misstatementType = /^(TB_UNBALANCED|JE_UNBALANCED)/.test(e.code) ? 'factual' : 'judgmental';
       e.misstatementLabel = e.code.startsWith('SUB_') ? 'Chênh lệch cần đối chiếu' : e.misstatementType === 'factual' ? 'Sai sót chắc chắn (factual)' : 'Nghi vấn cần xác minh (judgmental)';
+      if (!Array.isArray(e.evidenceRefs)) {
+        e.evidenceRefs = Array.isArray(e.refs) && e.refs.length ? e.refs.slice() : (e.journal ? [e.journal] : []);
+      }
+      e.rootCauseStatus = e.misstatementType === 'factual' ? 'verified' : 'hypothesis';
     });
-    const sevOrder = { P0: 0, P1: 1, P2: 2 };
-    exceptions.sort((a, b) => (sevOrder[a.sev] - sevOrder[b.sev]) || ((b.exposure??b.amount) - (a.exposure??a.amount)));
+    const sevOrder = { P0: 0, P1: 1, P2: 2, P3: 3 };
+    exceptions.sort((a, b) => ((sevOrder[a.sev] ?? 9) - (sevOrder[b.sev] ?? 9)) || ((b.exposure??b.amount) - (a.exposure??a.amount)));
+    // Deduplicate exposure per unique evidence ref so overlapping warnings never inflate risk totals
+    const _seenExposureRefs = new Set();
+    let _uniqueExposureTotal = 0;
+    const _bySev = { P0: 0, P1: 0, P2: 0, P3: 0 };
+    exceptions.forEach((e) => {
+      if (_bySev[e.sev] !== undefined) _bySev[e.sev]++;
+      const refKey = e.evidenceRefs.length ? e.evidenceRefs.slice().sort().join('|') : `${e.code}|${e.title}`;
+      if (_seenExposureRefs.has(refKey)) return;
+      _seenExposureRefs.add(refKey);
+      _uniqueExposureTotal += Math.max(0, Number(e.exposure ?? e.amount) || 0);
+    });
+    const riskSummary = {
+      bySeverity: _bySev,
+      factualTotal: exceptions.filter((e) => e.misstatementType === 'factual').reduce((s, e) => s + (Number(e.amount) || 0), 0),
+      uniqueExposureTotal: Math.round(_uniqueExposureTotal),
+      verifiedCount: exceptions.filter((e) => e.rootCauseStatus === 'verified').length,
+      hypothesisCount: exceptions.filter((e) => e.rootCauseStatus === 'hypothesis').length
+    };
 
     const t1 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     const durationMs = Math.max(0, Math.round(t1 - t0));
 
-    const aiPromptCompact = exceptions.slice(0, 12).map((e, i) =>
-      `${i + 1}. [${e.sev}] ${e.title} — ${e.why}`
-    ).join('\n');
+    const aiPromptCompact = [
+      `Tổng hợp rủi ro (không cộng trùng theo mã bằng chứng): ${riskSummary.bySeverity.P0} P0 • ${riskSummary.bySeverity.P1} P1 • ${riskSummary.bySeverity.P2} P2 • ${riskSummary.bySeverity.P3} P3 | Sai sót chắc chắn: ${fmt(riskSummary.factualTotal)} | Phơi nhiễm duy nhất (cần xác minh): ${fmt(riskSummary.uniqueExposureTotal)}`,
+      ...exceptions.slice(0, 12).map((e, i) => {
+        const tag = e.rootCauseStatus === 'verified' ? 'ĐÃ XÁC MINH' : 'GIẢ THUYẾT';
+        const refTxt = e.evidenceRefs.length ? ` | Nguồn: ${e.evidenceRefs.slice(0, 5).join(', ')}` : ' | Nguồn: CHƯA ĐỦ DỮ LIỆU';
+        return `${i + 1}. [${e.sev} · ${tag}] ${e.title} — ${e.why}${refTxt}`;
+      })
+    ].join('\n');
 
     return {
       durationMs,
@@ -390,6 +417,7 @@
           return { id, sev, code: v.code || id, docDate: v.docDate || '', partner: v.partner || '', amount: Math.round(Number(v.amount) || 0), flagCount: cnt, reasons };
         })
         .sort((a, b) => ({ P0: 0, P1: 1, P2: 2 }[a.sev] - { P0: 0, P1: 1, P2: 2 }[b.sev]) || (b.flagCount - a.flagCount) || ((b.exposure??b.amount) - (a.exposure??a.amount))),
+      riskSummary,
       exceptions,
       aiPromptCompact
     };

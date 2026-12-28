@@ -12,7 +12,8 @@
       const byKey = {};
       (rows || []).forEach((r) => {
         const amt = Number(r.amount) || 0;
-        const dt = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? new Date(r.date + 'T00:00:00').getTime() : NaN;
+        const _validIso = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && !isNaN(Date.parse(r.date + 'T00:00:00Z')) && new Date(r.date + 'T00:00:00Z').toISOString().slice(0, 10) === r.date;
+        const dt = _validIso ? Date.parse(r.date + 'T00:00:00Z') : NaN;
         if (!amt || amt <= 0 || amt >= thr || isNaN(dt)) return;
         const vendorKey = String(r.vendor || '').trim().toLowerCase();
         const approverKey = String(r.approver || '').trim().toLowerCase();
@@ -115,8 +116,29 @@
         const kb = buildDocPartyKey(b);
         return ka !== 'unknown' && kb !== 'unknown' && ka === kb;
       };
+      // 1-to-1 matching first so settled payment↔invoice pairs are never falsely cross-paired with unrelated transactions
+      const matchedPayments = new Set();
+      const matchedInvoices = new Set();
       payments.forEach((p) => {
-        invoices.forEach((h) => {
+        const pTot = Number(p.total) || 0;
+        if (pTot <= 0) return;
+        const candidates = invoices
+          .filter((h) => !matchedInvoices.has(h) && sameParty(p, h))
+          .filter((h) => {
+            const hTot = Number(h.total) || 0;
+            return hTot > 0 && Math.abs(pTot - hTot) <= 1000 && (!p.doc_date || !h.doc_date || p.doc_date >= h.doc_date);
+          })
+          .sort((a, b) => String(b.doc_date || '').localeCompare(String(a.doc_date || '')));
+        if (candidates.length) {
+          matchedPayments.add(p);
+          matchedInvoices.add(candidates[0]);
+        }
+      });
+      const openPayments = payments.filter((p) => !matchedPayments.has(p));
+      const openInvoices = invoices.filter((h) => !matchedInvoices.has(h));
+
+      openPayments.forEach((p) => {
+        openInvoices.forEach((h) => {
           if (sameParty(p, h) && p.doc_date && h.doc_date && p.doc_date < h.doc_date) {
             contradictions.push({
               severity: 'Trung bình',
@@ -126,6 +148,8 @@
             });
           }
         });
+      });
+      payments.forEach((p) => {
         contracts.forEach((c) => {
           if (sameParty(p, c) && p.doc_date && c.doc_date && p.doc_date < c.doc_date) {
             contradictions.push({
@@ -138,11 +162,11 @@
         });
       });
 
-      // 2. Amount mismatch (> 1,000 VND): compare Payment vs Invoice of same party ONLY (avoid flagging 2 separate invoices as contradiction)
-      payments.forEach((p) => {
+      // 2. Amount mismatch (> 1,000 VND) ONLY among unmatched payments & invoices of same party
+      openPayments.forEach((p) => {
         const pTot = Number(p.total) || 0;
         if (pTot <= 0) return;
-        invoices.forEach((h) => {
+        openInvoices.forEach((h) => {
           if (!sameParty(p, h)) return;
           const hTot = Number(h.total) || 0;
           if (hTot <= 0) return;

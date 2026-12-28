@@ -203,7 +203,7 @@
           (iCredit>=0 && r[iCredit] && !Number.isFinite(c)) || (d && c) || d<0 || c<0) { skipped++; return; }
       if (Number.isFinite(d) || Number.isFinite(c)) amount = (Number.isFinite(c) ? Math.abs(c) : 0) - (Number.isFinite(d) ? Math.abs(d) : 0);
       else if (iAmt >= 0) amount = parseMoneyVN(r[iAmt]);
-      if(iAmt>=0&&r[iAmt]&&parseMoneyVN(r[iAmt])!==amount){skipped++;return;}
+      if(iAmt>=0&&r[iAmt]){const _rawAmt=parseMoneyVN(r[iAmt]);const _signedOnly=!(Number.isFinite(d)||Number.isFinite(c));if(!Number.isFinite(_rawAmt)||(_signedOnly?_rawAmt!==amount:Math.abs(_rawAmt)!==Math.abs(amount))){skipped++;return;}}
       if (!isValidIsoDate(date) || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(Math.abs(amount)) || amount === 0) { skipped++; return; }
       out.push({ date, amount: Math.round(amount), desc: iDesc >= 0 ? String(r[iDesc] || '').trim() : '', ref: iRef >= 0 ? String(r[iRef] || '').trim() : '' });
     });
@@ -332,11 +332,13 @@
     if([sampleError,sampleValue,populationValue].some(x=>x==null||!String(x).trim()||!Number.isFinite(Number(x)))||
        Number(sampleValue)<=0||Number(populationValue)<=0||Number(sampleValue)>Number(populationValue))
       return {ok:false,error:'Cần sai sót hợp lệ và giá trị mẫu dương không vượt tổng thể.',projected:0};
-    const se = Math.abs(Number(sampleError));
+    const rawSe = Number(sampleError);
+    const se = Math.abs(rawSe);
     const sv = Math.abs(Number(sampleValue) || 0);
     const pv = Math.abs(Number(populationValue) || 0);
     if (!(sv > 0) || !(pv > 0)) return { ok: false, projected: 0, error: 'Giá trị mẫu và tổng thể phải > 0.' };
-    return { ok: true, projected: Math.round((se / sv) * pv), sampleError: se, sampleValue: sv, populationValue: pv };
+    const absProj = Math.round((se / sv) * pv);
+    return { ok: true, projected: absProj, signedProjected: rawSe < 0 ? -absProj : absProj, sampleError: se, signedSampleError: rawSe, sampleValue: sv, populationValue: pv };
   }
 
   function classifyMisstatements(opts) {
@@ -447,7 +449,7 @@
       if (_prevLogs) state.logs = _prevLogs;
       return { ok: false, error: 'Không thể lưu điều chỉnh nguyên giá TSCĐ (bộ nhớ đầy). Đã hoàn tác.' };
     }
-    return { ok: true, asset: a, oldCost, newCost, nbv: newCost - accum };
+    return { ok: true, asset: a, oldCost, newCost, nbv: newCost - accum, glPosted: false, warning: 'Đã cập nhật sổ chi tiết TSCĐ — chưa sinh bút toán Nợ/Có TK 211 trên sổ cái.' };
   }
 
   function disposeFixedAsset(assetId, opts) {

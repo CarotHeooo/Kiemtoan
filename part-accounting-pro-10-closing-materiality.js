@@ -310,6 +310,7 @@
 
   function computeFct(input) {
     const inp = input || {};
+    const _unknownCategory = Boolean(inp.category && !FCT_RATES[inp.category]);
     const catKey = FCT_RATES[inp.category] ? inp.category : 'service_saas';
     const cat = FCT_RATES[catKey];
     const priceMode = String(inp.priceMode || 'net').toLowerCase() === 'gross' ? 'gross' : 'net';
@@ -352,6 +353,7 @@
       totalFct: vatTax + citTax,
       netToVendor,
       grossCost,
+      ...(_unknownCategory ? { warning: `Loại dịch vụ "${inp.category}" không có trong bảng chuẩn — đang tạm áp "${catKey}" (${cat.vatPct}% GTGT / ${cat.citPct}% TNDN). Cần xác nhận lại thuế suất.` } : {}),
       basis: 'Thông tư 103/2014/TT-BTC (Điều 12 & 13) — kiểm tra hiệp định tránh đánh thuế hai lần (DTA) nếu có.'
     };
   }
