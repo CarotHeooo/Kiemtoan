@@ -171,10 +171,10 @@
     if (!sellerTax) warnings.push('Thiếu MST người bán (NBan/MST).');
     const _has8PctXml = Number(vatRate) === 8 || (Array.isArray(taxBreakdown) && taxBreakdown.some((t) => Number(t.rate) === 8));
     if (_has8PctXml && docDate && String(docDate) >= '2026-12-25' && String(docDate) <= '2026-12-31') {
-      warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
+      warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     }
     if (_has8PctXml && docDate && String(docDate) >= '2027-01-01') {
-      warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
+      warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     }
     if (invoiceDirection!=='sale' && !uncertain && _isCashXml && total >= 5000000) {
       warnings.push(`Thanh toán tiền mặt (${total.toLocaleString('vi-VN')}đ) >= 5.000.000đ — rủi ro không đủ điều kiện khấu trừ GTGT (NĐ 181/2025).`);

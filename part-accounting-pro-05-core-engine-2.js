@@ -412,14 +412,14 @@
       risks.push({
         sev: 'info',
         code: 'VAT_RATE_TRANSITION_8PCT',
-        msg: `${tax.transition8PctVouchers.length} hóa đơn giai đoạn giao thời 25–31/12/2026 đang áp 8%. Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.`
+        msg: `${tax.transition8PctVouchers.length} hóa đơn giai đoạn giao thời 25–31/12/2026 đang áp 8%. NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.`
       });
     }
     if (Array.isArray(tax.expired8PctVouchers) && tax.expired8PctVouchers.length) {
       risks.push({
         sev: 'warn',
         code: 'VAT_RATE_EXPIRED_8PCT',
-        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8%. Điều 1 và khoản 1 Điều 2 NĐ 174/2025/NĐ-CP quy định phạm vi và thời hạn đến hết 31/12/2026. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.`
+        msg: `${tax.expired8PctVouchers.length} hóa đơn từ 01/01/2027 đang dùng thuế suất 8%. NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.`
       });
     }
     if (Array.isArray(tax.unusualRateVouchers) && tax.unusualRateVouchers.length) {
