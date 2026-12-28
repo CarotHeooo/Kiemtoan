@@ -283,52 +283,69 @@
     const weekendLarge = [];
     const cashRisk = [];
 
+    // addVoucher/Smart Scan lưu docNo, party; dữ liệu cũ có thể dùng code, partner.
+    const noOf = (v) => String(v.docNo || v.code || '').trim();
+    const partyOf = (v) => String(v.party || v.partner || '').trim();
+    const key = (s) => String(s || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
+    const noKey = (v) => key(noOf(v)).replace(/^0+(?=\d+$)/, '');
+    const mstOf = (v) => String(v.sellerMst || v.taxCode || '').replace(/[\s.-]/g, '');
+    const serialOf = (v) => key(v.series || v.docSerial).replace(/\s/g, '');
+    const differ = (a, b) => !!a && !!b && a !== b;
+    // Đầu vào: cùng người bán (MST, thiếu MST thì theo tên). Đầu ra: người bán là mình, không xét khách.
+    const sameIssuer = (a, b) => {
+      if (differ(serialOf(a), serialOf(b))) return false;
+      if (a.type === 'Hóa đơn đầu ra') return true;
+      if (mstOf(a) && mstOf(b)) return mstOf(a) === mstOf(b);
+      return !!partyOf(a) && key(partyOf(a)) === key(partyOf(b));
+    };
+
     inPeriod.forEach((v) => {
       const amt = Math.round(Number(v.amount) || 0);
       const isInv = (v.type === 'Hóa đơn đầu vào' || v.type === 'Hóa đơn đầu ra');
       if (isInv) {
-        const cn = String(v.code || '').trim().toLowerCase();
+        const cn = noKey(v);
         if (cn) {
-          const ck = `${v.type}|c|${cn}`;
-          if (byCode.has(ck)) {
-            if (!seenDup.has(ck)) {
-              seenDup.add(ck);
-              dups.push({ id: v.id, code: v.code || v.id, amount: amt, reason: `Trùng số hóa đơn "${v.code}" (${v.type})` });
+          const ck = `${v.type}|c|${String(v.docDate || '').slice(0, 4)}|${cn}`;
+          const list = byCode.get(ck) || [];
+          const prev = list.find((x) => sameIssuer(x, v));
+          if (prev) {
+            if (!seenDup.has(String(prev.id))) {
+              seenDup.add(String(prev.id));
+              dups.push({ id: v.id, code: noOf(v) || v.id, amount: amt, reason: `Trùng số hóa đơn "${noOf(v)}" (${v.type})` });
             }
-            addFlag(v.id, 'Trùng số hóa đơn', 'P0'); addFlag(byCode.get(ck).id, 'Trùng số hóa đơn', 'P0');
-          } else byCode.set(ck, v);
+            addFlag(v.id, 'Trùng số hóa đơn', 'P0'); addFlag(prev.id, 'Trùng số hóa đơn', 'P0');
+          } else byCode.set(ck, list.concat(v));
         }
-        const pn = String(v.partner || '').trim().toLowerCase();
+        const pn = key(partyOf(v));
         if (pn) {
           const sk = `${v.type}|s|${v.docDate}|${amt}|${pn}`;
           if (bySig.has(sk)) {
             const prev = bySig.get(sk);
-            if (String(prev.code || '').trim().toLowerCase() !== cn && !seenDup.has(sk)) {
+            if (noKey(prev) !== cn && !differ(mstOf(prev), mstOf(v)) && !seenDup.has(sk)) {
               seenDup.add(sk);
-              dups.push({ id: v.id, code: v.code || v.id, amount: amt, reason: `Nghi trùng nội dung (${v.partner}, ${fmt(amt)}, ${v.docDate})` });
+              dups.push({ id: v.id, code: noOf(v) || v.id, amount: amt, reason: `Nghi trùng nội dung (${partyOf(v)}, ${fmt(amt)}, ${v.docDate})` });
               addFlag(v.id, 'Nghi trùng nội dung', 'P0'); addFlag(prev.id, 'Nghi trùng nội dung', 'P0');
             }
           } else bySig.set(sk, v);
         }
         if (invAmounts.length >= 5 && avgAmt > 0 && amt >= avgAmt * 3) {
-          outliers.push({ id: v.id, code: v.code || v.id, amount: amt, docDate: v.docDate });
+          outliers.push({ id: v.id, code: noOf(v) || v.id, amount: amt, docDate: v.docDate });
           addFlag(v.id, 'Giá trị cao bất thường (≥ 3× TB)');
         }
         const dow = new Date(v.docDate + 'T00:00:00Z').getUTCDay();
         if ((dow === 0 || dow === 6) && amt >= 5000000) {
-          weekendLarge.push({ id: v.id, code: v.code || v.id, amount: amt, docDate: v.docDate });
+          weekendLarge.push({ id: v.id, code: noOf(v) || v.id, amount: amt, docDate: v.docDate });
           addFlag(v.id, 'Hóa đơn lớn cuối tuần (T7/CN)');
         }
-        if (v.type === 'Hóa đơn đầu vào') {
-          const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
-          const payKind = vatPaymentKind(v.paymentMethod || v.payMethod || v.paymentType || '');
-          const isBank = payKind === 'bank' || payKind === 'noncash';
-          if (amt >= 5000000 && r > 0 && !isBank) {
-            cashRisk.push({ id: v.id, code: v.code || v.id, amount: amt, vatAmt: Math.round((amt * r) / (100 + r)) });
-            addFlag(v.id, 'Thiếu chứng từ chuyển khoản (≥ 5tr)', 'P1');
-          }
-        }
       }
+    });
+
+    // Một nguồn duy nhất với computeTaxCompliance(): VAT thực trên chứng từ, tiền gồm VAT,
+    // cộng dồn tiền mặt cùng ngày/nhà cung cấp, bỏ bản trùng.
+    const _tax = computeTaxSummary();
+    [..._tax.nonDeductibleCashVouchers, ..._tax.pendingPaymentVouchers].filter((x) => x.vatAmt > 0).forEach((x) => {
+      cashRisk.push({ id: x.id, code: x.code || x.id, amount: x.amount, vatAmt: x.vatAmt });
+      addFlag(x.id, 'Thiếu chứng từ chuyển khoản (≥ 5tr)', 'P1');
     });
 
     // Bước 4: Kiểm tra bản chất nghiệp vụ & căn cứ kế toán
@@ -524,7 +541,7 @@
         .filter((e) => e[1] >= 2)
         .map(([id, cnt]) => {
           const v = voucherById.get(id) || {};
-          return { id, code: v.code || id, docDate: v.docDate || '', partner: v.partner || '', amount: Math.round(Number(v.amount) || 0), flagCount: cnt, reasons: flagReasonsById.get(id) || [] };
+          return { id, code: noOf(v) || id, docDate: v.docDate || '', partner: partyOf(v), amount: Math.round(Number(v.amount) || 0), flagCount: cnt, reasons: flagReasonsById.get(id) || [] };
         })
         .sort((a, b) => (b.flagCount - a.flagCount) || ((b.exposure??b.amount) - (a.exposure??a.amount)))
         .slice(0, 15),
@@ -534,7 +551,7 @@
           const reasons = flagReasonsById.get(id) || [];
           const _baseRank = flagSevRankById.has(id) ? flagSevRankById.get(id) : 2;
           const sev = cnt >= 2 ? 'P0' : (['P0', 'P1', 'P2'][_baseRank] || 'P2');
-          return { id, sev, code: v.code || id, docDate: v.docDate || '', partner: v.partner || '', amount: Math.round(Number(v.amount) || 0), flagCount: cnt, reasons };
+          return { id, sev, code: noOf(v) || id, docDate: v.docDate || '', partner: partyOf(v), amount: Math.round(Number(v.amount) || 0), flagCount: cnt, reasons };
         })
         .sort((a, b) => ({ P0: 0, P1: 1, P2: 2 }[a.sev] - { P0: 0, P1: 1, P2: 2 }[b.sev]) || (b.flagCount - a.flagCount) || ((b.exposure??b.amount) - (a.exposure??a.amount))),
       sequenceGaps,

@@ -59,6 +59,7 @@
         docNo: code || `HD-IMP-${i}`,
         docDate,
         type,
+        party: partner,
         partner,
         amount,
         vatRate,
@@ -119,7 +120,7 @@
     if (!Array.isArray(state.vouchers)) state.vouchers = [];
     const rejected = [];
     const accepted = [];
-    const key = v => JSON.stringify([v.type, v.code || v.docNo, v.partner, v.docDate].map(x=>String(x||'').trim().toLowerCase()));
+    const key = v => JSON.stringify([v.type, String(v.docNo || v.code || '').trim().replace(/^0+(?=\d+$)/, ''), v.party || v.partner, v.docDate].map(x=>String(x||'').normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ')));
     const seen = new Set(state.vouchers.filter(v=>!v.voided).map(key));
     parsed.vouchers.forEach((v) => {
       let why = '';
