@@ -22,10 +22,15 @@
         checksum: checksumString(dataJson),
         data: JSON.parse(dataJson)
       };
-      const list = [snap].concat(listAutoBackups(wsId)).slice(0, 3);
+      const key=autoBackupKeyForWorkspace(wsId);
       const ls = getStorage();
       if (!ls) return { ok: false, error: 'Trình duyệt không hỗ trợ lưu trữ cục bộ.' };
-      ls.setItem(autoBackupKeyForWorkspace(wsId), JSON.stringify(list));
+      const previous=ls.getItem(key);
+      const old=previous===null?[]:JSON.parse(previous);
+      if(!Array.isArray(old)||old.some(b=>!b?.data||!b.checksum||b.workspaceId&&b.workspaceId!==wsId||checksumString(JSON.stringify(b.data))!==b.checksum))
+        return {ok:false,error:'Kho bản sao có dữ liệu lỗi. Giữ nguyên để phục hồi, hãy xuất JSON trước.'};
+      const list=[snap,...old].slice(0,3);
+      ls.setItem(key,JSON.stringify(list));
       const oldAt=state.lastAutoBackupAt;
       state.lastAutoBackupAt = snap.at;
       if(!saveState()){
@@ -41,8 +46,8 @@
   const evidenceMonth=value=>{
     const raw=String(value).trim();
     if(/^\d{4}-(0[1-9]|1[0-2])$/.test(raw))return raw;
-    const vn=raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-    const date=vn?[vn[3],vn[2].padStart(2,'0'),vn[1].padStart(2,'0')].join('-'):raw.split('T')[0];
+    const vn=raw.match(/^(\d{1,2})([/-])(\d{1,2})\2(\d{4})$/);
+    const date=vn?[vn[4],vn[3].padStart(2,'0'),vn[1].padStart(2,'0')].join('-'):raw.split('T')[0];
     if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||
        new Date(date).toISOString().slice(0,10)!==date)return null;
     return date.slice(0,7);
@@ -52,6 +57,16 @@
 // Sort JSON object keys so re-serializing a book does not look like an edit.
 function protectedRows(book,months) {
   const result=[];
+  if(!months.size)return result;
+  // Opening balances feed every locked month. New zero-balance accounts remain allowed.
+  function opening(group,id,...values){
+    const amounts=values.map(v=>v==null||v===''?0:Number(v));
+    if(!amounts.every(Number.isFinite))throw Error('Invalid opening balance');
+    if(amounts.some(x=>x!==0))result.push(JSON.stringify([group,id,...amounts]));
+  }
+  opening('VAT','',book.openingVatCredit);
+  for(const a of book.accounts??[])opening('account',a.code,a.openD,a.openC);
+  for(const i of book.inventoryItems??[])opening('inventory',i.id??i.code,i.openQty,i.openVal);
   for(const group of ['journalEntries','vouchers','inventoryTxns','bankStatements','payrollRows']){
     const rows=book[group]??[];
     if(!Array.isArray(rows))throw Error('Invalid book');
@@ -66,9 +81,9 @@ function protectedRows(book,months) {
   return result.sort();
 }
 
-  function validateRestoreLocks(incoming) {
-    if (!state) loadState();
-    const locked=state.lockedPeriods||[];
+  function validateRestoreLocks(incoming,local=state) {
+    const locked=local.lockedPeriods||[];
+    if(!Array.isArray(locked))return {ok:false,error:'Danh sách kỳ khóa trên máy bị lỗi.'};
     if(!locked.length)return {ok:true};
     const error='Bản sao sẽ thay đổi dữ liệu hoặc biên bản kỳ đã khóa. Hãy đối chiếu và mở khóa có lý do trước khi khôi phục.';
     const months=new Set();
@@ -78,7 +93,9 @@ function protectedRows(book,months) {
       if(matches.length!==1||JSON.stringify(lock)!==JSON.stringify(matches[0]))return {ok:false,error};
       months.add(period);
     }
-    const a=protectedRows(state,months),b=protectedRows(incoming,months);
+    let a,b;
+    try { a=protectedRows(local,months);b=protectedRows(incoming,months); }
+    catch { return {ok:false,error}; }
     if(a.length!==b.length || a.some((line,i)=>line!==b[i]))return {ok:false,error};
     return {ok:true};
   }
@@ -95,7 +112,7 @@ function protectedRows(book,months) {
     }
     const dataJson = JSON.stringify(snap.data);
     if (checksumString(dataJson) !== snap.checksum) return { ok: false, error: 'Bản sao lưu tự động đã hỏng (checksum không khớp), không khôi phục.' };
-    const validation=importJsonBackup(snap,{validateOnly:true});
+    const validation=importJsonBackup(snap,{validateOnly:true,requireWorkspaceId:true});
     if(!validation.ok)return validation;
     const check=validateRestoreLocks(snap.data);
     if(!check.ok)return check;

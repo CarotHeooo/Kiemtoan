@@ -717,7 +717,12 @@
       if (p.amountExVat === undefined) delete v.amountExVat;
     }
     v.history=Array.isArray(snap.history)?snap.history.slice():[];
-    v.history.push({ at: new Date().toISOString(), action: o.action || 'Cập nhật chứng từ', note: o.note || (warnings.length ? warnings.join(' | ') : 'Đã kiểm tra hợp lệ') });
+    const changes={};
+    for(const key of ['docNo','docDate','postDate','type','party','series','amount','amountExVat','vatAmount','vatRate','paymentMethod','debitAcc','creditAcc','sellerMst','buyerMst','desc','vatMismatchReason']){
+      if(snap[key]!==v[key])changes[key]={before:snap[key]??null,after:v[key]??null};
+    }
+    const actor=global.getCloudSession?.()?.user;
+    v.history.push({ changes, actor:actor?.username||actor?.id||'Cục bộ', at: new Date().toISOString(), action: o.action || 'Cập nhật chứng từ', note: o.note || (warnings.length ? warnings.join(' | ') : 'Đã kiểm tra hợp lệ') });
     if (!saveState()) {
       for(const key of Object.keys(v))if(!Object.hasOwn(snap,key))delete v[key];
       Object.assign(v, snap);

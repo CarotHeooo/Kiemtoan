@@ -116,6 +116,19 @@
       if (!el) return;
       el.className = 'alert text-xs mt-2 ' + (level === 'ok' ? 'alert-success' : level === 'err' ? 'alert-danger' : level === 'warn' ? 'alert-warn' : 'alert-info');
       el.textContent = String(msg || '');
+      if(el.style)el.style.display=msg?'block':'none';
+      const panel=document.getElementById('cloudConflictPanel'),rows=document.getElementById('cloudConflictRows');
+      if(!panel||!rows)return;
+      const labels={remote_edit:'Cloud có phiên bản khác, tải Cloud để đối chiếu',pending_delete:'Máy chờ xóa',local_edit:'Máy đã sửa',changed_during_pull:'Vừa thay đổi khi tải'};
+      try{
+        const items=Object.values(JSON.parse(localStorage.getItem('auditpro_cloud_conflicts_v1')||'{}'));
+        rows.textContent=items.map(c=>[
+          c.store+' · '+c.id+' — '+(labels[c.reason]||'Cần đối chiếu'),
+          'Máy '+(c.localTs||'chưa rõ thời điểm')+' / Cloud '+(c.deleted?'đã xóa ':'' )+(c.remoteTs||''),
+          c.fields?.length?'Khác ở '+c.fields.join(', '):''
+        ].filter(Boolean).join('\n')).join('\n\n');
+        panel.hidden=!items.length;
+      }catch{panel.hidden=false;rows.textContent='Chưa đọc được danh sách xung đột.';}
     }
 
     function loadCloudSyncUI() {

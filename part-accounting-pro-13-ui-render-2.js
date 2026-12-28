@@ -275,7 +275,7 @@
           });
           return;
         }
-        if (/^(export-|auto-backup$|toggle-period-lock$|mark-self-reviewed$)/.test(act)) {
+        if (/^(export-|auto-backup$|restore-auto-backup$|toggle-period-lock$|mark-self-reviewed$)/.test(act)) {
           const now = Date.now();
           if (root.lastAction?.key === act && now-root.lastAction.at < 550) return;
           root.lastAction = {key:act,at:now};
@@ -283,6 +283,16 @@
         handleAction(act,root,this);
       };
     });
+  }
+
+  function saveTaxSetting(key,value,action,detail) {
+    const had=Object.hasOwn(state,key),before=state[key],logs=state.logs.slice();
+    state[key]=value;
+    addAccLog(action,detail);
+    if(saveState())return true;
+    if(had)state[key]=before;else delete state[key];
+    state.logs=logs;
+    return false;
   }
 
   function insertAccountingRow(collection, row, action, detail) {
@@ -610,6 +620,7 @@
       if (!/^\d{3,6}$/.test(code) || !name) return notify('Mã TK phải gồm 3–6 chữ số và có tên.', 'warn');
       if (findAccount(code)) return notify('Mã tài khoản đã tồn tại.', 'warn');
       const openD = Number(val('accNewOpenD')) || 0, openC = Number(val('accNewOpenC')) || 0;
+      if ((openD||openC)&&state.lockedPeriods?.length)return notify('Không đổi số dư đầu khi còn kỳ khóa.', 'warn');
       if (openD < 0 || openC < 0) return notify('Số dư đầu kỳ không được âm.', 'warn');
       if (openD > 0 && openC > 0) return notify('Một TK chỉ ghi số dư đầu kỳ một bên Nợ hoặc Có.', 'warn');
       const parentWithData = state.accounts.find((a) => a && code.startsWith(a.code) && a.code !== code && ((Number(a.openD) || 0) > 0 || (Number(a.openC) || 0) > 0));
@@ -682,6 +693,7 @@
       if (!code || !name) return notify('Nhập mã và tên vật tư.', 'warn');
       if (state.inventoryItems.some((x) => String(x.code).toLowerCase() === code.toLowerCase())) return notify('Mã vật tư đã tồn tại.', 'warn');
       const openQty = Number(val('accInvQty')) || 0, openVal = Number(val('accInvVal')) || 0;
+      if ((openQty||openVal)&&state.lockedPeriods?.length)return notify('Không đổi tồn đầu khi còn kỳ khóa.', 'warn');
       if (openQty < 0 || openVal < 0) return notify('Số lượng/giá trị đầu kỳ không được âm.', 'warn');
       if (openQty === 0 && openVal !== 0) return notify('Có giá trị đầu kỳ nhưng số lượng = 0 — kiểm tra lại.', 'warn');
       if (!insertAccountingRow('inventoryItems', { id: uid('iv'), code, name, openQty, openVal }, 'Thêm vật tư', `${code} — ${name}`)) return;
@@ -818,10 +830,12 @@
       }
     } else if (act === 'save-opening-vat') {
       const raw = String((root.querySelector('#accOpeningVat') || {}).value || '').trim();
-      const n = raw === '' ? 0 : parseMoneyVN(raw);
-      if (!Number.isFinite(n) || n < 0) return notify('Số dư thuế GTGT đầu không hợp lệ.', 'warn');
-      state.openingVatCredit = Math.round(n);
-      saveState();
+      if(state.lockedPeriods?.length)return notify('Không đổi số dư VAT đầu khi còn kỳ khóa.', 'warn');
+      const n=AuditInput.vnd(raw);
+      if(!Number.isSafeInteger(n)||n<0||!isSafeMoneyAmount(n))return notify('Nhập số nguyên đồng không âm. Nhập 0 nếu không có số dư.', 'warn');
+      const before=Number(state.openingVatCredit||0);
+      if(n===before)return;
+      if(!saveTaxSetting('openingVatCredit',n,'Số dư VAT đầu',fmt(before)+' → '+fmt(n)))return;
       render();
     } else if (act === 'save-tax-policy') {
       const revRaw = String((root.querySelector('#accPrevYearRev') || {}).value || '').trim();
@@ -842,8 +856,9 @@
         tp.citRatePct = rt;
         tp.citRateOverride = true;
       }
-      state.taxPolicy = tp;
-      saveState();
+      if(!saveTaxSetting('taxPolicy',tp,'Chính sách thuế TNDN',
+        'Doanh thu năm trước '+(state.taxPolicy?.prevYearRevenue??'chưa có')+' → '+(tp.prevYearRevenue??'chưa có')+
+        ', thuế suất '+(state.taxPolicy?.citRateOverride?state.taxPolicy.citRatePct:'tự động')+' → '+(tp.citRateOverride?tp.citRatePct:'tự động')))return;
       render();
       notify('Đã lưu chính sách thuế TNDN.', 'ok');
     } else if (act === 'calc-mat') {

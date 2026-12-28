@@ -3193,6 +3193,70 @@ await runTest('T213','R2 · thiếu bản đúng, sai công ty, thiếu mã, h�
   assert.equal(store.has('auditpro_accounting_v1_ws_companyB'),false);
  }
 });
+await runTest('T214','Cloud · tạo lại cùng mã không gửi xóa ở lần tiếp theo',async()=>{
+ const {ctx,pushed}=cloudFixture([{id:'A',amount:50}]);
+ await ctx.cloudSyncPush();ctx.recordCloudTombstone('documents','A');
+ ctx.__dbMap.get('documents')[0].amount=51;
+ await ctx.cloudSyncPush();await ctx.cloudSyncPush();
+ assert.equal(pushed.flat().filter(i=>i.deleted).length,0);
+ assert.equal(ctx.getCloudTombstones()['documents:A'],undefined);
+});
+await runTest('T215','Cloud · không bỏ qua dấu xóa hỏng',async()=>{
+ const {ctx,pushed}=cloudFixture([{id:'A'}]);ctx.recordCloudTombstone('documents','B');
+ const k=[...ctx.__lsMap.keys()].find(k=>ctx.__lsMap.get(k).includes('documents:B'));
+ ctx.localStorage.setItem(k,'{');
+ assert.equal((await ctx.cloudSyncPush()).ok,false);assert.equal(pushed.length,0);
+});
+await runTest('T216','Cloud · hết dung lượng phải báo lỗi ghi dấu xóa',async()=>{
+ const {ctx}=cloudFixture([]);ctx.localStorage.setItem=()=>{throw Error('quota')};
+ assert.throws(()=>ctx.recordCloudTombstone('documents','A'));
+});
+await runTest('T217','Cloud · bắt buộc giữ khóa kỳ và đúng MST khi ghi đè',async()=>{
+ const {ctx}=cloudFixture([]);const a=makeAccSandbox();ctx.AccountingPro=a;
+ const key='auditpro_accounting_v1',local=JSON.parse(JSON.stringify(a.getState()));
+ local.lockedPeriods=['2026-12'];local.taxCode='0310000001';
+ const old=JSON.stringify(local);ctx.localStorage.setItem(key,old);
+ for(const patch of [{lockedPeriods:[]},{taxCode:'0310000002'},{openingVatCredit:1000}]){
+  assert.throws(()=>ctx.applyCloudLedger('default',{...local,...patch},'2026-12-31',true));
+  assert.equal(ctx.localStorage.getItem(key),old);
+ }
+});
+await runTest('T218','Cloud · lỗi mở giao dịch dọn dữ liệu phải dừng đổi tài khoản',async()=>{
+ const {ctx}=cloudFixture([]);ctx.APP.documents=[{id:'keep'}];
+ ctx.APP.db={transaction(){throw Error('IDB failed')}};
+ await assert.rejects(ctx.clearLocalDataForAccountSwitch());
+ assert.equal(ctx.APP.documents[0].id,'keep');
+});
+await runTest('T219','Cloud · không đẩy gói thiếu sổ bị hỏng',async()=>{
+ const {ctx,pushed}=cloudFixture([{id:'keep'}]);
+ ctx.localStorage.setItem('auditpro_accounting_v1','{');
+ assert.equal((await ctx.cloudSyncPush()).ok,false);assert.equal(pushed.length,0);
+});
+await runTest('T220','Cloud · không phục hồi công ty đã xóa từ danh mục cũ',async()=>{
+ const {ctx}=cloudFixture([]);
+ ctx.localStorage.setItem('auditpro_acc_ws_tombstones_v1',JSON.stringify({X:'2026-11-01'}));
+ ctx.applyAppStateItemFromCloud({store:'app_state',id:'accounting_state_v1',data:{activeWorkspaceId:'X',workspaces:[{id:'X'}],states:{}}},false);
+ assert.equal(ctx.localStorage.getItem('auditpro_acc_active_ws_v1'),null);
+ assert.equal(JSON.parse(ctx.localStorage.getItem('auditpro_acc_workspaces_v1')).length,0);
+});
+await runTest('T221','Cloud · Smart Scan không thay liên kết chứng từ',async()=>{
+ const {ctx}=cloudFixture([]);
+ const queue={records:[{id:'A',linkedVoucherId:'V1',updatedAt:'2026-12-01'}]};
+ const old=JSON.stringify(queue);ctx.localStorage.setItem('auditpro_smart_scan_v1',old);
+ queue.records[0].linkedVoucherId='V2';queue.records[0].updatedAt='2026-12-02';
+ assert.throws(()=>ctx.applyAppStateItemFromCloud({store:'app_state',id:'smart_scan_queue_v1',data:{queue}},false));
+ assert.equal(ctx.localStorage.getItem('auditpro_smart_scan_v1'),old);
+});
+await runTest('T222','Cloud · khác giờ ghi nhưng nội dung giống nhau không được báo xung đột giả',async()=>{
+ const {ctx,set,pushed}=cloudFixture([{id:'item',amount:10,updated_at:'2026-01-01'}]);
+ set([{store:'documents',id:'item',data:{amount:10,id:'item',updated_at:'2026-01-02'},updated_at:'2026-01-02'}]);
+ const pull=await ctx.cloudSyncPull(true);
+ assert.equal(pull.skippedOlder,0);
+ assert.equal((await ctx.cloudSyncPush()).upserted,0);
+ assert.equal(pushed.length,0);
+ ctx.__dbMap.get('documents')[0].amount=11;
+ assert.equal((await ctx.cloudSyncPush()).upserted,1);
+});
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);
 console.log('SKIPPED:',skipped);

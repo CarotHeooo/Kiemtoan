@@ -98,25 +98,31 @@
     function dbDelete(store, id, fromCloud) {
       return new Promise((resolve, reject) => {
         if (!Array.isArray(APP[store])) APP[store] = [];
-        const applyMem = () => {
-          APP[store] = APP[store].filter((x) => x.id !== id);
-          if (!fromCloud && typeof recordCloudTombstone === 'function') {
-            recordCloudTombstone(store, id);
-          }
-        };
+        const mark=()=>!fromCloud&&typeof recordCloudTombstone==='function'?recordCloudTombstone(store, id):null;
+        const applyMem=()=>{APP[store]=APP[store].filter(x=>x.id!==id);};
         if (!APP.db || APP.memMode) {
+          mark();
           applyMem();
           return resolve();
         }
         try {
           const tx = APP.db.transaction(store, 'readwrite');
           const req = tx.objectStore(store).delete(id);
+          let undo,failed;
+          // Stage the local deletion marker while IndexedDB can still abort.
+          req.onsuccess=()=>{
+            try{undo=mark();}
+            catch(e){failed=e;tx.abort();}
+          };
           tx.oncomplete = () => {
             applyMem();
             resolve();
           };
           tx.onerror = () => reject((tx && tx.error) || (req && req.error) || new Error(`Lỗi xóa IndexedDB (${store}).`));
-          tx.onabort = () => reject((tx && tx.error) || new Error(`Giao dịch xóa IndexedDB bị hủy (${store}).`));
+          tx.onabort=()=>{
+            try{undo?.();}catch(e){reject(e);return;}
+            reject(failed||tx.error||new Error('Giao dịch xóa IndexedDB bị hủy.'));
+          };
         } catch (e) {
           reject(e);
         }

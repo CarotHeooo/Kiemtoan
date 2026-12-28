@@ -504,3 +504,54 @@ test('46 Nhập tay chặn trùng và cho phép khác ký hiệu',()=>{
  assert.equal(a.getState().vouchers.length,2);
  assert.equal(a.computeTaxSummary().vatIn,2000000);
 });
+function envelope47(a,data){return {data,workspaceId:'default',checksum:a.checksumString(JSON.stringify(data))}}
+for(const [name,edit] of [
+ ['Số dư đầu kỳ',b=>b.accounts[0].openD=2000000],
+ ['VAT chuyển kỳ',b=>b.openingVatCredit=100],
+ ['Tồn đầu kỳ',b=>b.inventoryItems.push({id:'MAT',openQty:2,openVal:100})],
+ ['Ngày Việt Nam',b=>b.bankStatements.push({id:'bank',date:'31-12-2026',amount:100})]
+])test('47 Không đổi kỳ khóa qua khôi phục '+name,()=>{
+ const a=fresh();ok(a.lockPeriod('2026-12','KTT','Đã kiểm tra dữ liệu'));
+ const before=plain(a.getState()), data=plain(before);edit(data);
+ assert.equal(a.importJsonBackup(envelope47(a,data)).ok,false);
+ assert.deepEqual(plain(a.getState()),before);
+});
+for(const [name,edit] of [
+ ['Khóa null',b=>b.lockedPeriods=[null]],
+ ['Khóa trùng',b=>b.lockedPeriods=['2026-12',{period:'2026-12'}]],
+ ['Sai tháng',b=>b.lockedPeriods=['2026-13']],
+ ['Thiếu chứng từ liên kết',b=>b.journalEntries[0].voucherId='gone'],
+ ['Tiền boolean',b=>{b.journalEntries[0].lines[0].debit=true;b.journalEntries[0].lines[1].credit=true}],
+ ['Mã bút toán lẫn số và chữ',b=>b.journalEntries.push({...b.journalEntries[0],id:1})],
+ ['Số dư dạng chuỗi rỗng',b=>b.accounts[0].openD=' '],
+ ['Sai cấu trúc ngân hàng',b=>b.bankAccounts={}],
+ ['Sai nhóm logs',b=>b.logs=[null]],
+ ['Mã số thuế khác',b=>b.taxCode='0310000002']
+])test('47 Từ chối bản sao '+name,()=>{
+ const a=fresh();a.getState().taxCode='0310000001';assert.equal(a.saveState(),true);
+ const before=plain(a.getState()),b=plain(before);
+ b.journalEntries=[{id:'1',date:'2026-12-10',lines:[{account:b.accounts[0].code,debit:1},{account:b.accounts[1].code,credit:1}]}];
+ ok(a.importJsonBackup(envelope47(a,b),{validateOnly:true}));edit(b);assert.equal(a.importJsonBackup(envelope47(a,b)).ok,false);assert.deepEqual(plain(a.getState()),before);
+});
+test('47 Xóa công ty không được vượt khóa kỳ',()=>{
+ const a=fresh();ok(a.createWorkspace('CT A'));ok(a.setActivePeriod('2026-12'));ok(a.lockPeriod('2026-12','KTT','Kiểm tra'));
+ const id=a.getActiveWorkspaceId();assert.equal(a.deleteWorkspace(id).ok,false);assert.equal(a.getActiveWorkspaceId(),id);
+});
+test('47 Không mất công ty nếu không lưu được dấu xóa',()=>{
+ let ls;const a=fresh(x=>ls=x);ok(a.createWorkspace('CT B'));const id=a.getActiveWorkspaceId();ok(a.switchWorkspace('default'));
+ const original=ls.setItem;ls.setItem=(k,v)=>{if(k.includes('ws_tombstones'))throw Error('Quota');original(k,v)};
+ assert.equal(a.deleteWorkspace(id).ok,false);assert.ok(a.listWorkspaces().some(w=>w.id===id));
+});
+test('47 Không ghi đè kho bản sao lỗi',()=>{
+ let ls;const a=fresh(x=>ls=x);const k='auditpro_accounting_auto_backups_v1';ls.setItem(k,'{');
+ assert.equal(a.createAutoBackup().ok,false);assert.equal(ls.getItem(k),'{');
+});
+test('47 Lịch sử sửa chứng từ giữ giá trị trước và sau',()=>{
+ const a=fresh();a.getState().vouchers=[bill('X','CK')];ok(a.updateVoucher('X',{amount:22000000}));
+ const change=a.getState().vouchers[0].history.at(-1);assert.equal(change.changes.amount.before,11000000);assert.equal(change.changes.amount.after,22000000);
+});
+test('47 Hết dung lượng khi chuyển hồ sơ không tạo công ty rỗng',()=>{
+ let ls;const a=fresh(x=>ls=x);const original=ls.setItem;
+ ls.setItem=(k,v)=>{if(k==='auditpro_acc_active_ws_v1')throw Error('Quota');original(k,v)};
+ assert.equal(a.createWorkspace('CT B').ok,false);assert.equal(a.listWorkspaces().length,1);assert.equal(a.getActiveWorkspaceId(),'default');
+});

@@ -10,11 +10,12 @@
           const wsRaw = localStorage.getItem('auditpro_acc_workspaces_v1');
           if (wsRaw) {
             const parsed = JSON.parse(wsRaw);
-            if (Array.isArray(parsed) && parsed.length) workspaces = parsed;
+            if (!Array.isArray(parsed)||parsed.some(w=>!validCloudWorkspace(w?.id)))throw Error('Hồ sơ lỗi');
+            if(parsed.length)workspaces = parsed;
           }
           const actRaw = localStorage.getItem('auditpro_acc_active_ws_v1');
           if (actRaw && /^[a-zA-Z0-9_-]{1,48}$/.test(actRaw)) activeWorkspaceId = actRaw;
-        } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
+        } catch (e) { throw Error('Không đọc được dữ liệu cục bộ để đồng bộ. Kiểm tra sổ và Smart Scan.'); }
         const states = {};
         const stateUpdatedAt = {};
         let newestTs = '';
@@ -25,15 +26,16 @@
           if (['__proto__','constructor','prototype'].includes(safeId)) return;
           const key = safeId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${safeId}`;
           const raw = localStorage.getItem(key);
-          if (raw) {
+          if (raw!==null) {
             try {
               const parsed = JSON.parse(raw);
+              if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('Sổ hỏng');
               states[safeId] = parsed;
               const ts = String((parsed && (parsed.updatedAt || parsed.lastAutoBackupAt)) || fallbackTs);
               stateUpdatedAt[safeId] = ts;
               if (!newestTs || ts > newestTs) newestTs = ts;
               hasAnyState = true;
-            } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
+            } catch (e) { throw Error('Không đọc được dữ liệu cục bộ để đồng bộ. Kiểm tra sổ và Smart Scan.'); }
           }
         });
         if (hasAnyState) {
@@ -58,7 +60,7 @@
             deleted: false
           });
         }
-      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
+      } catch (e) { throw Error('Không đọc được dữ liệu cục bộ để đồng bộ. Kiểm tra sổ và Smart Scan.'); }
       try {
         const ssaRaw = localStorage.getItem('auditpro_smart_scan_v1');
         if (ssaRaw) {
@@ -77,7 +79,7 @@
             deleted: false
           });
         }
-      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
+      } catch (e) { throw Error('Không đọc được dữ liệu cục bộ để đồng bộ. Kiểm tra sổ và Smart Scan.'); }
       return out;
     }
 
@@ -88,12 +90,13 @@
     function applyCloudLedger(id, incoming, stamp, forceOverwrite) {
       if(!validCloudWorkspace(id)||!incoming||!['accounts','journalEntries','vouchers'].every(k=>Array.isArray(incoming[k])))
         throw Error('Hồ sơ kế toán Cloud không hợp lệ. Giữ nguyên sổ trên máy.');
-      const validation=window.AccountingPro?.importJsonBackup?.({data:incoming},{validateOnly:true,allowMissingChecksum:true});
-      if(!validation?.ok)throw Error(validation?.error||'Chưa kiểm tra được sổ Cloud.');
       const key=id==='default'?'auditpro_accounting_v1':'auditpro_accounting_v1_ws_'+id;
       const existingRaw=localStorage.getItem(key),next=JSON.stringify(incoming);
+      const local=existingRaw!==null?JSON.parse(existingRaw):null;
+      if(existingRaw!==null&&(!local||!Array.isArray(local.accounts)))throw Error('Sổ trên máy bị lỗi. Giữ nguyên dữ liệu để phục hồi.');
+      const validation=window.AccountingPro?.importJsonBackup?.({data:incoming},{validateOnly:true,allowMissingChecksum:true,cloudWorkspace:id,localBook:local});
+      if(!validation?.ok)throw Error(validation?.error||'Chưa kiểm tra được sổ Cloud.');
       if(existingRaw===next)return {applied:0,skippedOlder:0};
-      const local=existingRaw&&!forceOverwrite?JSON.parse(existingRaw):null;
       const localTs=Date.parse(local?.updatedAt||local?.lastAutoBackupAt);
       const remoteTs=Date.parse(incoming.updatedAt||stamp);
       if (!forceOverwrite && existingRaw && localTs && remoteTs && remoteTs < localTs)
@@ -131,8 +134,10 @@
 
     function applyAppStateItemFromCloud(it, forceOverwrite, dedicated=new Set()) {
       if (!it || it.store !== 'app_state' || !it.data || typeof it.data !== 'object') return { applied: 0, skippedOlder: 0 };
+      const deleted=cloudMap('auditpro_acc_ws_tombstones_v1');
       if(String(it.id||'').startsWith('accounting_state_ws_')){
         const id=it.id.slice('accounting_state_ws_'.length);
+        if(Object.hasOwn(deleted,id))return {applied:0,skippedOlder:1};
         if(it.data.workspaceId!==undefined&&it.data.workspaceId!==id)throw Error('Mã công ty Cloud không khớp.');
         return applyCloudLedger(id,it.data.state,it.data.updated_at||it.updated_at,forceOverwrite);
       }
@@ -149,7 +154,7 @@
         let skippedOlder = 0;
         if (d.states && typeof d.states === 'object') {
           Object.keys(d.states).forEach((wsId) => {
-            if(dedicated.has(wsId))return;
+            if(dedicated.has(wsId)||Object.hasOwn(deleted,wsId))return;
             const result=applyCloudLedger(wsId,d.states[wsId],d.stateUpdatedAt?.[wsId]||it.updated_at,forceOverwrite);
             skippedOlder+=result.skippedOlder;
             appliedCount+=result.applied;
@@ -157,11 +162,11 @@
         }
         if (Array.isArray(d.workspaces) && d.workspaces.length) {
           const mergedMap = new Map();
-          curWs.concat(d.workspaces).forEach((w) => { if (w && validCloudWorkspace(w.id)) mergedMap.set(w.id, w); });
+          curWs.concat(d.workspaces).forEach((w) => { if (w && validCloudWorkspace(w.id)&&!Object.hasOwn(deleted,w.id)) mergedMap.set(w.id, w); });
           localStorage.setItem('auditpro_acc_workspaces_v1', JSON.stringify(Array.from(mergedMap.values())));
         }
         const curActive = localStorage.getItem('auditpro_acc_active_ws_v1');
-        if (!curActive && validCloudWorkspace(d.activeWorkspaceId)) {
+        if (!curActive && validCloudWorkspace(d.activeWorkspaceId)&&!Object.hasOwn(deleted,d.activeWorkspaceId)) {
           const actId = (typeof d.activeWorkspaceId === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(d.activeWorkspaceId)) ? d.activeWorkspaceId : 'default';
           localStorage.setItem('auditpro_acc_active_ws_v1', actId);
           window.AccountingPro?.loadState?.();
@@ -197,7 +202,8 @@
           incomingObj.records.forEach((r) => {
             if (!r || !r.id) return;
             const prev = mapById.get(r.id);
-            if(prev&&((prev.profileId||'default')!==(r.profileId||'default')||
+            if(prev&&((prev.linkedVoucherId&&prev.linkedVoucherId!==r.linkedVoucherId)||
+              (prev.profileId||'default')!==(r.profileId||'default')||
               (prev.linkedJournalId&&prev.linkedJournalId!==r.linkedJournalId)))throw Error('Xung đột liên kết Smart Scan. Giữ bản trên máy.');
             if(prev?.deletedAt && (r.linkedJournalId||r.linkedVoucherId||r.status==='posted') || r.deletedAt && (prev?.linkedJournalId||prev?.linkedVoucherId||prev?.status==='posted')) throw Error('Xung đột xóa và ghi sổ Smart Scan.');
             if (!prev || (r.deletedAt && !prev.deletedAt) || (!!r.deletedAt===!!prev.deletedAt && String(r.updatedAt || '') > String(prev.updatedAt || ''))) mapById.set(r.id, r);
@@ -219,21 +225,16 @@
     }
 
     async function clearLocalDataForAccountSwitch() {
-      try {
-        if (APP.db && !APP.memMode) {
-          await new Promise((resolve, reject) => {
-            try {
-              const tx = APP.db.transaction(ALL_AUDITPRO_STORES, 'readwrite');
-              ALL_AUDITPRO_STORES.forEach((s) => {
-                try { tx.objectStore(s).clear(); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
-              });
-              tx.oncomplete = () => resolve();
-              tx.onerror = () => reject(tx.error || new Error('Không xóa được IndexedDB'));
-              tx.onabort = () => reject(tx.error || new Error('Xóa IndexedDB bị hủy'));
-            } catch (e) { resolve(); }
-          });
-        }
-      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
+      if(cloudRunning)throw Error('Đang đồng bộ. Chờ hoàn tất trước khi đổi tài khoản.');
+      if(APP.db&&!APP.memMode){
+        await new Promise((resolve,reject)=>{
+          const tx=APP.db.transaction(ALL_AUDITPRO_STORES,'readwrite');
+          tx.oncomplete=()=>resolve();
+          tx.onabort=()=>reject(tx.error||Error('Không dọn được dữ liệu. Dừng đổi tài khoản.'));
+          try{for(const store of ALL_AUDITPRO_STORES)tx.objectStore(store).clear();}
+          catch(e){tx.abort();reject(e);}
+        });
+      }
       ALL_AUDITPRO_STORES.forEach((s) => { APP[s] = []; });
       try {
         const toRemove = [];
@@ -243,6 +244,7 @@
           if (
             k === 'auditpro_accounting_v1' ||
             k === 'auditpro_acc_workspaces_v1' ||
+            k === 'auditpro_acc_ws_tombstones_v1' ||
             k === 'auditpro_acc_active_ws_v1' ||
             k.startsWith('auditpro_accounting_v1_ws_') ||
             k === 'auditpro_smart_scan_v1' ||
@@ -278,9 +280,14 @@
         }
         // Xóa blob ảnh Smart Scan trong IndexedDB
         if (typeof indexedDB !== 'undefined' && indexedDB.deleteDatabase) {
-          try { indexedDB.deleteDatabase('auditpro_smart_scan_blobs_v1'); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
+          await new Promise((resolve,reject)=>{
+            const request=indexedDB.deleteDatabase('auditpro_smart_scan_blobs_v1');
+            request.onsuccess=()=>resolve();
+            request.onerror=()=>reject(request.error);
+            request.onblocked=()=>reject(Error('Đóng các tab còn mở Smart Scan rồi thử lại.'));
+          });
         }
-      } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
+      } catch (e) { throw Error('Chưa tách được dữ liệu tài khoản trước. '+e.message); }
       try {
         window.SmartScanAccounting?.resetAccountView?.();
         const cfg = getCloudSyncConfig();
@@ -302,32 +309,37 @@
     const LS_CLOUD_TOMBSTONES = 'auditpro_cloud_tombstones_v1';
     const LS_CLOUD_BASE_TS = 'auditpro_cloud_base_ts_v1';
 
-    function getCloudTombstones() {
+    function cloudMap(key) {
+      const raw=localStorage.getItem(key);
+      if(raw===null)return {};
       try {
-        const raw = localStorage.getItem(LS_CLOUD_TOMBSTONES);
-        const obj = raw ? JSON.parse(raw) : {};
-        return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
-      } catch (e) { return {}; }
+        const obj=JSON.parse(raw);
+        if(!obj||Array.isArray(obj)||typeof obj!=='object')throw Error();
+        for(const [k,v] of Object.entries(obj)){
+          if(key===LS_CLOUD_TOMBSTONES){
+            if(!v?.store||!v.id||k!==v.store+':'+v.id||!Number.isFinite(Date.parse(v.updated_at)))throw Error();
+          }else if(typeof v!=='string'||!v)throw Error();
+        }
+        return obj;
+      }catch{throw Error('Dữ liệu theo dõi đồng bộ bị hỏng ('+key+'). Giữ nguyên dữ liệu và đối chiếu bản sao.');}
     }
-    function saveCloudTombstones(map) {
-      try { localStorage.setItem(LS_CLOUD_TOMBSTONES, JSON.stringify(map || {})); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
-    }
-    function recordCloudTombstone(store, id) {
-      if (!store || !id) return;
-      const map = getCloudTombstones();
-      map[store + ':' + String(id)] = { store, id: String(id), updated_at: new Date().toISOString() };
+    function getCloudTombstones(){return cloudMap(LS_CLOUD_TOMBSTONES);}
+    function saveCloudTombstones(map){localStorage.setItem(LS_CLOUD_TOMBSTONES,JSON.stringify(map));}
+    function recordCloudTombstone(store,id){
+      if(!id||!store)throw Error('Thiếu mã bản ghi cần xóa.');
+      const map=getCloudTombstones(),key=store+':'+id,old=map[key];
+      const ts=new Date(Math.max(Date.now(),old?Date.parse(old.updated_at)+1:0)).toISOString();
+      map[key]={store,id:String(id),updated_at:ts};
       saveCloudTombstones(map);
+      return ()=>{
+        const latest=getCloudTombstones();
+        if(latest[key]?.updated_at!==ts)return;
+        if(old)latest[key]=old;else delete latest[key];
+        saveCloudTombstones(latest);
+      };
     }
-    function getCloudBaseTsMap() {
-      try {
-        const raw = localStorage.getItem(LS_CLOUD_BASE_TS);
-        const obj = raw ? JSON.parse(raw) : {};
-        return (obj && typeof obj === 'object' && !Array.isArray(obj)) ? obj : {};
-      } catch (e) { return {}; }
-    }
-    function saveCloudBaseTsMap(map) {
-      try { localStorage.setItem(LS_CLOUD_BASE_TS, JSON.stringify(map || {})); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:js-cloud-cloud-sync]', e && e.message ? e.message : e); }
-    }
+    function getCloudBaseTsMap(){return cloudMap(LS_CLOUD_BASE_TS);}
+    function saveCloudBaseTsMap(map){localStorage.setItem(LS_CLOUD_BASE_TS,JSON.stringify(map));}
 
     function guardCloudOwner(){
       const owner=()=>{const u=typeof getCloudSession==='function'?getCloudSession()?.user:null;return u?.id||u?.username||'';};
@@ -382,7 +394,7 @@
         const baseTsMap = getCloudBaseTsMap();
         const hashKeyLS = 'auditpro_cloud_base_hashes_v1';
         let baseHashMap = {};
-        try { baseHashMap = JSON.parse(localStorage.getItem(hashKeyLS) || '{}') || {}; } catch (e) { baseHashMap = {}; }
+        baseHashMap=cloudMap(hashKeyLS);
         const pendingHashes = {};
         const tombstones = getCloudTombstones();
         const pushedKeys = new Set();
@@ -398,7 +410,7 @@
             // AP-10: So sánh hash nội dung thay vì chỉ dựa đồng hồ thiết bị (tránh sót sửa khi đồng hồ iPhone chạy chậm)
             const curHash = cloudRecordHash(JSON.stringify(rec));
             const prevHash = baseHashMap[k] ? String(baseHashMap[k]) : '';
-            if (!fullPush && baseTs && lastSyncAt && !rec._deleted) {
+            if (!fullPush && baseTs && lastSyncAt && !rec._deleted && !tombstones[k]) {
               if (prevHash && curHash === prevHash) continue;
 
             }
@@ -459,6 +471,8 @@
             body: JSON.stringify({ items: batch })
           });
           guard();
+          const keys=new Set(batch.map(x=>x.store+':'+x.id));
+          if(Array.isArray(res?.conflicts)&&res.conflicts.some(c=>!keys.delete(c?.store+':'+c?.id)))throw Error('Danh sách xung đột Cloud không khớp gói gửi.');
           if(!res?.ok||!Array.isArray(res.conflicts)||!res.server_time||!Number.isInteger(res.upserted)||res.upserted+res.conflicts.length!==batch.length)
             throw Error('Cloud chưa xác nhận đủ bản ghi.');
           const batchConflicts=res.conflicts;
@@ -478,13 +492,24 @@
           const latest=getCloudTombstones();
           for(const it of batch){
             const k=it.store+':'+it.id;
-            if(it.deleted&&!conflictKeySet.has(k)&&latest[k]&&latest[k].updated_at===tombstones[k]?.updated_at){
-              delete latest[k];delete baseHashMap[k];
+            if(!conflictKeySet.has(k)&&latest[k]&&latest[k].updated_at===tombstones[k]?.updated_at){
+              delete latest[k];if(it.deleted)delete baseHashMap[k];
             }
           }
           localStorage.setItem(hashKeyLS,JSON.stringify(baseHashMap));
           saveCloudBaseTsMap(baseTsMap);
           saveCloudTombstones(latest);
+          const conflictKey='auditpro_cloud_conflicts_v1';
+          const saved=JSON.parse(localStorage.getItem(conflictKey)||'{}');
+          for(const it of batch){
+            const key=it.store+':'+it.id;
+            if(!conflictKeySet.has(key))delete saved[key];
+            else{
+              const conflict=batchConflicts.find(c=>c.store===it.store&&String(c.id)===String(it.id));
+              saved[key]={store:it.store,id:it.id,reason:'remote_edit',remoteTs:conflict.server_updated_at,localTs:it.updated_at,detectedAt:new Date().toISOString()};
+            }
+          }
+          localStorage.setItem(conflictKey,JSON.stringify(saved));
         }
         const cfg = getCloudSyncConfig();
         cfg.lastSyncAt = lastServerTime;
@@ -552,11 +577,15 @@
         let skippedOlder = 0;
         const localCache = {};
         const baseTsMap = getCloudBaseTsMap();
-        const baseHashes=JSON.parse(localStorage.getItem(cloudHashKey)||'{}');
+        const baseHashes=cloudMap(cloudHashKey);
+        getCloudTombstones();
         const conflicts=JSON.parse(localStorage.getItem('auditpro_cloud_conflicts_v1')||'{}');
-        const saveConflict=(key,it,reason)=>{
-          skippedOlder++;
-          conflicts[key]={store:it.store,id:it.id,remoteTs:it.updated_at,deleted:!!it.deleted,reason,detectedAt:new Date().toISOString()};
+        if(!conflicts||typeof conflicts!=='object'||Array.isArray(conflicts))throw Error('Danh sách xung đột bị lỗi.');
+        const saveConflict=(key,it,reason,local,remote,count=true)=>{
+          const fields=Object.keys({...local,...remote}).filter(k=>JSON.stringify(local?.[k])!==JSON.stringify(remote?.[k])).slice(0,12);
+
+          if(count)skippedOlder++;
+          conflicts[key]={store:it.store,id:it.id,remoteTs:it.updated_at,deleted:!!it.deleted,reason,fields,localTs:local?.updated_at,detectedAt:new Date().toISOString()};
           localStorage.setItem('auditpro_cloud_conflicts_v1',JSON.stringify(conflicts));
         };
         const dedicated=new Set(items.filter(x=>x?.store==='app_state'&&!x.deleted&&String(x.id).startsWith('accounting_state_ws_')).map(x=>x.id.slice('accounting_state_ws_'.length)));
@@ -570,14 +599,16 @@
             if(!forceOverwrite&&baseTsMap[kApp]&&it.updated_at<=baseTsMap[kApp])continue;
             const current=collectAppStateItemsForCloud(it.updated_at).find(x=>x.id===it.id);
             if(!forceOverwrite&&current&&baseHashes[kApp]&&appRecordHash(current)!==baseHashes[kApp]&&appRecordHash(current)!==appRecordHash(it)){
-              saveConflict(kApp,it,'local_edit');continue;
+              saveConflict(kApp,it,'local_edit',current.data.state||current.data,it.data?.state||it.data);continue;
             }
             const resState = applyAppStateItemFromCloud(it, forceOverwrite,dedicated);
+            if (resState.skippedOlder > 0) skippedOlder += resState.skippedOlder;
+            if(resState.skippedOlder)saveConflict(kApp,it,'local_edit',current?.data?.state||current?.data,it.data?.state||it.data,false);
             if(!resState.skippedOlder){baseHashes[kApp]=appRecordHash(it);delete conflicts[kApp];}
             if (it.updated_at&&!resState.skippedOlder) baseTsMap[kApp] = String(it.updated_at);
             if (resState && typeof resState === 'object') {
               if (resState.applied > 0) appStateApplied += resState.applied;
-              if (resState.skippedOlder > 0) skippedOlder += resState.skippedOlder;
+
             } else if (resState) {
               appStateApplied++;
             }
@@ -599,9 +630,21 @@
           const remoteHash=it.deleted?'':cloudRecordHash(JSON.stringify(rec));
           const tomb=getCloudTombstones()[kRec];
           if(!forceOverwrite&&baseTsMap[kRec]&&remoteTs<=baseTsMap[kRec])continue;
-          if(tomb&&!it.deleted){saveConflict(kRec,it,'pending_delete');continue;}
+          if(tomb&&(!it.deleted||existing)){saveConflict(kRec,it,'pending_delete');continue;}
+          // Separate device write times need not conflict. Never discard a business
+          // field or change the stored local timestamp to acknowledge an identical row.
+          if(existing&&rec&&!tomb&&it.store!=='logs'&&localHash!==remoteHash){
+            const keys=new Set([...Object.keys(existing),...Object.keys(rec)]);
+            keys.delete('updated_at');
+            if([...keys].every(k=>Object.hasOwn(existing,k)&&Object.hasOwn(rec,k)&&JSON.stringify(existing[k])===JSON.stringify(rec[k]))){
+              if(remoteTs)baseTsMap[kRec]=remoteTs;
+              baseHashes[kRec]=localHash;
+              delete conflicts[kRec];
+              continue;
+            }
+          }
           if(!forceOverwrite&&existing&&localHash!==remoteHash&&(!baseHashes[kRec]||baseHashes[kRec]!==localHash)){
-            saveConflict(kRec,it,'local_edit');continue;
+            saveConflict(kRec,it,'local_edit',existing,rec);continue;
           }
           if(it.deleted&&existing){
             if(!await applyCloudRecord(it.store,it.id,existing,null)){saveConflict(kRec,it,'changed_during_pull');continue;}
