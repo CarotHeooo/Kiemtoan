@@ -303,7 +303,7 @@
     if(account?.taxCode && taxKey(account.taxCode)!==own)need(r,'Công ty','MST trong hồ sơ kế toán khớp Smart Scan');
     if(account && (date<account.periodStart || date>account.periodEnd || (!r.linkedJournalId && global.AccountingPro.isPeriodLocked(date))))
       need(r,'Kỳ kế toán','Mở đúng kỳ của hóa đơn');
-    if(rate===8 && date>='2026-12-25' && date<='2026-12-31')need(r,'Kiểm tra thuế suất 8%','NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
+    if(rate===8 && ((typeof AuditInput!=='undefined'&&AuditInput.isVat8Transition)?AuditInput.isVat8Transition(date):(date>='2026-12-25' && date<='2026-12-31')))need(r,'Kiểm tra thuế suất 8%','NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     if(rate===8 && date>='2027-01-01')need(r,'Kiểm tra thuế suất 8%','NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     if(caseRole(r)==='invoice' && (r.quality?.checks||[]).some(x=>x.status==='fail'))
       for(const x of r.quality.checks.filter(x=>x.status==='fail'))flag(r,x.name,x.msg,'Kiểm tra đạt','Đối chiếu bản gốc.');

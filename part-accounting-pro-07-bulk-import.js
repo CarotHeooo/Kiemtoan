@@ -44,10 +44,13 @@
       if (!code && !amount) { skipped++; continue; }
       const type = [...types].find(([,names])=>names.some(n=>_normHeader(n)===_normHeader(rawType)))?.[0];
       const vatRaw = String(get(idxVat,5)).trim().replace(/%$/, '').trim().replace(',', '.');
+      const vatUpper = vatRaw.toUpperCase();
+      const isExemptVat = vatUpper === 'KCT' || vatUpper === 'KKKNT';
       if (!isValidIsoDate(docDate)|| !type || !code || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(amount) ||
           (type.startsWith('Hóa đơn') && (!partner || !vatRaw)) ||
-          (vatRaw && (!/^\d+(\.\d{1,2})?$/.test(vatRaw) || Number(vatRaw)>100))) { skipped++; continue; }
-      const vatRate = vatRaw ? Number(vatRaw) : null;
+          (vatRaw && !isExemptVat && (!/^\d+(\.\d{1,2})?$/.test(vatRaw) || Number(vatRaw)>100))) { skipped++; continue; }
+      const vatRate = isExemptVat ? 0 : (vatRaw ? Number(vatRaw) : null);
+      const vatCode = isExemptVat ? vatUpper : undefined;
       const paymentMethod = String(get(idxPay, 6)).trim(); // trống = chưa rõ, không tự coi là chuyển khoản
       const desc = String(get(idxDesc, 7)).trim() || `${type} ${code}`.trim();
       vouchers.push({
@@ -59,6 +62,7 @@
         partner,
         amount,
         vatRate,
+        ...(vatCode ? { vatCode } : {}),
         paymentMethod,
         desc,
         voided: false

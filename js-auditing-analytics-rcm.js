@@ -161,8 +161,12 @@
       if (Array.isArray(rows.invalidAmounts) && rows.invalidAmounts.length) {
         anomalies.push({ level: 'Cao', type: 'Số tiền CSV lỗi', desc: `${rows.invalidAmounts.length} dòng có số tiền không hợp lệ (không tự quy về 0): ` + rows.invalidAmounts.slice(0, 5).map((x) => `dòng ${x.row} "${x.raw}"`).join(', ') });
       }
+      const hasApproverCol = !!(rows.detectedColumns && rows.detectedColumns.approver);
+      if (!hasApproverCol) {
+        anomalies.push({ level: 'Trung bình', type: 'Thiếu cột người duyệt', desc: 'Tệp CSV không có cột người duyệt (approver/nguoi_duyet); chưa thể kiểm tra phân quyền phê duyệt từng dòng.' });
+      }
       rows.forEach((r) => {
-        if(!r.approver)anomalies.push({level:'Cao',type:'Thiếu người duyệt',desc:r.ref+' để trống cột người duyệt.'});
+        if(hasApproverCol && !r.approver)anomalies.push({level:'Cao',type:'Thiếu người duyệt',desc:r.ref+' để trống cột người duyệt.'});
         if(!r.date||!r.vendor)anomalies.push({level:'Trung bình',type:'Thiếu dữ liệu đối chiếu',desc:r.ref+' thiếu đối tác hoặc ngày hợp lệ.'});
         if (r.amountInvalid || r.amount === null) return;
         const _vn = (typeof AuditInput!=='undefined'&&AuditInput.normVi)?AuditInput.normVi(r.vendor):String(r.vendor||'').trim().toLowerCase().replace(/\s+/g,' ');

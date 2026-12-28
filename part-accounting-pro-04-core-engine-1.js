@@ -475,9 +475,9 @@
     const _isAdj2026 = Boolean(
       v.isAdjustmentFor2026 ||
       Number(v.adjustForYear) === 2026 ||
-      (v.originalDate && isValidIsoDate(v.originalDate) && String(v.originalDate) <= '2026-12-31')
+      (v.originalDate && isValidIsoDate(v.originalDate) && String(v.originalDate) <= ((typeof AuditInput!=='undefined'&&AuditInput.taxRules)?AuditInput.taxRules.vat8End:'2026-12-31'))
     );
-    if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2026-12-25' && String(v.docDate) <= '2026-12-31') {
+    if (vatR === 8 && isValidIsoDate(v.docDate) && ((typeof AuditInput!=='undefined'&&AuditInput.isVat8Transition)?AuditInput.isVat8Transition(v.docDate):(String(v.docDate) >= '2026-12-25' && String(v.docDate) <= '2026-12-31'))) {
       warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     }
     if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2027-01-01') {

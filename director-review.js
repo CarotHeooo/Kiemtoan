@@ -77,7 +77,8 @@ function journalDraft(a,v){
  const buy=v.type==='Hóa đơn đầu vào',d=v.debitAcc,c=v.creditAcc;
  if(!d||!c||d===c||!v.id||!v.docNo||!v.party||!amount(v.vatRate)||![0,5,8,10].includes(+v.vatRate))return null;
  const date=v.postDate||v.docDate;
- if(+v.vatRate===8&&(v.docDate<'2025-07-01'||v.docDate>'2026-12-31'))return null;
+ const _vat8Ok=(typeof AuditInput!=='undefined'&&AuditInput.isVat8Active)?AuditInput.isVat8Active(v.docDate):(v.docDate>='2025-07-01'&&v.docDate<='2026-12-31');
+ if(+v.vatRate===8&&!_vat8Ok)return null;
  const estimate=!present(v.vatAmount)&&!present(v.amountExVat)&&v.vatIncluded===true;
  if(!estimate&&(!amount(v.vatAmount)||!amount(v.amountExVat)))return null;
  const vat=estimate?Math.round(+v.amount*Number(v.vatRate)/(100+Number(v.vatRate))):+v.vatAmount;

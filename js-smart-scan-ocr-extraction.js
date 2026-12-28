@@ -475,5 +475,6 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       document.getElementById('fnTitle').value = `Bất thường tại ${document.getElementById('fDocType').value} ${docNo || ''}`.trim();
       document.getElementById('fnCondition').value = `Phát hiện khi soát xét chứng từ ${docNo || '(không rõ số)'} của ${vendor || '(không rõ NCC)'}, tổng tiền ${fmtMoney(total)}. ${notes}`;
       document.getElementById('fnCriteria').value = 'Quy chế chi tiêu nội bộ và chế độ chứng từ kế toán hiện hành.';
-      document.getElementById('fnRisk').value = total >= 20000000 ? 'Cao' : 'Trung bình';
+      const _riskThr = (Number(APP.prefs && APP.prefs.splitThreshold) > 0) ? Number(APP.prefs.splitThreshold) : 5000000;
+      document.getElementById('fnRisk').value = total >= _riskThr ? 'Cao' : 'Trung bình';
     }

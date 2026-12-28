@@ -1337,9 +1337,9 @@ function protectedRows(book,months) {
     const _isAdj2026 = Boolean(
       v.isAdjustmentFor2026 ||
       Number(v.adjustForYear) === 2026 ||
-      (v.originalDate && isValidIsoDate(v.originalDate) && String(v.originalDate) <= '2026-12-31')
+      (v.originalDate && isValidIsoDate(v.originalDate) && String(v.originalDate) <= ((typeof AuditInput!=='undefined'&&AuditInput.taxRules)?AuditInput.taxRules.vat8End:'2026-12-31'))
     );
-    if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2026-12-25' && String(v.docDate) <= '2026-12-31') {
+    if (vatR === 8 && isValidIsoDate(v.docDate) && ((typeof AuditInput!=='undefined'&&AuditInput.isVat8Transition)?AuditInput.isVat8Transition(v.docDate):(String(v.docDate) >= '2026-12-25' && String(v.docDate) <= '2026-12-31'))) {
       warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     }
     if (vatR === 8 && isValidIsoDate(v.docDate) && String(v.docDate) >= '2027-01-01') {
@@ -2047,7 +2047,7 @@ function protectedRows(book,months) {
       if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra' && !isSaleAdj && !isBuyAdj) { if (r > 0) ignoredTypeCount += 1; return; }
       const key = (r === 0 || r === 5 || r === 8 || r === 10) ? `${r}%` : 'Khác';
       if (r === 8 && v.docDate >= '2027-01-01') { expired8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
-      if (r === 8 && v.docDate >= '2026-12-25' && v.docDate <= '2026-12-31') { transition8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
+      if (r === 8 && ((typeof AuditInput!=='undefined'&&AuditInput.isVat8Transition)?AuditInput.isVat8Transition(v.docDate):(v.docDate >= '2026-12-25' && v.docDate <= '2026-12-31'))) { transition8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
       if (r !== 0 && r !== 5 && r !== 8 && r !== 10) { unusualRateVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, vatRate: r }); }
       const hasExVat = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number.isFinite(Number(v.amountExVat));
       const hasVatAmt = v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number.isFinite(Number(v.vatAmount)) && Number(v.vatAmount) >= 0;
@@ -2673,20 +2673,21 @@ function beUnitsExact(f,p,v) {
     for(const x of list){
       const {j,m,d,inv,party,dr,cr,cash,paid,total,adj}=x;
       const expense=dr(/^(15|21|24|6|8)/);
-      if(dr(/^6427/)&&/\b(QDVP\w*|PHAT (?:VI PHAM|HANH CHINH)|XU PHAT)\b/.test(d))
-        add(x,'NON_DEDUCT_EXP','Phạt ghi vào chi phí quản lý',dr(/^6427/),'Nợ 6427','Kiểm tra quyết định xử phạt, phân biệt phạt hợp đồng và phạt hành chính.');
+      const _penRe=/^(642[278]|641|627|811)/;
+      if(dr(_penRe)&&/\b(QDVP\w*|PHAT (?:VI PHAM|HANH CHINH)|XU PHAT)\b/.test(d))
+        add(x,'NON_DEDUCT_EXP','Phạt ghi vào chi phí cần xác minh',dr(_penRe),'Nợ TK 6422/6427/6428/641/627/811','Kiểm tra quyết định xử phạt, phân biệt phạt hợp đồng và phạt hành chính.');
       else if(cash>=5000000&&inv&&(expense||paid)){
         cashRisks.add(j.code);
         add(x,'NON_DEDUCT_EXP','Thanh toán tiền mặt cần kiểm tra',cash,'Có 111 · ngưỡng sàng lọc 5 triệu','Xác minh hóa đơn, quy định tại ngày chi, ngoại lệ và chứng từ thanh toán. Chưa kết luận chi phí bị loại.');
       }
       if(cash>0&&cash<20000000&&(party||inv||/CHIA NHO|CUNG NGAY/.test(d))&&!/\b(LUONG|NOP TIEN VAO|RUT TIEN)\b/.test(d)){
-        const band=cash>=18000000?20000000:cash>=4500000&&cash<5000000?5000000:0;
-        if(band){
-          const purpose=d.split(/\b(?:DOT|LAN|HOA DON|HD|INV)\b/)[0].replace(/[^A-Z0-9 ]/g,'').trim();
-          const key=JSON.stringify([j.date,band,party||purpose||j.code]);
-          if(!groups.has(key))groups.set(key,[]);
-          groups.get(key).push(x);
-        }
+        const _nonCashThr=(typeof AuditInput!=='undefined'&&AuditInput.taxRules)?AuditInput.taxRules.nonCashVatThreshold:5000000;
+        const _legacyThr=(typeof AuditInput!=='undefined'&&AuditInput.taxRules)?AuditInput.taxRules.legacyCashThreshold:20000000;
+        const band=cash<_nonCashThr?_nonCashThr:_legacyThr;
+        const purpose=d.split(/\b(?:DOT|LAN|HOA DON|HD|INV)\b/)[0].replace(/[^A-Z0-9 ]/g,'').trim();
+        const key=JSON.stringify([j.date,band,party||purpose||j.code]);
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(x);
       }
       const part=/\b(TRA GOP|TUNG PHAN|TRA DAN|DOT \d+|MOT PHAN)\b/.test(d);
       if(inv&&!adj&&!part&&(paid||(!dr(/^131/)&&!cr(/^131/)&&expense&&!dr(/^632/))||cr(/^511/))){
@@ -2699,11 +2700,12 @@ function beUnitsExact(f,p,v) {
           paid?'Kiểm tra lịch trả từng đợt, sao kê và dư chi tiết 331. Chưa xác định dư âm.':'Đối chiếu MST, ký hiệu, bản thay thế và hóa đơn gốc.',[prev.code]);
         else seen.set(key,j);
       }
+      const _expNatRe=/^(642[278]|641|627)/;
       const nature=[
-        [/\b(?:TSCD|TAI SAN CO DINH)\b/,dr(/^6427/),'TSCĐ · Nợ 6427'],
+        [/\b(?:TSCD|TAI SAN CO DINH)\b/,dr(_expNatRe),'TSCĐ · Nợ TK chi phí'],
         [/\b(?:GOC (?:KHOAN )?VAY|NO GOC|TRA GOC|HOAN GOC)\b/,dr(/^635/),'Gốc vay · Nợ 635'],
         [/\b(?:DAT COC|TIEN COC|NHAN COC|UNG TRUOC)\b/,cr(/^511/),'Đặt cọc · Có 511'],
-        [/\bTAM UNG\b/,dr(/^6427/),'Tạm ứng · Nợ 6427']
+        [/\bTAM UNG\b/,dr(_expNatRe),'Tạm ứng · Nợ TK chi phí']
       ];
       for(const [pattern,amt,label] of nature)if(amt&&pattern.test(d)&&!/(QUYET TOAN TAM UNG|HOAN UNG|KHAU HAO|SUA CHUA|THANH LY)/.test(d))
         add(x,'WRONG_NATURE','Nghi sai bản chất hạch toán',amt,label+' · '+j.desc,'Đối chiếu hợp đồng, biên bản, điều kiện ghi nhận và tài khoản đối ứng.');
@@ -2732,9 +2734,11 @@ function beUnitsExact(f,p,v) {
         if(m.outQty)row.source=x;
       }
     }
-    for(const items of groups.values()){
+    for(const [gk,items] of groups.entries()){
       if(items.length<2)continue;
+      const band=JSON.parse(gk)[1];
       const total=items.reduce((s,x)=>s+x.cash,0);
+      if(total<band)continue;
       const refs=items.map(x=>x.j.code);
       for(const x of items)add(x,'SPLIT_TX','Cụm chi sát ngưỡng',x.cash,
         items.length+' khoản cùng ngày · tổng '+fmt(total)+' · '+refs.slice(0,8).join(', ')+(x.party?'':' · chưa xác định cùng bên nhận'),
@@ -2817,7 +2821,9 @@ function beUnitsExact(f,p,v) {
     const flagReasonsById = new Map();
     const voucherById = new Map();
     allVouchers.forEach((v) => { if (v && v.id != null) voucherById.set(String(v.id), v); });
-    const addFlag = (id, reason) => {
+    const flagSevRankById = new Map();
+    const _sevRank = { P0: 0, P1: 1, P2: 2 };
+    const addFlag = (id, reason, sev = 'P2') => {
       if (!id) return;
       const k = String(id);
       flagCountById.set(k, (flagCountById.get(k) || 0) + 1);
@@ -2826,6 +2832,9 @@ function beUnitsExact(f,p,v) {
         const arr = flagReasonsById.get(k);
         if (arr.indexOf(reason) === -1) arr.push(reason);
       }
+      const r = _sevRank[sev] ?? 2;
+      const prev = flagSevRankById.has(k) ? flagSevRankById.get(k) : 2;
+      flagSevRankById.set(k, Math.min(prev, r));
     };
 
     const invAmounts = inPeriod.filter((v) => v.type === 'Hóa đơn đầu vào' || v.type === 'Hóa đơn đầu ra').map((v) => Number(v.amount) || 0);
@@ -2846,7 +2855,7 @@ function beUnitsExact(f,p,v) {
               seenDup.add(ck);
               dups.push({ id: v.id, code: v.code || v.id, amount: amt, reason: `Trùng số hóa đơn "${v.code}" (${v.type})` });
             }
-            addFlag(v.id, 'Trùng số hóa đơn'); addFlag(byCode.get(ck).id, 'Trùng số hóa đơn');
+            addFlag(v.id, 'Trùng số hóa đơn', 'P0'); addFlag(byCode.get(ck).id, 'Trùng số hóa đơn', 'P0');
           } else byCode.set(ck, v);
         }
         const pn = String(v.partner || '').trim().toLowerCase();
@@ -2857,7 +2866,7 @@ function beUnitsExact(f,p,v) {
             if (String(prev.code || '').trim().toLowerCase() !== cn && !seenDup.has(sk)) {
               seenDup.add(sk);
               dups.push({ id: v.id, code: v.code || v.id, amount: amt, reason: `Nghi trùng nội dung (${v.partner}, ${fmt(amt)}, ${v.docDate})` });
-              addFlag(v.id, 'Nghi trùng nội dung'); addFlag(prev.id, 'Nghi trùng nội dung');
+              addFlag(v.id, 'Nghi trùng nội dung', 'P0'); addFlag(prev.id, 'Nghi trùng nội dung', 'P0');
             }
           } else bySig.set(sk, v);
         }
@@ -2876,7 +2885,7 @@ function beUnitsExact(f,p,v) {
           const isBank = payKind === 'bank' || payKind === 'noncash';
           if (amt >= 5000000 && r > 0 && !isBank) {
             cashRisk.push({ id: v.id, code: v.code || v.id, amount: amt, vatAmt: Math.round((amt * r) / (100 + r)) });
-            addFlag(v.id, 'Thiếu chứng từ chuyển khoản (≥ 5tr)');
+            addFlag(v.id, 'Thiếu chứng từ chuyển khoản (≥ 5tr)', 'P1');
           }
         }
       }
@@ -2888,8 +2897,8 @@ function beUnitsExact(f,p,v) {
     const citRe = /(vi pham hanh chinh|phat cham nop|tien phat|truy thu thue|khong co hoa don|khong hoa don|chi ca nhan|tiep khach|qua tang|bieu tang)/;
     const _normCitDesc = (s) => ((typeof AuditInput!=='undefined'&&AuditInput.normVi)?AuditInput.normVi(s):String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d')).replace(/\b(?:khong|chua)\s+(?:co|phat sinh|chi|ghi nhan)\s+(?:chi ca nhan|tien phat|phat cham nop|vi pham hanh chinh|truy thu thue|tiep khach|qua tang|bieu tang)\b/g, ' ');
     const sensitiveCit = inPeriod.filter((v) => v.type !== 'Hóa đơn đầu ra' && citRe.test(_normCitDesc(v.desc)));
-    unpostedInvoices.forEach((v) => addFlag(v.id, 'Chưa khớp bút toán ghi sổ'));
-    sensitiveCit.forEach((v) => addFlag(v.id, 'Chi phí nhạy cảm TNDN'));
+    unpostedInvoices.forEach((v) => addFlag(v.id, 'Chưa khớp bút toán ghi sổ', 'P1'));
+    sensitiveCit.forEach((v) => addFlag(v.id, 'Chi phí nhạy cảm TNDN', 'P1'));
 
     // Bước 5: Kiểm tra chéo & nâng mức ưu tiên ca dính nhiều cờ
     const multiFlagCount = Array.from(flagCountById.values()).filter((c) => c >= 2).length;
@@ -3071,7 +3080,8 @@ function beUnitsExact(f,p,v) {
         .map(([id, cnt]) => {
           const v = voucherById.get(id) || {};
           const reasons = flagReasonsById.get(id) || [];
-          const sev = (cnt >= 2 || reasons.some((r) => r.includes('Trùng'))) ? 'P0' : (reasons.some((r) => r.includes('chuyển khoản') || r.includes('Chưa khớp') || r.includes('TNDN')) ? 'P1' : 'P2');
+          const _baseRank = flagSevRankById.has(id) ? flagSevRankById.get(id) : 2;
+          const sev = cnt >= 2 ? 'P0' : (['P0', 'P1', 'P2'][_baseRank] || 'P2');
           return { id, sev, code: v.code || id, docDate: v.docDate || '', partner: v.partner || '', amount: Math.round(Number(v.amount) || 0), flagCount: cnt, reasons };
         })
         .sort((a, b) => ({ P0: 0, P1: 1, P2: 2 }[a.sev] - { P0: 0, P1: 1, P2: 2 }[b.sev]) || (b.flagCount - a.flagCount) || ((b.exposure??b.amount) - (a.exposure??a.amount))),
@@ -3127,10 +3137,13 @@ function beUnitsExact(f,p,v) {
       if (!code && !amount) { skipped++; continue; }
       const type = [...types].find(([,names])=>names.some(n=>_normHeader(n)===_normHeader(rawType)))?.[0];
       const vatRaw = String(get(idxVat,5)).trim().replace(/%$/, '').trim().replace(',', '.');
+      const vatUpper = vatRaw.toUpperCase();
+      const isExemptVat = vatUpper === 'KCT' || vatUpper === 'KKKNT';
       if (!isValidIsoDate(docDate)|| !type || !code || !Number.isSafeInteger(amount) || !isSafeMoneyAmount(amount) ||
           (type.startsWith('Hóa đơn') && (!partner || !vatRaw)) ||
-          (vatRaw && (!/^\d+(\.\d{1,2})?$/.test(vatRaw) || Number(vatRaw)>100))) { skipped++; continue; }
-      const vatRate = vatRaw ? Number(vatRaw) : null;
+          (vatRaw && !isExemptVat && (!/^\d+(\.\d{1,2})?$/.test(vatRaw) || Number(vatRaw)>100))) { skipped++; continue; }
+      const vatRate = isExemptVat ? 0 : (vatRaw ? Number(vatRaw) : null);
+      const vatCode = isExemptVat ? vatUpper : undefined;
       const paymentMethod = String(get(idxPay, 6)).trim(); // trống = chưa rõ, không tự coi là chuyển khoản
       const desc = String(get(idxDesc, 7)).trim() || `${type} ${code}`.trim();
       vouchers.push({
@@ -3142,6 +3155,7 @@ function beUnitsExact(f,p,v) {
         partner,
         amount,
         vatRate,
+        ...(vatCode ? { vatCode } : {}),
         paymentMethod,
         desc,
         voided: false

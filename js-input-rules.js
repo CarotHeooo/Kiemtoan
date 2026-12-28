@@ -128,5 +128,20 @@ const AuditInput = (() => {
     const d=String(isoDate??'').slice(0,10);
     return (d&&d<'2026-07-01')?46800000:50600000;
   }
-  return Object.freeze({questionMoney,decimal,vnd,isISO,date,dateFromText,phrase,normVi,paymentKind,invoiceKey,localDateISO,bhxhCap});
+  const taxRules=Object.freeze({
+    vat8Start:'2025-07-01',
+    vat8End:'2026-12-31',
+    vat8WarnFrom:'2026-12-25',
+    nonCashVatThreshold:5000000,
+    legacyCashThreshold:20000000
+  });
+  function isVat8Active(isoDate){
+    const d=String(isoDate??'').slice(0,10);
+    return isISO(d)&&d>=taxRules.vat8Start&&d<=taxRules.vat8End;
+  }
+  function isVat8Transition(isoDate){
+    const d=String(isoDate??'').slice(0,10);
+    return isISO(d)&&d>=taxRules.vat8WarnFrom&&d<=taxRules.vat8End;
+  }
+  return Object.freeze({questionMoney,decimal,vnd,isISO,date,dateFromText,phrase,normVi,paymentKind,invoiceKey,localDateISO,bhxhCap,taxRules,isVat8Active,isVat8Transition});
 })();

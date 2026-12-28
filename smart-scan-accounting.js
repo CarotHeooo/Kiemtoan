@@ -3960,7 +3960,7 @@
     if(account?.taxCode && taxKey(account.taxCode)!==own)need(r,'Công ty','MST trong hồ sơ kế toán khớp Smart Scan');
     if(account && (date<account.periodStart || date>account.periodEnd || (!r.linkedJournalId && global.AccountingPro.isPeriodLocked(date))))
       need(r,'Kỳ kế toán','Mở đúng kỳ của hóa đơn');
-    if(rate===8 && date>='2026-12-25' && date<='2026-12-31')need(r,'Kiểm tra thuế suất 8%','NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
+    if(rate===8 && ((typeof AuditInput!=='undefined'&&AuditInput.isVat8Transition)?AuditInput.isVat8Transition(date):(date>='2026-12-25' && date<='2026-12-31')))need(r,'Kiểm tra thuế suất 8%','NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     if(rate===8 && date>='2027-01-01')need(r,'Kiểm tra thuế suất 8%','NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     if(caseRole(r)==='invoice' && (r.quality?.checks||[]).some(x=>x.status==='fail'))
       for(const x of r.quality.checks.filter(x=>x.status==='fail'))flag(r,x.name,x.msg,'Kiểm tra đạt','Đối chiếu bản gốc.');
@@ -4570,11 +4570,12 @@
     const buyerName = _xmlTag(nmua, 'Ten');
     const buyerTax = _xmlTag(nmua, 'MST');
 
-    const numOf = (s) => {
+    const invalidXmlNums = [];
+    const numOf = (s, fieldName) => {
       const rawStr = String(s || '').trim().replace(/\s+/g, '');
       if (!rawStr) return 0;
       const neg = rawStr.startsWith('-');
-      if(!/^-?\d+(?:[.,]\d+)*$/.test(rawStr))return 0;
+      if(!/^-?\d+(?:[.,]\d+)*$/.test(rawStr)){invalidXmlNums.push(fieldName||rawStr);return 0;}
       let body = rawStr.replace(/^-/, '');
       if (!body) return 0;
       // Phân biệt dấu nghìn VN (1.234.567 hoặc 1.234.567,50) vs số thập phân quốc tế (1,234.56)
@@ -4589,11 +4590,12 @@
         body = body.replace(',', '.');
       }
       const n = Number(body);
-      return Number.isFinite(n) ? Math.round(neg ? -n : n) : 0;
+      if (!Number.isFinite(n)) { invalidXmlNums.push(fieldName||rawStr); return 0; }
+      return Math.round(neg ? -n : n);
     };
-    const subTotal = numOf(_xmlTag(ttoan, 'TgTCThue'));
-    const vatAmount = numOf(_xmlTag(ttoan, 'TgTThue'));
-    const total = numOf(_xmlTag(ttoan, 'TgTTTBSo'));
+    const subTotal = numOf(_xmlTag(ttoan, 'TgTCThue'), 'TgTCThue');
+    const vatAmount = numOf(_xmlTag(ttoan, 'TgTThue'), 'TgTThue');
+    const total = numOf(_xmlTag(ttoan, 'TgTTTBSo'), 'TgTTTBSo');
     // L14: Tách nhiều mức thuế suất theo từng thẻ <LTSuat>
     const rateNumber=t=>/^\d{1,3}(?:[.,]\d+)?%$/.test(t)?Number(t.slice(0,-1).replace(',','.')):NaN;
     const taxBreakdown = [];
@@ -4603,8 +4605,8 @@
       const blk = ltMatch[1];
       const rTxt = _xmlTag(blk, 'TSuat');
       const rNum = rateNumber(rTxt);
-      const thTien = numOf(_xmlTag(blk, 'ThTien'));
-      const tThue = numOf(_xmlTag(blk, 'TThue'));
+      const thTien = numOf(_xmlTag(blk, 'ThTien'), 'ThTien');
+      const tThue = numOf(_xmlTag(blk, 'TThue'), 'TThue');
       if (rTxt || thTien || tThue) {
         taxBreakdown.push({
           taxRateText: rTxt || (Number.isFinite(rNum) ? `${rNum}%` : ''),
@@ -4677,6 +4679,7 @@
     const warnings = [];
     if(ambiguousVnd)warnings.push('Dấu chấm có thể là phân cách nghìn hoặc thập phân. Đối chiếu số tiền gốc trước khi ghi.');
     if(uncertain)warnings.push('Cần kiểm tra chứng từ thanh toán trước khi chọn tài khoản tiền.');
+    if(invalidXmlNums.length){unsafeInvoice=true;warnings.push('Giá trị số không hợp lệ trong XML ('+Array.from(new Set(invalidXmlNums)).join(', ')+') — không tự quy về 0, cần kiểm tra tệp gốc.');}
     if(unsafeInvoice)warnings.push('CẦN XÁC NHẬN · Kiểm tra trường gốc, dòng hàng và bảng thuế XML.');
     if (currency !== 'VND' && currency !== 'VNĐ') {
       warnings.push(`Ngoại tệ ${currency} — cần quy đổi sang VNĐ theo tỷ giá xác nhận trước khi ghi sổ.`);
@@ -4684,7 +4687,7 @@
     if (!docNo) warnings.push('Thiếu số hóa đơn (SHDon).');
     if (!sellerTax) warnings.push('Thiếu MST người bán (NBan/MST).');
     const _has8PctXml = Number(vatRate) === 8 || (Array.isArray(taxBreakdown) && taxBreakdown.some((t) => Number(t.rate) === 8));
-    if (_has8PctXml && docDate && String(docDate) >= '2026-12-25' && String(docDate) <= '2026-12-31') {
+    if (_has8PctXml && docDate && ((typeof AuditInput!=='undefined'&&AuditInput.isVat8Transition)?AuditInput.isVat8Transition(docDate):(String(docDate) >= '2026-12-25' && String(docDate) <= '2026-12-31'))) {
       warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     }
     if (_has8PctXml && docDate && String(docDate) >= '2027-01-01') {
