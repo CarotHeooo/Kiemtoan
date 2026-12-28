@@ -165,7 +165,8 @@
         if(!r.approver)anomalies.push({level:'Cao',type:'Thiếu người duyệt',desc:r.ref+' để trống cột người duyệt.'});
         if(!r.date||!r.vendor)anomalies.push({level:'Trung bình',type:'Thiếu dữ liệu đối chiếu',desc:r.ref+' thiếu đối tác hoặc ngày hợp lệ.'});
         if (r.amountInvalid || r.amount === null) return;
-        const k = JSON.stringify([r.vendor.toLowerCase(),r.amount,r.date]);
+        const _vn = (typeof AuditInput!=='undefined'&&AuditInput.normVi)?AuditInput.normVi(r.vendor):String(r.vendor||'').trim().toLowerCase().replace(/\s+/g,' ');
+        const k = JSON.stringify([_vn,r.amount,r.date]);
         if (r.vendor && r.date && seen[k]) anomalies.push({ level: 'Cao', type: 'Trùng lặp giao dịch', desc: `${r.ref} trùng với ${seen[k].ref}: ${r.vendor} • ${fmtMoney(r.amount)} ngày ${r.date}` });
         else seen[k] = r;
 

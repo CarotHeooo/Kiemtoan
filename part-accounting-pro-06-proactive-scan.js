@@ -48,8 +48,7 @@
       const part=/\b(TRA GOP|TUNG PHAN|TRA DAN|DOT \d+|MOT PHAN)\b/.test(d);
       if(inv&&!adj&&!part&&(paid||(!dr(/^131/)&&!cr(/^131/)&&expense&&!dr(/^632/))||cr(/^511/))){
         const code=paid?'DOUBLE_PAY_NEG_AP':'DUP_INV',amount=paid||total;
-        const _invRaw=String(inv||'').trim().toLowerCase().replace(/\s+/g,'');
-        const _invKey=/^\d+$/.test(_invRaw)?_invRaw.replace(/^0+(?=\d)/,''):_invRaw;
+        const _invKey=(typeof AuditInput!=='undefined'&&AuditInput.invoiceKey)?AuditInput.invoiceKey(inv):String(inv||'').trim().toLowerCase().replace(/\s+/g,'').replace(/^0+(?=\d+$)/,'');
         const key=JSON.stringify([code,party,_invKey,amount,!!cr(/^511/)]);
         const prev=seen.get(key);
         if(prev)add(x,code,paid?'Nghi thanh toán trùng TK 331':'Nghi trùng hóa đơn',amount,
@@ -244,7 +243,7 @@
     const fs = computeFinancialStatements();
     const xchk = (typeof crossCheckSubledgers === 'function') ? crossCheckSubledgers() : { ok: true, mismatches: [] };
     const citRe = /(vi pham hanh chinh|phat cham nop|tien phat|truy thu thue|khong co hoa don|khong hoa don|chi ca nhan|tiep khach|qua tang|bieu tang)/;
-    const _normCitDesc = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').replace(/\b(?:khong|chua)\s+(?:co|phat sinh|chi|ghi nhan)\s+(?:chi ca nhan|tien phat|phat cham nop|vi pham hanh chinh|truy thu thue|tiep khach|qua tang|bieu tang)\b/g, ' ');
+    const _normCitDesc = (s) => ((typeof AuditInput!=='undefined'&&AuditInput.normVi)?AuditInput.normVi(s):String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d')).replace(/\b(?:khong|chua)\s+(?:co|phat sinh|chi|ghi nhan)\s+(?:chi ca nhan|tien phat|phat cham nop|vi pham hanh chinh|truy thu thue|tiep khach|qua tang|bieu tang)\b/g, ' ');
     const sensitiveCit = inPeriod.filter((v) => v.type !== 'Hóa đơn đầu ra' && citRe.test(_normCitDesc(v.desc)));
     unpostedInvoices.forEach((v) => addFlag(v.id, 'Chưa khớp bút toán ghi sổ'));
     sensitiveCit.forEach((v) => addFlag(v.id, 'Chi phí nhạy cảm TNDN'));

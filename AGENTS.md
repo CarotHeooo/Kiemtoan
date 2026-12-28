@@ -23,3 +23,16 @@
 - Chạy thử luồng bị tác động với đầu vào hợp lệ, sai, thiếu và trùng. Kiểm tra lưu, mở lại và xuất tệp nếu liên quan. Sửa lỗi phát hiện được và chạy lại cả ca lỗi và các ca liên quan.
 - Kiểm tra diff cuối. Chỉ bàn giao tệp thay đổi đúng đường dẫn, gồm nguồn và kết quả build cần thiết. Nếu giao ZIP, giải nén đè lên bản sao sạch đúng phiên bản rồi chạy kiểm tra.
 - Báo bằng tiếng Việt, kèm bảng ca thử, kết quả và bằng chứng. Phân biệt mô phỏng với dịch vụ thật. Ghi CHƯA TEST và lý do cho phần chưa chạy.
+
+## Nguồn dùng chung & hợp đồng đã khóa (KHÔNG PHÁ)
+- Dùng chung 5 hàm chuẩn trong `AuditInput` (`js-input-rules.js`), không tự viết lại ở file khác:
+  - `AuditInput.normVi(raw)`: chuẩn hóa tiếng Việt thường, bỏ dấu NFD, `đ/Đ -> d`, gộp khoảng trắng.
+  - `AuditInput.paymentKind(raw)`: phân loại thanh toán NĐ 181/2025 (`noncash | bank | cash | pending`); *"Không dùng tiền mặt"* là `noncash`, *"Chưa chuyển khoản"* là `pending`.
+  - `AuditInput.invoiceKey(raw)`: bỏ số `0` đầu cho mã hóa đơn số thuần (khớp BE `src/70-telegram-accounting.js:102`).
+  - `AuditInput.localDateISO(d)`: ngày `YYYY-MM-DD` theo giờ Việt Nam (`UTC+7`).
+  - `AuditInput.bhxhCap(isoDate)`: trần BHXH/BHYT (`46800000` trước `2026-07-01`, `50600000` từ `2026-07-01`).
+- Không sửa ngược các điểm cố ý fail-closed / khóa contract test:
+  - BE `src/96-file-locks.js:147` (`catch { return true; }` để chặn xóa bằng chứng khi queue lỗi).
+  - `js-cloud-cloud-sync.js:327, 342` (throw khi không ghi được tombstone/baseTs).
+  - `projectMisstatement().projected` giữ giá trị dương (có `signedProjected` riêng); `computeMateriality().trivial` giữ 5% OM.
+- Bắt buộc chạy xanh trước khi bàn giao: `node build.mjs --check`, `node sync-version.mjs --check`, `node verify.mjs` (`222/222`) và `node --test accounting.test.mjs director.test.mjs static.test.mjs` (`202/202`).

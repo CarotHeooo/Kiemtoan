@@ -63,7 +63,9 @@
     }
     async function restoreAuditAutoBackup(index) {
       const list = listAuditAutoBackups();
-      const snap = list[Number(index) || 0];
+      const _idx = (index === undefined || index === null || index === '') ? 0 : Number(index);
+      if (!Number.isInteger(_idx) || _idx < 0 || _idx >= list.length) return toast('Chỉ số bản sao lưu không hợp lệ.', 'error');
+      const snap = list[_idx];
       if (!snap) return toast('Chưa có bản sao lưu tự động nào.', 'warn');
       const payloadJson = JSON.stringify(snap.payload);
       const checksum = await sha256Hex(payloadJson);

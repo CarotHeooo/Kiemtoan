@@ -103,5 +103,30 @@ const AuditInput = (() => {
     if(/(?:[., ]\d{3}){2}/.test(m[0])&&/^\s*(?:tr|tỷ|tỉ|ty|ti|ng|k|củ)/u.test(tail))return NaN;
     return phrase(m[0]+tail);
   }
-  return Object.freeze({questionMoney,decimal,vnd,isISO,date,dateFromText,phrase});
+  function normVi(raw){
+    return String(raw??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').replace(/\s+/g,' ').trim();
+  }
+  function paymentKind(raw){
+    const s=normVi(raw);
+    if(!s)return 'pending';
+    if(/^(?:thanh toan )?khong dung tien mat[.]?$/.test(s))return 'noncash';
+    if(/\b(?:chua|khong|not|unpaid|pending|tra sau|tra cham|cong no)\b/.test(s))return 'pending';
+    if(/\b(?:chuyen khoan|ngan hang|bank|ck|112\d*|the|vi dien tu)\b/.test(s))return 'bank';
+    if(/^(?:thanh toan )?(?:tm|tien mat|cash|111\d*)$/.test(s)||/\b(?:tien mat|cash|tm|111\d*)\b/.test(s))return 'cash';
+    return 'pending';
+  }
+  function invoiceKey(raw){
+    const s=String(raw??'').trim().toLowerCase().replace(/\s+/g,'');
+    return /^\d+$/.test(s)?s.replace(/^0+(?=\d)/,''):s;
+  }
+  function localDateISO(d){
+    const t=d?new Date(d):new Date();
+    const ms=t.getTime()+7*3600000;
+    return Number.isFinite(ms)?new Date(ms).toISOString().slice(0,10):'';
+  }
+  function bhxhCap(isoDate){
+    const d=String(isoDate??'').slice(0,10);
+    return (d&&d<'2026-07-01')?46800000:50600000;
+  }
+  return Object.freeze({questionMoney,decimal,vnd,isISO,date,dateFromText,phrase,normVi,paymentKind,invoiceKey,localDateISO,bhxhCap});
 })();

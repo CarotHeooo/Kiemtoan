@@ -374,7 +374,7 @@
       const rows = buildTraceMatrixRows(auditId || null);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ Ghi_Chu: 'Chưa có thủ tục kiểm toán nào' }]), 'Trace_Matrix');
-      XLSX.writeFile(wb, `AuditPro_Trace_Matrix_${new Date().toISOString().slice(0,10)}.xlsx`);
+      XLSX.writeFile(wb, `AuditPro_Trace_Matrix_${(typeof AuditInput!=='undefined'&&AuditInput.localDateISO)?AuditInput.localDateISO():new Date().toISOString().slice(0,10)}.xlsx`);
       toast('Đã xuất file Excel Trace_Matrix (mỗi dòng 1 thủ tục).', 'success');
     }
 

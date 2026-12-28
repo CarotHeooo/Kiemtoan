@@ -281,7 +281,7 @@
         if (/^(tm|tien mat|cash|111\d*)$/.test(kind)) cashTotal += tot;
         else if (/^(ck|chuyen khoan|khong dung tien mat|ngan hang|bank|112\d*)$/.test(kind)) nonCashTotal += tot;
         if (sub > 0 && d.vat!=null && String(d.vat).trim() && Number.isFinite(vat)) {
-          const rate = [0,5,8,10].find(r=>Math.round(sub*r/100)===vat);
+          const rate = [0,5,8,10].find(r=>Math.abs(Math.round(sub*r/100)-vat)<=1);
           if (rate === 0) vatBuckets['0%']++;
           else if (rate === 5) vatBuckets['5%']++;
           else if (rate === 8) vatBuckets['8%']++;

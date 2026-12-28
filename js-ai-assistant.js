@@ -80,7 +80,7 @@
     }
 
     function buildAuditIntelligenceBrief(audId) {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = (typeof AuditInput !== 'undefined' && AuditInput.localDateISO) ? AuditInput.localDateISO() : new Date().toISOString().slice(0, 10);
       const findings = (APP.findings || []).filter((f) => f && (!audId || f.audit_id === audId));
       const docs = (APP.documents || []).filter((d) => d && (!audId || d.audit_id === audId));
       const risks = (APP.risk_universe || []).filter((r) => r && (!audId || r.audit_id === audId));
@@ -146,7 +146,7 @@
     function selectSmartAuditContext(query, findings, docs, preCalc) {
       const qNorm = _normViText(query);
       const qTokens = qNorm.split(' ').filter((w) => w.length >= 2);
-      const today = new Date().toISOString().slice(0, 10);
+      const today = (typeof AuditInput !== 'undefined' && AuditInput.localDateISO) ? AuditInput.localDateISO() : new Date().toISOString().slice(0, 10);
 
       // Map anomaly scores for documents from preCalc
       const docScores = new Map();

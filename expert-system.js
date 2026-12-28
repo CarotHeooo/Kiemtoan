@@ -788,7 +788,7 @@ function _answerDirectQuestion(question,analysis){
    const payDate=month?'2026-'+month.padStart(2,'0')+'-01':period?.startsWith('2026-')?period:'2026-12-31';
    const payroll=!insM&&!isYearly&&global.AccountingPro?.computePayroll?.(monthlyIncome,deps,0,0,payDate);
    const ins=insM?AuditInput.phrase(insM[1]):payroll?payroll.empIns:Math.round(monthlyIncome*0.105);
-   const _bhxhCap = payDate < '2026-07-01' ? 46800000 : 50600000;
+   const _bhxhCap = (typeof AuditInput !== 'undefined' && AuditInput.bhxhCap) ? AuditInput.bhxhCap(payDate) : (payDate < '2026-07-01' ? 46800000 : 50600000);
    if(!Number.isSafeInteger(ins)||ins<0||ins>monthlyIncome||isYearly&&monthlyIncome>_bhxhCap)return {concl:'CẦN XÁC NHẬN · Cung cấp mức đóng bảo hiểm từng tháng.'};
    const insLabel=(insM?'BH ':payroll?'BH theo cấu hình '+payDate.slice(0,7)+' ':'BH giả định 10,5% ')+_fmtVnd(ins);
    const r=payroll?{tax:payroll.pit,taxable:payroll.taxable,basis:'Bảng lương 2026 theo cấu hình công ty'}:_calcPit2026Local(monthlyIncome,deps,ins);

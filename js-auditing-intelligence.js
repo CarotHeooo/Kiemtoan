@@ -263,7 +263,7 @@
       });
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ Ghi_Chu: 'Chưa có dữ liệu rủi ro' }]), 'Risk_Intelligence');
-      XLSX.writeFile(wb, `AuditPro_Risk_Intelligence_${new Date().toISOString().slice(0,10)}.xlsx`);
+      XLSX.writeFile(wb, `AuditPro_Risk_Intelligence_${((typeof AuditInput!=='undefined'&&AuditInput.localDateISO)?AuditInput.localDateISO():new Date().toISOString().slice(0,10))}.xlsx`);
       toast('Đã xuất báo cáo Risk Intelligence (.xlsx).', 'success');
     }
 
@@ -393,14 +393,14 @@
         const q = evaluateEvidenceQuality8(d);
         return {
           Ma_CT: d.doc_number || d.id, Loai: d.doc_type || '', Ngay: d.doc_date || '',
-          Nha_Cung_Cap: d.vendor || '', So_Tien: Number(d.total) || 0,
+          Nha_Cung_Cap: d.vendor || '', So_Tien: (d.total !== '' && d.total != null && Number.isFinite(Number(d.total))) ? Number(d.total) : 'Thiếu/Lỗi',
           Diem_CL: `${q.score}/8`, Xep_Loai: q.rating, Con_Thieu: q.missing.join('; '),
           SHA256: d.sha256 || 'Chưa có'
         };
       });
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ Ghi_Chu: 'Chưa có bằng chứng' }]), 'Evidence_Intel');
-      XLSX.writeFile(wb, `AuditPro_Evidence_Intelligence_${new Date().toISOString().slice(0,10)}.xlsx`);
+      XLSX.writeFile(wb, `AuditPro_Evidence_Intelligence_${((typeof AuditInput!=='undefined'&&AuditInput.localDateISO)?AuditInput.localDateISO():new Date().toISOString().slice(0,10))}.xlsx`);
       toast('Đã xuất báo cáo Evidence Intelligence (.xlsx).', 'success');
     }
 
@@ -547,6 +547,6 @@
       });
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ Ghi_Chu: 'Chưa có dữ liệu RCA' }]), 'RCA_Report');
-      XLSX.writeFile(wb, `AuditPro_RCA_${new Date().toISOString().slice(0,10)}.xlsx`);
+      XLSX.writeFile(wb, `AuditPro_RCA_${((typeof AuditInput!=='undefined'&&AuditInput.localDateISO)?AuditInput.localDateISO():new Date().toISOString().slice(0,10))}.xlsx`);
       toast('Đã xuất báo cáo Root Cause Analysis (.xlsx).', 'success');
     }
