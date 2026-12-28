@@ -1295,6 +1295,7 @@ function protectedRows(book,months) {
       warnings.push(`Chứng từ thuộc kỳ ${String(v.docDate).slice(0, 7)} đã khóa nhưng hạch toán ngày ${pDate} — kiểm tra kỳ ghi nhận chi phí/doanh thu và kê khai thuế.`);
     }
     if (!String(v.type || '').trim()) errors.push('Chưa chọn loại chứng từ.');
+    const invalidVat = vatDataError(v);
     const amt = Number(v.amount) || 0;
     if (!Number.isFinite(amt) || amt <= 0) errors.push('Số tiền chứng từ phải là số hữu hạn > 0.');
     else if (!isSafeMoneyAmount(amt)) errors.push('Số tiền chứng từ vượt ngưỡng an toàn (tối đa 90 nghìn tỷ VNĐ).');
@@ -1368,6 +1369,8 @@ function protectedRows(book,months) {
     const _normParty = (s) => String(s || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
     const _dupKey = (x) => [String(x.type || ''), _normParty(x.sellerMst || x.taxCode || x.party || ''), _normSerial(x.series || x.docSerial || ''), _normDocNo(x.docNo || x.code || ''), String(x.docDate || '').slice(0, 4)].join('|');
     const dup = state.vouchers.find((x) => !x.voided && _dupKey(x) === _dupKey(Object.assign({}, v, { sellerMst: _sellerMst })));
+    if (invalidVat && !errors.length) errors.push(invalidVat);
+    if (dup && v.rejectDuplicate === true) errors.push('Trùng số chứng từ cùng đối tác, ký hiệu và năm. Kiểm tra bản đã lưu trước khi nhập lại.');
     if (dup) warnings.push(`Cảnh báo trùng số chứng từ với ${dup.docNo} (${dup.docDate}).`);
     if (errors.length) return { ok: false, errors, warnings };
     const rec = {
@@ -1391,7 +1394,7 @@ function protectedRows(book,months) {
       sellerMst: _sellerMst,
       buyerMst: _buyerMst,
       series: String(v.series || v.docSerial || '').trim(),
-      paymentMethod: String(v.paymentMethod || '').trim(),
+      paymentMethod: String(v.paymentMethod || v.payMethod || v.paymentType || '').trim(),
       ...(_vatReason?{vatMismatchReason:_vatReason}:{}),
       amountExVat: _amountExVat,
       vatAmount: _vatAmount,
@@ -1429,6 +1432,18 @@ function protectedRows(book,months) {
     const warnings = [];
     const _normMst = (x) => String(x || '').replace(/[\s.]/g, '').trim();
     const _mstChecksumOk = (m) => { const s = String(m || '').replace(/\D/g, '').slice(0, 10); if (!/^\d{10}$/.test(s)) return false; const w = [31,29,23,19,17,13,7,5,3]; let sum = 0; for (let i = 0; i < 9; i++) sum += Number(s[i]) * w[i]; return (10 - (sum % 11)) % 10 === Number(s[9]); };
+    if (['amount','vatRate','amountExVat','vatAmount','vatIncluded','amountIncludesVat'].some(k=>p[k]!==undefined)) {
+      const check = {...v};
+      for(const k of ['amount','vatRate','amountExVat','vatAmount']) if(p[k]!==undefined)check[k]=p[k];
+      for(const k of ['vatIncluded','amountIncludesVat']) if(p[k]!==undefined&&p[k]!==v[k])
+        errors.push('Không thể đổi cách tính giá gồm VAT khi sửa chứng từ. Đối chiếu lại chứng từ gốc.');
+      if (p.amount!==undefined&&Number(p.amount)!==Number(v.amount)||p.vatRate!==undefined&&Number(p.vatRate)!==Number(v.vatRate)) {
+        for(const k of ['amountExVat','vatAmount']) if(p[k]===undefined)delete check[k];
+      }
+      check.vatMismatchReason=p.vatMismatchReason;
+      const invalidVat=vatDataError(check);
+      if(invalidVat)errors.push(invalidVat);
+    }
     const next = Object.assign({}, v);
     if (p.sellerMst !== undefined) {
       const m = _normMst(p.sellerMst);
@@ -1920,12 +1935,36 @@ function protectedRows(book,months) {
   }
 
   function vatPaymentKind(method) {
-    const s = String(method || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
-    if(/^(?:thanh toan\s+)?khong dung tien mat[.]?$/.test(s))return 'noncash';
-    if (/\b(chua|khong|not|unpaid)\b/.test(s)) return 'pending';
-    const bank = /^(?:tk\s*)?112\d*$|chuyen\s*khoan|ngan\s*hang|\bbank\b|\bck\b/.test(s);
-    const cash = /^(?:tk\s*)?111\d*$|\btm\b|tien\s*mat|\bcash\b/.test(s);
+    if (typeof method !== 'string' && !Number.isSafeInteger(method)) return 'pending';
+    const s = String(method).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').trim().replace(/\s+/g,' ');
+    if (/^(?:thanh toan )?khong dung tien mat[.]?$/.test(s)) return 'noncash';
+    if (/\b(chua|khong|not|unpaid|pending|failed|cho|huy|loi|that bai|du kien|tu choi|se|tra sau|tra cham)\b/.test(s)) return 'pending';
+    const bank = /\b(?:tk\s*)?112\d*\b|\bchuyen\s*khoan\b|\bngan\s*hang\b|\bbank\b|\bck\b/.test(s);
+    const cash = /\b(?:tk\s*)?111\d*\b|\btm\b|\btien\s*mat\b|\bcash\b/.test(s);
     return bank === cash ? 'pending' : bank ? 'bank' : 'cash';
+  }
+
+  // Canonical stored values only. Localized numbers are parsed at import.
+  function vatDataError(v) {
+    const present=x=>x!=null && x!=='';
+    const numeric=x=>typeof x==='number'||(typeof x==='string' && /^\d+(?:\.\d+)?$/.test(x.trim()));
+    const money=x=>numeric(x)&&Number.isSafeInteger(Number(x))&&Number(x)>=0&&Number(x)<=9e13;
+    if (!money(v.amount)||Number(v.amount)===0) return 'Số tiền phải là số nguyên đồng dương trong giới hạn lưu trữ.';
+    if ([v.vatAmount,v.amountExVat].some(x=>present(x)&&!money(x))) return 'Tiền hàng và VAT phải là số nguyên đồng không âm.';
+    if (present(v.vatRate)&&(!numeric(v.vatRate)||Number(v.vatRate)<0||Number(v.vatRate)>100)) return 'Thuế suất không hợp lệ.';
+    const flags=[v.vatIncluded,v.amountIncludesVat].filter(x=>x!=null);
+    if (flags.some(x=>typeof x!=='boolean')||new Set(flags).size>1) return 'Cần xác nhận giá đã gồm hay chưa gồm VAT.';
+    const amt=Number(v.amount), net=Number(v.amountExVat), tax=Number(v.vatAmount);
+    if (present(v.vatAmount)&&tax>amt) return 'Thuế GTGT vượt số tiền chứng từ.';
+    if (present(v.amountExVat)) {
+      const excluded=flags[0]===false;
+      const expected=excluded?net:net+(present(v.vatAmount)?tax:Math.round(net*Number(v.vatRate||0)/100));
+      const reason=typeof v.vatMismatchReason==='string' && v.vatMismatchReason.trim();
+      if (!reason && (excluded||present(v.vatAmount)||present(v.vatRate)) && expected!==amt)
+        return 'Tiền chưa VAT và thuế không khớp số tiền chứng từ.';
+      if (!reason && net>amt) return 'Tiền hàng vượt tổng chứng từ.';
+    }
+    return '';
   }
 
   function summarizeVat(vouchers, openingVatCredit, start, end, schedule) {
@@ -1942,14 +1981,20 @@ function protectedRows(book,months) {
     const byRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     const vatInByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     const vatOutByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
+    const invalidVouchers = [];
     const cashByDay = new Map();
     const inputs = [];
     vouchers.filter((v) => v && !v.voided).forEach((v) => {
       const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
       const amt = Number(v.amount);
-      if (!Number.isFinite(r) || r < 0 || r > 100 || !Number.isFinite(amt) || amt <= 0 || (v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && !(Number(v.amountExVat) >= 0)) || (v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && !(Number(v.vatAmount) >= 0))) { invalidCount += 1; return; }
-      if (!isValidIsoDate(v.docDate)) { invalidCount += 1; return; }
-      if (start && end && (v.docDate < start || v.docDate > end)) { outOfPeriodCount += 1; return; }
+      const dateOk=isValidIsoDate(v.docDate);
+      if (dateOk && ((start && v.docDate < start) || (end && v.docDate > end))) { outOfPeriodCount++; return; }
+      const error=dateOk?vatDataError(v):'Ngày chứng từ không hợp lệ.';
+      if (error) {
+        invalidCount++;
+        invalidVouchers.push({id:v.id,code:v.docNo||v.code||v.id||'Thiếu mã',error});
+        return;
+      }
       const isSaleAdj = (v.type === 'Hàng bán bị trả lại' || v.type === 'Giảm giá hàng bán');
       const isBuyAdj = (v.type === 'Hàng mua trả lại' || v.type === 'Hàng mua bị trả lại' || v.type === 'Giảm giá hàng mua');
       if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra' && !isSaleAdj && !isBuyAdj) { if (r > 0) ignoredTypeCount += 1; return; }
@@ -1975,7 +2020,7 @@ function protectedRows(book,months) {
       const isAdjustment=isBuyAdj||isSaleAdj;
       const sign=isAdjustment?-1:1;
       const net=hasExVat?Math.round(Number(v.amountExVat)):(v.vatIncluded===false||v.amountIncludesVat===false)?amt:amt-vatAmt;
-      const row=schedule&&{v,out:isSaleAdj||v.type==='Hóa đơn đầu ra',rate:r,net:sign*net,gross:sign*(net+vatAmt),original:sign*vatAmt,
+      const row=schedule&&{v,out:isSaleAdj||v.type==='Hóa đơn đầu ra',rate:r,net:sign*net,gross:sign*((v.vatIncluded===false||v.amountIncludesVat===false)?amt+vatAmt:amt),original:sign*vatAmt,
         included:sign*vatAmt,note:'',status:isAdjustment?'Đã trừ điều chỉnh':'Đã tính vào tổng VAT'};
       if(row)schedule.push(row);
       if (_invKey && _seenInv.has(_invKey)) {
@@ -1984,7 +2029,7 @@ function protectedRows(book,months) {
         if (isBuyAdj||v.type === 'Hóa đơn đầu vào') duplicateVatIn += vatAmt; else duplicateVatOut += vatAmt;
         return;
       }
-      if (_invKey) _seenInv.add(_invKey);
+      if (_invKey && (v.type!=='Hóa đơn đầu vào'||key!=='Khác')) _seenInv.add(_invKey);
       if (isSaleAdj) {
         vatOut -= vatAmt;
         byRate[key] -= vatAmt;
@@ -2019,7 +2064,7 @@ function protectedRows(book,months) {
         if(row)Object.assign(row,{included:0,
           status:isCash?'Đã loại khỏi VAT khấu trừ':'Chờ xác nhận thanh toán, chưa tính khấu trừ',
           note:day&&gross<5000000?'Cộng tiền mặt cùng ngày và nhà cung cấp từ 5tr':'HĐ >= 5tr trả tiền mặt/chưa rõ CK'});
-        const detail = { id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, amount: Math.round(amt), vatAmt, vatRate:Number(v.vatRate), paymentMethod: pmRaw, payLabel:pmRaw || "Chưa ghi hình thức TT" };
+        const detail = { id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, amount: gross, vatAmt, vatRate:Number(v.vatRate), paymentMethod: pmRaw, payLabel:pmRaw || "Chưa ghi hình thức TT" };
         if (isCash) {
           nonDeductibleCashVatIn += vatAmt;
           nonDeductibleCashVouchers.push(detail);
@@ -2032,7 +2077,7 @@ function protectedRows(book,months) {
       vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt;
     }
     const balance = vatOut - vatIn - openingVatCredit;
-    return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, transition8PctVouchers, unusualRateVouchers, nonDeductibleCashVatIn, nonDeductibleCashCount: nonDeductibleCashVouchers.length, nonDeductibleCashVouchers, pendingPaymentVatIn, pendingPaymentCount: pendingPaymentVouchers.length, pendingPaymentVouchers };
+    return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, invalidVouchers, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, transition8PctVouchers, unusualRateVouchers, nonDeductibleCashVatIn, nonDeductibleCashCount: nonDeductibleCashVouchers.length, nonDeductibleCashVouchers, pendingPaymentVatIn, pendingPaymentCount: pendingPaymentVouchers.length, pendingPaymentVouchers };
   }
 
   function computeTaxCompliance() {
@@ -2041,7 +2086,7 @@ function protectedRows(book,months) {
     const fs = computeFinancialStatements();
     const NON_CASH_THRESHOLD = 5000000; // NĐ 181/2025: HĐ mua vào >= 5.000.000đ (gồm VAT)
     // Reuse the schedule after deduplication and aggregation of VAT-inclusive totals.
-    const cashRiskVouchers = [...tax.nonDeductibleCashVouchers, ...tax.pendingPaymentVouchers].filter(v=>v.vatRate>0);
+    const cashRiskVouchers = [...tax.nonDeductibleCashVouchers, ...tax.pendingPaymentVouchers].filter(v=>v.vatAmt>0);
     const vatAtRisk = cashRiskVouchers.reduce((sum,v)=>sum+v.vatAmt,0);
     const rev = Math.max(0, Math.round(Number(fs.revenue) || 0));
     const _cit821 = (state.journalEntries || []).filter((e) => isPostedJE(e) && !(e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd))).reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
@@ -2092,7 +2137,7 @@ function protectedRows(book,months) {
       });
     }
     if (tax.invalidCount > 0) {
-      risks.push({ sev: 'err', code: 'VAT_INVALID', msg: `${tax.invalidCount} chứng từ sai thuế suất/số tiền/ngày đã bị loại khỏi tổng thuế.` });
+      risks.push({ sev: 'err', code: 'VAT_INVALID', msg: `${tax.invalidCount} chứng từ đã loại khỏi tổng thuế. ${tax.invalidVouchers.slice(0,5).map(item=>item.code+' · '+item.error).join(' | ')}` });
     }
     if (tax.ignoredTypeCount > 0) {
       risks.push({ sev: 'warn', code: 'VAT_TYPE', msg: `${tax.ignoredTypeCount} chứng từ có thuế suất nhưng loại chứng từ không phải hóa đơn đầu vào/đầu ra.` });
@@ -6213,6 +6258,10 @@ function beUnitsExact(f,p,v) {
             <div class="ap-acc-field"><label>Thuế suất VAT (%)</label><select id="accVcVat"><option value="0">0%</option><option value="5">5%</option><option value="8">8%</option><option value="10" selected>10%</option></select></div>
             <div class="ap-acc-field"><label>TK Nợ</label><input id="accVcDebit" placeholder="VD: 1111" /></div>
             <div class="ap-acc-field"><label>TK Có</label><input id="accVcCredit" placeholder="VD: 511" /></div>
+            <div class="ap-acc-field"><label for="accVcSeries">Ký hiệu hóa đơn</label><input id="accVcSeries" placeholder="VD: C26TAA" /></div>
+            <div class="ap-acc-field"><label for="accVcPayment">Hình thức thanh toán</label><select id="accVcPayment">
+              <option value="">Chưa xác nhận</option><option>Chuyển khoản</option><option>Tiền mặt</option><option>Không dùng tiền mặt</option><option>TM/CK</option>
+            </select></div>
           </div>
           <div class="ap-acc-field"><label>Diễn giải</label><input id="accVcDesc" placeholder="Nội dung nghiệp vụ..." /></div>
           <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-vc">+ Lưu chứng từ</button></div>
@@ -7437,7 +7486,7 @@ function beUnitsExact(f,p,v) {
     } else if (act === 'add-vc') {
       const res = addVoucher({
         type: val('accVcType'), docNo: val('accVcNo'), docDate: val('accVcDate'),
-        party: val('accVcParty'), amount: val('accVcAmount'), vatIncluded:true, vatRate: val('accVcVat'),
+        series: val('accVcSeries'), rejectDuplicate: true, paymentMethod: val('accVcPayment'), party: val('accVcParty'), amount: val('accVcAmount'), vatIncluded:true, vatRate: val('accVcVat'),
         debitAcc: val('accVcDebit'), creditAcc: val('accVcCredit'), desc: val('accVcDesc')
       });
       if (!res.ok) {

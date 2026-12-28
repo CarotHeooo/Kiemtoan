@@ -118,6 +118,10 @@
             <div class="ap-acc-field"><label>Thuế suất VAT (%)</label><select id="accVcVat"><option value="0">0%</option><option value="5">5%</option><option value="8">8%</option><option value="10" selected>10%</option></select></div>
             <div class="ap-acc-field"><label>TK Nợ</label><input id="accVcDebit" placeholder="VD: 1111" /></div>
             <div class="ap-acc-field"><label>TK Có</label><input id="accVcCredit" placeholder="VD: 511" /></div>
+            <div class="ap-acc-field"><label for="accVcSeries">Ký hiệu hóa đơn</label><input id="accVcSeries" placeholder="VD: C26TAA" /></div>
+            <div class="ap-acc-field"><label for="accVcPayment">Hình thức thanh toán</label><select id="accVcPayment">
+              <option value="">Chưa xác nhận</option><option>Chuyển khoản</option><option>Tiền mặt</option><option>Không dùng tiền mặt</option><option>TM/CK</option>
+            </select></div>
           </div>
           <div class="ap-acc-field"><label>Diễn giải</label><input id="accVcDesc" placeholder="Nội dung nghiệp vụ..." /></div>
           <div class="ap-acc-actions"><button type="button" class="btn-primary btn-sm" data-acc-act="add-vc">+ Lưu chứng từ</button></div>

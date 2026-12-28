@@ -622,7 +622,7 @@
     } else if (act === 'add-vc') {
       const res = addVoucher({
         type: val('accVcType'), docNo: val('accVcNo'), docDate: val('accVcDate'),
-        party: val('accVcParty'), amount: val('accVcAmount'), vatIncluded:true, vatRate: val('accVcVat'),
+        series: val('accVcSeries'), rejectDuplicate: true, paymentMethod: val('accVcPayment'), party: val('accVcParty'), amount: val('accVcAmount'), vatIncluded:true, vatRate: val('accVcVat'),
         debitAcc: val('accVcDebit'), creditAcc: val('accVcCredit'), desc: val('accVcDesc')
       });
       if (!res.ok) {

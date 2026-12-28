@@ -463,6 +463,7 @@
       warnings.push(`Chứng từ thuộc kỳ ${String(v.docDate).slice(0, 7)} đã khóa nhưng hạch toán ngày ${pDate} — kiểm tra kỳ ghi nhận chi phí/doanh thu và kê khai thuế.`);
     }
     if (!String(v.type || '').trim()) errors.push('Chưa chọn loại chứng từ.');
+    const invalidVat = vatDataError(v);
     const amt = Number(v.amount) || 0;
     if (!Number.isFinite(amt) || amt <= 0) errors.push('Số tiền chứng từ phải là số hữu hạn > 0.');
     else if (!isSafeMoneyAmount(amt)) errors.push('Số tiền chứng từ vượt ngưỡng an toàn (tối đa 90 nghìn tỷ VNĐ).');
@@ -536,6 +537,8 @@
     const _normParty = (s) => String(s || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
     const _dupKey = (x) => [String(x.type || ''), _normParty(x.sellerMst || x.taxCode || x.party || ''), _normSerial(x.series || x.docSerial || ''), _normDocNo(x.docNo || x.code || ''), String(x.docDate || '').slice(0, 4)].join('|');
     const dup = state.vouchers.find((x) => !x.voided && _dupKey(x) === _dupKey(Object.assign({}, v, { sellerMst: _sellerMst })));
+    if (invalidVat && !errors.length) errors.push(invalidVat);
+    if (dup && v.rejectDuplicate === true) errors.push('Trùng số chứng từ cùng đối tác, ký hiệu và năm. Kiểm tra bản đã lưu trước khi nhập lại.');
     if (dup) warnings.push(`Cảnh báo trùng số chứng từ với ${dup.docNo} (${dup.docDate}).`);
     if (errors.length) return { ok: false, errors, warnings };
     const rec = {
@@ -559,7 +562,7 @@
       sellerMst: _sellerMst,
       buyerMst: _buyerMst,
       series: String(v.series || v.docSerial || '').trim(),
-      paymentMethod: String(v.paymentMethod || '').trim(),
+      paymentMethod: String(v.paymentMethod || v.payMethod || v.paymentType || '').trim(),
       ...(_vatReason?{vatMismatchReason:_vatReason}:{}),
       amountExVat: _amountExVat,
       vatAmount: _vatAmount,
@@ -597,6 +600,18 @@
     const warnings = [];
     const _normMst = (x) => String(x || '').replace(/[\s.]/g, '').trim();
     const _mstChecksumOk = (m) => { const s = String(m || '').replace(/\D/g, '').slice(0, 10); if (!/^\d{10}$/.test(s)) return false; const w = [31,29,23,19,17,13,7,5,3]; let sum = 0; for (let i = 0; i < 9; i++) sum += Number(s[i]) * w[i]; return (10 - (sum % 11)) % 10 === Number(s[9]); };
+    if (['amount','vatRate','amountExVat','vatAmount','vatIncluded','amountIncludesVat'].some(k=>p[k]!==undefined)) {
+      const check = {...v};
+      for(const k of ['amount','vatRate','amountExVat','vatAmount']) if(p[k]!==undefined)check[k]=p[k];
+      for(const k of ['vatIncluded','amountIncludesVat']) if(p[k]!==undefined&&p[k]!==v[k])
+        errors.push('Không thể đổi cách tính giá gồm VAT khi sửa chứng từ. Đối chiếu lại chứng từ gốc.');
+      if (p.amount!==undefined&&Number(p.amount)!==Number(v.amount)||p.vatRate!==undefined&&Number(p.vatRate)!==Number(v.vatRate)) {
+        for(const k of ['amountExVat','vatAmount']) if(p[k]===undefined)delete check[k];
+      }
+      check.vatMismatchReason=p.vatMismatchReason;
+      const invalidVat=vatDataError(check);
+      if(invalidVat)errors.push(invalidVat);
+    }
     const next = Object.assign({}, v);
     if (p.sellerMst !== undefined) {
       const m = _normMst(p.sellerMst);

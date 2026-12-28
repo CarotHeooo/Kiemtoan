@@ -445,3 +445,62 @@ for(const [name,raw,remote,quota] of [
  assert.throws(()=>ctx.applyAppStateItemFromCloud({store:'app_state',id:remote?'smart_scan_queue_v1':'accounting_state_v1',data},false),/Smart Scan|danh sách công ty/);
  assert.deepEqual(writes,[]);
 });
+for (const [label,patch,vat,invalid=0,pending=0] of [
+ ['Tiền mặt có cả TK ngân hàng',{paymentMethod:'1111/CK'},0,0,1000000],
+ ['Phủ định chuyển khoản',{paymentMethod:'Chuyển khoản chưa thành công'},0,0,1000000],
+ ['Chuyển khoản thất bại',{paymentMethod:'Chuyển khoản thất bại'},0,0,1000000],
+ ['Dự kiến chuyển khoản',{paymentMethod:'Dự kiến chuyển khoản'},0,0,1000000],
+ ['Khoảng trắng',{paymentMethod:'Không  dùng   tiền mặt'},1000000],
+ ['TK đi kèm tên',{paymentMethod:'TK 1121 - Chuyển khoản'},1000000],
+ ['Cờ VAT xung đột',{vatIncluded:false,amountIncludesVat:true},0,1],
+ ['Cờ sai kiểu',{vatIncluded:'false'},0,1],
+ ['VAT dạng mảng',{vatAmount:[1000000]},0,1],
+ ['VAT dạng boolean',{vatAmount:true},0,1],
+ ['VAT lẻ đồng',{vatAmount:1000000.5},0,1],
+ ['Số tiền lẻ đồng',{amount:11000000.5},0,1],
+ ['Tiền hàng vượt tổng',{amountExVat:12000000},0,1],
+ ['Tiền hàng và thuế lệch tổng',{amountExVat:9000000,vatAmount:900000},0,1],
+ ['Giá chưa thuế',{amount:10000000,amountExVat:10000000,vatIncluded:false},1000000],
+ ['Không ép chuỗi mũ',{amount:'11e6'},0,1],
+ ['Chuỗi số cũ',{amount:'11000000',vatRate:'10'},1000000],
+ ['VAT vượt ngưỡng lưu trữ',{amount:1e14},0,1],
+ ['Đúng ngưỡng',{amount:5000000,paymentMethod:''},0,0,454545],
+ ['Sát dưới ngưỡng',{amount:4999999,paymentMethod:''},454545],
+ ['Không dùng thuế suất mảng',{vatRate:[10]},0,1],
+ ['Không biến VAT trống dạng khoảng trắng thành 0',{vatAmount:' '},0,1]
+])
+test('46 VAT '+label,()=>{
+ const a=fresh();a.getState().vouchers=[bill('A','CK',patch)];
+ const t=a.computeTaxSummary();
+ assert.deepEqual([t.vatIn,t.invalidCount,t.pendingPaymentVatIn],[vat,invalid,pending]);
+ if(!invalid)assert.equal(a.buildVatScheduleRows('IN')[1][12],vat);
+});
+for(const patch of [{amount:true},{vatAmount:[1000000]},{amountExVat:12000000},{vatRate:[10]},{vatIncluded:'false'}]){
+ test('46 Chặn nhập '+JSON.stringify(patch),()=>{
+  const a=fresh();assert.equal(a.addVoucher(bill('A','CK',patch)).ok,false);assert.equal(a.getState().vouchers.length,0);
+ });
+ test('46 Chặn sửa '+JSON.stringify(patch),()=>{
+  const a=fresh();a.getState().vouchers=[bill('A','CK')];const old=JSON.stringify(a.getState().vouchers);
+  assert.equal(a.updateVoucher('A',patch).ok,false);assert.equal(JSON.stringify(a.getState().vouchers),old);
+ });
+}
+test('46 Bản lỗi không che bản đủ điều kiện cùng số',()=>{
+ const a=fresh();a.getState().vouchers=[bill('A','CK',{vatRate:12}),bill('A','CK',{id:'B'})];assert.equal(a.computeTaxSummary().vatIn,1000000);
+});
+test('46 Bằng chứng mã chứng từ bị loại chỉ trong kỳ',()=>{
+ const a=fresh();a.getState().vouchers=[bill('NOW','CK',{amount:true}),bill('PAST','CK',{amount:true,docDate:'2026-11-04'})];
+ const t=a.computeTaxCompliance();assert.equal(t.tax.invalidCount,1);assert.match(t.risks.find(r=>r.code==='VAT_INVALID').msg,/NOW/);
+});
+test('46 Tổng tiền gồm VAT ở cảnh báo và bảng kê',()=>{
+ const a=fresh();a.getState().vouchers=[bill('A','TM',{vatIncluded:false,amount:4800000})];
+ assert.equal(a.computeTaxCompliance().cashRiskVouchers[0].amount,5280000);
+ assert.equal(a.buildVatScheduleRows('IN')[1][9],5280000);
+});
+test('46 Nhập tay chặn trùng và cho phép khác ký hiệu',()=>{
+ const a=fresh(),v=bill('001','CK',{series:'C26TAA',rejectDuplicate:true});
+ assert.ok(a.addVoucher(v).ok);
+ assert.equal(a.addVoucher({...v,docNo:'1'}).ok,false);
+ assert.ok(a.addVoucher({...v,series:'C26TBB'}).ok);
+ assert.equal(a.getState().vouchers.length,2);
+ assert.equal(a.computeTaxSummary().vatIn,2000000);
+});
