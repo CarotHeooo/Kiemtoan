@@ -475,10 +475,14 @@
         addFlag('Số tiền tròn triệu lớn — cần đối chiếu hóa đơn/bảng kê chi tiết.');
       }
       if (/^\d{4}-\d{2}-\d{2}$/.test(String(f.doc_date || ''))) {
-        const dt = new Date(f.doc_date + 'T00:00:00');
-        const dow = dt.getDay();
-        if (dow === 0 || dow === 6) {
-          addFlag(`Ngày lập chứng từ (${f.doc_date}) rơi vào cuối tuần — cần kiểm tra tính hợp lý nghiệp vụ.`);
+        const dt = new Date(f.doc_date + 'T00:00:00Z');
+        if (isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== f.doc_date) {
+          addFlag(`Ngày lập chứng từ (${f.doc_date}) không tồn tại trên lịch.`);
+        } else {
+          const dow = dt.getUTCDay();
+          if (dow === 0 || dow === 6) {
+            addFlag(`Ngày lập chứng từ (${f.doc_date}) rơi vào cuối tuần — cần kiểm tra tính hợp lý nghiệp vụ.`);
+          }
         }
       }
       parsed.anomalies = list;

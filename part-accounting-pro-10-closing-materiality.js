@@ -118,9 +118,10 @@
     if (errors.length > 0 || posted !== preview.entries.length) {
       state.journalEntries = prevJournalEntries;
       state.logs = prevLogs;
-      saveState();
+      const _rbCloseOk = saveState();
       closingPreviewEntries = null;
-      return { ok: false, rolledBack: true, posted: 0, errors, netProfit: preview.netProfit };
+      if (!_rbCloseOk) errors.push('CẢNH BÁO: chưa lưu được bản hoàn tác vào bộ nhớ cục bộ.');
+      return { ok: false, rolledBack: _rbCloseOk, posted: 0, errors, netProfit: preview.netProfit };
     }
     closingPreviewEntries = null;
     return { ok: true, rolledBack: false, posted, errors: [], netProfit: preview.netProfit };

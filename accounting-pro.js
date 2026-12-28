@@ -2373,11 +2373,12 @@ function protectedRows(book,months) {
       const bal154 = Math.round(tbAfter.filter((r) => String(r.code || '') === '154' || String(r.code || '').startsWith('154')).reduce((s, r) => s + (Number(r.closeD || 0) - Number(r.closeC || 0)), 0));
       if (finishedCost > bal154) {
         // Rollback step 1 atomically so books stay clean
+        let _rbOk1 = true;
         if (entries.length) {
           state.journalEntries = (state.journalEntries || []).filter((e) => e && e.id !== entries[0].id);
-          saveState();
+          _rbOk1 = saveState();
         }
-        return { ok: false, error: `Giá thành kết chuyển (${fmt(finishedCost)}) vượt số dư Nợ TK 154 hiện có (${fmt(bal154)}). Đã hoàn tác an toàn.` };
+        return { ok: false, error: `Giá thành kết chuyển (${fmt(finishedCost)}) vượt số dư Nợ TK 154 hiện có (${fmt(bal154)}). ` + (_rbOk1 ? 'Đã hoàn tác an toàn.' : 'CẢNH BÁO: chưa lưu được hoàn tác vào bộ nhớ cục bộ.') };
       }
       const r2 = postJournalEntry({
         date: dt,
@@ -2386,11 +2387,12 @@ function protectedRows(book,months) {
         isClosing: true
       });
       if (!r2.ok) {
+        let _rbOk2 = true;
         if (entries.length) {
           state.journalEntries = (state.journalEntries || []).filter((e) => e && e.id !== entries[0].id);
-          saveState();
+          _rbOk2 = saveState();
         }
-        return { ok: false, error: (r2.errors || []).join(' | ') || `Không ghi được bút toán kết chuyển 154 → ${targetAcc}.` };
+        return { ok: false, error: ((r2.errors || []).join(' | ') || `Không ghi được bút toán kết chuyển 154 → ${targetAcc}.`) + (_rbOk2 ? '' : ' (CẢNH BÁO: chưa lưu được hoàn tác cục bộ.)') };
       }
       entries.push(r2.entry);
     }
@@ -4154,9 +4156,10 @@ function beUnitsExact(f,p,v) {
     if (errors.length > 0 || posted !== preview.entries.length) {
       state.journalEntries = prevJournalEntries;
       state.logs = prevLogs;
-      saveState();
+      const _rbCloseOk = saveState();
       closingPreviewEntries = null;
-      return { ok: false, rolledBack: true, posted: 0, errors, netProfit: preview.netProfit };
+      if (!_rbCloseOk) errors.push('CẢNH BÁO: chưa lưu được bản hoàn tác vào bộ nhớ cục bộ.');
+      return { ok: false, rolledBack: _rbCloseOk, posted: 0, errors, netProfit: preview.netProfit };
     }
     closingPreviewEntries = null;
     return { ok: true, rolledBack: false, posted, errors: [], netProfit: preview.netProfit };
@@ -7076,12 +7079,22 @@ function beUnitsExact(f,p,v) {
         const ok = typeof global.confirm === 'function' ? global.confirm('Đổi chế độ kế toán? TK mặc định của chế độ mới sẽ được BỔ SUNG; TK và số dư hiện có được giữ nguyên. Lưu ý: tên TK 6421/6422 khác nhau giữa TT99 và TT133 — hãy rà soát lại.') : true;
         if (!ok) { this.value = state.regime; return; }
         createAutoBackup('Trước khi đổi chế độ kế toán');
+        const prevRegime = state.regime;
+        const prevAccounts = state.accounts.slice();
+        const prevLogsLen = (state.logs || []).length;
         state.regime = this.value;
         const haveCodes = new Set(state.accounts.map((a) => a.code));
         seedAccountsForRegime(this.value).forEach((a) => { if (!haveCodes.has(a.code)) state.accounts.push(a); });
         state.accounts.sort((a, b) => String(a.code).localeCompare(String(b.code)));
         addAccLog('Đổi chế độ kế toán', REGIMES[this.value].label);
-        saveState();
+        if (!saveState()) {
+          state.regime = prevRegime;
+          state.accounts = prevAccounts;
+          if (Array.isArray(state.logs)) state.logs.length = prevLogsLen;
+          this.value = prevRegime;
+          notify('Không lưu được chế độ kế toán mới (bộ nhớ đầy). Đã hoàn tác.', 'err');
+          return;
+        }
         render();
       };
     }
@@ -7178,9 +7191,16 @@ function beUnitsExact(f,p,v) {
         const code = this.getAttribute('data-acc-toggle');
         const acc = findAccount(code);
         if (!acc) return;
+        const prevActive = acc.active;
+        const prevLogsLen = (state.logs || []).length;
         acc.active = acc.active === false ? true : false;
         addAccLog(acc.active ? 'Mở khóa TK' : 'Khóa TK', code);
-        saveState();
+        if (!saveState()) {
+          acc.active = prevActive;
+          if (Array.isArray(state.logs)) state.logs.length = prevLogsLen;
+          notify('Không lưu được thay đổi trạng thái TK (bộ nhớ đầy). Đã hoàn tác.', 'err');
+          return;
+        }
         render();
       };
     });
@@ -7193,11 +7213,17 @@ function beUnitsExact(f,p,v) {
         if (linkedJe) { notify(`Chứng từ ${v.docNo} đã ghi sổ (${linkedJe.code}). Hãy đảo bút toán đó trước, rồi mới hủy chứng từ.`, 'error'); return; }
         const ok = typeof global.confirm === 'function' ? global.confirm(`Hủy lưu vết chứng từ ${v.docNo}? (Không xóa vật lý)`) : true;
         if (!ok) return;
+        const prevVoided = v.voided, prevStatus = v.status, prevHistLen = v.history.length, prevLogsLen = (state.logs || []).length;
         v.voided = true;
         v.status = 'Đã hủy';
         v.history.push({ at: new Date().toISOString(), action: 'Hủy lưu vết', note: 'Theo xác nhận người dùng' });
         addAccLog('Hủy chứng từ', v.docNo);
-        saveState();
+        if (!saveState()) {
+          v.voided = prevVoided; v.status = prevStatus; v.history.length = prevHistLen;
+          if (Array.isArray(state.logs)) state.logs.length = prevLogsLen;
+          notify('Không lưu được hủy chứng từ (bộ nhớ đầy). Đã hoàn tác.', 'err');
+          return;
+        }
         render();
       };
     });
@@ -7358,8 +7384,13 @@ function beUnitsExact(f,p,v) {
           if (ls) ls.setItem(autoBackupKeyForWorkspace(wsId), JSON.stringify(kept));
         }
         if (sel.some((c) => c.dataset.kind === 'trim_logs') && state && Array.isArray(state.logs) && state.logs.length > 20) {
+          const prevLogs = state.logs;
           state.logs = state.logs.slice(0, 20);
-          saveState();
+          if (!saveState()) {
+            state.logs = prevLogs;
+            notify('Không lưu được thao tác cắt gọn nhật ký (bộ nhớ đầy).', 'err');
+            return;
+          }
         }
         notify(`Đã dọn dẹp ${sel.length} mục đã chọn.`, 'success');
         close();

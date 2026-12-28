@@ -182,7 +182,7 @@ async function runAiCrossCheck() {
       // 5. Ngày cuối tuần
       docs.forEach((d) => {
         if (!d.doc_date) return;
-        const day = new Date(d.doc_date + 'T00:00:00').getDay();
+        const day = new Date(d.doc_date + 'T00:00:00Z').getUTCDay();
         if (day === 0 || day === 6) {
           findings.push({ level: 'Thấp', type: 'Ngày cuối tuần', desc: `${d.doc_number} (${d.vendor}) lập vào ${day === 0 ? 'Chủ nhật' : 'Thứ 7'} (${fmtDate(d.doc_date)}).` });
         }
@@ -225,11 +225,11 @@ async function runAiCrossCheck() {
         if (grp.length < 2) return;
         const sorted = grp.slice().sort((a, b) => String(a.doc_date).localeCompare(String(b.doc_date)));
         for (let i = 0; i < sorted.length; i++) {
-          const t0 = new Date(sorted[i].doc_date + 'T00:00:00').getTime();
+          const t0 = new Date(sorted[i].doc_date + 'T00:00:00Z').getTime();
           const win = [sorted[i]];
           let sum = Number(sorted[i].total) || 0;
           for (let j = i + 1; j < sorted.length; j++) {
-            const tj = new Date(sorted[j].doc_date + 'T00:00:00').getTime();
+            const tj = new Date(sorted[j].doc_date + 'T00:00:00Z').getTime();
             if ((tj - t0) <= 6 * 86400000) {
               win.push(sorted[j]);
               sum += Number(sorted[j].total) || 0;

@@ -1750,9 +1750,12 @@
         expenseItem = 'Hàng hóa nhập kho';
         costCenter = 'Kho hàng';
       } else if (text.includes('may tinh') || text.includes('thiet bi') || text.includes('tai san co dinh')) {
-        debitAccount = '211';
-        expenseItem = 'Mua tài sản cố định (cần xác nhận nguyên giá/thời gian sử dụng, không tự kết luận chỉ theo số tiền)';
-        costCenter = 'Đầu tư TSCĐ';
+        const _under30m = subtotal > 0 && subtotal < 30000000;
+        debitAccount = _under30m ? '242' : '211';
+        expenseItem = _under30m
+          ? 'Thiết bị/máy tính dưới 30 triệu (gợi ý TK 242/CCDC thay vì TK 211 theo TT 45/2013 — cần xác nhận mục đích & thời gian phân bổ)'
+          : 'Mua tài sản cố định (cần xác nhận nguyên giá/thời gian sử dụng, không tự kết luận chỉ theo số tiền)';
+        costCenter = _under30m ? 'Văn phòng' : 'Đầu tư TSCĐ';
       } else if (text.includes('van phong pham') || text.includes('giay in') || text.includes('muc in')) {
         debitAccount = regime === 'TT133_2016' ? '6422' : '6423';
         expenseItem = 'Văn phòng phẩm';

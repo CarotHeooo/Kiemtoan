@@ -374,7 +374,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
         alerts.push(`Ngày chứng từ (${fmtDate(dt)}) nằm ở tương lai.`);
       }
       if (dt) {
-        const day = new Date(dt + 'T00:00:00').getDay();
+        const day = new Date(dt + 'T00:00:00Z').getUTCDay();
         if (day === 0 || day === 6) alerts.push(`Ngày chứng từ (${fmtDate(dt)}) rơi vào cuối tuần.`);
       }
       if (document.getElementById('fSignature').value === 'Không') {

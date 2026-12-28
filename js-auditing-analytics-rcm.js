@@ -171,7 +171,7 @@
 
         if (r.amount >= 10000000 && r.amount % 1000000 === 0) anomalies.push({ level: 'Thấp', type: 'Số tiền tròn', desc: `${r.ref} (${r.vendor}) có số tiền tròn ${fmtMoney(r.amount)}.` });
         if (r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) {
-          const day = new Date(r.date + 'T00:00:00').getDay();
+          const day = new Date(r.date + 'T00:00:00Z').getUTCDay();
           if (day === 0 || day === 6) anomalies.push({ level: 'Thấp', type: 'Cuối tuần', desc: `${r.ref} phát sinh ngày ${r.date} (${day===0?'CN':'T7'}).` });
         }
       });
@@ -187,11 +187,11 @@
       Object.values(byVendor).forEach((list) => {
         list.sort((a, b) => a.date.localeCompare(b.date));
         for (let i = 0; i < list.length; i++) {
-          const t0 = new Date(list[i].date + 'T00:00:00').getTime();
+          const t0 = new Date(list[i].date + 'T00:00:00Z').getTime();
           if (isNaN(t0)) continue;
           const grp = [list[i]];
           for (let j = i + 1; j < list.length; j++) {
-            const tj = new Date(list[j].date + 'T00:00:00').getTime();
+            const tj = new Date(list[j].date + 'T00:00:00Z').getTime();
             if (tj-t0>=winDays*86400000) break;
             if (tj>=t0) grp.push(list[j]);
           }

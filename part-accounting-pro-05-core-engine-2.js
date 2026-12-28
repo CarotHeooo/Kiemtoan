@@ -563,11 +563,12 @@
       const bal154 = Math.round(tbAfter.filter((r) => String(r.code || '') === '154' || String(r.code || '').startsWith('154')).reduce((s, r) => s + (Number(r.closeD || 0) - Number(r.closeC || 0)), 0));
       if (finishedCost > bal154) {
         // Rollback step 1 atomically so books stay clean
+        let _rbOk1 = true;
         if (entries.length) {
           state.journalEntries = (state.journalEntries || []).filter((e) => e && e.id !== entries[0].id);
-          saveState();
+          _rbOk1 = saveState();
         }
-        return { ok: false, error: `Giá thành kết chuyển (${fmt(finishedCost)}) vượt số dư Nợ TK 154 hiện có (${fmt(bal154)}). Đã hoàn tác an toàn.` };
+        return { ok: false, error: `Giá thành kết chuyển (${fmt(finishedCost)}) vượt số dư Nợ TK 154 hiện có (${fmt(bal154)}). ` + (_rbOk1 ? 'Đã hoàn tác an toàn.' : 'CẢNH BÁO: chưa lưu được hoàn tác vào bộ nhớ cục bộ.') };
       }
       const r2 = postJournalEntry({
         date: dt,
@@ -576,11 +577,12 @@
         isClosing: true
       });
       if (!r2.ok) {
+        let _rbOk2 = true;
         if (entries.length) {
           state.journalEntries = (state.journalEntries || []).filter((e) => e && e.id !== entries[0].id);
-          saveState();
+          _rbOk2 = saveState();
         }
-        return { ok: false, error: (r2.errors || []).join(' | ') || `Không ghi được bút toán kết chuyển 154 → ${targetAcc}.` };
+        return { ok: false, error: ((r2.errors || []).join(' | ') || `Không ghi được bút toán kết chuyển 154 → ${targetAcc}.`) + (_rbOk2 ? '' : ' (CẢNH BÁO: chưa lưu được hoàn tác cục bộ.)') };
       }
       entries.push(r2.entry);
     }
