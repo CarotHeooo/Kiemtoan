@@ -6,6 +6,7 @@ import http.server
 import functools
 from pathlib import Path
 from playwright.sync_api import sync_playwright
+from policy import check_policy
 
 quality = Path(__file__).resolve().parent
 root = quality.parent
@@ -134,7 +135,7 @@ def main():
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or None)
         try:
-            for test,width in [(compare,1280),(interact,390),(restore_checks,320)]:
+            for test,width in [(compare,1280),(check_policy,1280),(interact,390),(restore_checks,320)]:
                 page=browser.new_page(service_workers='block',viewport={'width':width,'height':800})
                 errors=exercise(page,origin)
                 test(page)

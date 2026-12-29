@@ -9,6 +9,7 @@ const full=process.env.AUDIT_FULL==='1';
 const api=['../auditpro-api-main','../auditpro-api'].find(n=>fs.existsSync(new URL(n+'/worker.js',root)));
 if(full&&!api)throw Error('Missing API');
 const sources=new Map();
+const sharedInput=fs.readFileSync(new URL('js-input-rules.js',root),'utf8');
 function extract(file,name) {
   // Select a declaration from the real bundle, never a copy of a formula in a test.
   if(!sources.has(file)){
@@ -34,8 +35,9 @@ function extract(file,name) {
   return list[0];
 }
 function rules(file,...names){
+  const prefix=file===accounting?sharedInput+'\n':'';
   const src=names.map(n=>extract(file,n)).join('\n');
-  return vm.runInNewContext(src+'\n({'+names.join(',')+'})',{}, {timeout:2000});
+  return vm.runInNewContext(prefix+src+'\n({'+names.join(',')+'})',{}, {timeout:2000});
 }
 const accounting='accounting-pro.js';
 const checks=[accounting];
