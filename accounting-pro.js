@@ -1530,6 +1530,14 @@ function protectedRows(book,months) {
     return {...jr,voucher:vr.voucher};
   }
 
+  function voucherParty(v) {
+    return String(v.sellerMst || v.taxCode || v.party || v.partner || '').normalize('NFC').toLowerCase().replace(/[\s.\-]/g,'');
+  }
+  function voucherIdentity(v) {
+    const party = voucherParty(v);
+    const series = String(v.series || v.docSerial || '').toLowerCase().replace(/[\s-]/g,'').replace(/^[12](?=[a-z]\d{2}[a-z])/,'');
+    return JSON.stringify([v.type,party,series,AuditInput.invoiceKey(v.docNo || v.code),String(v.docDate).slice(0,4)]);
+  }
   function addVoucher(v) {
     if (!state) loadState();
     v = v || {};
@@ -1554,6 +1562,9 @@ function protectedRows(book,months) {
     if (!isValidIsoDate(v.docDate)) errors.push(`Ngày chứng từ (${v.docDate || 'trống'}) không hợp lệ hoặc không tồn tại trên lịch.`);
     const pDate = String(v.postDate || v.docDate || '');
     if (pDate && !isValidIsoDate(pDate)) errors.push(`Ngày hạch toán chứng từ (${pDate}) không hợp lệ hoặc không tồn tại trên lịch.`);
+    const today = AuditInput.localDateISO();
+    if (isValidIsoDate(v.docDate) && v.docDate > today) errors.push('Ngày chứng từ vượt ngày hiện tại tại Việt Nam.');
+    if (isValidIsoDate(pDate) && pDate > today) errors.push('Ngày hạch toán vượt ngày hiện tại tại Việt Nam.');
     if (pDate && isPeriodLocked(pDate)) errors.push(`Kỳ kế toán ${pDate.slice(0, 7)} ĐÃ KHÓA — không thể thêm chứng từ vào kỳ này.`);
     if (isValidIsoDate(v.docDate) && isPeriodLocked(v.docDate) && pDate && !isPeriodLocked(pDate)) {
       warnings.push(`Chứng từ thuộc kỳ ${String(v.docDate).slice(0, 7)} đã khóa nhưng hạch toán ngày ${pDate} — kiểm tra kỳ ghi nhận chi phí/doanh thu và kê khai thuế.`);
@@ -1585,7 +1596,8 @@ function protectedRows(book,months) {
         errors.push('CẦN XÁC NHẬN · Thuế suất GTGT 8% · NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
       }
     }
-    if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
+    if (!String(v.party || '').trim() && String(v.type).trim()==='Hóa đơn đầu vào') errors.push('Hóa đơn đầu vào phải có tên người bán.');
+    else if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
     const _normMst = (x) => String(x || '').replace(/[\s.]/g, '').trim();
     const _sellerMst = _normMst(v.sellerMst || v.taxCode || '');
     const _buyerMst = _normMst(v.buyerMst || '');
@@ -1627,13 +1639,10 @@ function protectedRows(book,months) {
         errors.push(`TK ${side} "${code}" là TK tổng hợp — chọn TK chi tiết.`);
       }
     });
-    const _normDocNo = (s) => { const c = String(s || '').trim().toLowerCase().replace(/\s+/g, ''); return /^\d+$/.test(c) ? c.replace(/^0+(?=\d)/, '') : c; };
-    const _normSerial = (s) => String(s || '').trim().toLowerCase().replace(/[\s-]/g, '').replace(/^[12](?=[a-z]\d{2}[a-z])/i, '');
-    const _normParty = (s) => String(s || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
-    const _dupKey = (x) => [String(x.type || ''), _normParty(x.sellerMst || x.taxCode || x.party || ''), _normSerial(x.series || x.docSerial || ''), _normDocNo(x.docNo || x.code || ''), String(x.docDate || '').slice(0, 4)].join('|');
-    const dup = state.vouchers.find((x) => !x.voided && _dupKey(x) === _dupKey(Object.assign({}, v, { sellerMst: _sellerMst })));
+    const identity=voucherIdentity({...v,sellerMst:_sellerMst});
+    const dup=state.vouchers.find(x=>!x.voided && voucherIdentity(x)===identity);
     if (invalidVat && !errors.length) errors.push(invalidVat);
-    if (dup && v.rejectDuplicate === true) errors.push('Trùng số chứng từ cùng đối tác, ký hiệu và năm. Kiểm tra bản đã lưu trước khi nhập lại.');
+    if (dup && (v.rejectDuplicate === true || /^Hóa đơn /.test(v.type))) errors.push('Trùng số chứng từ cùng đối tác, ký hiệu và năm. Kiểm tra bản đã lưu trước khi nhập lại.');
     if (dup) warnings.push(`Cảnh báo trùng số chứng từ với ${dup.docNo} (${dup.docDate}).`);
     if (errors.length) return { ok: false, errors, warnings };
     const rec = {
@@ -2131,15 +2140,17 @@ function protectedRows(book,months) {
     };
     const totalIncome = g + b + allow + insAllow;
     const insBase = g + insAllow;
-    // Trần BHXH/BHYT theo ngày hiệu lực: trước 01/07/2026 là 46.800.000đ (20 x 2.340.000đ); từ 01/07/2026 là 50.600.000đ (20 x 2.530.000đ)
     const effDate = isValidIsoDate(periodDate) ? periodDate : (state.periodEnd || state.periodStart || '2026-07-01');
-    const statutoryCapBB = effDate < '2026-07-01' ? 46800000 : 50600000;
+    const statutoryCapBB = AuditInput.bhxhCap(effDate);
     const configuredCapBB = dedAmt(p.insCapBhxhBhyt, 'Trần BHXH/BHYT');
     const capBB = (configuredCapBB && configuredCapBB !== 50600000 && configuredCapBB !== 46800000) ? configuredCapBB : statutoryCapBB;
     // AP-22: Trần BHTN theo vùng (I-IV) và ngày hiệu lực (20x lương tối thiểu vùng)
     const _bhtnRegion = ['I', 'II', 'III', 'IV'].includes(String(_po.region || p.region || 'I').toUpperCase())
       ? String(_po.region || p.region || 'I').toUpperCase() : 'I';
+    if(effDate<'2022-07-01') warnings.push('Kỳ trước 07/2022 nằm ngoài bảng trần bảo hiểm được hỗ trợ. Không dùng kết quả để chi lương.');
     const _bhtnTable = [
+      // NĐ 38/2022, 20 lần lương tối thiểu tháng theo vùng.
+      { from: '2022-07-01', I: 93600000, II: 83200000, III: 72800000, IV: 65000000 },
       { from: '2024-07-01', I: 99200000, II: 88200000, III: 77200000, IV: 69000000 },
       ...(Array.isArray(p.bhtnCapsByEffectiveDate) && p.bhtnCapsByEffectiveDate.length
         ? p.bhtnCapsByEffectiveDate
@@ -2306,11 +2317,8 @@ function protectedRows(book,months) {
             ? Math.round((amt * r) / 100)
             : Math.round((amt * r) / (100 + r));
       if(vatAmt>amt){invalidCount++;return;}
-      const _invCodeRaw = String(v.docNo || v.code || '').trim().toLowerCase().replace(/\s+/g, '');
-      const _invCode = /^\d+$/.test(_invCodeRaw) ? _invCodeRaw.replace(/^0+(?=\d)/, '') : _invCodeRaw;
-      const _invSerial = String(v.series || v.docSerial || '').trim().toLowerCase().replace(/[\s-]/g, '').replace(/^[12](?=[a-z]\d{2}[a-z])/i, '');
-      const _invParty = String(v.sellerMst || v.taxCode || v.party || v.partner || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
-      const _invKey = _invCode ? (v.type + '|' + _invParty + '|' + _invSerial + '|' + _invCode + '|' + String(v.docDate || '').slice(0, 4)) : '';
+      const _invParty = voucherParty(v);
+      const _invKey = AuditInput.invoiceKey(v.docNo || v.code) ? voucherIdentity(v) : '';
       const isAdjustment=isBuyAdj||isSaleAdj;
       const sign=isAdjustment?-1:1;
       const net=hasExVat?Math.round(Number(v.amountExVat)):(v.vatIncluded===false||v.amountIncludesVat===false)?amt:amt-vatAmt;
@@ -3819,14 +3827,16 @@ function beUnitsExact(f,p,v) {
     if (!Array.isArray(state.vouchers)) state.vouchers = [];
     const rejected = [];
     const accepted = [];
-    const key = v => JSON.stringify([v.type, String(v.docNo || v.code || '').trim().replace(/^0+(?=\d+$)/, ''), v.party || v.partner, v.docDate].map(x=>String(x||'').normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ')));
+    const today = AuditInput.localDateISO();
+    const key = v => /^Hóa đơn /.test(v.type) ? voucherIdentity(v) : JSON.stringify([voucherIdentity(v),v.docDate]);
     const seen = new Set(state.vouchers.filter(v=>!v.voided).map(key));
     parsed.vouchers.forEach((v) => {
       let why = '';
       if (!isValidIsoDate(v.docDate)) why = 'ngày không hợp lệ';
       else if (!(Number(v.amount) > 0)) why = 'số tiền không hợp lệ';
+      else if (v.docDate > today) why = 'ngày chứng từ trong tương lai';
       else if (isPeriodLocked(v.docDate)) why = 'kỳ đã khóa';
-      else if (seen.has(key(v))) why = 'trùng số, loại, đối tác và ngày · CẦN XÁC NHẬN';
+      else if (seen.has(key(v))) why = 'trùng định danh chứng từ · CẦN XÁC NHẬN';
       if (!why) seen.add(key(v));
       if (why) rejected.push(`${v.code}: ${why}`); else accepted.push(v);
     });
@@ -4851,10 +4861,17 @@ function beUnitsExact(f,p,v) {
     else { base = Math.abs(Number(fs.revenue) || 0); baseLabel = 'Doanh thu kỳ'; defaultPct = 1; }
     const pct = (Number(overallPct) > 0 && Number(overallPct) <= 20) ? Number(overallPct) : defaultPct;
     const pmRatio = (Number(pmPct) >= 30 && Number(pmPct) <= 90) ? Number(pmPct) : 75;
+    const problems = [];
+    if (!['assets','profit','revenue'].includes(bm)) problems.push('Cơ sở trọng yếu không hợp lệ.');
+    if (!Number.isFinite(base) || base <= 0) problems.push('Thiếu cơ sở tính trọng yếu hoặc giá trị bằng 0. Chọn cơ sở khác.');
+    if (overallPct != null && !(Number(overallPct)>0 && Number(overallPct)<=20)) problems.push('Tỷ lệ tổng thể phải lớn hơn 0 và tối đa 20%.');
+    if (pmPct != null && !(Number(pmPct)>=30 && Number(pmPct)<=90)) problems.push('Tỷ lệ thực hiện phải từ 30% đến 90%.');
     const overall = Math.round(base * (pct / 100));
     const performance = Math.round(overall * (pmRatio / 100));
     const trivial = Math.round(overall * 0.05);
-    return { benchmark: bm, baseLabel, base, pct, pmRatio, overall, performance, trivial, warning };
+    if (!problems.length && (!Number.isSafeInteger(overall) || performance < 1)) problems.push('Mức trọng yếu ngoài phạm vi tính theo đồng.');
+    if (problems.length) return { valid:false, benchmark:bm, baseLabel, base, pct:null, pmRatio:null, overall:null, performance:null, trivial:null, warning:problems.join(' ') };
+    return { valid:true, benchmark: bm, baseLabel, base, pct, pmRatio, overall, performance, trivial, warning };
   }
   /* ==================== END KẾT CHUYỂN & TRỌNG YẾU ==================== */
 
@@ -8465,6 +8482,7 @@ function beUnitsExact(f,p,v) {
       const ded = Number(val('accPrDeduction')) || 0;
       if (ded < 0) return notify('Khoản trừ lương không được âm.', 'warn');
       const calc = computePayroll(gross, val('accPrDep'), val('accPrBonus'), ded, state.periodEnd || lastDayOfMonth(state.periodLabel), { allowance: Number(val('accPrAllowance')) || 0, insurableAllowance: Number(val('accPrInsAllowance')) || 0 });
+      if (state.periodEnd < '2022-07-01') return notify('Thiếu bảng trần bảo hiểm trước 07/2022.', 'warn');
       if (calc.net < 0) return notify('Thực lĩnh âm — khoản trừ vượt thu nhập sau bảo hiểm và thuế.', 'warn');
       if (!insertAccountingRow('payrollRows', Object.assign({ id: uid('pr'), name, gross, periodLabel: state.periodLabel, expenseAcc: val('accPrExpenseAcc') || (state.regime === 'TT133_2016' ? '6422' : '6421'), deductionAcc: val('accPrDeductionAcc') || '3388', postedAt: '' }, calc), 'Tính lương', `${name}: thực lĩnh ${fmt(calc.net)}`)) return;
     } else if (act === 'calc-cost') {
@@ -8626,6 +8644,7 @@ function beUnitsExact(f,p,v) {
       const bm = fsNow.revenue > 0 ? 'revenue' : (fsNow.assets > 0 ? 'assets' : 'profit');
       const m = computeMateriality(bm, bm === 'profit' ? 5 : 1, 75);
       const box = root.querySelector('#accMatOut');
+      if (box && !m.valid) { box.textContent=m.warning; return; }
       if (box) {
         box.innerHTML = `${m.warning ? `<div class="ap-acc-note">${esc(m.warning)}</div>` : ''}<div class="ap-acc-note ok"><strong>📐 Mức trọng yếu kiểm toán (từ BCTC thật):</strong><br/>• Cơ sở: ${esc(m.baseLabel)} = <strong>${fmt(m.base)}</strong> (${m.pct}%)<br/>• Trọng yếu tổng thể (OM): <strong>${fmt(m.overall)}</strong><br/>• Trọng yếu thực hiện (PM ${m.pmRatio}%): <strong>${fmt(m.performance)}</strong><br/>• Sai sót nhỏ không đáng kể (CTT 5%): <strong>${fmt(m.trivial)}</strong></div>`;
       }
@@ -9389,7 +9408,7 @@ function beUnitsExact(f,p,v) {
       };
     });
     return {
-      materiality: { benchmark: mat.benchmark, baseLabel: mat.baseLabel, base: mat.base, overall: mat.overall, performance: pm, trivial: mat.trivial },
+      materiality: { warning: mat.warning, benchmark: mat.benchmark, baseLabel: mat.baseLabel, base: mat.base, overall: mat.overall, performance: pm, trivial: mat.trivial },
       areas,
       note: 'Doanh thu và chi phí dùng phát sinh thuần theo tài khoản trước kết chuyển. Các phần hành khác dùng số dư cuối kỳ. MUS: n = BV x RF / (PM - sai sót dự kiến x 1,6); RF=3,0 ở rủi ro chấp nhận sai 5%. Cỡ mẫu ngẫu nhiên 59/36/25 chỉ là mức tham chiếu ước tính (giả định tổng thể lớn, 0 sai lệch kỳ vọng) — chưa thay thế tính toán thống kê theo quy mô tổng thể thực tế. KTV phải hiệu chỉnh theo đánh giá rủi ro (VSA 320/530).'
     };

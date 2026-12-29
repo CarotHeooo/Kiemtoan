@@ -268,11 +268,13 @@
       saveCloudSyncConfig();
       setCloudSyncStatus('Đang kiểm tra kết nối tới Worker...', 'info');
       try {
+        const guard=guardCloudOwner();
         const health = await cloudApiFetch('/health', { method: 'GET' });
         const bk = await cloudApiFetch('/api/backups', { method: 'GET' });
+        guard();
         const count = Array.isArray(bk && bk.backups) ? bk.backups.length : 0;
-        setCloudSyncStatus(`Kết nối OK • ${health.service || 'auditpro-backend'} v${health.version || '1.0'} (${health.stores || 13} kho) • Hiện có ${count} bản sao lưu trên Cloud.`, 'ok');
-        renderCloudBackupsList(bk && bk.backups ? bk.backups : []);
+        setCloudSyncStatus(`Kết nối OK • ${health.service || 'auditpro-backend'} v${health.version || '1.0'} (${health.stores || 13} kho) • Đã tải ${count} bản sao lưu trên Cloud.`, 'ok');
+        renderCloudBackupsList(bk && bk.backups ? bk.backups : [],bk?.next_cursor,guard);
         if (typeof toast === 'function') toast('Kết nối Cloud Sync thành công', 'success');
         return true;
       } catch (err) {
@@ -282,7 +284,7 @@
       }
     }
 
-    function renderCloudBackupsList(backups) {
+    function renderCloudBackupsList(backups,cursor,guard=guardCloudOwner()) {
       const box = document.getElementById('cloudBackupList');
       if (!box) return;
       if (!Array.isArray(backups) || !backups.length) {
@@ -305,6 +307,28 @@
         </div>`;
       }).join('');
       box.innerHTML = `<div class="text-xs" style="font-weight:700;margin-top:6px;">Bản sao lưu trên Cloud (${backups.length}):</div>${rows}`;
+      if (cursor) {
+        const more=document.createElement('button');
+        more.type='button';
+        more.className='btn-secondary mt-2';
+        more.textContent='Xem thêm bản sao lưu';
+        more.onclick=async()=>{
+          if(more.disabled)return;
+          more.disabled=true;
+          try{
+            guard();
+            const res=await cloudApiFetch('/api/backups?cursor='+encodeURIComponent(cursor),{method:'GET'});
+            guard();
+            if(!more.isConnected)return;
+            if(!Array.isArray(res?.backups)||res.next_cursor===cursor) throw Error('Trang sao lưu không hợp lệ.');
+            const combined=backups.concat(res.backups);
+            renderCloudBackupsList(combined,res.next_cursor,guard);
+            setCloudSyncStatus('Đã tải '+combined.length+' bản sao lưu từ Cloud.','ok');
+          }catch(err){setCloudSyncStatus(err.message,'err');}
+          finally{more.disabled=false;}
+        };
+        box.appendChild(more);
+      }
       if (!box._boundCloudDel) {
         box._boundCloudDel = true;
         box.addEventListener('click', async (ev) => {
@@ -330,9 +354,11 @@
     async function loadCloudBackupsList() {
       setCloudSyncStatus('Đang tải danh sách sao lưu...', 'info');
       try {
+        const guard=guardCloudOwner();
         const res = await cloudApiFetch('/api/backups', { method: 'GET' });
+        guard();
         const backups = Array.isArray(res && res.backups) ? res.backups : [];
-        renderCloudBackupsList(backups);
+        renderCloudBackupsList(backups,res?.next_cursor,guard);
         setCloudSyncStatus(`Đã tải ${backups.length} bản sao lưu từ Cloud.`, 'ok');
         return backups;
       } catch (err) {
@@ -534,17 +560,15 @@
     async function cloudDeleteAllData(){return exclusiveCloud(deleteCloudData);}
     async function deleteCloudData() {
       const guard=guardCloudOwner();
-      const ok = window.confirm(
-        'Xóa dữ liệu đồng bộ & file chứng từ trên Cloud của tài khoản hiện tại?\n\n' +
-        'Lưu ý: Các bản sao lưu kế toán trên R2 (accounting_*) mặc định ĐƯỢC GIỮ LẠI để an toàn. ' +
-        'Dữ liệu đang lưu trên máy này không bị xóa.'
-      );
-      if (!ok) return false;
-      const includeAccounting = window.confirm(
-        'Bạn có muốn xóa LUÔN cả các bản sao lưu kế toán trên R2 không?\n\n' +
-        '• Bấm Cancel (khuyên dùng): CHỈ xóa dữ liệu đồng bộ & chứng từ, GIỮ LẠI backup kế toán.\n' +
-        '• Bấm OK: Xóa cả nhật ký và backup kế toán trên R2 (không thể hoàn tác).'
-      );
+      const scope = window.prompt(
+        'Xóa dữ liệu đồng bộ và chứng từ trên Cloud. Dữ liệu trên máy được giữ nguyên.\n\n' +
+        'Gõ XÓA để giữ bản sao kế toán, hoặc XÓA TẤT CẢ để xóa cả nhật ký và bản sao kế toán R2. Bấm Hủy để dừng.'
+      )?.trim().normalize('NFC').toUpperCase();
+      if (scope !== 'XÓA' && scope !== 'XÓA TẤT CẢ') return false;
+      const includeAccounting = scope === 'XÓA TẤT CẢ';
+      const detail = includeAccounting ? 'Xóa cả nhật ký và bản sao kế toán R2.' : 'Giữ bản sao kế toán R2.';
+      if (!window.confirm('Xóa dữ liệu đồng bộ và chứng từ trên Cloud? ' + detail + '\nKhông thể hoàn tác. Bấm Hủy để dừng.')) return false;
+      guard();
       const endpoint = includeAccounting ? '/api/cloud-data?includeAccounting=1' : '/api/cloud-data';
       try {
         setCloudSyncStatus('Đang xóa dữ liệu trên Cloud...', 'info');

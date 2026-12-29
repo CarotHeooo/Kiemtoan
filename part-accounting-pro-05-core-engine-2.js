@@ -78,15 +78,17 @@
     };
     const totalIncome = g + b + allow + insAllow;
     const insBase = g + insAllow;
-    // Trần BHXH/BHYT theo ngày hiệu lực: trước 01/07/2026 là 46.800.000đ (20 x 2.340.000đ); từ 01/07/2026 là 50.600.000đ (20 x 2.530.000đ)
     const effDate = isValidIsoDate(periodDate) ? periodDate : (state.periodEnd || state.periodStart || '2026-07-01');
-    const statutoryCapBB = effDate < '2026-07-01' ? 46800000 : 50600000;
+    const statutoryCapBB = AuditInput.bhxhCap(effDate);
     const configuredCapBB = dedAmt(p.insCapBhxhBhyt, 'Trần BHXH/BHYT');
     const capBB = (configuredCapBB && configuredCapBB !== 50600000 && configuredCapBB !== 46800000) ? configuredCapBB : statutoryCapBB;
     // AP-22: Trần BHTN theo vùng (I-IV) và ngày hiệu lực (20x lương tối thiểu vùng)
     const _bhtnRegion = ['I', 'II', 'III', 'IV'].includes(String(_po.region || p.region || 'I').toUpperCase())
       ? String(_po.region || p.region || 'I').toUpperCase() : 'I';
+    if(effDate<'2022-07-01') warnings.push('Kỳ trước 07/2022 nằm ngoài bảng trần bảo hiểm được hỗ trợ. Không dùng kết quả để chi lương.');
     const _bhtnTable = [
+      // NĐ 38/2022, 20 lần lương tối thiểu tháng theo vùng.
+      { from: '2022-07-01', I: 93600000, II: 83200000, III: 72800000, IV: 65000000 },
       { from: '2024-07-01', I: 99200000, II: 88200000, III: 77200000, IV: 69000000 },
       ...(Array.isArray(p.bhtnCapsByEffectiveDate) && p.bhtnCapsByEffectiveDate.length
         ? p.bhtnCapsByEffectiveDate
@@ -253,11 +255,8 @@
             ? Math.round((amt * r) / 100)
             : Math.round((amt * r) / (100 + r));
       if(vatAmt>amt){invalidCount++;return;}
-      const _invCodeRaw = String(v.docNo || v.code || '').trim().toLowerCase().replace(/\s+/g, '');
-      const _invCode = /^\d+$/.test(_invCodeRaw) ? _invCodeRaw.replace(/^0+(?=\d)/, '') : _invCodeRaw;
-      const _invSerial = String(v.series || v.docSerial || '').trim().toLowerCase().replace(/[\s-]/g, '').replace(/^[12](?=[a-z]\d{2}[a-z])/i, '');
-      const _invParty = String(v.sellerMst || v.taxCode || v.party || v.partner || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
-      const _invKey = _invCode ? (v.type + '|' + _invParty + '|' + _invSerial + '|' + _invCode + '|' + String(v.docDate || '').slice(0, 4)) : '';
+      const _invParty = voucherParty(v);
+      const _invKey = AuditInput.invoiceKey(v.docNo || v.code) ? voucherIdentity(v) : '';
       const isAdjustment=isBuyAdj||isSaleAdj;
       const sign=isAdjustment?-1:1;
       const net=hasExVat?Math.round(Number(v.amountExVat)):(v.vatIncluded===false||v.amountIncludesVat===false)?amt:amt-vatAmt;

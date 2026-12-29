@@ -332,7 +332,7 @@
       };
     });
     return {
-      materiality: { benchmark: mat.benchmark, baseLabel: mat.baseLabel, base: mat.base, overall: mat.overall, performance: pm, trivial: mat.trivial },
+      materiality: { warning: mat.warning, benchmark: mat.benchmark, baseLabel: mat.baseLabel, base: mat.base, overall: mat.overall, performance: pm, trivial: mat.trivial },
       areas,
       note: 'Doanh thu và chi phí dùng phát sinh thuần theo tài khoản trước kết chuyển. Các phần hành khác dùng số dư cuối kỳ. MUS: n = BV x RF / (PM - sai sót dự kiến x 1,6); RF=3,0 ở rủi ro chấp nhận sai 5%. Cỡ mẫu ngẫu nhiên 59/36/25 chỉ là mức tham chiếu ước tính (giả định tổng thể lớn, 0 sai lệch kỳ vọng) — chưa thay thế tính toán thống kê theo quy mô tổng thể thực tế. KTV phải hiệu chỉnh theo đánh giá rủi ro (VSA 320/530).'
     };

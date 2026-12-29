@@ -900,3 +900,27 @@ test('12.63 Giữ lượng lẻ qua ba phương pháp',()=>{
   assert.equal(a.computeInventorySummary()[0].qty,0);
  }
 });
+
+test('12.66 · hóa đơn thiếu, tương lai, trùng cùng năm không vào sổ',()=>{
+ const a=fresh(),v={docNo:'001',type:'Hóa đơn đầu vào',party:'An',amount:1100000,docDate:'2024-03-01',vatRate:10};
+ for(const change of [{party:' '},{docDate:'2099-01-01'},{postDate:'2099-01-01'}])
+   assert.equal(a.addVoucher({...v,...change}).ok,false);
+ assert.equal(a.getState().vouchers.length,0);
+ ok(a.addVoucher(v));
+ assert.equal(a.addVoucher({...v,docNo:'1',docDate:'2024-03-02'}).ok,false);
+ ok(a.addVoucher({...v,series:'C24TAA'}));
+ assert.equal(a.getState().vouchers.length,2);
+});
+test('12.66 · trần tháng BHXH, BHYT và BHTN vùng I theo kỳ',()=>{
+ const a=fresh();
+ for(const [date,bb,tn] of [['2023-06-30',29800000,93600000],['2023-07-01',36000000,93600000],['2024-06-30',36000000,93600000],['2024-07-01',46800000,99200000],['2026-06-30',46800000,106200000],['2026-07-01',50600000,106200000]]){
+   const r=a.computePayroll(120000000,0,0,0,date);
+   assert.deepEqual([r.baseBB,r.baseTN,r.empIns],[bb,tn,bb*95/1000+tn/100]);
+ }
+});
+test('12.66 · trọng yếu thiếu cơ sở hoặc sai tỷ lệ không dùng số mặc định',()=>{
+ const a=fresh();
+ const m=a.computeMateriality('revenue',-5,75);
+ assert.equal(m.overall,null);assert.match(m.warning,/cơ sở/);assert.match(m.warning,/20%/);
+ assert.equal(a.computeMateriality('profit',5,99).performance,null);
+});

@@ -127,6 +127,9 @@ const AuditInput = (() => {
   }
   function bhxhCap(isoDate){
     const d=String(isoDate??'').slice(0,10);
+    // Trần tháng = 20 × lương cơ sở (NĐ 38/2019, 24/2023, 73/2024, 161/2026).
+    if (d && d < '2023-07-01') return 29800000;
+    if (d && d < '2024-07-01') return 36000000;
     return (d&&d<'2026-07-01')?46800000:50600000;
   }
   const taxRules=Object.freeze({

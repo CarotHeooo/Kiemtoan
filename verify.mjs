@@ -2547,9 +2547,9 @@ await runTest('T160', 'v9.67: worker.js v2.3.0 chặn cài webhook khi thiếu T
   return 'Webhook secret guard + update_id dedup OK';
 });
 
-await runTest('T161', 'v9.67: Backup Telegram có randomToken(4) chống trùng ID & báo truncated >= 10.000 bản ghi', () => {
+await runTest('T161', 'v9.67: Backup Telegram có randomToken(4) chống trùng ID & báo truncated khi vượt 10.000 bản ghi', () => {
   const wk = fs.readFileSync(workerPath, 'utf8');
-  assert.ok(wk.includes('const truncated = (res.results || []).length >= 10000;'), 'Thiếu cờ truncated');
+  assert.ok(wk.includes('LIMIT 10001') && wk.includes('const truncated = (res.results || []).length > 10000;'), 'Thiếu cờ truncated');
   assert.ok(wk.includes('${randomToken(4)}'), 'ID backup phải có randomToken(4)');
   return 'Backup ID randomToken(4) + truncated flag OK';
 });
@@ -3135,6 +3135,14 @@ await runTest('T209','Cloud · giữ sửa đổi và xóa cục bộ khi Cloud 
 await runTest('T210','Cloud · xóa thành công rồi đẩy lại cả bản ghi không đổi',async()=>{
  const {ctx,pushed}=cloudFixture([{id:'a'}]);
  await ctx.cloudSyncPush();assert.equal((await ctx.cloudSyncPush()).upserted,0);
+ for(const scope of [null,'sai','XÓA','XÓA TẤT CẢ']){
+   ctx.prompt=()=>scope;
+   ctx.confirm=()=>false;
+   assert.equal(await ctx.cloudDeleteAllData(),false);
+   assert.equal((await ctx.cloudSyncPush()).upserted,0);
+ }
+ ctx.confirm=()=>true;
+ ctx.prompt=()=>'XÓA';
  assert.equal(await ctx.cloudDeleteAllData(),true);
  assert.equal(ctx.getCloudSyncConfig().lastSyncAt,'');
  assert.equal((await ctx.cloudSyncPush()).upserted,1);

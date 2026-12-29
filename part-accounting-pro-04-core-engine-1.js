@@ -491,6 +491,14 @@
     return {...jr,voucher:vr.voucher};
   }
 
+  function voucherParty(v) {
+    return String(v.sellerMst || v.taxCode || v.party || v.partner || '').normalize('NFC').toLowerCase().replace(/[\s.\-]/g,'');
+  }
+  function voucherIdentity(v) {
+    const party = voucherParty(v);
+    const series = String(v.series || v.docSerial || '').toLowerCase().replace(/[\s-]/g,'').replace(/^[12](?=[a-z]\d{2}[a-z])/,'');
+    return JSON.stringify([v.type,party,series,AuditInput.invoiceKey(v.docNo || v.code),String(v.docDate).slice(0,4)]);
+  }
   function addVoucher(v) {
     if (!state) loadState();
     v = v || {};
@@ -515,6 +523,9 @@
     if (!isValidIsoDate(v.docDate)) errors.push(`Ngày chứng từ (${v.docDate || 'trống'}) không hợp lệ hoặc không tồn tại trên lịch.`);
     const pDate = String(v.postDate || v.docDate || '');
     if (pDate && !isValidIsoDate(pDate)) errors.push(`Ngày hạch toán chứng từ (${pDate}) không hợp lệ hoặc không tồn tại trên lịch.`);
+    const today = AuditInput.localDateISO();
+    if (isValidIsoDate(v.docDate) && v.docDate > today) errors.push('Ngày chứng từ vượt ngày hiện tại tại Việt Nam.');
+    if (isValidIsoDate(pDate) && pDate > today) errors.push('Ngày hạch toán vượt ngày hiện tại tại Việt Nam.');
     if (pDate && isPeriodLocked(pDate)) errors.push(`Kỳ kế toán ${pDate.slice(0, 7)} ĐÃ KHÓA — không thể thêm chứng từ vào kỳ này.`);
     if (isValidIsoDate(v.docDate) && isPeriodLocked(v.docDate) && pDate && !isPeriodLocked(pDate)) {
       warnings.push(`Chứng từ thuộc kỳ ${String(v.docDate).slice(0, 7)} đã khóa nhưng hạch toán ngày ${pDate} — kiểm tra kỳ ghi nhận chi phí/doanh thu và kê khai thuế.`);
@@ -546,7 +557,8 @@
         errors.push('CẦN XÁC NHẬN · Thuế suất GTGT 8% · NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
       }
     }
-    if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
+    if (!String(v.party || '').trim() && String(v.type).trim()==='Hóa đơn đầu vào') errors.push('Hóa đơn đầu vào phải có tên người bán.');
+    else if (!String(v.party || '').trim()) warnings.push('Thiếu đối tượng liên quan (khách hàng/NCC).');
     const _normMst = (x) => String(x || '').replace(/[\s.]/g, '').trim();
     const _sellerMst = _normMst(v.sellerMst || v.taxCode || '');
     const _buyerMst = _normMst(v.buyerMst || '');
@@ -588,13 +600,10 @@
         errors.push(`TK ${side} "${code}" là TK tổng hợp — chọn TK chi tiết.`);
       }
     });
-    const _normDocNo = (s) => { const c = String(s || '').trim().toLowerCase().replace(/\s+/g, ''); return /^\d+$/.test(c) ? c.replace(/^0+(?=\d)/, '') : c; };
-    const _normSerial = (s) => String(s || '').trim().toLowerCase().replace(/[\s-]/g, '').replace(/^[12](?=[a-z]\d{2}[a-z])/i, '');
-    const _normParty = (s) => String(s || '').trim().toLowerCase().replace(/[\s.\-]/g, '');
-    const _dupKey = (x) => [String(x.type || ''), _normParty(x.sellerMst || x.taxCode || x.party || ''), _normSerial(x.series || x.docSerial || ''), _normDocNo(x.docNo || x.code || ''), String(x.docDate || '').slice(0, 4)].join('|');
-    const dup = state.vouchers.find((x) => !x.voided && _dupKey(x) === _dupKey(Object.assign({}, v, { sellerMst: _sellerMst })));
+    const identity=voucherIdentity({...v,sellerMst:_sellerMst});
+    const dup=state.vouchers.find(x=>!x.voided && voucherIdentity(x)===identity);
     if (invalidVat && !errors.length) errors.push(invalidVat);
-    if (dup && v.rejectDuplicate === true) errors.push('Trùng số chứng từ cùng đối tác, ký hiệu và năm. Kiểm tra bản đã lưu trước khi nhập lại.');
+    if (dup && (v.rejectDuplicate === true || /^Hóa đơn /.test(v.type))) errors.push('Trùng số chứng từ cùng đối tác, ký hiệu và năm. Kiểm tra bản đã lưu trước khi nhập lại.');
     if (dup) warnings.push(`Cảnh báo trùng số chứng từ với ${dup.docNo} (${dup.docDate}).`);
     if (errors.length) return { ok: false, errors, warnings };
     const rec = {

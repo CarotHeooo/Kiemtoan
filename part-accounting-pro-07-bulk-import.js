@@ -120,14 +120,16 @@
     if (!Array.isArray(state.vouchers)) state.vouchers = [];
     const rejected = [];
     const accepted = [];
-    const key = v => JSON.stringify([v.type, String(v.docNo || v.code || '').trim().replace(/^0+(?=\d+$)/, ''), v.party || v.partner, v.docDate].map(x=>String(x||'').normalize('NFC').trim().toLowerCase().replace(/\s+/g,' ')));
+    const today = AuditInput.localDateISO();
+    const key = v => /^Hóa đơn /.test(v.type) ? voucherIdentity(v) : JSON.stringify([voucherIdentity(v),v.docDate]);
     const seen = new Set(state.vouchers.filter(v=>!v.voided).map(key));
     parsed.vouchers.forEach((v) => {
       let why = '';
       if (!isValidIsoDate(v.docDate)) why = 'ngày không hợp lệ';
       else if (!(Number(v.amount) > 0)) why = 'số tiền không hợp lệ';
+      else if (v.docDate > today) why = 'ngày chứng từ trong tương lai';
       else if (isPeriodLocked(v.docDate)) why = 'kỳ đã khóa';
-      else if (seen.has(key(v))) why = 'trùng số, loại, đối tác và ngày · CẦN XÁC NHẬN';
+      else if (seen.has(key(v))) why = 'trùng định danh chứng từ · CẦN XÁC NHẬN';
       if (!why) seen.add(key(v));
       if (why) rejected.push(`${v.code}: ${why}`); else accepted.push(v);
     });

@@ -773,6 +773,7 @@
       const ded = Number(val('accPrDeduction')) || 0;
       if (ded < 0) return notify('Khoản trừ lương không được âm.', 'warn');
       const calc = computePayroll(gross, val('accPrDep'), val('accPrBonus'), ded, state.periodEnd || lastDayOfMonth(state.periodLabel), { allowance: Number(val('accPrAllowance')) || 0, insurableAllowance: Number(val('accPrInsAllowance')) || 0 });
+      if (state.periodEnd < '2022-07-01') return notify('Thiếu bảng trần bảo hiểm trước 07/2022.', 'warn');
       if (calc.net < 0) return notify('Thực lĩnh âm — khoản trừ vượt thu nhập sau bảo hiểm và thuế.', 'warn');
       if (!insertAccountingRow('payrollRows', Object.assign({ id: uid('pr'), name, gross, periodLabel: state.periodLabel, expenseAcc: val('accPrExpenseAcc') || (state.regime === 'TT133_2016' ? '6422' : '6421'), deductionAcc: val('accPrDeductionAcc') || '3388', postedAt: '' }, calc), 'Tính lương', `${name}: thực lĩnh ${fmt(calc.net)}`)) return;
     } else if (act === 'calc-cost') {
@@ -934,6 +935,7 @@
       const bm = fsNow.revenue > 0 ? 'revenue' : (fsNow.assets > 0 ? 'assets' : 'profit');
       const m = computeMateriality(bm, bm === 'profit' ? 5 : 1, 75);
       const box = root.querySelector('#accMatOut');
+      if (box && !m.valid) { box.textContent=m.warning; return; }
       if (box) {
         box.innerHTML = `${m.warning ? `<div class="ap-acc-note">${esc(m.warning)}</div>` : ''}<div class="ap-acc-note ok"><strong>📐 Mức trọng yếu kiểm toán (từ BCTC thật):</strong><br/>• Cơ sở: ${esc(m.baseLabel)} = <strong>${fmt(m.base)}</strong> (${m.pct}%)<br/>• Trọng yếu tổng thể (OM): <strong>${fmt(m.overall)}</strong><br/>• Trọng yếu thực hiện (PM ${m.pmRatio}%): <strong>${fmt(m.performance)}</strong><br/>• Sai sót nhỏ không đáng kể (CTT 5%): <strong>${fmt(m.trivial)}</strong></div>`;
       }
