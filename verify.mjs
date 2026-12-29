@@ -974,6 +974,7 @@ await runTest('T40', 'Thanh công cụ đáy tự chuyển theo 2 chế độ Ki
     assert.equal((body.match(/<button /g)||[]).length,5);
   }
   assert.match(accJs,/data-acc-nav="ai">AI Kế toán<[^]*?data-acc-nav="tax">Thuế</);
+  for (const id of ['ai','tax']) assert.ok(accJs.includes(`activeModule==='${id}'?'btn-primary':'btn-secondary'`), 'Nút '+id+' phải sáng theo phân hệ đang mở');
   const groups = accJs.split('const moduleGroups = [')[1].split('];')[0];
   assert.ok(groups.includes("'journal'") && !groups.includes("'profile'"));
   assert.match(accJs,/ap-controls ap-shortcuts[^]*?ap-menu ap-export[^]*?ap-menu ap-profile[^]*?id="accSearchInput"/);

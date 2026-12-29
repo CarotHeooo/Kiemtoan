@@ -95,13 +95,13 @@
           </div>
           <div class="ap-controls">
             <details class="ap-menu" name="ap-controls">
-              <summary>Phân hệ</summary>
+              <summary ${moduleGroups.some(([,ids])=>ids.includes(activeModule))?'class="btn-primary" aria-current="true"':''}>Phân hệ</summary>
               <div class="ap-menu-list">
                 ${moduleGroups.map(([label,ids])=>`<section><h3>${label}</h3>${ids.map(moduleLink).join('')}</section>`).join('')}
               </div>
             </details>
-            <button type="button" class="btn-secondary" data-acc-nav="ai">AI Kế toán</button>
-            <button type="button" class="btn-primary" data-acc-nav="tax">Thuế</button>
+            <button type="button" class="${activeModule==='ai'?'btn-primary':'btn-secondary'}" ${activeModule==='ai'?'aria-current="page"':''} data-acc-nav="ai">AI Kế toán</button>
+            <button type="button" class="${activeModule==='tax'?'btn-primary':'btn-secondary'}" ${activeModule==='tax'?'aria-current="page"':''} data-acc-nav="tax">Thuế</button>
           </div>
         </div>
         <div data-director></div>
