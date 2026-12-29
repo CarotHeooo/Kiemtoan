@@ -289,7 +289,7 @@
         box.innerHTML = '<div class="text-xs text-muted">Chưa có bản sao lưu nào trên Cloud.</div>';
         return;
       }
-      const rows = backups.slice(0, 15).map((b) => {
+      const rows = backups.map((b) => {
         const id = esc(b.id || '');
         const when = esc(String(b.created_at || '').slice(0, 19).replace('T', ' '));
         const cnt = Number(b.record_count) || 0;
@@ -311,8 +311,10 @@
           const btn = ev.target && ev.target.closest ? ev.target.closest('[data-cloud-delete-id]') : null;
           if (!btn) return;
           const delId = btn.getAttribute('data-cloud-delete-id');
-          if (!delId) return;
+          if (!delId || cloudSnapshotBusy) return;
           if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(`Xóa bản sao lưu Cloud "${delId}"? Không thể hoàn tác.`)) return;
+          cloudSnapshotBusy=true;
+          btn.disabled=true;
           try {
             await cloudApiFetch('/api/backup/' + encodeURIComponent(delId), { method: 'DELETE' });
             if (typeof toast === 'function') toast('Đã xóa bản sao lưu trên Cloud', 'success');
@@ -320,7 +322,7 @@
           } catch (err) {
             setCloudSyncStatus('Không xóa được bản sao lưu: ' + (err && err.message ? err.message : String(err)), 'err');
             if (typeof toast === 'function') toast('Xóa bản sao lưu Cloud thất bại', 'error');
-          }
+          } finally { cloudSnapshotBusy=false;btn.disabled=false; }
         });
       }
     }
@@ -360,7 +362,7 @@
           })
         });
         guard();
-        if(!res?.id||!/^[a-f0-9]{64}$/i.test(res.checksum_sha256))throw Error('Cloud chưa xác nhận bản sao lưu.');
+        if(!res?.id||res.record_count!==Object.values(dataObj).reduce((n,rows)=>n+rows.length,0)||!/^[a-f0-9]{64}$/i.test(res.checksum_sha256))throw Error('Cloud chưa xác nhận bản sao lưu.');
         setCloudSyncStatus(`Sao lưu thành công • ${res.id} (${res.record_count} bản ghi • SHA ${String(res.checksum_sha256 || '').slice(0, 10)}…).`, 'ok');
         if (typeof addLog === 'function') {
           await addLog('Sao lưu Cloud', `${res.id} • ${res.record_count} bản ghi`, '');
@@ -379,7 +381,11 @@
     async function cloudRestoreBackup(id, opts) {
       if(cloudSnapshotBusy)return false;
       cloudSnapshotBusy=true;
-      try{return await restoreCloudSnapshot(id,opts);}finally{cloudSnapshotBusy=false;}
+      try{
+        const result=await exclusiveCloud(()=>restoreCloudSnapshot(id,opts));
+        if(result?.ok===false){setCloudSyncStatus(result.error,'err');return false;}
+        return result;
+      }finally{cloudSnapshotBusy=false;}
     }
     async function restoreCloudSnapshot(id, opts) {
       if (!id) return false;
@@ -394,8 +400,15 @@
       setCloudSyncStatus(`Đang tải và kiểm tra SHA-256 bản ${id}...`, 'info');
       try {
         const guard=guardCloudOwner();
+        const snapshots=()=>Object.keys(localStorage).filter(k=>/^auditpro_(accounting_v1|smart_scan|acc_active_ws|acc_workspaces|acc_ws_tombstones)/.test(k));
+        const before=new Map(snapshots().map(k=>[k,localStorage.getItem(k)]));
+        const unchanged=()=>{
+          guard();
+          if(snapshots().length!==before.size||[...before].some(([key,v])=>localStorage.getItem(key)!==v))
+            throw Error('Dữ liệu trên máy đã thay đổi. Kiểm tra lại trước khi khôi phục.');
+        };
         const res = await cloudApiFetch('/api/backup/' + encodeURIComponent(id), { method: 'GET' });
-        if (!res || !res.data || typeof res.data !== 'object') {
+        if (!res || res.id!==id || !res.data || typeof res.data !== 'object') {
           throw new Error('Dữ liệu bản sao lưu không hợp lệ.');
         }
         // AP-11: Tự tính & đối chiếu SHA-256 trước khi ghi vào IndexedDB
@@ -416,7 +429,10 @@
         }
         guard();
         if(hashStatus!=='MATCH')throw Error('Thiếu xác minh SHA-256. Không ghi dữ liệu.');
+        unchanged();
         const staged=[],stores=[],items=res.data.app_state??[];
+        const deleted=cloudMap('auditpro_acc_ws_tombstones_v1');
+        const checked=new Map();
         for(const store of [...ALL_AUDITPRO_STORES,'app_state']){
           const arr=store==='app_state'?items:res.data[store];
           if(!Array.isArray(arr))throw Error('Thiếu kho '+store);
@@ -429,21 +445,51 @@
             const d=row.data||row;
             if(row.id==='smart_scan_queue_v1'){
               const q=typeof d.queue==='string'?JSON.parse(d.queue):d.queue;
-              if(!Array.isArray(q?.records)||q.records.some(x=>!x?.id)||new Set(q.records.map(x=>x.id)).size!==q.records.length)throw Error('Lỗi hàng đợi Smart Scan.');
+              if(!Array.isArray(q?.records)||q.records.some(x=>!x?.id)||new Set(q.records.map(x=>String(x.id))).size!==q.records.length)throw Error('Lỗi hàng đợi Smart Scan.');
             }else{
+              if(row.id.startsWith('accounting_state_ws_')&&d.workspaceId!==undefined&&row.id!=='accounting_state_ws_'+d.workspaceId)
+                throw Error('Mã công ty không khớp bản sao.');
+              if(row.id==='accounting_state_v1'&&d.dedicated===true&&!Object.keys(d.states||{}).length&&!items.some(x=>x?.id?.startsWith('accounting_state_ws_')))
+                throw Error('Bản sao chỉ có danh mục, thiếu sổ riêng từng công ty.');
               const states=row.id==='accounting_state_v1'?d.states:row.id.startsWith('accounting_state_ws_')?{[row.id.slice('accounting_state_ws_'.length)]:d.state}:null;
               if(!states||typeof states!=='object'||Array.isArray(states))throw Error('Sai cấu trúc sổ.');
               for(const [ws,data] of Object.entries(states)){
-                if(!validCloudWorkspace(ws)||!['accounts','vouchers','journalEntries'].every(k=>Array.isArray(data?.[k]))||!window.AccountingPro?.importJsonBackup?.({data},{validateOnly:true,allowMissingChecksum:true})?.ok)throw Error('Sổ không hợp lệ '+ws);
+                if(!validCloudWorkspace(ws)||!['accounts','vouchers','journalEntries'].every(k=>Array.isArray(data?.[k]))||data.bookV2||data.journalPack)
+                  throw Error('Sổ không đầy đủ '+ws+'. Cần bản sao có đủ bút toán.');
+                if(Object.hasOwn(deleted,ws))throw Error('Hồ sơ '+ws+' đã bị xóa trên máy. Không tự khôi phục.');
+                if(checked.has(ws)&&checked.get(ws)!==JSON.stringify(data))throw Error('Hai bản sổ không khớp cho '+ws);
+                checked.set(ws,JSON.stringify(data));
+                const localBook=JSON.parse(before.get(journalStorageKey(ws))??'null');
+                if(localBook?.bookV2)throw Error('Hồ sơ '+ws+' dùng sổ lớn. Khôi phục riêng trong Kế toán bằng R2 hoặc JSON.');
+                if(localBook!==null&&!Array.isArray(localBook?.accounts))throw Error('Sổ trên máy bị lỗi '+ws);
+                const valid=window.AccountingPro?.importJsonBackup?.({data},{validateOnly:true,allowMissingChecksum:true,cloudWorkspace:ws,localBook});
+                if(!valid?.ok)throw Error('Hồ sơ '+ws+' · '+(valid?.error||'Chưa kiểm tra được sổ.'));
               }
             }
           }
         }
-        if(checkOnly){setCloudSyncStatus('SHA-256 khớp, cấu trúc hợp lệ · '+staged.length+' bản ghi, '+items.length+' gói ứng dụng. Chưa ghi dữ liệu hoặc kiểm tra file gốc.','ok');return true;}
+        if(res.record_count!==staged.length+items.length)throw Error('Số bản ghi không khớp danh mục sao lưu.');
         if(!APP.db||APP.memMode)throw Error('Không mở được IndexedDB.');
+        if(checkOnly){
+          // Exercise the real key paths and indexes. Abort inside the last request
+          // callback before IndexedDB can commit. No localStorage writes here.
+          await new Promise((resolve,reject)=>{
+            const tx=APP.db.transaction(stores,'readwrite');
+            let simulated=false;
+            tx.onabort=()=>simulated?resolve():reject(tx.error||Error('Không thể ghi thử bản sao.'));
+            tx.oncomplete=()=>reject(Error('Không xác nhận được thao tác hủy.'));
+            try{
+              if(replaceMode)for(const k of stores)tx.objectStore(k).clear();
+              for(const [k,row] of staged)tx.objectStore(k).put(row);
+              tx.objectStore(stores[0]).count().onsuccess=()=>{simulated=true;tx.abort();};
+            }catch(e){tx.abort();reject(e);}
+          });
+          unchanged();
+          setCloudSyncStatus('SHA-256 khớp · Đã thử ghi và hủy '+staged.length+' bản ghi IndexedDB, kiểm tra '+checked.size+' sổ. Chưa thử ghi sổ vào bộ nhớ máy hoặc kiểm tra tệp gốc.','ok');
+          return true;
+        }
         if(items.length&&!confirm('Bản sao có dữ liệu kế toán hoặc Smart Scan. Ghi đè cả dữ liệu mới hơn cùng hồ sơ?'))return false;
-        const snapshots=()=>Object.keys(localStorage).filter(k=>/^auditpro_(accounting_v1|smart_scan|acc_active_ws|acc_workspaces)/.test(k));
-        const before=new Map(snapshots().map(k=>[k,localStorage.getItem(k)]));
+        unchanged();
         let restored=staged.length;
         try{
           await new Promise((resolve,reject)=>{
@@ -456,6 +502,7 @@
               const dedicated=new Set(items.filter(x=>x.id.startsWith('accounting_state_ws_')).map(x=>x.id.slice('accounting_state_ws_'.length)));
               for(const row of items){
                 const r=applyAppStateItemFromCloud({...row,store:'app_state',data:row.data||row},true,dedicated);
+                if(r.skippedOlder)throw Error('Một phần sổ không thể áp dụng. Đã hủy khôi phục.');
                 restored+=r.applied;
               }
             }catch(e){tx.abort();reject(e);}
@@ -496,7 +543,7 @@
       const includeAccounting = window.confirm(
         'Bạn có muốn xóa LUÔN cả các bản sao lưu kế toán trên R2 không?\n\n' +
         '• Bấm Cancel (khuyên dùng): CHỈ xóa dữ liệu đồng bộ & chứng từ, GIỮ LẠI backup kế toán.\n' +
-        '• Bấm OK: Xóa cả backup kế toán trên R2 (không thể hoàn tác).'
+        '• Bấm OK: Xóa cả nhật ký và backup kế toán trên R2 (không thể hoàn tác).'
       );
       const endpoint = includeAccounting ? '/api/cloud-data?includeAccounting=1' : '/api/cloud-data';
       try {
@@ -504,6 +551,7 @@
         const res = await cloudApiFetch(endpoint, { method: 'DELETE' });
         guard();
         if(!res?.ok)throw Error('Máy chủ chưa xác nhận xóa.');
+        if(typeof journalAutoEnabled==='function'&&journalAutoEnabled())localStorage.removeItem(journalAutoKey());
         for(const key of [LS_CLOUD_BASE_TS,cloudHashKey,'auditpro_cloud_conflicts_v1'])localStorage.removeItem(key);
         persistCloudSyncConfig({...getCloudSyncConfig(),lastSyncAt:'',lastPullAt:''});
         const delRec = Number((res && res.deleted_records) || 0);

@@ -1,7 +1,8 @@
 
     const LS_ACTIVE_CLOUD_USER = 'auditpro_active_cloud_user_v1';
 
-    function collectAppStateItemsForCloud(fallbackTs) {
+    function collectAppStateItemsForCloud(fallbackTs, excluded) {
+      const large = excluded || [];
       const out = [];
       try {
         let workspaces = [{ id: 'default', name: 'Hồ sơ mặc định' }];
@@ -30,6 +31,11 @@
             try {
               const parsed = JSON.parse(raw);
               if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error('Sổ hỏng');
+              if(parsed.bookV2||new TextEncoder().encode(raw).length>1850000){
+                hasAnyState=true;
+                large.push(safeId);
+                return;
+              }
               states[safeId] = parsed;
               const ts = String((parsed && (parsed.updatedAt || parsed.lastAutoBackupAt)) || fallbackTs);
               stateUpdatedAt[safeId] = ts;
@@ -51,7 +57,7 @@
               deleted: false
             });
           });
-          // Vẫn giữ bản snapshot tổng hợp tương thích ngược cho Telegram / bản cũ
+          // Do not replace the remote directory with an incomplete snapshot.
           out.push({
             store: 'app_state',
             id: 'accounting_state_v1',
@@ -80,6 +86,7 @@
           });
         }
       } catch (e) { throw Error('Không đọc được dữ liệu cục bộ để đồng bộ. Kiểm tra sổ và Smart Scan.'); }
+      if(!excluded&&large.length)throw Error('Có sổ lớn. Sao lưu riêng từng công ty trong Kế toán → Sao lưu & dữ liệu → Sao lưu R2.');
       return out;
     }
 
@@ -93,6 +100,7 @@
       const key=id==='default'?'auditpro_accounting_v1':'auditpro_accounting_v1_ws_'+id;
       const existingRaw=localStorage.getItem(key),next=JSON.stringify(incoming);
       const local=existingRaw!==null?JSON.parse(existingRaw):null;
+      if(local?.bookV2)return {applied:0,skippedOlder:1};
       if(existingRaw!==null&&(!local||!Array.isArray(local.accounts)))throw Error('Sổ trên máy bị lỗi. Giữ nguyên dữ liệu để phục hồi.');
       const validation=window.AccountingPro?.importJsonBackup?.({data:incoming},{validateOnly:true,allowMissingChecksum:true,cloudWorkspace:id,localBook:local});
       if(!validation?.ok)throw Error(validation?.error||'Chưa kiểm tra được sổ Cloud.');
@@ -342,7 +350,7 @@
     function saveCloudBaseTsMap(map){localStorage.setItem(LS_CLOUD_BASE_TS,JSON.stringify(map));}
 
     function guardCloudOwner(){
-      const owner=()=>{const u=typeof getCloudSession==='function'?getCloudSession()?.user:null;return u?.id||u?.username||'';};
+      const owner=()=>{const u=typeof getCloudSession==='function'?getCloudSession()?.user:null;return JSON.stringify([u?.id,u?.username,getCloudSyncConfig()?.url,getCloudSyncConfig()?.token]);};
       const start=owner();
       return ()=>{if(owner()!==start)throw Error('Tài khoản đã đổi. Dừng đồng bộ.');};
     }
@@ -385,6 +393,148 @@
       if(it.id==='accounting_state_v1')return cloudRecordHash(JSON.stringify({activeWorkspaceId:data.activeWorkspaceId,workspaces:data.workspaces}));
       return cloudRecordHash(JSON.stringify(data.state??data.queue??{...data,updated_at:undefined,stateUpdatedAt:undefined,states:undefined}));
     }
+    const journalStorageKey=ws=>ws==='default'?'auditpro_accounting_v1':'auditpro_accounting_v1_ws_'+ws;
+    function journalLocalHash(raw){
+      const value=JSON.parse(raw);
+      if(!value.bookV2)return cloudRecordHash(raw);
+      delete value.bookV2.meta.updatedAt;
+      return 'book:'+cloudRecordHash(JSON.stringify(value.bookV2));
+    }
+    async function journalSha(text){
+      const digest=await globalThis.crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+      return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
+    }
+    async function stageJournal(ws,raw,guard){
+      const data=await AccountingPro.storedBook(raw,ws);
+      const valid=AccountingPro.importJsonBackup({data},{validateOnly:true,allowMissingChecksum:true,cloudWorkspace:ws,localBook:data});
+      if(!valid.ok)throw Error(valid.error);
+      const {journalEntries,...meta}=data;
+      const parts=[],blocks=new Map(),enc=new TextEncoder();
+      if(!journalEntries.length||enc.encode(JSON.stringify(meta)).length>1850000)
+        throw Error('Phần dữ liệu ngoài nhật ký quá lớn. Hãy xuất JSON hoặc sao lưu R2.');
+      async function partition(rows){
+        const text=JSON.stringify(rows);
+        if(enc.encode(text).length>4000000){
+          if(rows.length===1)throw Error('Một bút toán vượt 4 MB.');
+          const mid=rows.length>>1;
+          await partition(rows.slice(0,mid));await partition(rows.slice(mid));return;
+        }
+        if(parts.length>=42)throw Error('Vượt 42 phần nhật ký. Hãy sao lưu R2.');
+        const hash=await journalSha(text);
+        blocks.set(hash,rows);
+        parts.push(hash);
+      }
+      // Chunk from the oldest end so prepending a new entry only changes the newest block.
+      for(let end=journalEntries.length;end>0;end-=7000){
+        const offset=parts.length;
+        await partition(journalEntries.slice(Math.max(0,end-7000),end));
+        parts.unshift(...parts.splice(offset));
+      }
+      guard();
+      const known=await cloudApiFetch('/api/journal-presence/'+ws,{method:'POST',body:JSON.stringify({parts}),timeoutMs:60000});
+      guard();
+      if(!Array.isArray(known?.missing))throw Error('Máy chủ chưa hỗ trợ đồng bộ nhật ký.');
+      for(const hash of known.missing){
+        const rows=blocks.get(hash);
+        if(!rows)throw Error('Danh mục Cloud không khớp.');
+        guard();
+        const res=await cloudApiFetch('/api/journal/'+ws+'/'+hash,{method:'POST',body:JSON.stringify({rows}),timeoutMs:60000});
+        guard();
+        if(!res?.ok||res.hash!==hash)throw Error('Thiếu xác nhận SHA-256.');
+      }
+      return {...meta,journalPack:{version:1,ws,parts,count:journalEntries.length}};
+    }
+    async function receiveJournal(it,base,guard){
+      const {journalPack:pack,...meta}=it.data.state,ws=it.data.workspaceId;
+      if(!validCloudWorkspace(ws)||it.id!=='accounting_state_ws_'+ws||ws!==pack.ws||pack.version!==1||
+        !Array.isArray(pack.parts)||!pack.parts.length||pack.parts.length>42||new Set(pack.parts).size!==pack.parts.length||
+        !Number.isSafeInteger(pack.count)||pack.count>150000||pack.count<1||'journalEntries' in meta)
+        throw Error('Danh mục nhật ký Cloud không hợp lệ.');
+      if(Object.hasOwn(JSON.parse(localStorage.getItem('auditpro_acc_ws_tombstones_v1')||'{}'),ws))return null;
+      await AccountingPro.whenBookReady();
+      const key=journalStorageKey(ws),raw=localStorage.getItem(key);
+      const local=raw===null?null:await AccountingPro.storedBook(raw,ws);
+      const dirty=raw!==null&&journalLocalHash(raw)!==base;
+      const rows=[];
+      for(const hash of pack.parts){
+        if(!/^[a-f0-9]{64}$/.test(hash))throw Error('Sai mã phần nhật ký.');
+        guard();
+        const part=await cloudApiFetch('/api/journal/'+ws+'/'+hash,{timeoutMs:60000});
+        if(!Array.isArray(part?.rows)||!part.rows.length||await journalSha(JSON.stringify(part.rows))!==hash)
+          throw Error('Phần nhật ký bị hỏng. Giữ nguyên sổ trên máy.');
+        for(const row of part.rows)rows.push(row);
+        if(rows.length>pack.count)throw Error('Thừa bút toán.');
+      }
+      guard();
+      if(rows.length!==pack.count)throw Error('Thiếu bút toán.');
+      if(localStorage.getItem(key)!==raw)return null;
+      if(dirty){
+        const {journalEntries,...old}=local;
+        if(JSON.stringify(old)!==JSON.stringify(meta)||JSON.stringify(journalEntries)!==JSON.stringify(rows))return null;
+        return journalLocalHash(raw);
+      }
+      const r=await AccountingPro.applyJournalPack(ws,raw,local,{...meta,journalEntries:rows},guard);
+      if(!r.ok)throw Error(r.error);
+      return journalLocalHash(r.head);
+    }
+    let journalTimer,journalBusy=false;
+    function journalAutoKey(){
+      const id=getCloudSession()?.user?.id,cfg=getCloudSyncConfig();
+      return id&&cfg?.token&&cfg.url?'auditpro_auto_journal:'+cfg.url+':'+id:null;
+    }
+    function journalAutoEnabled(){
+      try{const key=journalAutoKey();return !!key&&localStorage.getItem(key)==='1';}catch{return false;}
+    }
+    function journalStatus(){
+      try{
+        if(globalThis.navigator?.onLine===false)return 'Ngoại tuyến · Kiểm tra lại khi có mạng';
+        const ws=AccountingPro.getActiveWorkspaceId(),key='app_state:accounting_state_ws_'+ws;
+        const raw=localStorage.getItem(journalStorageKey(ws)),stamp=getCloudBaseTsMap()[key];
+        if(cloudMap('auditpro_cloud_conflicts_v1')[key])return 'Xung đột · Đã giữ bản trên máy';
+        if(!raw||!stamp)return 'Chưa xác nhận đồng bộ sổ';
+        return (journalLocalHash(raw)===cloudMap(cloudHashKey)[key]?'Đã đồng bộ':'Có thay đổi trên máy')+' · '+new Date(stamp).toLocaleString('vi-VN');
+      }catch{return 'Chưa xác minh sổ Cloud';}
+    }
+    function showJournalStatus(text){
+      const el=globalThis.document?.querySelector?.('[data-journal-status]');
+      if(el)el.textContent=text;
+    }
+    async function runJournalSync(){
+      if(journalBusy)return;
+      journalBusy=true;
+      try{
+        const guard=guardCloudOwner();
+        if(!getCloudSyncConfig()?.token)throw Error('Đăng nhập Cloud trước khi đồng bộ.');
+        showJournalStatus('Đang đối chiếu phiên bản Cloud…');
+        const pull=await cloudSyncPull(true);
+        guard();
+        if(!pull.ok||pull.skippedOlder)throw Error(pull.error||'Có xung đột. Giữ nguyên bản trên máy.');
+        const push=await cloudSyncPush();
+        guard();
+        if(!push.ok||push.conflicts?.length)throw Error(push.error||'Có xung đột. Giữ nguyên bản trên máy.');
+        showJournalStatus(journalStatus());
+      }catch(e){showJournalStatus(e.message);}
+      finally{journalBusy=false;}
+    }
+    function scheduleJournalSync(){
+      if(!journalAutoEnabled())return;
+      const owner=journalAutoKey();
+      clearTimeout(journalTimer);
+      journalTimer=setTimeout(()=>{
+        if(!journalAutoEnabled()||journalAutoKey()!==owner||navigator.onLine===false)return;
+        if(journalBusy||cloudRunning)scheduleJournalSync();else runJournalSync();
+      },3500);
+    }
+    function toggleJournalAuto(){
+      const key=journalAutoKey();
+      if(!key)return toast('Đăng nhập Cloud trước khi bật tự đồng bộ.','warn');
+      if(journalAutoEnabled())localStorage.removeItem(key);
+      else{localStorage.setItem(key,'1');scheduleJournalSync();}
+    }
+    globalThis.addEventListener?.('online',scheduleJournalSync);
+    globalThis.addEventListener?.('offline',()=>showJournalStatus('Ngoại tuyến · Dữ liệu mới chỉ có trên máy'));
+    globalThis.addEventListener?.('load',scheduleJournalSync);
+
     async function pushCloudChanges(fullPush) {
       const guard=guardCloudOwner();
       setCloudSyncStatus('Đang chuẩn bị dữ liệu đẩy lên D1...', 'info');
@@ -442,7 +592,18 @@
           });
 
         });
-        const appStateItems = collectAppStateItemsForCloud(fallbackTs);
+        const excluded=[];
+        const appStateItems = collectAppStateItemsForCloud(fallbackTs,excluded);
+        const pendingBooks=new Map();
+        for(const ws of excluded){
+          const id='accounting_state_ws_'+ws,k='app_state:'+id,key=journalStorageKey(ws);
+          const raw=localStorage.getItem(key),hash=journalLocalHash(raw);
+          if(!fullPush&&baseTsMap[k]&&baseHashMap[k]===hash)continue;
+          const state=await stageJournal(ws,raw,guard);
+          pendingBooks.set(key,raw);
+          pendingHashes[k]=hash;
+          items.push({store:'app_state',id,base_updated_at:baseTsMap[k]||'',data:{id,workspaceId:ws,state}});
+        }
         appStateItems.forEach((x) => {
           const k = 'app_state:' + String(x.id);
           const baseTs = baseTsMap[k] ? String(baseTsMap[k]) : '';
@@ -454,6 +615,7 @@
           items.push(x);
         });
         if (!items.length) {
+
           setCloudSyncStatus('Không có thay đổi mới nào cần đẩy lên Cloud.', 'ok');
           return { ok: true, upserted: 0, conflicts: [] };
         }
@@ -466,6 +628,7 @@
           if(batch.some(it=>it.id==='accounting_state_v1')&&allConflicts.some(c=>c.store==='app_state'&&String(c.id).startsWith('accounting_state_ws_'))){
             throw Error('Có xung đột sổ công ty. Giữ nguyên danh sách công ty trên Cloud để đối chiếu.');
           }
+          for(const [key,raw] of pendingBooks)if(localStorage.getItem(key)!==raw)throw Error('Sổ đã đổi khi tải lên. Hãy đồng bộ lại.');
           const res = await cloudApiFetch('/api/sync/push', {
             method: 'POST',
             body: JSON.stringify({ items: batch })
@@ -514,6 +677,7 @@
         const cfg = getCloudSyncConfig();
         cfg.lastSyncAt = lastServerTime;
         persistCloudSyncConfig(cfg);
+
         const cMsg = allConflicts.length ? ` • ⚠️ ${allConflicts.length} bản ghi xung đột (giữ bản trên máy — hãy tải Cloud kiểm tra)` : '';
         setCloudSyncStatus(`Đã lưu trên Cloud: ${total} bản ghi (Cloudflare D1)${cMsg}.`, allConflicts.length ? 'err' : 'ok');
         if (typeof toast === 'function') toast(allConflicts.length ? `Đã đẩy ${total} bản ghi, có ${allConflicts.length} xung đột!` : `Đã đẩy ${total} bản ghi lên Cloud`, allConflicts.length ? 'warn' : 'success');
@@ -596,8 +760,18 @@
           guard();
           if (it && it.store === 'app_state' && !it.deleted) {
             const kApp = 'app_state:' + String(it.id);
-            if(!forceOverwrite&&baseTsMap[kApp]&&it.updated_at<=baseTsMap[kApp])continue;
-            const current=collectAppStateItemsForCloud(it.updated_at).find(x=>x.id===it.id);
+            if(!forceOverwrite&&baseTsMap[kApp]&&it.updated_at<=baseTsMap[kApp]){
+              const ws=it.data?.workspaceId;
+              if(!it.data?.state?.journalPack||!validCloudWorkspace(ws)||localStorage.getItem(journalStorageKey(ws))!==null)continue;
+            }
+            if(it.data?.state?.journalPack){
+              const hash=await receiveJournal(it,baseHashes[kApp],guard);
+              guard();
+              if(!hash){saveConflict(kApp,it,'local_edit',{},{});continue;}
+              baseHashes[kApp]=hash;baseTsMap[kApp]=it.updated_at;
+              delete conflicts[kApp];appStateApplied++;continue;
+            }
+            const current=collectAppStateItemsForCloud(it.updated_at,[]).find(x=>x.id===it.id);
             if(!forceOverwrite&&current&&baseHashes[kApp]&&appRecordHash(current)!==baseHashes[kApp]&&appRecordHash(current)!==appRecordHash(it)){
               saveConflict(kApp,it,'local_edit',current.data.state||current.data,it.data?.state||it.data);continue;
             }
@@ -664,6 +838,10 @@
         saveCloudBaseTsMap(baseTsMap);
         if (applied > 0 || deletedApplied > 0) await refreshAppFromIndexedDB();
         applied += appStateApplied;
+        if(appStateApplied&&window.AccountingPro?.whenBookReady){
+          await AccountingPro.whenBookReady();guard();
+          if(AccountingPro.getState()?.recoveryNotice)throw Error("Chưa mở được sổ sau khi kéo Cloud.");
+        }
         const newCfg = getCloudSyncConfig();
         if (skippedOlder === 0) {
           newCfg.lastPullAt = (res && (res.next_since || res.server_time)) ? (res.next_since || res.server_time) : new Date().toISOString();

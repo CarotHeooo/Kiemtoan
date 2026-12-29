@@ -108,6 +108,10 @@
     const lockCheck=local?validateRestoreLocks(rawData,local):{ok:true};
     if(o.validateOnly===true)return lockCheck;
     if(!lockCheck.ok)return lockCheck;
+    if(global.indexedDB&&(o.largeRestore||bookBase||rawData.journalEntries.length>=batchSizeGl)){
+      const restored=migrateState(Object.assign(defaultState(),JSON.parse(JSON.stringify(rawData))));
+      return publishBook(restored,'Trước khi khôi phục sổ');
+    }
     const prevState = state;
     const before = createAutoBackup('Trước khi nhập Backup JSON');
     if (!before.ok) return before;

@@ -6,9 +6,8 @@
   }
 
   function fmtNum(n) {
-    const v = Math.round(Number(n) || 0);
-    const sign = v < 0 ? '-' : '';
-    return sign + String(Math.abs(v)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const v=Number(n);
+    return Number.isFinite(v)?v.toLocaleString('vi-VN',{maximumFractionDigits:2}):'—';
   }
 
   function fmt(n) {
@@ -101,12 +100,13 @@
   let ledgerKey, ledgerSnapshot, stagingScan=false;
   function loadState() {
     ledgerKey=storageKeyForWorkspace(getActiveWorkspaceId());
-    ledgerSnapshot=undefined;
+    ledgerSnapshot=undefined;bookBase=null;ledgerPage=0;
     let raw = null;
     try { const ls = getStorage(); raw = ls.getItem(ledgerKey); ledgerSnapshot=raw??null; } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-accounting-pro-02-helpers]', e && e.message ? e.message : e); }
     if (raw) {
       try {
         const parsed = JSON.parse(raw);
+        if(parsed?.bookV2)return openStoredBook(raw);
         if (parsed && typeof parsed === 'object' && Array.isArray(parsed.accounts)) {
           state = migrateState(Object.assign(defaultState(), parsed));
           return state;
@@ -132,6 +132,7 @@
 
   function saveState() {
     if(stagingScan)return true;
+    if(bookPending)return false;
     if(!ledgerIsCurrent() || state?.recoveryNotice){
       notify('Chưa lưu. Dữ liệu bị lỗi hoặc đã đổi ở cửa sổ khác. Tải lại đúng công ty và kiểm tra bản sao lưu.', 'error');
       return false;
@@ -141,9 +142,11 @@
       const ls = getStorage();
       if (!ls) { notify('Trình duyệt không hỗ trợ lưu trữ cục bộ — không thể lưu bền vững.', 'error'); return false; }
       if (state && typeof state === 'object') state.updatedAt = new Date().toISOString();
-      const data=JSON.stringify(state);
+      const data=bookHead(state,bookBase);
       ls.setItem(ledgerKey,data);
       ledgerSnapshot=data;
+      scheduleFindingScan();
+      if(bookBase)global.scheduleJournalSync?.();
       try { global.DirectorReview?.schedule(); } catch (e) { console.warn('Góc điều hành',e); }
       try{global.SmartScanAccounting?.ledgerChanged?.();}catch(e){console.warn('Chưa rà soát lại hồ sơ',e);}
       return true;

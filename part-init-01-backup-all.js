@@ -15,26 +15,26 @@
         if(listRaw&&!Array.isArray(JSON.parse(listRaw)))throw Error('Danh sách công ty không hợp lệ.');
         read('auditpro_acc_active_ws_v1');
         const accData = (window.AccountingPro && typeof window.AccountingPro.getState === 'function')
-          ? (() => {
+          ? await (async () => {
               const activeWorkspaceId = typeof window.AccountingPro.getActiveWorkspaceId === 'function' ? window.AccountingPro.getActiveWorkspaceId() : 'default';
               const workspaces = typeof window.AccountingPro.listWorkspaces === 'function' ? window.AccountingPro.listWorkspaces() : [{ id: 'default', name: 'Hồ sơ mặc định' }];
               const states = {};
               const ids = new Set(['default', activeWorkspaceId, ...workspaces.map((w) => w && w.id).filter(Boolean)]);
-              ids.forEach((rawId) => {
+              for(const rawId of ids){
                 const safeId = /^[a-zA-Z0-9_-]{1,48}$/.test(String(rawId)) ? String(rawId) : 'default';
                 if(safeId!==rawId||['__proto__','constructor','prototype'].includes(safeId))throw Error('Mã hồ sơ không hợp lệ.');
                 const wsKey = safeId === 'default' ? 'auditpro_accounting_v1' : `auditpro_accounting_v1_ws_${safeId}`;
                 try {
                   const rawWs = read(wsKey);
-                  if (rawWs) states[safeId] = JSON.parse(rawWs);
+                  if(rawWs)states[safeId]=await AccountingPro.storedBook(rawWs,safeId);
                 } catch (e) { throw Error('Không đọc được sổ '+safeId); }
-              });
+              }
               const cur = window.AccountingPro.getState();
               if (cur && activeWorkspaceId && !states[activeWorkspaceId]) states[activeWorkspaceId] = JSON.parse(JSON.stringify(cur));
               if(!AccountingPro.ledgerIsCurrent()||cur?.recoveryNotice)throw Error('Tải lại đúng sổ trước khi xuất.');
-              for(const st of Object.values(states)){
+              for(const [ws,st] of Object.entries(states)){
                 if(!st)throw Error('Thiếu sổ kế toán.');
-                const valid=AccountingPro.importJsonBackup({data:st},{allowMissingChecksum:true,validateOnly:true});
+                const valid=AccountingPro.importJsonBackup({data:st},{allowMissingChecksum:true,validateOnly:true,cloudWorkspace:ws,localBook:st});
                 if(!valid.ok)throw Error(valid.error);
               }
               return { activeWorkspaceId, workspaces, state: states[activeWorkspaceId] || cur, states };

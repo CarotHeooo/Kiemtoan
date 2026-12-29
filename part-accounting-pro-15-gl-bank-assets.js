@@ -5,7 +5,7 @@
     (state.journalEntries || []).forEach((e) => {
       if (!isPostedJE(e) || isClosingEntry(e)) return;
       if (state.periodStart && state.periodEnd && e.date && (e.date < state.periodStart || e.date > state.periodEnd)) return;
-      (e.lines || []).forEach((ln) => {
+      ledgerLines(e).forEach((ln) => {
         const code = String(ln.account || '');
         if (code.startsWith('511')) revenue511 += (Number(ln.credit) || 0) - (Number(ln.debit) || 0);
         if (code.startsWith('632')) cogs632 += (Number(ln.debit) || 0) - (Number(ln.credit) || 0);
@@ -129,21 +129,21 @@
     return { entries: Array.from(groups.values()), skipped };
   }
 
-  function importBulkJournalCsv(text) {
+  function importBulkJournalCsv(text, prepared) {
     if (!state) loadState();
-    const parsed = parseBulkJournalCsv(text);
+    const parsed = prepared||parseBulkJournalCsv(text);
     const reject = (msg) => {
       notify('Không ghi lô GL · '+msg, 'warn');
       return {added:0, failed:parsed.entries.length, skipped:parsed.skipped, errors:[{errors:[msg]}]};
     };
     if (!parsed.entries.length || parsed.skipped) return reject('Kiểm tra mã, cột, dòng trùng hoặc không hợp lệ ('+parsed.skipped+').');
-    if (stagingScan || !ledgerIsCurrent()) return reject('Sổ đã thay đổi.');
+    if (bookPending || state.recoveryNotice || stagingScan || !ledgerIsCurrent()) return reject('Sổ đã thay đổi.');
     const previous = state;
     let committed=false;
     try {
       state={...state, journalEntries:state.journalEntries.slice(), logs:(state.logs||[]).slice()};
       stagingScan=true;
-      const batch={codes:new Set(),signatures:new Map()};
+      const batch={codes:new Set(),signatures:new Map(),pending:[]};
       const index=j=>{batch.codes.add(String(j.code||'').trim());batch.signatures.set(journalSignature(j),j);};
       for(const j of state.journalEntries)if(!j.voided)index(j);
       for (const e of parsed.entries) {
@@ -151,7 +151,18 @@
         if(res.ok)index(res.entry);
         if (!res.ok) return reject(e.code+' · '+res.errors.join(' '));
       }
+      state.journalEntries=batch.pending.reverse().concat(previous.journalEntries);
       stagingScan=false;
+      if(global.indexedDB&&state.journalEntries.length>=batchSizeGl){
+        const next=state;
+        state=previous;
+        return publishBook(next,'Trước khi nhập GL').then(res=>{
+          if(!res.ok)return reject(res.error);
+          aiExFilter='ALL';
+          notify('Đã ghi sổ '+parsed.entries.length+' bút toán vào IndexedDB.','success');
+          return {added:parsed.entries.length,failed:0,skipped:0,errors:[]};
+        });
+      }
       if (!saveState()) return reject('Không lưu được. Đã hoàn tác toàn bộ lô. Nếu bộ nhớ đầy, chọn Quét GL và xuất CSV để kiểm tra riêng tệp.');
       committed=true;
     } finally {
@@ -283,14 +294,13 @@
     // P&L populations are period movements. Closing entries empty nominal accounts.
     const movement=new Map();
     for(const j of state.journalEntries){
-      if(!isPostedJE(j)||j.isClosing||!isValidIsoDate(j.date)||j.date<state.periodStart||j.date>state.periodEnd||
-         j.lines.some(l=>String(l.account).startsWith('911')))continue;
-      for(const l of j.lines)movement.set(l.account,(movement.get(l.account)||0)+Number(l.debit||0)-Number(l.credit||0));
+      if(!isPostedJE(j)||isClosingEntry(j)||!isValidIsoDate(j.date)||j.date<state.periodStart||j.date>state.periodEnd)continue;
+      for(const l of ledgerLines(j))movement.set(l.account,(movement.get(l.account)||0)+Number(l.debit||0)-Number(l.credit||0));
     }
     const areas = AUDIT_AREAS.map((area) => {
       const rows = tb.filter((r) => area.accounts.some((p) => String(r.code).startsWith(p)));
       const flow=['revenue','cogs'].includes(area.id);
-      const bookValue = Math.round(rows.reduce((a,r)=>a+Math.abs(flow?(movement.get(r.code)||0):((r.closeD||0)-(r.closeC||0))),0));
+      const bookValue = ledgerMoney(rows.reduce((a,r)=>a+Math.abs(flow?(movement.get(r.code)||0):((r.closeD||0)-(r.closeC||0))),0));
       const flags = [];
       if (area.id === 'revenue' && rc.revenue511 > 0 && rc.cogs632 <= 0) flags.push('511 không có 632');
       if (area.id === 'tax' && tax.duplicateCount > 0) flags.push(tax.duplicateCount + ' HĐ nghi trùng VAT');
@@ -602,6 +612,13 @@
     addVoucher,
     postScanVoucher,
     ledgerIsCurrent,
+    whenBookReady:()=>{if(!state)loadState();return bookReady;},
+    async applyJournalPack(ws,raw,local,next,guard){
+      const check=importJsonBackup({data:next},{validateOnly:true,allowMissingChecksum:true,cloudWorkspace:ws,localBook:local});
+      if(!check.ok)return check;
+      return publishBook(next,'Trước khi kéo nhật ký Cloud',{ws,raw,local,guard});
+    },
+    storedBook:async(raw,ws)=>(await readStoredBook(raw,ws)).data,
     updateVoucher,
     reconcileBank,
     parseMoneyVN,

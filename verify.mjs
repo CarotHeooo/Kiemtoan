@@ -2574,6 +2574,9 @@ await runTest('T163', 'v9.67: CLOSING-ATOMIC-01 — Kết chuyển xử lý số
   };
   setOpen('511', 200000, 0);
   setOpen('911', 0, 500000);
+  assert.equal(ap.postClosingEntries('2026-12-31').ok,false,'Không kết chuyển khi thiếu đối ứng đầu kỳ');
+  setOpen('1121', 300000, 0);
+  assert.equal(ap.computeFinancialStatements().balancedTB,true,'Bộ thử kết chuyển cần số dư đầu cân');
   ap.saveState();
   const pv = ap.buildClosingEntries('2026-12-31');
   assert.strictEqual(pv.totalExp, 200000, 'Doanh thu dư Nợ ngược chiều phải đưa vào vế giảm (exp)');

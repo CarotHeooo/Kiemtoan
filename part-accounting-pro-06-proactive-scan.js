@@ -28,13 +28,13 @@
     const payables=new Map(), openings=new Map(), conflicts=new Set();
     const invoiceRef=(vendor,series,number)=>JSON.stringify([vendor,series,AuditInput.invoiceKey(number)]);
     const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'D').toUpperCase().replace(/\s+/g,' ').trim();
-    const list=entries.filter(j=>isPostedJE(j)&&!j.isClosing&&!j.reversesId&&!j.reversedById&&
+    const list=entries.filter(j=>isPostedJE(j)&&Array.isArray(j.lines)&&j.lines.every(Boolean)&&!isClosingEntry(j)&&!j.reversesId&&!j.reversedById&&
       isValidIsoDate(j.date)&&(!start||j.date>=start)&&(!end||j.date<=end)).map(j=>{
       const m={...j.glInfo},d=norm([j.desc,...(j.lines||[]).map(l=>l.note)].join(' '));
       const documentRef=(d.match(/\(((?:HD|MV|INV)[A-Z0-9_/-]*\d)\)$/)||[])[1];
       const inv=norm(m.invoice)||documentRef||(d.match(/\b(?:HOA DON|HD|INV(?:OICE)?)\s*(?:SO\s*)?[:#_-]?\s*([A-Z]{0,6}[-_]?\d+[A-Z0-9_/-]*)\b/)||[])[1]||'';
       const party=norm(m.party||m.mst)||(d.match(/\b(?:NCC|KHACH HANG|NHA CUNG CAP|KH|VENDOR)\b\s*[:#-]?\s*([A-Z0-9_-]+(?: [A-Z]+){0,3}?)(?=\s+(?:HD|HOA DON|DOT|LAN|SO|NGAY|PHAN)|[,.;|/]|$)/)||[])[1]||'';
-      const sum=(re,k)=>j.lines.reduce((s,l)=>s+(re.test(String(l.account))?Number(l[k]||0):0),0);
+      const sum=(re,k)=>fromMinor(j.lines.reduce((s,l)=>s+(re.test(String(l.account))?toMinor(l[k]||0):0),0));
       const dr=re=>sum(re,'debit'),cr=re=>sum(re,'credit');
       const deliveryHint=d.match(/\bBAN GIAO(?: THUC TE)?(?: NGAY)?\s*[:]?\s*(\d{4}-\d\d-\d\d|\d{1,2}\/\d{1,2}\/\d{4})\b/);
       if(!m.delivery&&deliveryHint){
@@ -59,7 +59,7 @@
     const add=(x,code,title,amount,why,action,related=[])=>{
       const {j,party,inv}=x;
       const refs=[j.code,...related].filter(Boolean);
-      hits.push({code,sev:'P1',title,amount:0,exposure:amount,journal:j.code,date:j.date,party,refs,
+      hits.push({code,incompleteIdentity:['DOUBLE_PAY_NEG_AP','DUP_INV'].includes(code)&&(!x.vendor||!x.series),sev:'P1',title,amount:0,exposure:amount,journal:j.code,date:j.date,party,refs,
         why:[j.code,j.date,party,x.series?'Ký hiệu '+x.series:'',inv?'HĐ '+inv:'',fmt(amount),why].filter(Boolean).join(' · '),action});
     };
     const sales=new Set(list.filter(x=>x.inv&&x.cr(/^511/)&&!x.adj).map(x=>x.key));
@@ -99,13 +99,8 @@
       }
       const ap=paid&&inv&&!adj&&payables.get(x.key);
       if(ap&&ap.source.date<=j.date){
-        const before=ap.paid;
         ap.paid+=toMinor(paid);
-        if(ap.paid>ap.due&&before<=ap.due){
-          add(x,'AP_OVERPAY','Thanh toán lũy kế vượt khoản phải trả trên hóa đơn',fromMinor(ap.paid-ap.due),
-            'Tổng trả '+fmt(fromMinor(ap.paid))+' · Có 331 '+fmt(fromMinor(ap.due))+' · '+(ap.refs.length+1)+' lần trả',
-            'Kiểm tra ứng trước, bù trừ, các kỳ khác và sao kê. Chưa kết luận trả thừa.',[ap.source.code,...ap.refs.slice(-7)]);
-        }
+        ap.last=x;
         ap.refs.push(j.code);
       }
       const _expNatRe=/^(642[278]|641|627)/;
@@ -122,7 +117,7 @@
       if(m.delivery&&dr(/^(6[234]|8)/)&&j.date.slice(0,7)!==m.delivery.slice(0,7))
         add(x,"CUTOFF_EXP","Chi phí và bàn giao khác kỳ",dr(/^(6[234]|8)/),"Bàn giao "+m.delivery,"Đối chiếu nghiệm thu, thời gian sử dụng dịch vụ và khoản trích trước.");
       if(m.expected!==undefined&&dr(/^632/)!==m.expected)
-        add(x,'WRONG_COGS','Giá vốn khác giá trị đối chiếu',Math.abs(dr(/^632/)-m.expected),'Nợ 632 '+fmt(dr(/^632/))+' · tham chiếu '+fmt(m.expected),'Tính lại giá xuất theo chính sách kho.');
+        add(x,'WRONG_COGS','Giá vốn khác giá trị đối chiếu',fromMinor(Math.abs(toMinor(dr(/^632/))-toMinor(m.expected))),'Nợ 632 '+fmt(dr(/^632/))+' · tham chiếu '+fmt(m.expected),'Tính lại giá xuất theo chính sách kho.');
       if(adj&&(inv||m.original||/HOA DON|\bHD\b/.test(d))){
         const decrease=/DIEU CHINH GIAM|GIAM GIA HANG BAN/.test(d)&&cr(/^511/)>0;
         const original=m.original||(d.match(/\b(?:CHO|GOC)\s+((?:HD|MV)\d+)/)||[])[1];
@@ -153,10 +148,21 @@
         if(m.outQty)row.source=x;
       }
     }
+    // One finding per unique payable, including all subsequent instalments.
+    for(const ap of payables.values()){
+      if(!ap?.last||ap.paid<=ap.due)continue;
+      if(!Number.isSafeInteger(ap.paid)){
+        add(ap.last,'PAYMENT_LIMIT','Tổng tiền vượt giới hạn tính chính xác',0,'Không thể xác định số vượt.','Đối chiếu thủ công.',[ap.source.code,...ap.refs.slice(0,-1)]);
+        continue;
+      }
+      add(ap.last,'AP_OVERPAY','Thanh toán lũy kế vượt khoản phải trả trên hóa đơn',fromMinor(ap.paid-ap.due),
+        'Tổng trả '+fmt(fromMinor(ap.paid))+' − Có 331 '+fmt(fromMinor(ap.due))+' = '+fmt(fromMinor(ap.paid-ap.due))+' · '+ap.refs.length+' lần trả trong kỳ',
+        'Kiểm tra ứng trước, bù trừ, các kỳ khác và sao kê. Chưa kết luận trả thừa.',[ap.source.code,...ap.refs.slice(0,-1)]);
+    }
     for(const [gk,items] of groups.entries()){
       if(items.length<2)continue;
       const [,band,recipient]=JSON.parse(gk);
-      const total=items.reduce((s,x)=>s+x.cash,0);
+      const total=fromMinor(items.reduce((s,x)=>s+toMinor(x.cash),0));
       if(total<band)continue;
       const refs=items.map(x=>x.j.code);
       const numbered=new Set(items.map(x=>Number(x.stage)).filter(n=>n>0)).size>=2;
@@ -191,8 +197,9 @@
 
   /* ==================== v9.61: QUÉT CHỦ ĐỘNG 6 BƯỚC (0 TOKEN + 5.000+ HĐ) ==================== */
   function findingBasis(e){
-    const source=e.evidenceRefs.length?'Nhật ký · '+e.evidenceRefs.join(', '):'Tổng hợp kỳ '+state.periodLabel+' · chưa có mã bút toán';
+    const source=e.auditId?'Chứng từ kiểm toán '+e.auditId+' ↔ '+e.voucherId:e.evidenceRefs.length?'Nhật ký · '+e.evidenceRefs.join(', '):'Tổng hợp kỳ '+state.periodLabel+' · chưa có mã bút toán';
     const confidence=e.rootCauseStatus==='verified'?'Đã đối chiếu số học':
+      e.incompleteIdentity?'Chưa đủ thông tin đối tác hoặc ký hiệu hóa đơn để kết luận':
       e.code.startsWith('SUB_')?'Chênh lệch sổ, chưa rõ nguyên nhân':
       e.journal?'Dấu hiệu trên sổ, chưa xác minh bản gốc':'Giả thuyết cần xác minh';
     let law='Chưa đối chiếu căn cứ pháp lý cho giao dịch';
@@ -245,7 +252,7 @@
       const linked = byVoucher.get(String(v.id || '')) || [];
       if (linked.length !== 1) return true;
       const j = linked[0];
-      const total = side => (j.lines || []).reduce((n,l) => n + toMinor(l[side] || 0), 0);
+      const total = side => ledgerLines(j).reduce((n,l) => n + toMinor(l[side] || 0), 0);
       const _vGross = (v.vatIncluded === false || v.amountIncludesVat === false)
         ? (Number(v.amount) || 0) + (Number.isFinite(Number(v.vatAmount)) && v.vatAmount !== '' && v.vatAmount != null ? Number(v.vatAmount) : Math.round((Number(v.amount) || 0) * (Number(v.vatRate) || 0) / 100))
         : Number(v.amount);
@@ -364,7 +371,7 @@
     const sequenceGaps=journalSequenceGaps((state.journalEntries||[]).filter(j=>j&&j.date>=state.periodStart&&j.date<=state.periodEnd));
     const recipientGaps=[];
     const glHits=screenJournal(postedJEs,state.periodStart,state.periodEnd,recipientGaps);
-    const exceptions = [...glHits];
+    const exceptions = [...glHits,...auditChecks(inPeriod)];
     if(fs.integrity.length){
       exceptions.push({sev:'P0',code:'LEDGER_INTEGRITY',amount:0,title:'Dữ liệu sổ không đủ điều kiện đối chiếu',
         why:fs.integrity.slice(0,8).join(' · '),action:'Kiểm tra danh mục tài khoản, ngày và dòng bút toán trước khi khóa sổ.'});
@@ -478,6 +485,13 @@
       e.rootCauseStatus = e.misstatementType === 'factual' ? 'verified' : 'hypothesis';
       e.basis=findingBasis(e);
     });
+    const screeningThreshold=fs.balancedTB&&fs.balancedBS?Math.round(Math.abs(fs.revenue)*0.01):0;
+    for(const e of exceptions){
+      e.aboveThreshold=screeningThreshold>0&&Math.abs(e.exposure??e.amount??0)>=screeningThreshold;
+      e.assessment=e.rootCauseStatus==='verified'?'Đã xác nhận lệch số học':
+        e.incompleteIdentity||/^(VOUCHER_INVALID|LEDGER_INTEGRITY|PAYMENT_LIMIT|AUDIT_SOURCE_GAP)/.test(e.code)?'Thiếu hoặc lỗi dữ liệu':
+        e.code.startsWith('SUB_')?'Chênh lệch cần đối chiếu':'Nghi vấn cần xác minh';
+    }
     const sevOrder = { P0: 0, P1: 1, P2: 2, P3: 3 };
     exceptions.sort((a, b) => ((sevOrder[a.sev] ?? 9) - (sevOrder[b.sev] ?? 9)) || ((b.exposure??b.amount) - (a.exposure??a.amount)));
     // Deduplicate exposure per unique evidence ref so overlapping warnings never inflate risk totals
@@ -527,7 +541,7 @@
     ].join('\n');
 
     return {
-      durationMs,
+      durationMs,screeningThreshold,
       stages: [
         { step: 1, name: 'AI 1 — Đọc & phân loại', status: 'DONE', summary: `${inPeriod.length} CT trong kỳ (${counts.inInv} mua vào, ${counts.outInv} bán ra, ${counts.other} khác), ${invalidVouchers.length} lỗi, ${outOfPeriod.length} ngoài kỳ.` },
         { step: 2, name: 'AI 2 — Đối chiếu chứng từ ↔ sổ', status: unpostedInvoices.length ? 'WARN' : 'DONE', summary: `${postedJEs.length} bút toán đã ghi sổ • ${unpostedInvoices.length} hóa đơn chưa khớp sổ.` },
