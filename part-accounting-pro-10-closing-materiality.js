@@ -16,10 +16,10 @@
     if (!state) loadState();
     const dt = isValidIsoDate(closingDate) ? closingDate : (state.periodEnd || lastDayOfMonth(state.periodLabel));
     const bal = computeAccountBalances();
-    const leafBal = bal.filter((a) => {
-      if (!a || (!a.closeD && !a.closeC)) return false;
-      return !state.accounts.some((x) => x && x.code !== a.code && String(x.code).startsWith(a.code));
-    });
+    const leafBal=bal.filter(a=>a&&(a.closeD||a.closeC));
+    const blocked=leafBal.find(a=>/^[56789]/.test(a.code)&&!isWipCostAcc(a.code)&&
+      state.accounts.some(x=>x.code!==a.code&&String(x.code).startsWith(a.code)));
+    if(blocked)return {date:dt,period:state.periodLabel,entries:[],error:'Cần phân bổ số dư trực tiếp TK tổng hợp '+blocked.code+' trước khi kết chuyển.'};
     const acc911 = pickLeafAccount(['911']);
     const acc421 = pickLeafAccount(['4212', '421']);
     const revLines = [];
@@ -31,22 +31,14 @@
     leafBal.forEach((a) => {
       const code = String(a.code);
       if (code === acc911) {
-        existing911Credit += Math.round((Number(a.closeC) || 0) - (Number(a.closeD) || 0));
-      } else if (/^(511|512|515|531|532|711)/.test(code)) {
-        if (a.closeC > 0) {
-          revLines.push({ account: code, debit: Math.round(a.closeC), credit: 0 });
-          totalRev += Math.round(a.closeC);
-        } else if (a.closeD > 0) {
-          expLines.push({ account: code, debit: 0, credit: Math.round(a.closeD) });
-          totalExp += Math.round(a.closeD);
-        }
-      } else if (/^(521|632|635|641|642|811|821)/.test(code)) {
-        if (a.closeD > 0) {
-          expLines.push({ account: code, debit: 0, credit: Math.round(a.closeD) });
-          totalExp += Math.round(a.closeD);
-        } else if (a.closeC > 0) {
-          revLines.push({ account: code, debit: Math.round(a.closeC), credit: 0 });
-          totalRev += Math.round(a.closeC);
+        existing911Credit=ledgerMoney(a.closeC-a.closeD);
+      } else if (/^(511|512|515|521|531|532|632|635|641|642|711|811|821)/.test(code)) {
+        if(a.closeC>0){
+          revLines.push({account:code,debit:a.closeC,credit:0});
+          totalRev=fromMinor(toMinor(totalRev)+toMinor(a.closeC));
+        }else if(a.closeD>0){
+          expLines.push({account:code,debit:0,credit:a.closeD});
+          totalExp=fromMinor(toMinor(totalExp)+toMinor(a.closeD));
         }
       }
     });
@@ -68,7 +60,7 @@
         lines: [{ account: acc911, debit: totalExp, credit: 0 }, ...expLines]
       });
     }
-    const net911 = totalRev - totalExp + existing911Credit;
+    const net911 = fromMinor(toMinor(totalRev)-toMinor(totalExp)+toMinor(existing911Credit));
     if (net911 > 0) {
       entries.push({
         date: dt,
@@ -93,38 +85,15 @@
     if(closingDate!==undefined && !isValidIsoDate(closingDate))return {ok:false,error:'Ngày kết chuyển không hợp lệ.'};
     if(closingDate!==undefined && closingDate!==state.periodEnd)return {ok:false,error:'Chỉ kết chuyển vào ngày cuối kỳ đang mở.'};
     const preview = buildClosingEntries(closingDate);
+    if(preview.error)return {ok:false,error:preview.error};
+    if(!computeFinancialStatements().balancedTB)return {ok:false,error:'Kiểm tra sổ và cân đối Nợ/Có trước khi kết chuyển.'};
     if (!preview.entries.length) return { ok: false, error: 'Không có số dư doanh thu/chi phí nào cần kết chuyển.' };
     if (isPeriodLocked(preview.date)) return { ok: false, error: `Kỳ ${preview.date.slice(0, 7)} ĐÃ KHÓA — không thể ghi bút toán kết chuyển.` };
     const backup=createAutoBackup(`Trước khi kết chuyển kỳ ${state.periodLabel}`);
     if(!backup.ok)return backup;
-    const prevJournalEntries = JSON.parse(JSON.stringify(state.journalEntries || []));
-    const prevLogs = JSON.parse(JSON.stringify(state.logs || []));
-    let posted = 0;
-    const errors = [];
-    for (const e of preview.entries) {
-      let r;
-      try {
-        r = postJournalEntry(e);
-      } catch (err) {
-        r = { ok: false, error: (err && err.message) || 'Lỗi ngoại lệ khi ghi bút toán kết chuyển' };
-      }
-      if (r && r.ok) {
-        posted++;
-      } else {
-        errors.push((r && r.errors && r.errors.join('; ')) || (r && r.error) || 'Lỗi ghi bút toán kết chuyển');
-        break;
-      }
-    }
-    if (errors.length > 0 || posted !== preview.entries.length) {
-      state.journalEntries = prevJournalEntries;
-      state.logs = prevLogs;
-      const _rbCloseOk = saveState();
-      closingPreviewEntries = null;
-      if (!_rbCloseOk) errors.push('CẢNH BÁO: chưa lưu được bản hoàn tác vào bộ nhớ cục bộ.');
-      return { ok: false, rolledBack: _rbCloseOk, posted: 0, errors, netProfit: preview.netProfit };
-    }
-    closingPreviewEntries = null;
-    return { ok: true, rolledBack: false, posted, errors: [], netProfit: preview.netProfit };
+    const result=commitJournalBatch(preview.entries);
+    closingPreviewEntries=null;
+    return result.ok?{ok:true,rolledBack:false,posted:result.entries.length,errors:[],netProfit:preview.netProfit}:result;
   }
 
   function computeMateriality(benchmarkType, overallPct, pmPct) {
@@ -134,8 +103,7 @@
     let warning = '';
     if (bm === 'assets') { base = Math.abs(Number(fs.assets) || 0); baseLabel = 'Tổng Tài sản'; defaultPct = 1; }
     else if (bm === 'profit') {
-      const _cit821 = (state.journalEntries || []).filter((e) => isPostedJE(e) && !(e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd))).reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
-      const pbt = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
+      const pbt=fs.profitBeforeTax;
       base = Math.abs(pbt);
       baseLabel = 'Lợi nhuận trước thuế (LNTT)';
       defaultPct = 5;
@@ -198,19 +166,19 @@
       if (a.startsWith('511') || a.startsWith('131')) return delta >= 0 ? 'cfo_in_sales' : 'cfo_other_out';
       if (a.startsWith('334') || a.startsWith('338')) return delta < 0 ? 'cfo_out_labor' : 'cfo_other_in';
       if (a.startsWith('635')) return delta < 0 ? 'cfo_out_interest' : 'cfo_other_in';
-      if (a.startsWith('333') || a.startsWith('821')) return delta < 0 ? 'cfo_out_tax' : 'cfo_other_in';
+      if (a.startsWith('3334') || a.startsWith('821')) return delta < 0 ? 'cfo_out_tax' : 'cfo_other_in';
       if (a.startsWith('331') || a.startsWith('632') || a.startsWith('641') || a.startsWith('642') || a.startsWith('62') || a.startsWith('15') || a.startsWith('133') || a.startsWith('242')) {
         return delta < 0 ? 'cfo_out_supplier' : 'cfo_other_in';
       }
       return delta >= 0 ? 'cfo_other_in' : 'cfo_other_out';
     };
     posted.forEach((je) => {
-      const lines = Array.isArray(je.lines) ? je.lines : [];
+      const lines = ledgerLines(je);
       let cashDelta = 0;
       const nonCash = [];
       lines.forEach((ln) => {
-        const d = Number(ln.debit) || 0;
-        const c = Number(ln.credit) || 0;
+        const d = toMinor(ln.debit);
+        const c = toMinor(ln.credit);
         if (isCashAcc(ln.account)) cashDelta += (d - c);
         else if (d || c) nonCash.push({ account: ln.account, weight: Math.abs(d - c) || (d + c), sign: (c - d) });
       });
@@ -226,12 +194,18 @@
         buckets.cfo_in_sales.amount+=Math.round(cashDelta);
         return;
       }
+      if(cashDelta<0 && nonCash.some(x=>/^(211|212|213|217|241)/.test(x.account)) &&
+          nonCash.every(x=>/^(211|212|213|217|241|133)/.test(x.account)&&x.sign<0)){
+        buckets.cfi_out_capex.amount+=cashDelta;
+        return;
+      }
       const totalW = nonCash.reduce((s, x) => s + x.weight, 0) || 1;
-      let allocated = 0;
+      let allocated = 0, weight = 0;
       nonCash.forEach((x, idx) => {
+        weight+=x.weight;
         const part = (idx === nonCash.length - 1)
           ? (Math.round(cashDelta) - allocated)
-          : Math.round(cashDelta * (x.weight / totalW));
+          : Math.round(cashDelta * (weight / totalW))-allocated;
         allocated += part;
         const bk = classifyContra(x.account, part);
         buckets[bk].amount += part;
@@ -242,19 +216,11 @@
     const cfi = items.filter((x) => x.group === 'CFI').reduce((s, x) => s + x.amount, 0);
     const cff = items.filter((x) => x.group === 'CFF').reduce((s, x) => s + x.amount, 0);
     const netCashFlow = cfo + cfi + cff;
-    const expectedClosing = Math.round(openingCash + netCashFlow);
-    const roundedClosing = Math.round(closingCash);
-    const diff = roundedClosing - expectedClosing;
-    return {
-      method: 'direct',
-      openingCash: Math.round(openingCash),
-      closingCash: roundedClosing,
-      expectedClosing,
-      cfo, cfi, cff, netCashFlow,
-      diff,
-      reconciled: Math.abs(diff) <= 1,
-      items
-    };
+    const expectedClosing=fromMinor(toMinor(openingCash)+netCashFlow);
+    const diff=fromMinor(toMinor(closingCash)-toMinor(expectedClosing));
+    return {method:'direct',openingCash:ledgerMoney(openingCash),closingCash:ledgerMoney(closingCash),expectedClosing,
+      cfo:fromMinor(cfo),cfi:fromMinor(cfi),cff:fromMinor(cff),netCashFlow:fromMinor(netCashFlow),diff,
+      reconciled:diff===0,items:items.map(x=>({...x,amount:fromMinor(x.amount)}))};
   }
 
   function computeFinancialNotes() {
@@ -262,38 +228,28 @@
     const fs = computeFinancialStatements();
     const tc = computeTaxCompliance();
     const cf = computeCashFlowStatement();
-    const bal = computeAccountBalances();
-    const sumPrefix = (prefix, mode) => (Array.isArray(bal) ? bal : Object.values((bal && bal.map) || {}))
-      .filter((r) => String(r.code || '').startsWith(prefix))
-      .reduce((s, r) => s + (mode === 'credit'
-        ? ((Number(r.closeC) || 0) - (Number(r.closeD) || 0))
-        : ((Number(r.closeD) || 0) - (Number(r.closeC) || 0))), 0);
-    const cash111 = Math.round(sumPrefix('111', 'debit'));
-    const bank112 = Math.round(sumPrefix('112', 'debit'));
-    const ar131 = Math.round(sumPrefix('131', 'debit'));
-    const ap331 = Math.round(sumPrefix('331', 'credit'));
-    const invTotal = Math.round(sumPrefix('15', 'debit'));
-    const faCost = Math.round(sumPrefix('211', 'debit') + sumPrefix('212', 'debit') + sumPrefix('213', 'debit'));
-    const faAccum = Math.round(sumPrefix('214', 'credit'));
-    const faNbv = faCost - faAccum;
-    const vatDed133 = Math.round(sumPrefix('133', 'debit'));
-    const tax3331 = Math.round(sumPrefix('3331', 'credit'));
-    const tax3334 = Math.round(sumPrefix('3334', 'credit'));
-    const tax3335 = Math.round(sumPrefix('3335', 'credit'));
-    const _cit821 = (state.journalEntries || [])
-      .filter((e) => isPostedJE(e) && !(e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd)))
-      .reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
-    const profitBeforeTax = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
+    const sumPrefix=(prefix,mode)=>fromMinor(fs.tb.reduce((sum,r)=>r.code.startsWith(prefix)
+      ?sum+(mode==='credit'?-1:1)*(toMinor(r.closeD)-toMinor(r.closeC)):sum,0));
+    const {cash111,bank112,tradeReceivables:ar131,tradePayables:ap331,customerAdvances,supplierAdvances}=fs;
+    const invTotal = ledgerMoney(sumPrefix('15', 'debit'));
+    const faCost = ledgerMoney(sumPrefix('211', 'debit') + sumPrefix('212', 'debit') + sumPrefix('213', 'debit'));
+    const faAccum = ledgerMoney(sumPrefix('214', 'credit'));
+    const faNbv = ledgerMoney(faCost - faAccum);
+    const vatDed133 = ledgerMoney(sumPrefix('133', 'debit'));
+    const tax3331 = ledgerMoney(sumPrefix('3331', 'credit'));
+    const tax3334 = ledgerMoney(sumPrefix('3334', 'credit'));
+    const tax3335 = ledgerMoney(sumPrefix('3335', 'credit'));
+    const profitBeforeTax=fs.profitBeforeTax;
     const sections = [
       { id: 'I', title: 'Thông tin chung & chế độ kế toán', details: `Chế độ: ${state.regime || 'TT99_2025'} | Kỳ: ${state.periodStart || '—'} → ${state.periodEnd || '—'} | Bút toán ghi sổ: ${(state.journalEntries || []).filter(j=>isPostedJE(j)&&j.date>=state.periodStart&&j.date<=state.periodEnd).length}` },
-      { id: 'II', title: 'Tiền và tương đương tiền (TK 111, 112)', value: cash111 + bank112, details: `Tiền mặt (111): ${fmt(cash111)} | Tiền gửi NH (112): ${fmt(bank112)} | LCTT cuối kỳ: ${fmt(cf.closingCash)}` },
-      { id: 'III', title: 'Công nợ phải thu (131) / phải trả (331)', value: ar131 - ap331, details: `Phải thu KH (131): ${fmt(ar131)} | Phải trả NCC (331): ${fmt(ap331)}` },
+      { id: 'II', title: 'Tiền và tương đương tiền (TK 111, 112)', value: fs.cashTotal, details: `Tiền mặt (111): ${fmt(cash111)} | Tiền gửi NH (112): ${fmt(bank112)} | LCTT cuối kỳ: ${fmt(cf.closingCash)}` },
+      { id: 'III', title: 'Công nợ phải thu (131) / phải trả (331)', value: ledgerMoney(ar131 - ap331), details: `Phải thu KH (131): ${fmt(ar131)} | Phải trả NCC (331): ${fmt(ap331)} | Khách trả trước: ${fmt(customerAdvances)} | Trả trước NCC: ${fmt(supplierAdvances)}` },
       { id: 'IV', title: 'Hàng tồn kho (TK 15x)', value: invTotal, details: `Số dư cuối kỳ nhóm 15x: ${fmt(invTotal)}` },
       { id: 'V', title: 'Tài sản cố định (TK 211/212/213/214)', value: faNbv, details: `Nguyên giá: ${fmt(faCost)} | Hao mòn lũy kế (214): ${fmt(faAccum)} | GTCL: ${fmt(faNbv)}` },
       { id: 'VI', title: 'Kết quả kinh doanh (DT / CP / LNTT / LNST)', value: profitBeforeTax, details: `DT: ${fmt(fs.revenue)} | CP (gồm 821): ${fmt(fs.expenses)} | LNTT: ${fmt(profitBeforeTax)} | LNST: ${fmt(fs.netProfit)}` },
-      { id: 'VII', title: 'Thuế & các khoản phải nộp NN (TK 333 / 133)', value: tax3331 + tax3334 + tax3335, details: `GTGT khấu trừ (133): ${fmt(vatDed133)} | GTGT phải nộp (3331): ${fmt(tax3331)} | TNDN (3334): ${fmt(tax3334)} | TNCN (3335): ${fmt(tax3335)} | Bậc TNDN: ${tc.cit.citRatePct}%` },
+      { id: 'VII', title: 'Thuế & các khoản phải nộp NN (TK 333 / 133)', value: ledgerMoney(tax3331 + tax3334 + tax3335), details: `GTGT khấu trừ (133): ${fmt(vatDed133)} | GTGT phải nộp (3331): ${fmt(tax3331)} | TNDN (3334): ${fmt(tax3334)} | TNCN (3335): ${fmt(tax3335)} | Bậc TNDN: ${tc.cit.citRatePct}%` },
     ];
-    return { periodStart: state.periodStart || '', periodEnd: state.periodEnd || '', regime: state.regime || 'TT99_2025', sections, cash111, bank112, ar131, ap331, invTotal, faCost, faAccum, faNbv, vatDed133, tax3331, tax3334, tax3335, profitBeforeTax, netProfit: Math.round(Number(fs.netProfit) || 0) };
+    return { periodStart: state.periodStart || '', periodEnd: state.periodEnd || '', regime: state.regime || 'TT99_2025', sections, cash111, bank112, ar131, ap331, customerAdvances, supplierAdvances, invTotal, faCost, faAccum, faNbv, vatDed133, tax3331, tax3334, tax3335, profitBeforeTax, netProfit: ledgerMoney(Number(fs.netProfit) || 0) };
   }
 
   const FCT_RATES = {
@@ -493,10 +449,7 @@
     const b09 = computeFinancialNotes();
     const tc = computeTaxCompliance();
     const tbActive = (fs.tb || []).filter((r) => r.openD || r.openC || r.perD || r.perC || r.closeD || r.closeC);
-    const totalPerD = Math.round(tbActive.reduce((s, r) => s + (Number(r.perD) || 0), 0));
-    const totalPerC = Math.round(tbActive.reduce((s, r) => s + (Number(r.perC) || 0), 0));
-    const totalCloseD = Math.round(tbActive.reduce((s, r) => s + (Number(r.closeD) || 0), 0));
-    const totalCloseC = Math.round(tbActive.reduce((s, r) => s + (Number(r.closeC) || 0), 0));
+    const {totalPerD,totalPerC,totalCloseD,totalCloseC}=fs.totals;
     const unbalanced = fs.unbalancedEntries || [];
     const draftCount = (state.journalEntries || []).filter((e) => !isPostedJE(e) && e.status !== 'reversed').length;
     const postedEntries = (state.journalEntries || [])
@@ -506,10 +459,10 @@
         code: String(e.code || e.id || ''),
         date: String(e.date || ''),
         desc: String(e.desc || ''),
-        lines: (e.lines || []).map((ln) => ({
+        lines: ledgerLines(e).map((ln) => ({
           account: String(ln.account || ''),
-          debit: Math.round(Number(ln.debit) || 0),
-          credit: Math.round(Number(ln.credit) || 0),
+          debit: ledgerMoney(ln.debit),
+          credit: ledgerMoney(ln.credit),
         })),
       }));
     const hasData = tbActive.length > 0;
@@ -526,7 +479,7 @@
     };
     const gates = [
       Object.assign({ id: 'tb', label: 'Bảng CĐPS cân đối (Nợ = Có)', ok: hasData && !!fs.balancedTB && totalPerD === totalPerC && totalCloseD === totalCloseC, detail: `PS: ${totalPerD.toLocaleString('vi-VN')} / ${totalPerC.toLocaleString('vi-VN')} • CK: ${totalCloseD.toLocaleString('vi-VN')} / ${totalCloseC.toLocaleString('vi-VN')}` }, _gateState('tb', !!fs.balancedTB && totalPerD === totalPerC && totalCloseD === totalCloseC)),
-      Object.assign({ id: 'bs', label: 'Bảng CĐKT cân đối (TS = Nợ + VCSH + LN)', ok: hasData && !!fs.balancedBS, detail: `TS: ${Math.round(Number(fs.assets) || 0).toLocaleString('vi-VN')} • Nợ: ${Math.round(Number(fs.liabilities) || 0).toLocaleString('vi-VN')} • VCSH: ${Math.round(Number(fs.equity) || 0).toLocaleString('vi-VN')}` }, _gateState('bs', !!fs.balancedBS)),
+      Object.assign({ id: 'bs', label: 'Bảng CĐKT cân đối (TS = Nợ + VCSH + LN)', ok: hasData && !!fs.balancedBS, detail: `TS: ${ledgerMoney(fs.assets).toLocaleString('vi-VN')} • Nợ: ${ledgerMoney(fs.liabilities).toLocaleString('vi-VN')} • VCSH: ${ledgerMoney(fs.equity).toLocaleString('vi-VN')}` }, _gateState('bs', !!fs.balancedBS)),
       Object.assign({ id: 'b03', label: 'LCTT (B03) khớp quỹ đầu/cuối kỳ', ok: hasData && !!cf.reconciled, detail: `Chênh lệch: ${Math.round(Number(cf.diff) || 0).toLocaleString('vi-VN')} đ` }, _gateState('b03', !!cf.reconciled)),
       Object.assign({ id: 'je', label: 'Không còn bút toán lệch Nợ/Có', ok: hasData && unbalanced.length === 0, detail: unbalanced.length ? `${unbalanced.length} bút toán lệch: ${unbalanced.map((x) => x.code).join(', ')}` : '0 bút toán lệch' }, _gateState('je', unbalanced.length === 0)),
       Object.assign({ id: 'data', label: 'Có dữ liệu phát sinh hoặc số dư kỳ báo cáo', ok: hasData, detail: `${tbActive.length} tài khoản có số dư • ${postedEntries.length} BT ghi sổ • ${draftCount} BT nháp` }, _gateState('data', hasData)),
@@ -553,23 +506,23 @@
       draftCount,
       gates,
       summary: {
-        assets: Math.round(Number(fs.assets) || 0),
-        liabilities: Math.round(Number(fs.liabilities) || 0),
-        equity: Math.round(Number(fs.equity) || 0),
-        revenue: Math.round(Number(fs.revenue) || 0),
-        expenses: Math.round(Number(fs.expenses) || 0),
-        netProfit: Math.round(Number(fs.netProfit) || 0),
+        assets: ledgerMoney(fs.assets),
+        liabilities: ledgerMoney(fs.liabilities),
+        equity: ledgerMoney(fs.equity),
+        revenue: ledgerMoney(fs.revenue),
+        expenses: ledgerMoney(fs.expenses),
+        netProfit: ledgerMoney(fs.netProfit),
         totalPerD, totalPerC, totalCloseD, totalCloseC,
       },
       tb: tbActive.map((r) => ({
         code: String(r.code || ''),
         name: String(r.name || ''),
-        openD: Math.round(Number(r.openD) || 0),
-        openC: Math.round(Number(r.openC) || 0),
-        perD: Math.round(Number(r.perD) || 0),
-        perC: Math.round(Number(r.perC) || 0),
-        closeD: Math.round(Number(r.closeD) || 0),
-        closeC: Math.round(Number(r.closeC) || 0),
+        openD: ledgerMoney(r.openD),
+        openC: ledgerMoney(r.openC),
+        perD: ledgerMoney(r.perD),
+        perC: ledgerMoney(r.perC),
+        closeD: ledgerMoney(r.closeD),
+        closeC: ledgerMoney(r.closeC),
       })),
       b03: cf,
       b09,
@@ -595,7 +548,7 @@
     const safeJson = JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
     const titleText = `AuditPro — Báo cáo sống ${data.meta.periodLabel || data.meta.periodEnd || ''}`.trim();
     const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-    const fmtVnd = (n) => Math.round(Number(n) || 0).toLocaleString('vi-VN');
+    const fmtVnd = (n) => fmtNum(n);
     const fmtDateVn = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : (s || '—'); };
     const nowVn = new Date();
     const signDateLine = `Ngày ${String(nowVn.getDate()).padStart(2,'0')} tháng ${String(nowVn.getMonth()+1).padStart(2,'0')} năm ${nowVn.getFullYear()}`;
@@ -908,7 +861,7 @@
   var jeBody = document.getElementById('jeBody');
   var jeFilter = document.getElementById('jeFilter');
   function esc(s) { return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-  function fmt(n) { return Math.round(Number(n) || 0).toLocaleString('vi-VN'); }
+  function fmt(n) { return Number(n).toLocaleString('vi-VN',{maximumFractionDigits:2}); }
   function renderJe(q) {
     var needle = String(q || '').trim().toLowerCase();
     var rows = (data.postedEntries || []).filter(function (e) {
@@ -1300,17 +1253,14 @@
         const closeN = mode === 'credit' ? ((Number(r.closeC) || 0) - (Number(r.closeD) || 0)) : ((Number(r.closeD) || 0) - (Number(r.closeC) || 0));
         return s + (closeN - openN);
       }, 0);
-    const _cit821 = (state.journalEntries || [])
-      .filter((e) => isPostedJE(e) && !(e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd)))
-      .reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
-    const profitBeforeTax = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
-    const depAdj = Math.round(sumDelta('214', 'credit')); // +Khấu hao
-    const dAr = Math.round(-sumDelta('131', 'debit')); // Tăng phải thu -> giảm tiền
-    const dInv = Math.round(-sumDelta('15', 'debit')); // Tăng HTK -> giảm tiền
-    const dPrepaid = Math.round(-sumDelta('242', 'debit')); // Tăng chi phí trả trước -> giảm tiền
-    const dAp = Math.round(sumDelta('331', 'credit')); // Tăng phải trả -> tăng tiền
-    const cfoIndirect = profitBeforeTax + depAdj + dAr + dInv + dPrepaid + dAp;
-    const diffVsDirect = cfoIndirect - cfDirect.cfo;
+    const profitBeforeTax=fs.profitBeforeTax;
+    const depAdj = ledgerMoney(sumDelta('214', 'credit')); // +Khấu hao
+    const dAr = ledgerMoney(-sumDelta('131', 'debit')); // Tăng phải thu -> giảm tiền
+    const dInv = ledgerMoney(-sumDelta('15', 'debit')); // Tăng HTK -> giảm tiền
+    const dPrepaid = ledgerMoney(-sumDelta('242', 'debit')); // Tăng chi phí trả trước -> giảm tiền
+    const dAp = ledgerMoney(sumDelta('331', 'credit')); // Tăng phải trả -> tăng tiền
+    const cfoIndirect = ledgerMoney(profitBeforeTax + depAdj + dAr + dInv + dPrepaid + dAp);
+    const diffVsDirect = ledgerMoney(cfoIndirect - cfDirect.cfo);
     return {
       method: 'indirect',
       profitBeforeTax,
@@ -1322,7 +1272,7 @@
       cfoIndirect,
       cfoDirect: cfDirect.cfo,
       diffVsDirect,
-      reconciledWithDirect: Math.abs(diffVsDirect) <= 1,
+      reconciledWithDirect: diffVsDirect===0,
     };
   }
 
@@ -1472,7 +1422,7 @@
       if (customMeta.taxCode !== undefined) data.meta.taxCode = String(customMeta.taxCode || '');
       if (customMeta.address !== undefined) data.meta.address = String(customMeta.address || '');
     }
-    const f = (n) => Math.round(Number(n) || 0).toLocaleString('vi-VN');
+    const f = (n) => fmtNum(n);
     const docDef = {
       pageSize: 'A4',
       pageMargins: [34, 38, 34, 38],
@@ -1522,7 +1472,7 @@
 
   // Rebuild from posted lines in minor units, separately from the displayed trial balance.
   function auditTrialBalance(rows=computeAccountBalances()){
-    const families=new Set('111 112 131 133 152 153 154 155 156 211 214 242 331 333 334 338 341 411 421 511 515 621 622 627 632 635 641 642 711 811 821 911'.split(' '));
+    const families=new Set('111 112 131 133 152 153 154 155 156 211 214 242 331 333 334 338 341 411 421 511 515 621 622 623 627 632 635 641 642 711 811 821 911'.split(' '));
     const rules=['Trùng tài khoản','Số dư gốc không hợp lệ','Thiếu tài khoản','Sai ngày ghi sổ','Số tiền không hợp lệ','Sai bên Nợ/Có','Sai đầu kỳ','Sai phát sinh Nợ','Sai phát sinh Có','Sai cuối kỳ'];
     const issues=[],seen=new Set(),map=new Map(),tb=new Map(rows.map(r=>[r.code,r]));
     function fail(n,code,j,detail){
@@ -1560,7 +1510,7 @@
       }
     }
     for(const [k,r] of map){
-      const row=tb.get(k)||{},open=Math.round(fromMinor(r.open)),close=Math.round(open+fromMinor(r.d-r.c));
+      const row=tb.get(k)||{},open=fromMinor(r.open),close=fromMinor(r.open+r.d-r.c);
       const check=(n,f,v)=>{if(typeof row[f]!=='number'||!Number.isFinite(row[f])||Math.abs(row[f]-v)>0.00001)
         fail(n,k,null,f+' · sổ '+row[f]+' / tính lại '+v);};
       check(6,'openD',Math.max(0,open));check(6,'openC',Math.max(0,-open));

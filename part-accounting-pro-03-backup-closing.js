@@ -10,10 +10,10 @@
 
   function createAutoBackup(reason) {
     if (!state) loadState();
-    if(!ledgerIsCurrent()||state.recoveryNotice)return {ok:false,error:'Sổ đã thay đổi hoặc lỗi. Tải lại trước khi sao lưu.'};
+    if(bookPending||!ledgerIsCurrent()||state.recoveryNotice)return {ok:false,error:'Sổ đã thay đổi hoặc lỗi. Tải lại trước khi sao lưu.'};
     try {
       const wsId = getActiveWorkspaceId();
-      const dataJson = JSON.stringify(state);
+      const dataJson = bookHead(state,bookBase);
       if (dataJson.length > 3500000) return { ok: false, error: 'Dữ liệu quá lớn cho sao lưu tự động trong máy, hãy xuất Backup JSON hoặc đẩy R2.' };
       const snap = {
         at: new Date().toISOString(),
@@ -37,6 +37,7 @@
         state.lastAutoBackupAt=oldAt;
         return {ok:false,error:'Đã ghi bản sao nhưng chưa lưu được sổ. Kiểm tra dung lượng trước khi tiếp tục.'};
       }
+      retireExpiredBooks(wsId,old.slice(2));
       return { ok: true, at: snap.at, count: list.length, workspaceId: wsId };
     } catch (e) {
       return { ok: false, error: 'Không tạo được sao lưu tự động: ' + (e && e.message ? e.message : String(e)) };
@@ -65,6 +66,13 @@ function protectedRows(book,months) {
     if(amounts.some(x=>x!==0))result.push(JSON.stringify([group,id,...amounts]));
   }
   opening('VAT','',book.openingVatCredit);
+  // Annual CIT inputs affect each month in the same financial year.
+  for(const year of new Set([...months].map(m=>m.slice(0,4)))){
+    const tax=book.taxPolicy||{};
+    const p=tax.byYear?.[year]??tax;
+    if([p.prevRevenueYear,p.prevYearRevenue,p.citRateOverride,p.citRatePct].every(v=>v==null))continue;
+    result.push(JSON.stringify(['CIT',year,p.prevRevenueYear,p.prevYearRevenue,p.citRateOverride,p.citRatePct]));
+  }
   for(const a of book.accounts??[])opening('account',a.code,a.openD,a.openC);
   for(const i of book.inventoryItems??[])opening('inventory',i.id??i.code,i.openQty,i.openVal);
   for(const group of ['journalEntries','vouchers','inventoryTxns','bankStatements','payrollRows']){
@@ -112,8 +120,16 @@ function protectedRows(book,months) {
     }
     const dataJson = JSON.stringify(snap.data);
     if (checksumString(dataJson) !== snap.checksum) return { ok: false, error: 'Bản sao lưu tự động đã hỏng (checksum không khớp), không khôi phục.' };
+    if(snap.data.bookV2){
+      const current=state,head=ledgerSnapshot,owner=bookOwner();
+      return readStoredBook(dataJson,wsId).then(({data})=>{
+        if(current!==state||head!==ledgerSnapshot||bookOwner()!==owner||!ledgerIsCurrent())throw Error('Sổ đã thay đổi.');
+        return importJsonBackup({workspaceId:wsId,data,checksum:checksumString(JSON.stringify(data))},{requireWorkspaceId:true,largeRestore:true});
+      }).then(r=>({...r,at:snap.at})).catch(e=>({ok:false,error:e.message}));
+    }
     const validation=importJsonBackup(snap,{validateOnly:true,requireWorkspaceId:true});
     if(!validation.ok)return validation;
+    if(bookBase)return Promise.resolve(importJsonBackup(snap,{requireWorkspaceId:true,largeRestore:true})).then(r=>({...r,at:snap.at}));
     const check=validateRestoreLocks(snap.data);
     if(!check.ok)return check;
     const before = createAutoBackup('Trước khi khôi phục sao lưu tự động');

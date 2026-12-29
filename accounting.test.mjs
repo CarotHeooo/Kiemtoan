@@ -674,3 +674,188 @@ test('7C • tồn đầu mâu thuẫn phải báo thiếu tin cậy',()=>{
 test('7C • tồn đầu bằng 0 và không có tồn đầu là hai trạng thái khác nhau',()=>{
  for(const [m,count] of [[{open:0},1],[{},0]])assert.equal(checkGl7([['632','156',10,{sku:'X',...m,outQty:1}]]).length,count);
 });
+
+function centBook(){
+ const a=fresh();
+ ok(je(a,'Bán','1121','511',100.49));ok(je(a,'Chi','6427','1121',30.51));
+ ok(je(a,'Thuế','821','3334',4.25));
+ return a;
+}
+test('56 Sổ và truy nguyên không mất phần lẻ',()=>{
+ const a=centBook(),f=a.computeFinancialStatements();
+ assert.deepEqual([f.revenue,f.expenses,f.netProfit,f.bank112,f.profitBeforeTax],[100.49,34.76,65.73,69.98,69.98]);
+ for(const m of ['bank112','netProfit','expenses','revenue','assets','liabilities'])assert.equal(a.reportTrace(m).diff,0,m);
+ assert.equal(a.computeTaxCompliance().cit.profitBeforeTax,69.98);
+});
+test('56 Kết chuyển đúng số lẻ, không làm biến động lãi kỳ',()=>{
+ const a=centBook(),r=a.postClosingEntries('2026-12-31');ok(r);assert.equal(r.netProfit,65.73);
+ const f=a.computeFinancialStatements();assert.deepEqual([f.equity,f.unclosedProfit,f.netProfit,f.balancedBS],[65.73,0,65.73,true]);
+});
+test('56 Bảo toàn tiền lẻ qua hai kỳ',()=>{
+ const a=fresh();for(const i of [1,2,3])ok(je(a,'Bán '+i,'1121','511',0.49));
+ ok(a.setActivePeriod('2027-01'));
+ assert.equal(a.computeCashFlowStatement().openingCash,1.47);
+});
+test('56 Lưu chuyển giữ phần lẻ và khớp tuyệt đối',()=>{
+ const c=centBook().computeCashFlowStatement();assert.deepEqual([c.cfo,c.netCashFlow,c.closingCash,c.diff,c.reconciled],[69.98,69.98,69.98,0,true]);
+});
+test('56 Không báo cân giả khi lệch đầu kỳ 0,01',()=>{
+ const a=fresh();a.getState().accounts.find(x=>x.code==='1121').openD=0.01;
+ const f=a.computeFinancialStatements();assert.equal(f.balancedTB,false);assert.equal(f.balancedBS,false);
+});
+test('56 TK 623 khai báo bổ sung không được tính chi phí hai lần',()=>{
+ const a=fresh();a.getState().accounts.push({code:'623',group:'6',active:true});
+ ok(je(a,'Máy thi công','623','331',300.25));
+ assert.equal(a.computeFinancialStatements().expenses,0);ok(a.postCostingTransfer({}));
+ assert.equal(a.computeAccountBalances().find(x=>x.code==='154').closeD,300.25);
+});
+test('56 Chặn bút toán số dương nhỏ hơn đơn vị lưu',()=>assert.equal(je(fresh(),'Sai','1121','511',1e-10).ok,false));
+test('56 Không báo cân nếu số dư đầu kỳ hỏng',()=>{
+ const a=fresh();a.getState().accounts[0].openD='abc';assert.equal(a.computeFinancialStatements().balancedTB,false);
+});
+test('56 Không bỏ qua số dư trực tiếp ở TK doanh thu cha',()=>{
+ const a=fresh();ok(je(a,'Bán','1121','511',800));ok(je(a,'Chi','6427','1121',50));
+ a.getState().accounts.push({code:'5111',group:'5',active:true});
+ assert.equal(a.postClosingEntries('2026-12-31').ok,false);assert.equal(a.getState().journalEntries.length,2);
+});
+test('56 Dữ liệu dòng hỏng phải trả cảnh báo thay vì văng lỗi',()=>{
+ const a=fresh();a.getState().journalEntries.push({code:'XX',date:'2026-12-01',lines:{}});
+ assert.equal(a.computeFinancialStatements().balancedTB,false);
+});
+test('56 Giá thành đi thẳng từ 154 sang 632 phải vào KQKD',()=>{
+ const a=fresh();ok(je(a,'Sản xuất','154','331',150));ok(a.postCostingTransfer({targetAcc:'632',finishedCost:150}));
+ assert.equal(a.computeFinancialStatements().expenses,150);assert.equal(a.reportTrace('netProfit').total,-150);
+});
+test('56 Đảo bút toán chuyển 154 sang 632 không làm tăng lãi',()=>{
+ const a=fresh();ok(je(a,'Sản xuất','154','331',150));ok(a.postCostingTransfer({targetAcc:'632',finishedCost:150}));
+ ok(a.reverseJournalEntry(a.getState().journalEntries[0].id,'Đảo giá thành','KT','2026-12-31'));
+ assert.equal(a.computeFinancialStatements().expenses,0);
+});
+test('56 Không bỏ chênh lệch 0,01 giữa phải thu và GL',()=>{
+ const a=fresh();ok(je(a,'Thiếu chi tiết','131','511',0.01));assert.equal(a.crossCheckSubledgers().mismatches[0]?.diff,-0.01);
+});
+test('56 Báo cáo ký và soát xét giữ số tiền gốc',()=>{
+ const a=centBook(),r=a.buildLiveSignableReportData();assert.equal(r.summary.netProfit,65.73);assert.equal(r.summary.totalPerD,135.25);
+ assert.equal(a.auditTrialBalance().issues.length,0);assert.equal(a.computeFinancialNotes().profitBeforeTax,69.98);
+});
+test('56 Thuế GTGT khi mua máy đi cùng tiền chi đầu tư',()=>{
+ const a=fresh();ok(a.postJournalEntry({date:'2026-12-10',desc:'Mua máy',lines:[{account:'211',debit:100},{account:'1331',debit:10},{account:'1121',credit:110}]}));
+ const c=a.computeCashFlowStatement();assert.deepEqual([c.cfo,c.cfi,c.cff],[0,-110,0]);
+});
+test('56 Cấm kết chuyển khi thiếu đối ứng số dư đầu kỳ',()=>{
+ const a=fresh();a.getState().accounts.find(x=>x.code==='511').openC=500;assert.equal(a.postClosingEntries().ok,false);
+});
+test('56 Kết chuyển 911 không để lại lần ghi trung gian',()=>{
+ let ls;const a=fresh(x=>ls=x);ok(je(a,'Bán','1121','511',100));ok(je(a,'Chi','6427','1121',30));
+ const counts=[],set=ls.setItem;
+ ls.setItem=(k,v)=>{if(k==='auditpro_accounting_v1')counts.push(JSON.parse(v).journalEntries.length);set(k,v)};
+ ok(a.postClosingEntries());assert.deepEqual(counts,[2,5]);
+});
+test('56 Kết chuyển 154 hết dung lượng không ghi dở dang',()=>{
+ let ls;const a=fresh(x=>ls=x);ok(je(a,'Sản xuất','621','331',150));const set=ls.setItem;
+ ls.setItem=(k,v)=>{if(k==='auditpro_accounting_v1'&&JSON.parse(v).journalEntries.length>=3)throw Error('quota');set(k,v)};
+ assert.equal(a.postCostingTransfer({finishedCost:150,targetAcc:'632'}).ok,false);
+ assert.equal(a.getState().journalEntries.length,1);assert.equal(JSON.parse(ls.getItem('auditpro_accounting_v1')).journalEntries.length,1);
+});
+test('56 Chỉ chuyển chi phí đến đúng ngày đã chọn',()=>{
+ const a=fresh();ok(je(a,'Trước','621','331',150));ok(je(a,'Sau','621','331',300,'2026-12-24'));
+ const r=a.postCostingTransfer({date:'2026-12-15'});ok(r);assert.equal(r.transferredTo154,150);
+});
+test('56 Trợ lý phải thấy lỗi dòng hỏng',()=>{
+ const a=fresh();a.getState().journalEntries.push({code:'L1',date:'2026-12-10',lines:{}});
+ assert(a.runProactiveAuditPipeline().exceptions.some(e=>e.code==='LEDGER_INTEGRITY'));
+});
+
+test('GĐ10 • số vượt cập nhật đến lần trả cuối, đủ chứng cứ',()=>{
+ const cases=checkGl7([buy7(),pay7(60),pay7(55),pay7(20)]).filter(x=>x.code==='AP_OVERPAY');
+ assert.equal(cases.length,1);
+ assert.equal(cases[0].exposure,35);
+ assert.deepEqual(plain(cases[0].evidenceRefs),['GL3','GL0','GL1','GL2']);
+});
+test('GĐ10 • không làm mất nguồn khi trả trên tám lần',()=>{
+ const h=checkGl7([buy7(),...Array.from({length:11},()=>pay7(10))]).find(x=>x.code==='AP_OVERPAY');
+ assert.equal(h.evidenceRefs.length,12);
+});
+test('GĐ10 • cùng số nhưng khác nhà cung cấp và đợt thanh toán hợp lệ',()=>{
+ const x=checkGl7([buy7(),[...pay7(50),'Trả đợt 1'],[...pay7(50),'Trả đợt 2'],buy7({...ref7,mst:'1234567099'})]);
+ assert.equal(x.filter(e=>['DOUBLE_PAY_NEG_AP','DUP_INV','AP_OVERPAY'].includes(e.code)).length,0);
+});
+test('GĐ10 • nguồn kiểm toán vắng mặt không phải bằng chứng sai tiền',()=>{
+ const a=fresh();
+ const v=a.addVoucher({docNo:'HD012',type:'Hóa đơn đầu vào',amount:1100000,party:'A',docDate:'2026-12-01',vatRate:10,sourceRef:'audit:doc12'});
+ ok(v);
+ const h=a.runProactiveAuditPipeline().exceptions.find(e=>e.code==='AUDIT_SOURCE_GAP');
+ assert.equal(h.exposure,0);
+ assert.equal(h.assessment,'Thiếu hoặc lỗi dữ liệu');
+ assert.equal(h.voucherId,v.voucher.id);
+});
+test('GĐ10 • cùng số và số tiền nhưng thiếu ký hiệu phải xác minh',()=>{
+ const m={invoice:'H05',party:'A'};
+ const h=checkGl7([buy7(m),buy7(m)]).find(e=>e.code==='DUP_INV');
+ assert.equal(h.incompleteIdentity,true);
+ assert.equal(h.rootCauseStatus,'hypothesis');
+});
+
+test('G12 ứng trước không làm âm tài sản hoặc nợ, truy vết đủ',()=>{
+ const a=fresh();
+ ok(je(a,'Khách chuyển trước','1121','131',12500000));
+ ok(je(a,'Ứng trước người bán','331','1121',3000000));
+ const f=a.computeFinancialStatements();
+ assert.deepEqual([f.assets,f.liabilities,f.balancedBS],[12500000,12500000,true]);
+ assert.deepEqual([f.customerAdvances,f.supplierAdvances],[12500000,3000000]);
+ const n=a.computeFinancialNotes();
+ assert.deepEqual([n.ar131,n.ap331,n.customerAdvances,n.supplierAdvances],[0,0,12500000,3000000]);
+ assert.match(n.sections[2].details,/Khách trả trước/);
+ for(const k of ['assets','liabilities'])assert.equal(a.reportTrace(k).diff,0);
+});
+test('G12 dư đầu sổ, khấu hao lũy kế và trả bớt ứng trước',()=>{
+ const a=fresh(),s=a.getState(),set=(code,d,c)=>Object.assign(s.accounts.find(x=>x.code===code),{openD:d,openC:c});
+ set('1121',120,0);set('131',0,100);set('214',0,20);
+ ok(je(a,'Bán','131','511',75));
+ const f=a.computeFinancialStatements();
+ assert.deepEqual([f.assets,f.liabilities,f.unclosedProfit],[100,25,75]);
+ for(const k of ['assets','liabilities'])assert.equal(a.reportTrace(k).diff,0);
+});
+for(const x of [' ',true,[],[0],1.5,'1e6']){
+ test('G12 doanh thu năm trước không hợp lệ '+JSON.stringify(x),()=>{
+  const a=fresh();a.getState().taxPolicy.prevYearRevenue=x;
+  const t=a.computeTaxCompliance();
+  assert.equal(t.cit.hasPrevYearRevenue,false);
+  assert.equal(t.cit.citRatePct,20);
+  assert.ok(t.risks.some(r=>r.code==='CIT_INVALID_POLICY'));
+ });
+}
+test('G12 TNDN 50 × 29% làm tròn 15, nhãn ghi rõ cấu hình',()=>{
+ const a=fresh();ok(je(a,'Bán','1121','511',50));
+ a.getState().taxPolicy={citRateOverride:true,citRatePct:29};
+ const t=a.computeTaxCompliance().cit;
+ assert.equal(t.citBeforeReduction,15);
+ assert.match(t.citTierLabel,/cấu hình/);
+});
+test('G12 bỏ mức ép tay cũ đã tắt và doanh thu sai năm',()=>{
+ const a=fresh();a.getState().taxPolicy={citRateOverride:false,citRatePct:15,prevYearRevenue:0,prevRevenueYear:2024};
+ assert.equal(a.computeTaxCompliance().cit.citRatePct,20);
+});
+test('G12 GTGT giữ mã KCT, KKKNT và phân biệt 0%',()=>{
+ const a=fresh();a.getState().vouchers=[bill('A','TM',{vatCode:'KCT',vatRate:0}),bill('B','TM',{vatRate:'KKKNT'}),bill('C','TM',{vatRate:0})];
+ const t=a.computeTaxSummary();
+ assert.deepEqual([t.invalidCount,t.nonDeductibleCashCount,t.vatIn],[0,0,0]);
+ assert.deepEqual(plain(a.buildVatScheduleRows('IN').slice(1).map(x=>x[10])),['KCT','KKKNT',0]);
+});
+test('G12 không khấu trừ VAT ghi dương trên chứng từ 0% hoặc KCT',()=>{
+ const a=fresh();a.getState().vouchers=[bill('A','CK',{vatCode:'KCT',vatAmount:100}),bill('B','CK',{vatRate:0,vatAmount:500})];
+ const t=a.computeTaxSummary();
+ assert.deepEqual([t.invalidCount,t.vatIn],[2,0]);
+});
+test('G12 cấu hình riêng từng năm và bảo vệ chính sách trong bản sao',()=>{
+ const a=fresh(),s=a.getState();
+ s.taxPolicy.byYear={2026:{prevRevenueYear:2025,prevYearRevenue:3000000000},2027:{prevRevenueYear:2026,prevYearRevenue:3000000001}};
+ assert.equal(a.computeTaxCompliance().cit.citRatePct,15);
+ ok(a.setActivePeriod('2027-01'));
+ assert.equal(a.computeTaxCompliance().cit.citRatePct,17);
+ a.getState().lockedPeriods=['2026-12'];
+ const data=plain(a.getState());
+ data.taxPolicy.byYear[2026].prevYearRevenue=0;
+ const result=a.importJsonBackup({data},{validateOnly:true,allowMissingChecksum:true});
+ assert.equal(result.ok,false);assert.match(result.error,/khóa/);
+});

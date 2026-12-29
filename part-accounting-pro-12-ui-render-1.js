@@ -1,6 +1,6 @@
 
   function renderModuleContent() {
-    const fs = computeFinancialStatements();
+    const fs = activeModule === 'ledgers' ? null : computeFinancialStatements();
     if (activeModule === 'smart_scan') {
       return `<div id="smartScanAccountingRoot"></div>`;
     }
@@ -8,10 +8,11 @@
       const diags = runDiagnostics();
       const closing = closingEvidence(state.periodLabel);
       return `
+        <button type="button" class="btn-secondary btn-sm" style="width:100%;margin-bottom:8px;white-space:normal" data-acc-nav="ai" data-review-summary>Đang đối chiếu sổ…</button>
         <div class="ap-acc-kpi-grid">
           <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tiền mặt & NH</div><div class="ap-acc-kpi-val">${fmt(fs.cashTotal)}</div></div>
-          <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Phải thu (131)</div><div class="ap-acc-kpi-val">${fmt(fs.ar131)}</div></div>
-          <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Phải trả (331)</div><div class="ap-acc-kpi-val">${fmt(fs.ap331)}</div></div>
+          <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Phải thu (131)</div><div class="ap-acc-kpi-val">${fmt(fs.tradeReceivables)}</div></div>
+          <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Phải trả (331)</div><div class="ap-acc-kpi-val">${fmt(fs.tradePayables)}</div></div>
           <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Lợi nhuận kỳ</div><div class="ap-acc-kpi-val ${fs.netProfit >= 0 ? 'pos' : 'neg'}">${fmt(fs.netProfit)}</div></div>
         </div>
         <div class="ap-acc-section ap-acc-compact-card">
@@ -20,14 +21,17 @@
             <button type="button" class="btn-secondary btn-sm" style="flex:0 0 auto;min-height:42px;padding:0 14px;" data-acc-act="change-period">Đổi kỳ</button>
           </div>
           ${diags.map((d) => `<div class="ap-acc-note ${d.sev}">${esc(d.msg)}</div>`).join('')}
+          <div class="ap-acc-note" data-journal-status role="status">${esc(global.journalStatus?.()||'Chưa xác nhận đồng bộ')}</div>
           <div class="ap-acc-drawer-grid">
             <details class="ap-acc-drawer" name="acc-data"><summary>Sao lưu & dữ liệu</summary><div class="ap-acc-actions-2col">
               <button type="button" class="btn-secondary btn-sm" data-acc-act="auto-backup">Sao lưu ngay</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="restore-auto-backup">Khôi phục bản gần nhất</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="export-json">Xuất JSON</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="import-json-btn">Nhập JSON</button>
-              <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">Đẩy lên Cloud</button>
-              <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">Kéo từ Cloud</button>
+              <button type="button" class="btn-primary btn-sm" data-acc-act="r2-push">Sao lưu R2</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="r2-pull">Khôi phục R2</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="sync-journal">Đồng bộ Cloud</button>
+              <button type="button" class="btn-secondary btn-sm" data-acc-act="auto-journal">${global.journalAutoEnabled?.()?'Tắt tự đồng bộ':'Bật tự đồng bộ'}</button>
               <button type="button" class="btn-secondary btn-sm" data-acc-act="cleanup-backups">Dọn bản sao lưu</button></div></details>
           </div>
           <input type="file" id="accImportJsonInput" accept="application/json,.json" hidden />
@@ -110,7 +114,7 @@
             <div class="ap-acc-field"><label>Ngày chứng từ</label><input id="accVcDate" type="date" value="${todayISO()}" /></div>
             <div class="ap-acc-field"><label>Đối tượng (KH/NCC)</label><input id="accVcParty" placeholder="VD: Công ty ABC" /></div>
             <div class="ap-acc-field"><label>Tổng tiền đã gồm VAT (VNĐ)</label><input id="accVcAmount" type="number" placeholder="10000000" /></div>
-            <div class="ap-acc-field"><label>Thuế suất VAT (%)</label><select id="accVcVat"><option value="0">0%</option><option value="5">5%</option><option value="8">8%</option><option value="10" selected>10%</option></select></div>
+            <div class="ap-acc-field"><label>Thuế suất / mã VAT</label><select id="accVcVat"><option value="KCT">KCT · Không chịu thuế</option><option value="KKKNT">KKKNT · Không kê khai, tính thuế</option><option value="0">0%</option><option value="5">5%</option><option value="8">8%</option><option value="10" selected>10%</option></select></div>
             <div class="ap-acc-field"><label>TK Nợ</label><input id="accVcDebit" placeholder="VD: 1111" /></div>
             <div class="ap-acc-field"><label>TK Có</label><input id="accVcCredit" placeholder="VD: 511" /></div>
             <div class="ap-acc-field"><label for="accVcSeries">Ký hiệu hóa đơn</label><input id="accVcSeries" placeholder="VD: C26TAA" /></div>
@@ -128,7 +132,7 @@
                 ${list.length ? list.map((v) => `<tr>
                   <td><strong>${esc(v.docNo)}</strong></td>
                   <td>${esc(v.docDate)}</td>
-                  <td>${esc(v.type)}</td>
+                  <td>${esc(v.type)}${vatCategory(v)?" · "+vatCategory(v):""}</td>
                   <td>${esc(v.party)}</td>
                   <td class="num">${fmt(v.amount)}</td>
                   <td>${esc(v.debitAcc || '-')} / ${esc(v.creditAcc || '-')}</td>
@@ -373,7 +377,7 @@
     if (activeModule === 'tax') {
       const tc = computeTaxCompliance();
       const tax = tc.tax;
-      const rateKeys = ['0%', '5%', '8%', '10%', 'Khác'];
+      const rateKeys = ['KCT','KKKNT','0%', '5%', '8%', '10%', 'Khác'];
       return `
         <div class="ap-acc-section">
           <div class="ap-acc-section-head">
@@ -393,8 +397,8 @@
           <div class="ap-acc-field" style="margin-top:8px;"><label>VAT còn khấu trừ trước chứng từ đầu tiên trong app (VNĐ)</label><input id="accOpeningVat" inputmode="numeric" value="${Number(state.openingVatCredit) || 0}" /></div>
           <button type="button" class="btn-secondary btn-sm" data-acc-act="save-opening-vat">Lưu số dư đầu</button>
           <div class="ap-acc-grid-2" style="margin-top:10px;">
-            <div class="ap-acc-field"><label>Doanh thu năm trước liền kề (VNĐ — chọn bậc TNDN 0%/15%/17%/20%)</label><input id="accPrevYearRev" inputmode="numeric" value="${(state.taxPolicy && state.taxPolicy.prevYearRevenue != null) ? Number(state.taxPolicy.prevYearRevenue) : ''}" placeholder="VD: 2000000000" /></div>
-            <div class="ap-acc-field"><label>Ép thuế suất TNDN (%, để trống = tự động)</label><input id="accCitRateOverride" inputmode="decimal" value="${(state.taxPolicy && state.taxPolicy.citRateOverride) ? Number(state.taxPolicy.citRatePct) : ''}" placeholder="VD: 20" /></div>
+            <div class="ap-acc-field"><label>Doanh thu năm ${tc.cit.periodYear-1} (VNĐ — chọn bậc TNDN 0%/15%/17%/20%)</label><input id="accPrevYearRev" inputmode="numeric" value="${(tc.cit.hasPrevYearRevenue) ? tc.cit.prevYearRevenue : ''}" placeholder="VD: 2000000000" /></div>
+            <div class="ap-acc-field"><label>Ép thuế suất TNDN (%, để trống = tự động)</label><input id="accCitRateOverride" inputmode="decimal" value="${tc.cit.manual ? tc.cit.citRatePct : ''}" placeholder="VD: 20" /></div>
           </div>
           <button type="button" class="btn-secondary btn-sm" data-acc-act="save-tax-policy">Lưu chính sách TNDN</button>
           <div class="ap-acc-table-wrap" style="margin-top:10px;">
@@ -411,7 +415,7 @@
           </div>
           <div class="ap-acc-kpi-grid" style="margin-top:10px;">
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">LN trước thuế tạm tính</div><div class="ap-acc-kpi-val">${fmt(tc.cit.profitBeforeTax)}</div></div>
-            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Thuế suất TNDN áp dụng</div><div class="ap-acc-kpi-val">${tc.cit.citRatePct}%</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Thuế suất TNDN dự tính</div><div class="ap-acc-kpi-val">${tc.cit.citRatePct}%</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">TNDN trước giảm</div><div class="ap-acc-kpi-val">${fmt(tc.cit.citBeforeReduction != null ? tc.cit.citBeforeReduction : tc.cit.estimatedCit)}</div></div>
             ${tc.cit.isCit30Eligible ? `<div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Giảm 30% (NĐ 398/2026)</div><div class="ap-acc-kpi-val pos">-${fmt(tc.cit.citReduction30)}</div></div>` : ''}
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">${tc.cit.isCit30Eligible ? 'TNDN nếu đủ điều kiện giảm' : 'TNDN tạm tính'}</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
@@ -476,17 +480,25 @@
     }
 
     if (activeModule === 'ledgers') {
+      const journals=state.journalEntries.filter(j=>!j.voided),pages=Math.max(1,Math.ceil(journals.length/50));
+      ledgerPage=Math.min(ledgerPage,pages-1);
+      const pageRows=journals.slice(ledgerPage*50,ledgerPage*50+50);
       return `
         <div class="ap-acc-section">
           <div class="ap-acc-section-head">
             <h3 class="ap-acc-section-title">Sổ kế toán (Nhật ký chung & Sổ cái)</h3>
             <button type="button" class="btn-secondary btn-sm" data-acc-act="export-csv">↓ Xuất NKC (.csv)</button>
           </div>
+          ${pages>1?`<div class="ap-acc-toolbar">
+            <button class="btn-secondary" type="button" data-book-step="-1" ${!ledgerPage?'disabled':''}>Trước</button>
+            <span>Trang ${ledgerPage+1}/${pages} · ${journals.length} bút toán</span>
+            <button class="btn-secondary" type="button" data-book-step="1" ${ledgerPage+1===pages?'disabled':''}>Sau</button>
+          </div>`:''}
           <div class="ap-acc-table-wrap">
             <table class="ap-acc-table">
               <thead><tr><th>Mã BT</th><th>Ngày</th><th>Diễn giải</th><th>TK</th><th class="num">Nợ</th><th class="num">Có</th></tr></thead>
               <tbody>
-                ${state.journalEntries.filter((j) => !j.voided).length ? state.journalEntries.filter((j) => !j.voided).flatMap((j) => (j.lines || []).map((l) => `<tr>
+                ${pageRows.length ? pageRows.flatMap((j) => (j.lines || []).map((l) => `<tr>
                   <td>${esc(j.code)}</td><td>${esc(j.date)}</td><td>${esc(j.desc)}</td><td><strong>${esc(l.account)}</strong></td>
                   <td class="num">${l.debit ? fmt(l.debit) : ''}</td><td class="num">${l.credit ? fmt(l.credit) : ''}</td>
                 </tr>`)).join('') : '<tr><td colspan="6">Chưa có phát sinh ghi sổ.</td></tr>'}
@@ -507,8 +519,8 @@
             <span class="ap-acc-tag ${fs.balancedTB ? 'ok' : 'err'}">${fs.balancedTB ? 'CĐPS CÂN BẰNG' : 'LỆCH CĐPS'}</span>
           </div>
           <div class="ap-acc-kpi-grid">
-            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tổng Tài sản (1+2)</div><div class="ap-acc-kpi-val">${fmt(fs.assets)}</div></div>
-            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Nợ phải trả (3)</div><div class="ap-acc-kpi-val">${fmt(fs.liabilities)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Tổng tài sản</div><div class="ap-acc-kpi-val">${fmt(fs.assets)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Nợ phải trả</div><div class="ap-acc-kpi-val">${fmt(fs.liabilities)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Vốn CSH (4)</div><div class="ap-acc-kpi-val">${fmt(fs.equity)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Doanh thu − Chi phí</div><div class="ap-acc-kpi-val ${fs.netProfit >= 0 ? 'pos' : 'neg'}">${fmt(fs.netProfit)}</div></div>
           </div>
@@ -525,7 +537,7 @@
           ${closingPreviewEntries ? (closingPreviewEntries.entries.length
             ? `<div class="ap-acc-note info"><strong>Xem trước kết chuyển kỳ ${esc(closingPreviewEntries.period)} (${esc(closingPreviewEntries.date)}):</strong> DT ${fmt(closingPreviewEntries.totalRev)} • CP ${fmt(closingPreviewEntries.totalExp)} • Lãi/Lỗ ròng ${fmt(closingPreviewEntries.netProfit)}<br/>` +
               closingPreviewEntries.entries.map((e, i) => `${i + 1}. ${esc(e.desc)}`).join('<br/>') + `</div>`
-            : `<div class="ap-acc-note warn">Không có số dư doanh thu/chi phí nào cần kết chuyển ở kỳ hiện tại.</div>`) : ''}
+            : `<div class="ap-acc-note warn">${esc(closingPreviewEntries.error||'Không có số dư doanh thu/chi phí nào cần kết chuyển ở kỳ hiện tại.')}</div>`) : ''}
           <div id="accMatOut"></div>
           <div class="ap-acc-table-wrap">
             <table class="ap-acc-table">
@@ -667,10 +679,12 @@
             const p1 = p.exceptions.filter((e) => e.sev === 'P1').length;
             const p2 = p.exceptions.filter((e) => e.sev === 'P2').length;
             const renderProof = renderFindingProof();
+            const review=prepareReview(p);
             const filteredEx = aiExFilter === 'ALL' ? p.exceptions : p.exceptions.filter((e) => e.sev === aiExFilter);
             const mf = p.multiFlagItems || [];
             const pillStyle = (k) => aiExFilter === k ? 'class="btn-primary btn-sm"' : 'class="btn-secondary btn-sm"';
             return `<div class="ap-acc-note" style="margin-bottom:8px;">
+              ${review}
               <strong>Quy trình tự tìm lỗi 6 bước (${p.durationMs}ms • 0 token):</strong> ${p0} P0 • ${p1} P1 • ${p2} P2<br/>
               ${p.sequenceGaps.length ? `<details><summary>Kiểm tra dãy mã · ${p.sequenceGaps.length} khoảng trống</summary><p>Kiểm tra quy tắc đánh số và phạm vi dữ liệu. Chưa đủ căn cứ xác định thiếu giao dịch.</p>${p.sequenceGaps.slice(0,20).map(g=>`<p>Không thấy ${esc(g.missing)} trong kỳ, giữa ${esc(g.before)} và ${esc(g.after)}.</p>`).join('')}${p.sequenceGaps.length>20?'Xem đầy đủ trong CSV sai lệch.':''}</details>` : ''}
               ${p.stages.map((st) => `• <strong>${esc(st.name)}</strong> [${esc(st.status)}]: ${esc(st.summary)}`).join('<br/>')}

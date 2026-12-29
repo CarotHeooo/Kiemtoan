@@ -47,6 +47,18 @@
     const root = global.document && global.document.getElementById('accountingProRoot');
     if (!root) return;
     if (!state) loadState();
+    if(bookPending||state.bookWaiting){
+      root.textContent=bookPending?'Đang lưu sổ lớn. Chờ xác nhận trước khi đóng trang.':state.recoveryNotice;
+      if(state.bookFailed){
+        const retry=global.document.createElement('button');
+        retry.type='button';
+        retry.className='btn-secondary';
+        retry.textContent='Thử mở lại sổ';
+        retry.onclick=()=>{loadState();render();};
+        root.appendChild(retry);
+      }
+      return;
+    }
     syncChatOwner();
     const regimeOpts = Object.values(REGIMES).map((r) => `<option value="${r.id}" ${state.regime === r.id ? 'selected' : ''}>${esc(r.label)}</option>`).join('');
     root.innerHTML = `
@@ -96,6 +108,7 @@
         ${renderModuleContent()}
       </div>`;
     bindEvents(root);
+    if(activeModule==="overview")scheduleFindingScan();
     bindJournalDraft(root);
     root.onkeydown = event => {
       if (event.key !== 'Escape') return;
@@ -112,6 +125,9 @@
 
   function bindEvents(root) {
     bindReportTrace(root);
+    root.querySelectorAll('[data-book-step]').forEach(b=>b.onclick=()=>{
+      if(b.isConnected&&!b.disabled){ledgerPage=Math.max(0,ledgerPage+Number(b.dataset.bookStep));render();}
+    });
     const readers = {apImportBank:importBankStatementFile, apImportInv:importBulkInvoicesFile, apImportJe:importBulkJournalFile, apScanGl:scanJournalFile};
     root.querySelectorAll('input[type=file][data-ap-chg]').forEach(input => {
       const read = readers[input.dataset.apChg];
@@ -343,6 +359,7 @@
   }
 
   function handleAction(act, root, btn) {
+    if(act.startsWith('review-'))return handleReview(act,btn,root);
     const val = (id) => { const el = root.querySelector('#' + id); return el ? el.value : ''; };
     if (['add-acc','add-arap','add-inv','add-fa','add-pr','post-payroll'].includes(act) && isPeriodLocked(state.periodLabel))
       return notify('Kỳ đã khóa. Không thể thay đổi dữ liệu kế toán.', 'warn');
@@ -449,6 +466,7 @@
       const okRestore = typeof global.confirm === 'function' ? global.confirm('Khôi phục bản sao lưu tự động gần nhất (' + list[0].at + ')? Dữ liệu hiện tại sẽ được sao lưu trước.') : true;
       if (!okRestore) return;
       const r = restoreAutoBackup(0);
+      if(r?.then)return r.then(res=>{notify(res.ok?'Đã khôi phục '+res.at:res.error,res.ok?'success':'error');});
       notify(r.ok ? 'Đã khôi phục bản sao lưu ' + r.at : r.error, r.ok ? 'success' : 'error');
       if (r.ok) render();
       return;
@@ -491,6 +509,11 @@
       else { notify(`Đã tạo bút toán đảo ${res.reversal.code}`, 'success'); render(); }
       return;
     }
+    if(act==='auto-journal'){
+      if(!global.journalAutoEnabled?.()&&!global.confirm('Tự động đẩy và kéo dữ liệu Cloud của tài khoản này, gồm các hồ sơ trên máy, khi lưu sổ lớn và khi có mạng lại?'))return;
+      global.toggleJournalAuto?.();render();return;
+    }
+    if(act==='sync-journal')return global.runJournalSync?.();
     if (act === 'r2-push') {
       notify('Đang đẩy dữ liệu kế toán lên Cloud…', 'info');
       return syncAccountingToR2().then((r) => notify(r.ok ? 'Đã đẩy lên Cloud (' + r.bytes + ' bytes).' : r.error, r.ok ? 'success' : 'error'))
@@ -500,7 +523,7 @@
       const okPull = typeof global.confirm === 'function' ? global.confirm('Kéo dữ liệu từ Cloud sẽ THAY THẾ dữ liệu kế toán hiện tại (bản hiện tại được sao lưu dự phòng trong máy). Tiếp tục?') : true;
       if (!okPull) return;
       notify('Đang kéo dữ liệu từ Cloud…', 'info');
-      return restoreAccountingFromR2().then((r) => { notify(r.ok ? 'Đã khôi phục từ Cloud: ' + r.accounts + ' TK, ' + r.vouchers + ' chứng từ.' : r.error, r.ok ? 'success' : 'error'); if (r.ok) render(); })
+      return restoreAccountingFromR2({choose:true}).then((r) => { notify(r.ok ? 'Đã khôi phục từ Cloud: ' + r.accounts + ' TK, ' + r.vouchers + ' chứng từ.' : r.error, r.ok ? 'success' : 'error'); if (r.ok) render(); })
         .catch((e) => notify('Lỗi kéo R2: ' + (e && e.message), 'error'));
     }
     if (act === 'change-period') {
@@ -518,8 +541,8 @@
           const f = inp.files && inp.files[0];
           if (!f) return;
           const reader = new FileReader();
-          reader.onload = function () {
-            const r = importJsonBackup(String(reader.result || ''));
+          reader.onload = async function () {
+            const r = await importJsonBackup(String(reader.result || ''));
             notify(r.ok ? `Đã khôi phục ${r.accounts} TK, ${r.journalEntries} bút toán` : r.error, r.ok ? 'success' : 'error');
             if (r.ok) render();
           };
@@ -539,8 +562,8 @@
       if (discStr === null) return;
       const paidStr = typeof global.prompt === 'function' ? global.prompt(isSale ? 'Khách trả ngay (VNĐ):' : 'Trả ngay NCC (VNĐ):', '0') : '0';
       if (paidStr === null) return;
-      const opts = { amount: parseMoneyVN(amtStr), vatRate: Number(vatStr), discount: parseMoneyVN(discStr), paidNow: parseMoneyVN(paidStr), isGross: true };
-      if (!vatStr.trim() || !Number.isFinite(opts.vatRate) || opts.vatRate < 0 || opts.vatRate > 100 ||
+      const opts = { amount: parseMoneyVN(amtStr), vatRate: Number(vatStr.replace(',', '.')), discount: parseMoneyVN(discStr), paidNow: parseMoneyVN(paidStr), isGross: true };
+      if (!/^\d+(?:\.\d{1,2})?$/.test(vatStr.trim().replace(',', '.')) || !Number.isFinite(opts.vatRate) || opts.vatRate < 0 || opts.vatRate > 100 ||
           ![opts.amount,opts.discount,opts.paidNow].every(n=>Number.isSafeInteger(n)&&n>=0&&isSafeMoneyAmount(n)) || opts.amount<=0)
         return notify('Kiểm tra số tiền, thuế suất, chiết khấu và thanh toán.', 'warn');
       const built = isSale ? buildSaleJournalLines(opts) : buildPurchaseJournalLines(opts);
@@ -877,25 +900,33 @@
     } else if (act === 'save-tax-policy') {
       const revRaw = String((root.querySelector('#accPrevYearRev') || {}).value || '').trim();
       const rateRaw = String((root.querySelector('#accCitRateOverride') || {}).value || '').trim();
-      const tp = Object.assign({}, state.taxPolicy || {});
-      if (revRaw === '') delete tp.prevYearRevenue;
+      const year=state.periodStart.slice(0,4);
+      if(state.lockedPeriods?.some(l=>String(l?.period??l).slice(0,4)===year))
+        return notify('Có kỳ đã khóa trong năm '+year+'. Không thể sửa chính sách thuế của năm này.', 'warn');
+      const current=state.taxPolicy||{};
+      const previous=current.byYear?.[year]??current;
+      const tp={};
+      if (revRaw === '') {delete tp.prevYearRevenue;delete tp.prevRevenueYear;}
       else {
         const rv = parseMoneyVN(revRaw);
-        if (!Number.isFinite(rv) || rv < 0) return notify('Doanh thu năm trước không hợp lệ.', 'warn');
-        tp.prevYearRevenue = Math.round(rv);
+        if (!Number.isSafeInteger(rv) || rv < 0) return notify('Doanh thu năm trước không hợp lệ.', 'warn');
+        tp.prevYearRevenue = rv;
+        tp.prevRevenueYear=Number(state.periodStart.slice(0,4))-1;
       }
       if (rateRaw === '') {
         tp.citRateOverride = false;
         tp.citRatePct = 20;
       } else {
         const rt = Number(rateRaw.replace(',', '.'));
-        if (!Number.isFinite(rt) || rt <= 0 || rt > 50) return notify('Thuế suất TNDN ép tay phải trong khoảng 0 < x <= 50%.', 'warn');
+        if (!/^\d+(?:[.,]\d{1,2})?$/.test(rateRaw) || rt <= 0 || rt > 50) return notify('Thuế suất TNDN ép tay phải trong khoảng 0 < x <= 50%.', 'warn');
         tp.citRatePct = rt;
         tp.citRateOverride = true;
       }
-      if(!saveTaxSetting('taxPolicy',tp,'Chính sách thuế TNDN',
-        'Doanh thu năm trước '+(state.taxPolicy?.prevYearRevenue??'chưa có')+' → '+(tp.prevYearRevenue??'chưa có')+
-        ', thuế suất '+(state.taxPolicy?.citRateOverride?state.taxPolicy.citRatePct:'tự động')+' → '+(tp.citRateOverride?tp.citRatePct:'tự động')))return;
+      if(JSON.stringify(current.byYear?.[year])===JSON.stringify(tp))return;
+      const next={...current,byYear:{...current.byYear,[year]:tp}};
+      if(!saveTaxSetting('taxPolicy',next,'Chính sách thuế TNDN '+year,
+        'Doanh thu năm trước '+(previous.prevYearRevenue??'chưa có')+' → '+(tp.prevYearRevenue??'chưa có')+
+        ', thuế suất '+(previous.citRateOverride?previous.citRatePct:'tự động')+' → '+(tp.citRateOverride?tp.citRatePct:'tự động')))return;
       render();
       notify('Đã lưu chính sách thuế TNDN.', 'ok');
     } else if (act === 'calc-mat') {
@@ -913,28 +944,7 @@
       const box = root.querySelector('#accAiOut');
       if (box) box.innerHTML = `<div class="ap-acc-field"><label>Bản tóm tắt (chỉ gửi AI khi bạn chủ động sao chép/xác nhận)</label><textarea readonly style="min-height:130px;">${esc(brief)}</textarea></div>`;
     } else if (act === 'sync-from-audit') {
-      const docs = (global.APP && Array.isArray(global.APP.documents)) ? global.APP.documents : [];
-      if (!docs.length) return notify('Chưa có chứng từ nào bên AuditPro.', 'info');
-      const ok = typeof global.confirm === 'function' ? global.confirm(`Đọc chỉ-đọc ${docs.length} chứng từ từ AuditPro sang kho chứng từ Kế toán? (Không sửa dữ liệu AuditPro)`) : true;
-      if (!ok) return;
-      let added = 0, skipped = 0, failed = 0;
-      docs.forEach((d) => {
-        if (!d || !d.doc_number) { skipped++; return; }
-        const exists = state.vouchers.some((v) => v.docNo === d.doc_number && v.party === (d.vendor || ''));
-        if (exists) { skipped++; return; }
-        const dt = String(d.doc_type || '').toLowerCase();
-        const vtype = dt.includes('thu') ? 'Phiếu thu' : dt.includes('chi') ? 'Phiếu chi' : (dt.includes('bán') || dt.includes('ban') || dt.includes('doanh thu')) ? 'Hóa đơn đầu ra' : 'Hóa đơn đầu vào';
-        const res = addVoucher({
-          type: vtype,
-          docNo: d.doc_number, docDate: d.doc_date || todayISO(),
-          party: d.vendor || 'Chưa rõ NCC', amount: Number(d.total) || 0,
-          vatRate: Number(d.vat_rate != null ? d.vat_rate : (d.vatRate != null ? d.vatRate : 0)) || 0,
-          desc: `Liên kết từ AuditPro (${d.id || ''})`, enteredBy: 'Bridge AuditPro'
-        });
-        if (res.ok) added++; else failed++;
-      });
-      render();
-      notify(`Đã liên kết ${added} chứng từ mới; bỏ qua/trùng ${skipped}; lỗi không lưu được ${failed}.`, failed ? 'warn' : 'success');
+      return readAuditVouchers();
     }
   }
 

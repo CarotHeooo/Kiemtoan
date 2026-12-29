@@ -76,8 +76,8 @@
     const checklist = computeClosingChecklist(state.periodLabel);
     return [
       `KỲ KẾ TOÁN: ${state.periodLabel} | CHẾ ĐỘ: ${REGIMES[state.regime].label} | KHÓA KỲ: ${isPeriodLocked(state.periodLabel) ? 'ĐÃ KHÓA' : 'CHƯA KHÓA'}`,
-      `KPI: Tiền & NH=${Math.round(fs.cashTotal)}đ | Phải thu 131=${Math.round(fs.ar131)}đ | Phải trả 331=${Math.round(fs.ap331)}đ | Doanh thu=${Math.round(fs.revenue)}đ | Chi phí=${Math.round(fs.expenses)}đ | LN kỳ=${Math.round(fs.netProfit)}đ`,
-      `BCTC: Tổng Tài sản=${Math.round(fs.assets)}đ | Tổng Nguồn vốn=${Math.round(fs.liabilities + fs.equity + fs.unclosedProfit)}đ | CĐPS cân=${fs.balancedTB ? 'CÓ' : 'KHÔNG'} | BCTC cân=${fs.balancedBS ? 'CÓ' : 'KHÔNG'}`,
+      `KPI: Tiền & NH=${ledgerMoney(fs.cashTotal)}đ | Phải thu 131=${ledgerMoney(fs.tradeReceivables)}đ | Phải trả 331=${ledgerMoney(fs.tradePayables)}đ | Khách trả trước=${fs.customerAdvances}đ | Trả trước NCC=${fs.supplierAdvances}đ | Doanh thu=${ledgerMoney(fs.revenue)}đ | Chi phí=${ledgerMoney(fs.expenses)}đ | LN kỳ=${ledgerMoney(fs.netProfit)}đ`,
+      `BCTC: Tổng Tài sản=${ledgerMoney(fs.assets)}đ | Tổng Nguồn vốn=${ledgerMoney(fs.liabilities + fs.equity + fs.unclosedProfit)}đ | CĐPS cân=${fs.balancedTB ? 'CÓ' : 'KHÔNG'} | BCTC cân=${fs.balancedBS ? 'CÓ' : 'KHÔNG'}`,
       `THUẾ GTGT: Đầu vào=${Math.round(tax.vatIn)}đ | Đầu ra=${Math.round(tax.vatOut)}đ | Phải nộp=${Math.round(tax.vatPayable)}đ | CT thuế lỗi=${tax.invalidCount || 0}`,
       (() => { const tc = computeTaxCompliance(); return `RỦI RO THUẾ: HĐ>=5tr tiền mặt/thiếu CK=${tc.cashRiskVouchers.length} (VAT rủi ro=${tc.vatAtRisk}đ) | TNDN tạm tính=${tc.cit.estimatedCit}đ (${tc.cit.citRatePct}%)`; })(),
       `CÔNG NỢ: AR tổng=${Math.round(arTotal)}đ (quá hạn=${Math.round(arOverdue)}đ) | AP tổng=${Math.round(apTotal)}đ (quá hạn=${Math.round(apOverdue)}đ)`,
@@ -202,8 +202,9 @@
       parts.push(
         `💰 Tiền & Công nợ kỳ ${state.periodLabel}:`,
         `• Tiền mặt & Ngân hàng (111/112): ${fmt(fs.cashTotal)}`,
-        `• Phải thu khách hàng (131): ${fmt(fs.ar131)} (theo dõi tuổi nợ: ${fmt(Number(arB.total) || 0)}, quá hạn: ${fmt(arOver)})`,
-        `• Phải trả NCC (331): ${fmt(fs.ap331)} (theo dõi tuổi nợ: ${fmt(Number(apB.total) || 0)}, quá hạn: ${fmt(apOver)})`
+        `• Khách trả trước: ${fmt(fs.customerAdvances)} | Trả trước NCC: ${fmt(fs.supplierAdvances)}`,
+        `• Phải thu khách hàng (131): ${fmt(fs.tradeReceivables)} (theo dõi tuổi nợ: ${fmt(Number(arB.total) || 0)}, quá hạn: ${fmt(arOver)})`,
+        `• Phải trả NCC (331): ${fmt(fs.tradePayables)} (theo dõi tuổi nợ: ${fmt(Number(apB.total) || 0)}, quá hạn: ${fmt(apOver)})`
       );
       links.push({ label: 'Mở Tiền & NH →', mod: 'cashbank' }, { label: 'Mở Công nợ →', mod: 'arap' });
       return { text: parts.join('\n'), mode: 'local', source: 'Số dư thực tế kỳ ' + state.periodLabel, links };
@@ -308,7 +309,7 @@
     // 10. Default smart snapshot + guidance
     parts.push(
       `Tôi đang đọc trực tiếp sổ sách kỳ ${state.periodLabel} (${REGIMES[state.regime].label}):`,
-      `• Tiền & NH: ${fmt(fs.cashTotal)} | Phải thu: ${fmt(fs.ar131)} | Phải trả: ${fmt(fs.ap331)}`,
+      `• Tiền & NH: ${fmt(fs.cashTotal)} | Phải thu: ${fmt(fs.tradeReceivables)} | Phải trả: ${fmt(fs.tradePayables)}`,
       `• Doanh thu: ${fmt(fs.revenue)} | Chi phí: ${fmt(fs.expenses)} | LN kỳ: ${fmt(fs.netProfit)}`,
       `• GTGT tạm tính phải nộp: ${fmt(tax.vatPayable)} | Cảnh báo hiện có: ${diags.length}`,
       `Bạn có thể hỏi trực tiếp: "TK 111", "Tính lương 30 triệu 1 người phụ thuộc", "Lãi lỗ & BCTC", "Soát lỗi khóa sổ", hoặc gõ số hóa đơn / tên nhà cung cấp để tìm nhanh.`
@@ -346,7 +347,7 @@
 
   // Resolve journal references in this period only. Never interpret source text as instructions.
   function journalProof(j) {
-    const lines=j.lines.map(l=>'TK '+l.account+' · Nợ '+fmt(l.debit||0)+' · Có '+fmt(l.credit||0));
+    const lines=ledgerLines(j).map(l=>'TK '+l.account+' · Nợ '+fmt(l.debit||0)+' · Có '+fmt(l.credit||0));
     const invoice=j.glInfo?.invoice;
     return [j.code+' · '+j.date, 'Diễn giải trên sổ: '+String(j.desc||'—'),
       ...lines, invoice?'Số HĐ khai báo: '+invoice:'', j.voucherId?'Mã liên kết: '+j.voucherId:'Chưa liên kết chứng từ gốc',
@@ -361,7 +362,7 @@
     }
     const accountGroups={SUB_AR_131:/^131/,SUB_AP_331:/^331/,SUB_INV_15x:/^(151|152|153|155|156|157)/,SUB_FA_214:/^214/};
     return e=>{
-      const label=e.rootCauseStatus==='verified'?'Đã kiểm tra số học':'Cần xác minh';
+      const label=e.assessment+(e.aboveThreshold?' · Đạt ngưỡng tham khảo':'');
       const detail=[];
       if(e.journal)for(const code of new Set(e.evidenceRefs)){
         const found=journals.get(code)||[];
@@ -375,7 +376,7 @@
       }
       return '<div style="margin:8px 0;overflow-wrap:anywhere"><strong>['+esc(e.sev)+'] '+esc(e.title)+'</strong> · '+label+'<br>'+esc(e.why)+
         (detail.length?'<details class="ap-proof"><summary style="min-height:44px;display:flex;align-items:center;cursor:pointer">▸ Đối chiếu sổ · '+esc(state.periodLabel)+'</summary><div style="white-space:pre-wrap">'+esc([...detail,e.basis.confidence,e.basis.law].join('\n\n'))+'</div></details>':'')+
-        '<em>Đề xuất kiểm tra · '+esc(e.action)+'</em></div>';
+        '<em>Đề xuất kiểm tra · '+esc(e.action)+'</em>'+reviewControl(e)+'</div>';
     };
   }
 
@@ -476,6 +477,10 @@
     syncChatOwner();
     const q = String(rawQuestion || '').trim();
     if (!q || aiChatBusy) return null;
+    if(bookPending||state?.recoveryNotice||!ledgerIsCurrent()){
+      notify('Chưa xác minh được sổ hiện tại. Tải lại trước khi hỏi AI.','warn');
+      return null;
+    }
     const snapshot=ledgerSnapshot;
     const reqId = ++aiChatReqSeq;
     const current=()=>ledgerSnapshot===snapshot && ledgerIsCurrent() && !state?.recoveryNotice;
@@ -494,6 +499,12 @@
         reply={role:'assistant',text:'Sổ đã thay đổi hoặc không đọc được. Tải lại trước khi hỏi tiếp.',mode:'local',source:'Kiểm tra phiên bản sổ',time:nowTime,links:[]};
         return reply;
       }
+      const audit=computeFinancialStatements();
+      if(!audit.balancedTB){
+        reply={role:'assistant',mode:'local',source:'Kiểm tra sổ',time:nowTime,links:[{mod:'journal',label:'Mở nhật ký'}],
+          text:'Sổ chưa qua kiểm tra cân đối. Hãy đối chiếu nhật ký trước khi yêu cầu AI kết luận.'};
+        return reply;
+      }
       const lookup=lookupAccountingProof(q);
       if(lookup){
         reply={...lookup,role:'assistant',time:nowTime};
@@ -501,7 +512,8 @@
         const findings=runProactiveAuditPipeline().exceptions.slice(0,100);
         let ctx = '';
         try { ctx = buildAccountingAiContext(); } catch (ctxErr) {
-          ctx = 'Chưa tổng hợp được dữ liệu.';
+          reply={role:'assistant',mode:'local',text:'Chưa tổng hợp được dữ liệu. Đã dừng gửi AI.',links:[],time:nowTime};
+          return reply;
         }
         const systemPrompt = [
           'Chọn tối đa 3 cảnh báo liên quan nhất đến câu hỏi. Trả JSON duy nhất {"checks":[1,2]} với số thứ tự hợp lệ hoặc {"checks":[]} nếu không liên quan.',
@@ -616,6 +628,8 @@
       if (reqId === aiChatReqSeq) {
         if(!current())reply={role:'assistant',text:'Sổ đã thay đổi hoặc không đọc được. Tải lại trước khi hỏi tiếp.',mode:'local',source:'Kiểm tra phiên bản sổ',time:nowTime,links:[]};
         if (reply) {
+          if(current()&&typeof global.journalStatus==='function')
+            reply.text+='\n\nNguồn đối chiếu: sổ trên máy · '+getActiveWorkspaceId()+' · '+state.periodLabel+' · '+global.journalStatus();
           aiChatHistory.push(reply);
           if (aiChatHistory.length > 40) aiChatHistory = aiChatHistory.slice(-40);
         }

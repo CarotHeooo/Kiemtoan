@@ -1,10 +1,10 @@
-  // Shared predicates keep imported closing entries out of operating activity.
-  const isClosingEntry = j => j.isClosing === true || j.lines?.some(l=>String(l.account).startsWith('911'));
-  const isWipCostAcc = code => /^(621|622|627)/.test(code);
-
   function ledgerIntegrity(tb) {
     const accounts=new Set(tb.map(a=>a.code)), issues=[], keys=new Set();
     const valid=x=>x==null||x===''||(['number','string'].includes(typeof x)&&/^\d+(?:\.\d{1,2})?$/.test(String(x).trim())&&Number.isSafeInteger(toMinor(x)));
+    if(accounts.size!==state.accounts.length)issues.push('Mã tài khoản trùng');
+    for(const a of state.accounts){
+      if(!valid(a.openD)||!valid(a.openC)||(Number(a.openC)>0&&Number(a.openD)>0))issues.push(a.code+' · số dư đầu kỳ không hợp lệ');
+    }
     for(const j of state.journalEntries){
       if(!isPostedJE(j))continue;
       const ref=j.code||j.id||'Không mã';
@@ -14,8 +14,8 @@
       keys.add(j.code);
       if(!Array.isArray(j.lines)||j.lines.length<2){issues.push(ref+' · thiếu dòng');continue;}
       for(const l of j.lines){
-        if(!accounts.has(String(l.account||'').trim())){
-          issues.push(ref+' · thiếu TK '+l.account);break;
+        if(!l||!accounts.has(String(l.account||'').trim())){
+          issues.push(ref+' · thiếu TK '+l?.account);break;
         }
         if(!valid(l.debit)||!valid(l.credit)||(Number(l.debit)>0)===(Number(l.credit)>0)){
           issues.push(ref+' · sai số tiền hoặc chiều Nợ/Có');break;
@@ -28,14 +28,14 @@
   // For stock measures, configured opening and earlier entries are separate sources.
   // For flows, use only entries in the selected period before closing.
   function traceMetrics(fs) {
-    const wip=fs.wipCost;
+    const sides=new Map(fs.tb.map(r=>[r.code,balanceSide(r,fs.wipCost)]));
     return {
-      assets:['Tài sản','Nợ − Có nhóm 1, 2 và chi phí sản xuất dở dang nếu dư Nợ',a=>['1','2'].includes(a.group)||(wip>0&&isWipCostAcc(a.code)),1],
-      liabilities:['Nợ phải trả','Có − Nợ nhóm 3 và chi phí sản xuất dở dang nếu dư Có',a=>a.group==='3'||(wip<0&&isWipCostAcc(a.code)),-1],
-      equity:['Vốn chủ sở hữu','Có − Nợ nhóm 4',a=>a.group==='4',-1],
-      unclosedProfit:['Lợi nhuận chưa kết chuyển','Có − Nợ nhóm 5–9, trừ 621, 622, 627',a=>/^[5-9]$/.test(a.group)&&!isWipCostAcc(a.code),-1],
+      assets:['Tài sản','Nhóm 1, 2 trừ 131 dư Có, cộng 331 dư Nợ và chi phí dở dang dư Nợ',a=>sides.get(a.code)==='assets',1],
+      liabilities:['Nợ phải trả','Nhóm 3 trừ 331 dư Nợ, cộng 131 dư Có và chi phí dở dang dư Có',a=>sides.get(a.code)==='liabilities',-1],
+      equity:['Vốn chủ sở hữu','Có − Nợ nhóm 4',a=>/^4/.test(a.code),-1],
+      unclosedProfit:['Lợi nhuận chưa kết chuyển','Có − Nợ nhóm 5–9, trừ 621, 622, 623, 627',a=>/^[5-9]/.test(a.code)&&!isWipCostAcc(a.code),-1],
       revenue:['Doanh thu và thu nhập','Có − Nợ nhóm 5, 7',a=>/^[57]/.test(a.code),-1,true],
-      expenses:['Chi phí','Nợ − Có nhóm 6, 8, trừ 621, 622, 627',a=>/^[68]/.test(a.code)&&!isWipCostAcc(a.code),1,true],
+      expenses:['Chi phí','Nợ − Có nhóm 6, 8, trừ 621, 622, 623, 627',a=>/^[68]/.test(a.code)&&!isWipCostAcc(a.code),1,true],
       netProfit:['Lợi nhuận kỳ','Doanh thu và thu nhập − chi phí',a=>/^[5678]/.test(a.code)&&!isWipCostAcc(a.code),-1,true],
       cashTotal:['Tiền và ngân hàng','Nợ − Có TK 111, 112',a=>/^11[12]/.test(a.code),1],
       cash111:['Tiền mặt','Nợ − Có TK 111',a=>/^111/.test(a.code),1],
@@ -75,11 +75,11 @@
         if(accounts.has(account))add(account,l.debit,l.credit,prior?'Trước kỳ':isClosingEntry(j)?'Kết chuyển':'Trong kỳ',j);
       }
     }
-    rows.sort((a,b)=>a.date.localeCompare(b.date)||a.code.localeCompare(b.code));
-    const total=Math.round(fromMinor(sum)), expected=fs[metric];
+    rows.sort((a,b)=>a.date.localeCompare(b.date)||String(a.code).localeCompare(String(b.code)));
+    const total=fromMinor(sum), expected=fs[metric];
     if(!Number.isSafeInteger(sum))return {ok:false,error:'Tổng vượt giới hạn tính chính xác.'};
     return {ok:true,metric,label,formula:formula+(flow?' · chỉ phát sinh trong kỳ, loại kết chuyển':' · gồm đầu sổ và phát sinh đến cuối kỳ'),
-      period:state.periodLabel,total,expected,diff:total-expected,rows};
+      period:state.periodLabel,total,expected,diff:ledgerMoney(total-expected),rows};
   }
 
   // Only pair records with reliable keys. Unknown coverage must remain visible.

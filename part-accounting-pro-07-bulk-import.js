@@ -154,7 +154,7 @@
     const owner = () => { const u=global.getCloudSession?.()?.user; return JSON.stringify([getActiveWorkspaceId(),state?.periodLabel,u?.id,u?.username,u?.role]); };
     const before=owner(), ledger=state;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       if (state!==ledger || before!==owner() || !ledgerIsCurrent() || state.recoveryNotice ||
           ['viewer','readonly','read_only'].includes(global.getCloudSession?.()?.user?.role))
         return notify('Chưa nhập. Kiểm tra quyền, công ty, kỳ và phiên bản sổ.', 'error');
@@ -164,12 +164,16 @@
       const company=listWorkspaces().find(w=>w.id===id)?.name || id;
       let summary='';
       if (apply===importBulkJournalCsv) {
-        const parsed=parseBulkJournalCsv(text);
+        let parsed;
+        try{parsed=await parseJournalFile(text);}catch(e){return notify(e.message,'error');}
+        if(state!==ledger||before!==owner()||!ledgerIsCurrent()||bookPending)return notify('Phiên hoặc sổ đã đổi. Chưa ghi.','warn');
         if (!parsed.entries.length || parsed.skipped) return notify('Không ghi GL. Kiểm tra MaBT, Ngay, DienGiai, TK, No, Co, dòng trùng và cột bổ sung theo từng mã BT ('+parsed.skipped+').', 'warn');
         const total=side=>parsed.entries.reduce((n,e)=>n+e.lines.reduce((sum,l)=>sum+toMinor(l[side]),0),0);
         const dr=total('debit'),cr=total('credit');
         if (dr!==cr || !Number.isSafeInteger(dr)) return notify('Không ghi GL. Tổng Nợ/Có lệch hoặc vượt ngưỡng an toàn.', 'error');
         summary='\n'+parsed.entries.length+' bút toán · Nợ = Có = '+fromMinor(dr).toLocaleString('vi-VN')+' đ';
+        if(global.confirm(label+' · '+file.name+' · '+company+' · '+state.periodLabel+summary+'?'))await apply(text,parsed);
+        return;
       }
       if (global.confirm(label+' · '+file.name+' · '+company+' · '+state.periodLabel+summary+'?')) apply(text);
     };
@@ -190,7 +194,8 @@
       const text=await file.text();
       if(!input.isConnected)return;
       if(!text.trim()||text.includes('�'))return notify('Tệp trống hoặc sai mã UTF-8.','warn');
-      const {entries,skipped}=parseBulkJournalCsv(text);
+      const {entries,skipped}=await parseJournalFile(text);
+      if(!input.isConnected)return;
       if(skipped||!entries.length)return notify('Không quét. Kiểm tra cột GL, ngày, tiền và dòng trùng.','warn');
       const codes=new Set();
       let debit=0,credit=0;
@@ -302,7 +307,7 @@
     challenges.push('Không kết luận gian lận chỉ dựa trên một dấu hiệu bất thường — cần kiểm tra chứng từ gốc, sổ cái và phỏng vấn.');
     if (!lockedCount) challenges.push('Chưa có kỳ kế toán nào được khóa: rủi ro sửa/ghi lùi kỳ trước.');
     if (state.taxPolicy && state.taxPolicy.effectiveDate) {
-      challenges.push(`Thuế TNDN/GTGT đang dùng mốc hiệu lực ${state.taxPolicy.effectiveDate} (${state.taxPolicy.citRatePct}%). Cần chuyên gia thuế xác nhận văn bản còn hiệu lực.`);
+      challenges.push(`Thuế TNDN/GTGT đang dùng mốc hiệu lực ${state.taxPolicy.effectiveDate} (TNDN dự tính ${computeTaxCompliance().cit.citRatePct}%). Cần chuyên gia thuế xác nhận văn bản còn hiệu lực.`);
     }
     const layer3 = {
       name: 'Lớp 3 – AI phản biện',

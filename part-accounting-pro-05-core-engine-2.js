@@ -183,20 +183,29 @@
   }
 
   // Canonical stored values only. Localized numbers are parsed at import.
+  function vatCategory(v) {
+    const code=String(v.vatCode||'').trim().toUpperCase();
+    const rate=typeof v.vatRate==='string'?v.vatRate.trim().toUpperCase():'';
+    return ['KCT','KKKNT'].includes(code)?code:['KCT','KKKNT'].includes(rate)?rate:'';
+  }
   function vatDataError(v) {
     const present=x=>x!=null && x!=='';
     const numeric=x=>typeof x==='number'||(typeof x==='string' && /^\d+(?:\.\d+)?$/.test(x.trim()));
     const money=x=>numeric(x)&&Number.isSafeInteger(Number(x))&&Number(x)>=0&&Number(x)<=9e13;
     if (!money(v.amount)||Number(v.amount)===0) return 'Số tiền phải là số nguyên đồng dương trong giới hạn lưu trữ.';
     if ([v.vatAmount,v.amountExVat].some(x=>present(x)&&!money(x))) return 'Tiền hàng và VAT phải là số nguyên đồng không âm.';
-    if (present(v.vatRate)&&(!numeric(v.vatRate)||Number(v.vatRate)<0||Number(v.vatRate)>100)) return 'Thuế suất không hợp lệ.';
+    const category=vatCategory(v);
+    const coded=category&&typeof v.vatRate==='string'&&v.vatRate.trim().toUpperCase()===category;
+    if (present(v.vatRate)&&!coded&&(!numeric(v.vatRate)||Number(v.vatRate)<0||Number(v.vatRate)>100)) return 'Thuế suất không hợp lệ.';
+    const rate=coded?0:Number(v.vatRate||0);
+    if(category&&rate!==0||rate===0&&Number(v.vatAmount)>0)return 'Mã miễn kê khai, 0% hoặc thiếu thuế suất không khớp tiền thuế.';
     const flags=[v.vatIncluded,v.amountIncludesVat].filter(x=>x!=null);
     if (flags.some(x=>typeof x!=='boolean')||new Set(flags).size>1) return 'Cần xác nhận giá đã gồm hay chưa gồm VAT.';
     const amt=Number(v.amount), net=Number(v.amountExVat), tax=Number(v.vatAmount);
     if (present(v.vatAmount)&&tax>amt) return 'Thuế GTGT vượt số tiền chứng từ.';
     if (present(v.amountExVat)) {
       const excluded=flags[0]===false;
-      const expected=excluded?net:net+(present(v.vatAmount)?tax:Math.round(net*Number(v.vatRate||0)/100));
+      const expected=excluded?net:net+(present(v.vatAmount)?tax:Math.round(net*rate/100));
       const reason=typeof v.vatMismatchReason==='string' && v.vatMismatchReason.trim();
       if (!reason && (excluded||present(v.vatAmount)||present(v.vatRate)) && expected!==amt)
         return 'Tiền chưa VAT và thuế không khớp số tiền chứng từ.';
@@ -216,14 +225,14 @@
     const unusualRateVouchers = [];
     let duplicateVatIn = 0, duplicateVatOut = 0, nonDeductibleCashVatIn = 0, pendingPaymentVatIn = 0;
     const nonDeductibleCashVouchers = [], pendingPaymentVouchers = [];
-    const byRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
-    const vatInByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
-    const vatOutByRate = { '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
+    const byRate = { 'KCT':0, 'KKKNT':0, '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
+    const vatInByRate = { 'KCT':0, 'KKKNT':0, '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
+    const vatOutByRate = { 'KCT':0, 'KKKNT':0, '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
     const invalidVouchers = [];
     const cashByDay = new Map();
     const inputs = [];
     vouchers.filter((v) => v && !v.voided).forEach((v) => {
-      const r = (v.vatRate === '' || v.vatRate == null) ? 0 : Number(v.vatRate);
+      const category=vatCategory(v), r=category?0:Number(v.vatRate||0);
       const amt = Number(v.amount);
       const dateOk=isValidIsoDate(v.docDate);
       if (dateOk && ((start && v.docDate < start) || (end && v.docDate > end))) { outOfPeriodCount++; return; }
@@ -236,7 +245,7 @@
       const isSaleAdj = (v.type === 'Hàng bán bị trả lại' || v.type === 'Giảm giá hàng bán');
       const isBuyAdj = (v.type === 'Hàng mua trả lại' || v.type === 'Hàng mua bị trả lại' || v.type === 'Giảm giá hàng mua');
       if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra' && !isSaleAdj && !isBuyAdj) { if (r > 0) ignoredTypeCount += 1; return; }
-      const key = (r === 0 || r === 5 || r === 8 || r === 10) ? `${r}%` : 'Khác';
+      const key = category || ([0,5,8,10].includes(r) ? `${r}%` : 'Khác');
       if (r === 8 && v.docDate >= '2027-01-01') { expired8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
       if (r === 8 && ((typeof AuditInput!=='undefined'&&AuditInput.isVat8Transition)?AuditInput.isVat8Transition(v.docDate):(v.docDate >= '2026-12-25' && v.docDate <= '2026-12-31'))) { transition8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
       if (r !== 0 && r !== 5 && r !== 8 && r !== 10) { unusualRateVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, vatRate: r }); }
@@ -258,7 +267,7 @@
       const isAdjustment=isBuyAdj||isSaleAdj;
       const sign=isAdjustment?-1:1;
       const net=hasExVat?Math.round(Number(v.amountExVat)):(v.vatIncluded===false||v.amountIncludesVat===false)?amt:amt-vatAmt;
-      const row=schedule&&{v,out:isSaleAdj||v.type==='Hóa đơn đầu ra',rate:r,net:sign*net,gross:sign*((v.vatIncluded===false||v.amountIncludesVat===false)?amt+vatAmt:amt),original:sign*vatAmt,
+      const row=schedule&&{v,out:isSaleAdj||v.type==='Hóa đơn đầu ra',rate:category||r,net:sign*net,gross:sign*((v.vatIncluded===false||v.amountIncludesVat===false)?amt+vatAmt:amt),original:sign*vatAmt,
         included:sign*vatAmt,note:'',status:isAdjustment?'Đã trừ điều chỉnh':'Đã tính vào tổng VAT'};
       if(row)schedule.push(row);
       if (_invKey && _seenInv.has(_invKey)) {
@@ -298,7 +307,7 @@
     });
     // Aggregate only unique cash invoices with a known supplier on the same day.
     for (const { v, day, gross, amt, vatAmt, key, isCash, isBank, pmRaw, row } of inputs) {
-      if (!isBank && (gross >= 5000000 || (day && cashByDay.get(day) >= 5000000))) {
+      if (vatAmt>0 && !isBank && (gross >= 5000000 || (day && cashByDay.get(day) >= 5000000))) {
         if(row)Object.assign(row,{included:0,
           status:isCash?'Đã loại khỏi VAT khấu trừ':'Chờ xác nhận thanh toán, chưa tính khấu trừ',
           note:day&&gross<5000000?'Cộng tiền mặt cùng ngày và nhà cung cấp từ 5tr':'HĐ >= 5tr trả tiền mặt/chưa rõ CK'});
@@ -326,29 +335,28 @@
     // Reuse the schedule after deduplication and aggregation of VAT-inclusive totals.
     const cashRiskVouchers = [...tax.nonDeductibleCashVouchers, ...tax.pendingPaymentVouchers].filter(v=>v.vatAmt>0);
     const vatAtRisk = cashRiskVouchers.reduce((sum,v)=>sum+v.vatAmt,0);
-    const rev = Math.max(0, Math.round(Number(fs.revenue) || 0));
-    const _cit821 = (state.journalEntries || []).filter((e) => isPostedJE(e) && !(e.isClosing === true || (Array.isArray(e.lines) && e.lines.some((ln) => String(ln.account || '').startsWith('911')))) && (!state.periodStart || !e.date || (e.date >= state.periodStart && e.date <= state.periodEnd))).reduce((s, e) => s + (e.lines || []).filter((ln) => String(ln.account || '').startsWith('821')).reduce((a, ln) => a + (Number(ln.debit) || 0) - (Number(ln.credit) || 0), 0), 0);
-    const profitBeforeTax = Math.round((Number(fs.revenue) || 0) - ((Number(fs.expenses) || 0) - _cit821));
-    const rawPrevRev = state.taxPolicy ? state.taxPolicy.prevYearRevenue : undefined;
-    const hasPrevRev = rawPrevRev !== undefined && rawPrevRev !== null && rawPrevRev !== '' && Number.isFinite(Number(rawPrevRev)) && Number(rawPrevRev) >= 0;
-    const prevRev = hasPrevRev ? Math.round(Number(rawPrevRev)) : null;
-    const _periodYear = state.periodStart && isValidIsoDate(state.periodStart) ? Number(state.periodStart.slice(0, 4)) : 2026;
+    const rev = Math.max(0, fs.revenue);
+    const profitBeforeTax = fs.profitBeforeTax;
+    const policy=state.taxPolicy?.byYear?.[state.periodStart.slice(0,4)]??state.taxPolicy??{};
+    const rawPrevRev=policy.prevYearRevenue;
+    const _periodYear=Number(state.periodStart.slice(0,4));
+    const yearOK=policy.prevRevenueYear===undefined||policy.prevRevenueYear===_periodYear-1;
+    const hasPrevRev=yearOK&&(typeof rawPrevRev==='number'||typeof rawPrevRev==='string'&&/^\d+$/.test(rawPrevRev))&&
+      Number.isSafeInteger(Number(rawPrevRev))&&Number(rawPrevRev)>=0;
+    const prevRev=hasPrevRev?Number(rawPrevRev):null;
     const _isCitExempt2026 = hasPrevRev && prevRev <= 1000000000 && _periodYear >= 2026;
-    const defaultRate = hasPrevRev
+    const defaultRate = hasPrevRev && _periodYear>=2025
       ? (_isCitExempt2026 ? 0 : (prevRev <= 3000000000 ? 15 : (prevRev <= 50000000000 ? 17 : 20)))
       : 20;
-    const _hasCitOverride = Boolean(state.taxPolicy && state.taxPolicy.citRateOverride === true);
-    const _rawPolicyRate = state.taxPolicy ? state.taxPolicy.citRatePct : undefined;
-    const _hasValidPolicyRate = _rawPolicyRate !== undefined && _rawPolicyRate !== null && _rawPolicyRate !== '' && Number.isFinite(Number(_rawPolicyRate)) && Number(_rawPolicyRate) >= 0 && Number(_rawPolicyRate) <= 50;
-    const policyRate = _hasValidPolicyRate && (Number(_rawPolicyRate) > 0 || _hasCitOverride) ? Number(_rawPolicyRate) : 20;
-    const citRatePct = (_hasCitOverride && _hasValidPolicyRate) ? policyRate : (policyRate !== 20 ? policyRate : defaultRate);
-    const citTierLabel = citRatePct === 0
-      ? '0% — Miễn thuế TNDN (DT năm trước ≤ 1 tỷ theo NĐ 141/2026/NĐ-CP; cần kiểm tra điều kiện loại trừ công ty con/liên kết)'
-      : (!hasPrevRev && policyRate === 20
-        ? '20% (phổ thông — chưa nhập doanh thu kỳ tính thuế liền trước)'
-        : (citRatePct === 15 ? '15% ước tính (DT năm trước > 1–3 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' :
-          (citRatePct === 17 ? '17% ước tính (DT năm trước > 3–50 tỷ — cần kiểm tra điều kiện loại trừ Luật TNDN 67/2025)' : `${citRatePct}% (phổ thông / cấu hình)`)));
-    const citBeforeReduction = profitBeforeTax > 0 ? Math.round(profitBeforeTax * (citRatePct / 100)) : 0;
+    const rawRate=policy.citRatePct;
+    const manual=policy.citRateOverride===true&&(typeof rawRate==='number'||typeof rawRate==='string')&&
+      /^\d+(?:\.\d{1,2})?$/.test(String(rawRate))&&Number(rawRate)>0&&Number(rawRate)<=50;
+    const citRatePct=manual?Number(rawRate):defaultRate;
+    const citTierLabel=manual?citRatePct+'% theo cấu hình thủ công':
+      !hasPrevRev?'20% tạm tính, chưa có doanh thu hợp lệ của năm trước':
+      citRatePct+'% ước tính theo doanh thu năm '+(_periodYear-1)+', cần xác minh điều kiện áp dụng';
+    // Profit in hundredths of VND × basis points. Round once to whole VND.
+    const citBeforeReduction=profitBeforeTax>0?Number((BigInt(toMinor(profitBeforeTax))*BigInt(Math.round(citRatePct*100))+500000n)/1000000n):0;
     const citReductionEligibleYear = (_periodYear === 2026 || _periodYear === 2027);
     const wholeYear=state.periodStart===_periodYear+"-01-01"&&state.periodEnd===_periodYear+"-12-31";
     const isCit30Eligible = Boolean(wholeYear && citReductionEligibleYear && rev > 0 && rev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
@@ -361,7 +369,11 @@
         ? 'Nghị định 141/2026/NĐ-CP (hiệu lực 01/01/2026) — miễn thuế TNDN (0%) cho DT năm trước ≤ 1 tỷ đồng'
         : 'Luật Thuế TNDN 67/2025/QH15');
     const risks = [];
-    if (!hasPrevRev && policyRate === 20) {
+    if(hasPrevRev&&policy.prevRevenueYear===undefined)risks.push({sev:'warn',code:'CIT_YEAR_UNKNOWN',
+      msg:'Cấu hình cũ chưa gắn năm. Xác nhận lại doanh thu năm '+(_periodYear-1)+' trước khi dùng kết quả.'});
+    if((rawPrevRev!=null&&rawPrevRev!==''&&!hasPrevRev)||(policy.citRateOverride===true&&!manual))
+      risks.push({sev:'warn',code:'CIT_INVALID_POLICY',msg:'Doanh thu sai năm, sai định dạng hoặc mức ép tay không hợp lệ. Đã bỏ dữ liệu lỗi, cần kiểm tra cấu hình TNDN.'});
+    if (!hasPrevRev && !manual) {
       risks.push({
         sev: 'warn',
         code: 'CIT_MISSING_PREV_REVENUE',
@@ -440,7 +452,7 @@
       dupVatExcluded,
       dupVatInExcluded,
       dupVatOutExcluded,
-      cit: { revenue: rev, prevYearRevenue: prevRev, hasPrevYearRevenue: hasPrevRev, periodYear: _periodYear, profitBeforeTax, citRatePct, citTierLabel, citBeforeReduction, citReduction30, citAfterReduction, isCit30Eligible, citLegalBasis, estimatedCit },
+      cit: { manual, revenue: rev, prevYearRevenue: prevRev, hasPrevYearRevenue: hasPrevRev, periodYear: _periodYear, profitBeforeTax, citRatePct, citTierLabel, citBeforeReduction, citReduction30, citAfterReduction, isCit30Eligible, citLegalBasis, estimatedCit },
       risks
     };
   }
@@ -520,73 +532,74 @@
     return { ok: warnings.length === 0, warnings, method: m, totalCost: Math.round(totalCost), totalZ: z, qty: q, unitCost };
   }
 
+  // Only stage journal entries and their logs. Publish one complete ledger snapshot.
+  function commitJournalBatch(entries){
+    if(stagingScan||!ledgerIsCurrent()||state.recoveryNotice)
+      return {ok:false,error:'Sổ đã thay đổi hoặc đang xử lý. Tải lại trước khi ghi.'};
+    const oldRows=state.journalEntries,oldLogs=state.logs,posted=[];
+    state.journalEntries=oldRows.slice();
+    state.logs=oldLogs.slice();
+    let committed=false;
+    try{
+      stagingScan=true;
+      for(const draft of entries){
+        const result=postJournalEntry(draft);
+        if(!result.ok)throw Error(result.errors?.join(' | ')||result.error||'Không ghi được bút toán.');
+        posted.push(result.entry);
+      }
+      stagingScan=false;
+      if(!saveState())throw Error('Không lưu được toàn bộ lô. Đã giữ nguyên sổ trước kết chuyển.');
+      committed=true;
+      return {ok:true,entries:posted};
+    }catch(e){
+      return {ok:false,rolledBack:true,posted:0,error:e.message,errors:[e.message]};
+    }finally{
+      stagingScan=false;
+      if(!committed){state.journalEntries=oldRows;state.logs=oldLogs;}
+    }
+  }
+
   function postCostingTransfer(opts) {
     if (!state) loadState();
     const o = opts && typeof opts === 'object' ? opts : {};
-    const dt = isValidIsoDate(o.date) ? o.date : (state.periodEnd || lastDayOfMonth(state.periodLabel) || todayISO());
-    const tb = computeAccountBalances();
-    const balDebit = (code) => tb.filter((r) => String(r.code || '') === code || String(r.code || '').startsWith(code)).reduce((s, r) => s + (Number(r.closeD || 0) - Number(r.closeC || 0)), 0);
-    const blocked=tb.find(r=>/^(621|622|627)/.test(r.code)&&(r.closeD||r.closeC)&&
+    const dt=o.date??state.periodEnd;
+    if(!isValidIsoDate(dt)||dt<state.periodStart||dt>state.periodEnd)return {ok:false,error:'Ngày kết chuyển giá thành phải thuộc kỳ đang mở.'};
+    if(o.targetAcc!=null&&!['155','632'].includes(String(o.targetAcc).trim()))return {ok:false,error:'Kiểm tra tài khoản nhận giá thành.'};
+    const tb = computeAccountBalances({asOf:dt});
+    const blocked=tb.find(r=>isWipCostAcc(r.code)&&(r.closeD||r.closeC)&&
       state.accounts.some(a=>a.code!==r.code&&String(a.code).startsWith(r.code)));
     if(blocked)return {ok:false,error:'TK tổng hợp '+blocked.code+' có số dư trực tiếp. Đối chiếu và phân bổ sang tài khoản chi tiết trước khi kết chuyển.'};
-    const d621 = Math.round(balDebit('621'));
-    const d622 = Math.round(balDebit('622'));
-    const d627 = Math.round(balDebit('627'));
-    if (d621 < 0 || d622 < 0 || d627 < 0) {
-      return { ok: false, error: 'TK 621/622/627 đang có số dư Có (kết chuyển vượt chi phí). Kiểm tra lại sổ trước khi kết chuyển thêm.' };
-    }
-    const wipIn = d621 + d622 + d627;
-    const finishedCost = Math.max(0, Math.round(Number(o.finishedCost) || 0));
+    const costs=tb.filter(r=>isWipCostAcc(r.code));
+    if(costs.some(r=>r.closeC>0))return {ok:false,error:'TK chi phí sản xuất đang có số dư Có. Kiểm tra trước khi kết chuyển.'};
+    const wipIn=fromMinor(costs.reduce((n,r)=>n+toMinor(r.closeD),0));
+    const finishedCost=Number(o.finishedCost??0);
+    if(!isSafeMoneyAmount(finishedCost)||finishedCost<0||ledgerMoney(finishedCost)!==finishedCost)
+      return {ok:false,error:'Giá thành hoàn thành không hợp lệ.'};
     const targetAcc = String(o.targetAcc || '155').trim() === '632' ? '632' : '155';
     if (wipIn <= 0 && finishedCost <= 0) {
-      return { ok: false, error: 'Chưa có phát sinh Nợ trên TK 621/622/627 và chưa nhập giá thành hoàn thành để kết chuyển.' };
+      return { ok: false, error: 'Chưa có phát sinh Nợ trên TK 621/622/623/627 và chưa nhập giá thành hoàn thành để kết chuyển.' };
     }
     const entries = [];
     if (wipIn > 0) {
       const lines1 = [{ account: '154', debit: wipIn, credit: 0 }];
-      ['621', '622', '627'].forEach((grp) => {
-        const grpRows = tb.filter((r) => String(r.code || '') === grp || String(r.code || '').startsWith(grp));
-        grpRows.forEach((r) => {
-          const code = String(r.code || '');
-          const isParent = (state.accounts || []).some((a) => a && a.code !== code && String(a.code).startsWith(code));
-          if (isParent) return;
-          const bal = Math.round(Number(r.closeD || 0) - Number(r.closeC || 0));
-          if (bal > 0) lines1.push({ account: code, debit: 0, credit: bal });
-        });
-      });
-      const r1 = postJournalEntry({ date: dt, desc: o.desc || 'Kết chuyển chi phí sản xuất 621/622/627 sang 154', lines: lines1, isClosing: true });
-      if (!r1.ok) return { ok: false, error: (r1.errors || []).join(' | ') || 'Không ghi được bút toán kết chuyển sang 154.' };
-      entries.push(r1.entry);
+      for(const r of costs)if(r.closeD>0)lines1.push({account:r.code,debit:0,credit:r.closeD});
+      entries.push({date:dt,desc:o.desc||'Kết chuyển chi phí sản xuất sang 154',lines:lines1,isClosing:true});
     }
-    if (finishedCost > 0) {
-      const tbAfter = computeAccountBalances();
-      const bal154 = Math.round(tbAfter.filter((r) => String(r.code || '') === '154' || String(r.code || '').startsWith('154')).reduce((s, r) => s + (Number(r.closeD || 0) - Number(r.closeC || 0)), 0));
-      if (finishedCost > bal154) {
-        // Rollback step 1 atomically so books stay clean
-        let _rbOk1 = true;
-        if (entries.length) {
-          state.journalEntries = (state.journalEntries || []).filter((e) => e && e.id !== entries[0].id);
-          _rbOk1 = saveState();
-        }
-        return { ok: false, error: `Giá thành kết chuyển (${fmt(finishedCost)}) vượt số dư Nợ TK 154 hiện có (${fmt(bal154)}). ` + (_rbOk1 ? 'Đã hoàn tác an toàn.' : 'CẢNH BÁO: chưa lưu được hoàn tác vào bộ nhớ cục bộ.') };
-      }
-      const r2 = postJournalEntry({
-        date: dt,
-        desc: o.finishedDesc || `Kết chuyển giá thành hoàn thành 154 sang ${targetAcc}`,
-        lines: [{ account: targetAcc, debit: finishedCost, credit: 0 }, { account: '154', debit: 0, credit: finishedCost }],
-        isClosing: true
-      });
-      if (!r2.ok) {
-        let _rbOk2 = true;
-        if (entries.length) {
-          state.journalEntries = (state.journalEntries || []).filter((e) => e && e.id !== entries[0].id);
-          _rbOk2 = saveState();
-        }
-        return { ok: false, error: ((r2.errors || []).join(' | ') || `Không ghi được bút toán kết chuyển 154 → ${targetAcc}.`) + (_rbOk2 ? '' : ' (CẢNH BÁO: chưa lưu được hoàn tác cục bộ.)') };
-      }
-      entries.push(r2.entry);
+    if(finishedCost>0){
+      const available=tb.filter(r=>/^154/.test(r.code)).reduce((sum,r)=>sum+toMinor(r.closeD)-toMinor(r.closeC),toMinor(wipIn));
+      if(toMinor(finishedCost)>available)return {ok:false,error:'Giá thành vượt số dư Nợ TK 154 có thể kết chuyển.'};
+      entries.push({date:dt,desc:'Kết chuyển giá thành hoàn thành từ 154 sang '+targetAcc,
+        lines:[{account:targetAcc,debit:finishedCost,credit:0},{account:'154',debit:0,credit:finishedCost}],isClosing:false});
     }
-    return { ok: true, entries, transferredTo154: wipIn, transferredOut154: finishedCost, targetAcc };
+    const result=commitJournalBatch(entries);
+    return result.ok?{...result,transferredTo154:wipIn,transferredOut154:finishedCost,targetAcc}:result;
+  }
+
+  function balanceSide(r,wip){
+    if(/^131/.test(r.code)&&r.closeC>0)return 'liabilities';
+    if(/^331/.test(r.code)&&r.closeD>0)return 'assets';
+    if(isWipCostAcc(r.code))return wip>0?'assets':wip<0?'liabilities':'';
+    return /^[12]/.test(r.code)?'assets':/^3/.test(r.code)?'liabilities':'';
   }
 
   function computeFinancialStatements() {
@@ -595,78 +608,50 @@
     // BUG-FS-01 (v9.73): computeAccountBalances cộng trực tiếp theo TK ghi trên dòng
     // bút toán, KHÔNG rollup cha/con. Lọc "TK lá" cũ loại mất TK cha có phát sinh
     // trực tiếp (vd 642, 111) nên CĐPS báo cân giả. Totals phải cộng TOÀN BỘ dòng tb.
-    const leafTb = tb;
-    const totalOpenD = leafTb.reduce((s, r) => s + r.openD, 0);
-    const totalOpenC = leafTb.reduce((s, r) => s + r.openC, 0);
-    const totalPerD = leafTb.reduce((s, r) => s + r.perD, 0);
-    const totalPerC = leafTb.reduce((s, r) => s + r.perC, 0);
-    const totalCloseD = leafTb.reduce((s, r) => s + r.closeD, 0);
-    const totalCloseC = leafTb.reduce((s, r) => s + r.closeC, 0);
 
-    const wipCost = leafTb.filter((r) => ['621','622','627'].some((p) => String(r.code || '').startsWith(p))).reduce((s, r) => s + (r.closeD - r.closeC), 0);
+    const leafTb = tb;
+    const total=k=>fromMinor(leafTb.reduce((s,r)=>s+toMinor(r[k]),0));
+    const totalOpenD=total('openD'),totalOpenC=total('openC'),totalPerD=total('perD'),totalPerC=total('perC');
+    const totalCloseD=total('closeD'),totalCloseC=total('closeC');
+    const balance=match=>fromMinor(leafTb.reduce((sum,r)=>match(r)?sum+toMinor(r.closeD)-toMinor(r.closeC):sum,0));
+    const wipCost=balance(r=>isWipCostAcc(r.code));
     const wipAsset = Math.max(0, wipCost);
     const wipCreditBalance = Math.max(0, -wipCost);
     const fsWarnings = [];
     const integrity = ledgerIntegrity(tb);
-    if(integrity.length)fsWarnings.push('Có '+integrity.length+' bút toán cần kiểm tra. '+integrity.slice(0,4).join(' · '));
-    if (wipCreditBalance > 0) fsWarnings.push(`TK 621/622/627 đang có số dư Có ${fmt(wipCreditBalance)} — kết chuyển vượt chi phí phát sinh; số dư Có được trình bày bên nguồn vốn để không làm âm tài sản, cần rà soát bút toán kết chuyển.`);
-    const assets = leafTb.filter((r) => r.group === '1' || r.group === '2').reduce((s, r) => s + (r.closeD - r.closeC), 0) + wipAsset;
-    const liabilities = leafTb.filter((r) => r.group === '3').reduce((s, r) => s + (r.closeC - r.closeD), 0) + wipCreditBalance;
-    const equity = leafTb.filter((r) => r.group === '4').reduce((s, r) => s + (r.closeC - r.closeD), 0);
-    // ACC-01 & BCTC-01: Loại trừ bút toán kết chuyển 911 và không đưa 621/622/627 (chi phí SX dở dang) vào CP KQKD
-    let revenue = 0, expenses = 0, hasClosingInPeriod = false;
-    (state.journalEntries || []).forEach((e) => {
-      if (!isPostedJE(e)) return;
-      if (state.periodStart && state.periodEnd && e.date && (e.date < state.periodStart || e.date > state.periodEnd)) return;
-      if (isClosingEntry(e)) { hasClosingInPeriod = true; return; }
-      (e.lines || []).forEach((ln) => {
-        const code = String(ln.account || '');
-        const grp = code[0];
-        const d = Number(ln.debit) || 0;
-        const c = Number(ln.credit) || 0;
-        if (grp === '5' || grp === '7') revenue += (c - d);
-        else if ((grp === '6' && !isWipCostAcc(code)) || grp === '8') expenses += (d - c);
-      });
-    });
-    const netProfit = revenue - expenses;
-    const unclosedProfit = leafTb.filter((r) => ['5', '7', '9'].includes(r.group)).reduce((s, r) => s + (r.closeC - r.closeD), 0)
-      - leafTb.filter((r) => ['6', '8'].includes(r.group) && !isWipCostAcc(String(r.code || ''))).reduce((s, r) => s + (r.closeD - r.closeC), 0);
-    const cash111 = leafTb.filter((r) => r.code.startsWith('111')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
-    const bank112 = leafTb.filter((r) => r.code.startsWith('112')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
-    const ar131 = leafTb.filter((r) => r.code.startsWith('131')).reduce((s, r) => s + (r.closeD - r.closeC), 0);
-    const ap331 = leafTb.filter((r) => r.code.startsWith('331')).reduce((s, r) => s + (r.closeC - r.closeD), 0);
+    if (wipCreditBalance > 0) fsWarnings.push(`TK 621/622/623/627 đang có số dư Có ${fmt(wipCreditBalance)} — kết chuyển vượt chi phí phát sinh; số dư Có được trình bày bên nguồn vốn để không làm âm tài sản, cần rà soát bút toán kết chuyển.`);
+    if(![totalOpenD,totalOpenC,totalPerD,totalPerC,totalCloseD,totalCloseC].every(n=>Number.isSafeInteger(toMinor(n))))
+      integrity.push('Tổng sổ vượt giới hạn chính xác');
+    if(integrity.length)fsWarnings.push('Có '+integrity.length+' lỗi dữ liệu sổ. '+integrity.slice(0,4).join(' · '));
+    // Classify each booked account by its ending balance. A contra-asset (214/229)
+    // stays in assets. No guessed split by counterparty without a reconciled subledger.
+    const customerAdvances=ledgerMoney(-balance(r=>/^131/.test(r.code)&&r.closeC>0));
+    const supplierAdvances=balance(r=>/^331/.test(r.code)&&r.closeD>0);
+    const tradeReceivables=balance(r=>/^131/.test(r.code)&&r.closeD>0);
+    const tradePayables=ledgerMoney(-balance(r=>/^331/.test(r.code)&&r.closeC>0));
+    const assets=ledgerMoney(balance(r=>balanceSide(r,wipCost)==='assets'));
+    const liabilities=ledgerMoney(-balance(r=>balanceSide(r,wipCost)==='liabilities'));
+    if(customerAdvances||supplierAdvances)fsWarnings.push('Theo số dư từng tài khoản, khách trả trước '+fmt(customerAdvances)+', trả trước người bán '+fmt(supplierAdvances)+'. Cần đối chiếu chi tiết từng đối tượng.');
+    const equity=ledgerMoney(-balance(r=>/^4/.test(r.code)));
+    const result=periodResult();
+    const unclosedProfit=ledgerMoney(-balance(r=>/^[5-9]/.test(r.code)&&!isWipCostAcc(r.code)));
+    const cash111=balance(r=>/^111/.test(r.code)),bank112=balance(r=>/^112/.test(r.code));
+    const ar131=balance(r=>/^131/.test(r.code)),ap331=ledgerMoney(-balance(r=>/^331/.test(r.code)));
 
     const unbalancedEntries = (state.journalEntries || []).filter((j) => isPostedJE(j)
       && isValidIsoDate(j.date) && (!state.periodEnd || j.date <= state.periodEnd))
       .map((j) => {
-        const d = (j.lines || []).reduce((a, l) => a + toMinor(l.debit || 0), 0);
-        const c = (j.lines || []).reduce((a, l) => a + toMinor(l.credit || 0), 0);
+        const d = ledgerLines(j).reduce((a, l) => a + toMinor(l.debit || 0), 0);
+        const c = ledgerLines(j).reduce((a, l) => a + toMinor(l.credit || 0), 0);
         return { id: j.id, code: j.code || j.id, date: j.date, desc: j.desc || '', totalDebit: fromMinor(d), totalCredit: fromMinor(c), diff: fromMinor(d - c) };
       }).filter((x) => x.diff !== 0);
+    const balancedTB=!integrity.length&&!unbalancedEntries.length&&totalOpenD===totalOpenC&&totalPerD===totalPerC&&totalCloseD===totalCloseC;
     return {
-      tb,
-      totals: { totalOpenD, totalOpenC, totalPerD, totalPerC, totalCloseD, totalCloseC, diff: totalCloseD - totalCloseC },
-      unbalancedEntries,
-      integrity,
-      balancedTB: !integrity.length && Math.round(totalPerD) === Math.round(totalPerC) && Math.round(totalCloseD) === Math.round(totalCloseC) && unbalancedEntries.length === 0,
-      assets: Math.round(assets),
-      wipCost: Math.round(wipCost),
-      wipAsset: Math.round(wipAsset),
-      wipCreditBalance: Math.round(wipCreditBalance),
-      fsWarnings,
-      liabilities: Math.round(liabilities),
-      equity: Math.round(equity),
-      balancedBS: !integrity.length && !unbalancedEntries.length && Math.round(assets) === Math.round(liabilities + equity + unclosedProfit),
-      revenue: Math.round(revenue),
-      expenses: Math.round(expenses),
-      netProfit: Math.round(netProfit),
-      hasClosingInPeriod,
-      unclosedProfit: Math.round(unclosedProfit),
-      cashTotal: Math.round(cash111 + bank112),
-      cash111: Math.round(cash111),
-      bank112: Math.round(bank112),
-      ar131: Math.round(ar131),
-      ap331: Math.round(ap331)
+      tb,totals:{totalOpenD,totalOpenC,totalPerD,totalPerC,totalCloseD,totalCloseC,diff:ledgerMoney(totalCloseD-totalCloseC)},
+      customerAdvances,supplierAdvances,tradeReceivables,tradePayables,
+      unbalancedEntries,integrity,balancedTB,assets,wipCost,wipAsset,wipCreditBalance,fsWarnings,liabilities,equity,
+      balancedBS:balancedTB&&toMinor(assets)===toMinor(liabilities)+toMinor(equity)+toMinor(unclosedProfit),
+      ...result,unclosedProfit,cashTotal:fromMinor(toMinor(cash111)+toMinor(bank112)),cash111,bank112,ar131,ap331
     };
   }
 
@@ -706,24 +691,24 @@ function beUnitsExact(f,p,v) {
       leafBal.forEach((a) => {
         if (re.test(String(a.code))) s += side === 'D' ? ((Number(a.closeD) || 0) - (Number(a.closeC) || 0)) : ((Number(a.closeC) || 0) - (Number(a.closeD) || 0));
       });
-      return Math.round(s);
+      return ledgerMoney(s);
     };
     const ar = computeAging('AR',state.periodEnd);
     const ap = computeAging('AP',state.periodEnd);
     const invSummary = computeInventorySummary();
-    const invSub = Math.round(invSummary.reduce((s, i) => s + (Number(i.value) || 0), 0));
-    const faAccumSub = Math.round((state.fixedAssets || []).reduce((s,a)=>{
+    const invSub = ledgerMoney(invSummary.reduce((s, i) => s + (Number(i.value) || 0), 0));
+    const faAccumSub = ledgerMoney((state.fixedAssets || []).reduce((s,a)=>{
       if(!a||a.startDate>state.periodEnd||(disposedAsset(a)&&(!a.disposal?.date||a.disposal.date<=state.periodEnd)))return s;
       return s+(Number(a.accumulated??a.accumDep)||0);
     },0));
     const checks = [
-      { key: 'AR_131', label: 'Công nợ phải thu ↔ TK 131', sub: Math.round((ar.buckets && ar.buckets.total) || 0), gl: netByRegex(/^131/, 'D') },
-      { key: 'AP_331', label: 'Công nợ phải trả ↔ TK 331', sub: Math.round((ap.buckets && ap.buckets.total) || 0), gl: netByRegex(/^331/, 'C') },
+      { key: 'AR_131', label: 'Công nợ phải thu ↔ TK 131', sub: ledgerMoney((ar.buckets && ar.buckets.total) || 0), gl: netByRegex(/^131/, 'D') },
+      { key: 'AP_331', label: 'Công nợ phải trả ↔ TK 331', sub: ledgerMoney((ap.buckets && ap.buckets.total) || 0), gl: netByRegex(/^331/, 'C') },
       { key: 'INV_15x', label: 'Tồn kho ↔ TK 151/152/153/155/156/157', sub: invSub, gl: netByRegex(/^(151|152|153|155|156|157)/, 'D') },
       { key: 'FA_214', label: 'Hao mòn lũy kế TSCĐ ↔ TK 214', sub: faAccumSub, gl: netByRegex(/^214/, 'C') }
     ].map((c) => {
-      const diff = c.sub - c.gl;
-      const mismatched = (c.sub !== 0 || c.gl !== 0) && Math.abs(diff) > 1;
+      const diff = fromMinor(toMinor(c.sub)-toMinor(c.gl));
+      const mismatched = diff!==0;
       return Object.assign({}, c, { diff, ok: !mismatched });
     });
     return { ok: checks.every((c) => c.ok), checks, mismatches: checks.filter((c) => !c.ok) };
@@ -788,7 +773,7 @@ function beUnitsExact(f,p,v) {
     const dupCodes = Object.keys(codes).filter((c) => codes[c] > 1);
     if (dupCodes.length) findings.push({ sev: 'err', msg: `Trùng mã bút toán: ${dupCodes.join(', ')}.` });
     const unbalanced = (state.journalEntries || []).filter((j) => isPostedJE(j) &&
-      (j.lines || []).reduce((a, l) => a + toMinor(l.debit || 0), 0) !== (j.lines || []).reduce((a, l) => a + toMinor(l.credit || 0), 0));
+      ledgerLines(j).reduce((a, l) => a + toMinor(l.debit || 0), 0) !== ledgerLines(j).reduce((a, l) => a + toMinor(l.credit || 0), 0));
     if (unbalanced.length) findings.push({ sev: 'err', msg: `Có ${unbalanced.length} bút toán đã lưu KHÔNG cân Nợ/Có: ${unbalanced.map((j) => j.code).join(', ')}.` });
     const postedCodes = new Set();
     (state.journalEntries || []).filter((j) => isPostedJE(j)).forEach((j) => (j.lines || []).forEach((l) => postedCodes.add(String(l.account))));

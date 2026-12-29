@@ -9,15 +9,42 @@
     return !!je && !je.voided && (je.status === 'posted' || je.status === undefined || je.status === null || je.status === '');
   }
 
+  // Ledger contract: integer hundredths internally. Conversion only at public boundaries.
+  const ledgerMoney = value => fromMinor(toMinor(value)) || 0;
+  const ledgerLines = entry => Array.isArray(entry?.lines)?entry.lines.filter(Boolean):[];
+  const isWipCostAcc = code => /^(621|622|623|627)/.test(code);
+  function isClosingEntry(j){
+    const lines=ledgerLines(j);
+    if(lines.some(l=>String(l.account).trim().startsWith('911')))return true;
+    // Older builds marked 154 → 632 as closing. This is a cost of sale.
+    return j.isClosing===true && !(lines.some(l=>/^154/.test(l.account))&&lines.some(l=>/^632/.test(l.account)));
+  }
+  function periodResult(){
+    let income=0,expense=0,tax=0,hasClosingInPeriod=false;
+    for(const j of state.journalEntries){
+      if(!isPostedJE(j)||!isValidIsoDate(j.date)||j.date<state.periodStart||j.date>state.periodEnd)continue;
+      if(isClosingEntry(j)){hasClosingInPeriod=true;continue;}
+      for(const l of ledgerLines(j)){
+        const code=String(l.account).trim(),net=toMinor(l.debit)-toMinor(l.credit);
+        if(/^[57]/.test(code))income-=net;
+        if(/^[68]/.test(code)&&!isWipCostAcc(code))expense+=net;
+        if(/^821/.test(code))tax+=net;
+      }
+    }
+    return {revenue:fromMinor(income),expenses:fromMinor(expense),netProfit:fromMinor(income-expense),
+      profitBeforeTax:fromMinor(income-expense+tax),incomeTaxExpense:fromMinor(tax),hasClosingInPeriod};
+  }
+
   function computeAccountBalances(opts) {
     if (!state) loadState();
     const includeAll = !!(opts && opts.includeAllDates);
+    const end=opts?.asOf||state.periodEnd;
     const map = new Map();
     state.accounts.forEach((a) => {
       map.set(a.code, {
         code: a.code, name: a.name, group: a.group, level: a.level,
         nature: a.nature, active: a.active !== false,
-        openD: Number(a.openD) || 0, openC: Number(a.openC) || 0,
+        openD: toMinor(a.openD), openC: toMinor(a.openC),
         _priorD: 0, _priorC: 0,
         perD: 0, perC: 0, closeD: 0, closeC: 0
       });
@@ -26,13 +53,13 @@
       if (!isPostedJE(je)) return;
       const dt = String(je.date || '').trim();
       const isPrior = !includeAll && state.periodStart && dt && dt < state.periodStart;
-      const isFuture = !includeAll && state.periodEnd && dt && dt > state.periodEnd;
-      if (isFuture) return;
-      (je.lines || []).forEach((ln) => {
+      const isFuture = !includeAll && end && dt && dt > end;
+      if (isFuture || !isValidIsoDate(dt)) return;
+      ledgerLines(je).forEach((ln) => {
         const row = map.get(String(ln.account || '').trim());
         if (!row) return;
-        const d = Number(ln.debit) || 0;
-        const c = Number(ln.credit) || 0;
+        const d = toMinor(ln.debit);
+        const c = toMinor(ln.credit);
         if (isPrior) {
           row._priorD += d;
           row._priorC += c;
@@ -44,13 +71,11 @@
     });
     map.forEach((row) => {
       const openNet = (row.openD - row.openC) + (row._priorD - row._priorC);
-      if (openNet >= 0) { row.openD = Math.round(openNet); row.openC = 0; }
-      else { row.openD = 0; row.openC = Math.round(-openNet); }
-      delete row._priorD;
-      delete row._priorC;
-      const net = (row.openD - row.openC) + (row.perD - row.perC);
-      if (net >= 0) { row.closeD = Math.round(net); row.closeC = 0; }
-      else { row.closeD = 0; row.closeC = Math.round(-net); }
+      const net = openNet + row.perD - row.perC;
+      row.openD=fromMinor(Math.max(0,openNet));row.openC=fromMinor(Math.max(0,-openNet));
+      row.closeD=fromMinor(Math.max(0,net));row.closeC=fromMinor(Math.max(0,-net));
+      row.perD=fromMinor(row.perD);row.perC=fromMinor(row.perC);
+      delete row._priorD; delete row._priorC;
     });
     return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code));
   }
@@ -107,7 +132,7 @@
       }
       if (d > 0 && c > 0) errors.push(`Dòng ${idx + 1}: vừa có Nợ vừa có Có trên cùng dòng — tách thành 2 dòng riêng.`);
       if (!Number.isFinite(d) || !Number.isFinite(c)) errors.push(`Dòng ${idx + 1}: số tiền không phải số hữu hạn.`);
-      else if (Math.abs(d * 100 - Math.round(d * 100)) > 1e-6 || Math.abs(c * 100 - Math.round(c * 100)) > 1e-6) {
+      else if (ledgerMoney(d)!==d || ledgerMoney(c)!==c) {
         errors.push(`Dòng ${idx + 1}: số tiền có hơn 2 chữ số thập phân — không tự làm tròn khi ghi sổ.`);
       }
       sumDMinor += toMinor(d);
@@ -163,6 +188,13 @@
         if (jDate <= dt) cashAsOfMinor += net;
         else if (net) laterCash.set(jDate, (laterCash.get(jDate) || 0) + net);
       });
+      // Posted rows staged in this import have not reached state yet.
+      for(const [day,net] of batch?.cashByDay||[]){
+        if(state.periodEnd&&day>state.periodEnd)continue;
+        curCashMinor+=net;
+        if(day<=dt)cashAsOfMinor+=net;
+        else laterCash.set(day,(laterCash.get(day)||0)+net);
+      }
       const projectedMinor = curCashMinor + cashDebitMinor - cashCreditMinor;
       const projectedAsOfMinor = cashAsOfMinor + cashDebitMinor - cashCreditMinor;
       if (projectedAsOfMinor < 0) {
@@ -264,7 +296,14 @@
     }
     for(const row of link?.stockRows||[])row.journalId=je.id;
     if (inventoryRow) inventoryRow.journalId = je.id;
-    state.journalEntries.unshift(je);
+    if(batch?.pending){
+      batch.pending.push(je);
+      if(isPostedJE(je)){
+        const cash=batch.cashByDay??=new Map();
+        for(const line of je.lines)if(String(line.account).startsWith('111'))
+          cash.set(je.date,(cash.get(je.date)||0)+toMinor(line.debit||0)-toMinor(line.credit||0));
+      }
+    }else state.journalEntries.unshift(je);
     addAccLog('Ghi sổ bút toán', `${je.code}: ${je.desc} (${fmt(je.totalDebit)})`);
     if (!saveState()) {
       revert.forEach(undo=>undo());
@@ -486,7 +525,7 @@
     if (!Number.isFinite(amt) || amt <= 0) errors.push('Số tiền chứng từ phải là số hữu hạn > 0.');
     else if (!isSafeMoneyAmount(amt)) errors.push('Số tiền chứng từ vượt ngưỡng an toàn (tối đa 90 nghìn tỷ VNĐ).');
     else if (!Number.isInteger(amt)) errors.push('Số tiền chứng từ (VNĐ) phải là số nguyên đồng — không tự làm tròn.');
-    const vatR = (v.vatRate === '' || v.vatRate === null || v.vatRate === undefined) ? 0 : Number(v.vatRate);
+    const vatR = (vatCategory(v)||v.vatRate === '' || v.vatRate === null || v.vatRate === undefined) ? 0 : Number(v.vatRate);
     if (!Number.isFinite(vatR) || vatR < 0 || vatR > 100) errors.push(`Thuế suất GTGT (${v.vatRate}) không hợp lệ — phải từ 0% đến 100%.`);
     else if (![0, 5, 8, 10].includes(vatR)) warnings.push(`Thuế suất GTGT ${vatR}% không thuộc mức phổ thông (0%, 5%, 8%, 10%) — sẽ không được tự động khấu trừ, cần kiểm tra hóa đơn gốc.`);
     // Outside the configured period, the rate needs documentary verification.
@@ -568,6 +607,7 @@
       party: String(v.party || '').trim(),
       amount: amt,
       vatRate: vatR,
+      ...(vatCategory(v)?{vatCode:vatCategory(v)}:{}),
       ...(typeof v.vatIncluded === 'boolean' ? { vatIncluded: v.vatIncluded } : {}),
       ...(typeof v.amountIncludesVat === 'boolean' ? { amountIncludesVat: v.amountIncludesVat } : {}),
       sourceRef: String(v.sourceRef || ''),
@@ -626,6 +666,7 @@
         for(const k of ['amountExVat','vatAmount']) if(p[k]===undefined)delete check[k];
       }
       check.vatMismatchReason=p.vatMismatchReason;
+      if(p.vatRate!==undefined&&(Number(p.vatRate)!==0||vatCategory(p)))delete check.vatCode;
       const invalidVat=vatDataError(check);
       if(invalidVat)errors.push(invalidVat);
     }
@@ -681,7 +722,9 @@
       }
       if (p.type !== undefined) next.type = String(p.type || next.type);
       if (p.vatRate !== undefined) {
-        const r = Number(p.vatRate);
+        const r = vatCategory(p)?0:Number(p.vatRate);
+        if(vatCategory(p))next.vatCode=vatCategory(p);
+        else if(r!==0)delete next.vatCode;
         if (!Number.isFinite(r) || r < 0 || r > 100) errors.push('Thuế suất GTGT không hợp lệ (0–100%).');
         else next.vatRate = r;
       }
