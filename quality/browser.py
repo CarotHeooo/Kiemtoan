@@ -76,6 +76,57 @@ def interact(p):
     ev(278)
     print("UI OK")
 
+def restore_checks(page):
+    results=page.evaluate("""async()=>{
+      const api=AccountingPro, checks=[];
+      const expect=(label,v)=>{if(!v)throw Error(label);checks.push(label)};
+      api.setActivePeriod('2026-12');
+      const current=api.getState(),other={...structuredClone(current),taxCode:'0200000002'};
+      current.taxCode='0100000001';
+      const data=Object.fromEntries(ALL_AUDITPRO_STORES.map(k=>[k,[]]));
+      const item={id:'accounting_state_ws_B',data:{workspaceId:'B',state:other}};
+      const key='auditpro_accounting_v1_ws_B';
+      data.app_state=[item];
+      data.audits=[{id:'restore-check',name:'Hồ sơ thử'}];
+      const exists=async()=> (await dbGetAll('audits')).some(a=>a.id==='restore-check');
+      let calls=0,bad=false,edit=false,id="sample",count=2;
+      window.confirm=()=>true;
+      window.cloudApiFetch=async()=>{
+        calls++;
+        if(edit)localStorage.setItem(key,JSON.stringify({...other,taxCode:'changed'}));
+        return {id,record_count:count,data,checksum_sha256:bad?'0'.repeat(64):await sha256Hex(JSON.stringify(data))};
+      };
+      const attempt=(checkOnly=true)=>cloudRestoreBackup('sample',{checkOnly});
+      const burst=await Promise.all(Array.from({length:12},()=>attempt()));
+      expect('12 lần bấm chỉ kiểm tra một lần',calls===1&&burst.filter(Boolean).length===1);
+      expect('Ghi thử không để lại bản ghi',!await exists()&&!localStorage.getItem(key));
+      localStorage.setItem(key,JSON.stringify({...other,lockedPeriods:['2026-12']}));
+      expect('Đối chiếu đúng kỳ khóa công ty B',!await attempt()&&!await attempt(false));
+      localStorage.setItem(key,JSON.stringify({bookV2:{ref:{ws:'B'}}}));
+      expect('Không ghi một phần khi bỏ qua sổ lớn',!await attempt(false)&&!await exists());
+      localStorage.removeItem(key);
+      data.audits.push(data.audits[0]);
+      expect('ID trùng',!await attempt(false));
+      data.audits.pop();
+      id='different';expect('Sai mã sao lưu',!await attempt(false));id='sample';
+      count=3;expect('Lệch số bản ghi',!await attempt(false));count=2;
+      bad=true;
+      expect('Sai SHA-256',!await attempt(false));bad=false;
+      item.data.workspaceId='C';
+      expect('Mã công ty mâu thuẫn',!await attempt());item.data.workspaceId='B';
+      edit=true;
+      expect('Chặn thay đổi khi đang tải',!await attempt(false)&&JSON.parse(localStorage.getItem(key)).taxCode==='changed'&&!await exists());
+      edit=false;localStorage.removeItem(key);
+      expect('Khôi phục đồng thời hai kho',await attempt(false)&&await exists()&&JSON.parse(localStorage.getItem(key)).taxCode===other.taxCode);
+      return checks
+    }""")
+    print('Restore checks',len(results),results)
+    page.reload()
+    page.wait_for_function('!!window.AccountingPro && !!APP.db')
+    assert page.evaluate("""async()=>JSON.parse(localStorage.auditpro_accounting_v1_ws_B).taxCode==='0200000002' &&
+      (await dbGetAll('audits')).some(a=>a.id==='restore-check')""")
+    print('Restore reload PASS')
+
 def main():
     if not __debug__: raise RuntimeError("Không dùng Python -O")
     with http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Handler,directory=str(root))) as srv, sync_playwright() as pw:
@@ -83,7 +134,7 @@ def main():
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or None)
         try:
-            for test,width in [(compare,1280),(interact,390)]:
+            for test,width in [(compare,1280),(interact,390),(restore_checks,320)]:
                 page=browser.new_page(service_workers='block',viewport={'width':width,'height':800})
                 errors=exercise(page,origin)
                 test(page)
