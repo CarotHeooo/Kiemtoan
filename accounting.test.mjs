@@ -859,3 +859,44 @@ test('G12 cấu hình riêng từng năm và bảo vệ chính sách trong bản
  const result=a.importJsonBackup({data},{validateOnly:true,allowMissingChecksum:true});
  assert.equal(result.ok,false);assert.match(result.error,/khóa/);
 });
+
+test('12.63 Xuất hết đích danh không để treo giá trị hoặc ghi nhầm giá vốn',()=>{
+ const a=fresh(),s=a.getState();
+ s.invMethod='SPECIFIC';
+ s.inventoryItems=[{id:'item',code:'SP',openQty:0,openVal:0}];
+ const input={itemCode:'SP',qty:10,date:'2026-12-01',unitCost:100000};
+ ok(a.recordInventoryTxn({...input,kind:'IN'}));
+ for(const unitCost of [90000,110000]){
+   const result=a.recordInventoryTxn({...input,kind:'OUT',unitCost});
+   assert.equal(result.ok,false);
+   assert.equal(s.journalEntries.length,1);
+   assert.equal(s.inventoryTxns.length,1);
+   assert.equal(a.computeInventorySummary()[0].value,1000000);
+ }
+ ok(a.recordInventoryTxn({...input,kind:'OUT'}));
+ assert.equal(a.computeInventorySummary()[0].value,0);
+ assert.equal(s.journalEntries.length,2);
+});
+test('12.63 Dữ liệu cũ còn tiền khi hết lượng, nhập sai giá và phiếu hủy',()=>{
+ const a=fresh(),s=a.getState();
+ s.inventoryItems=[{id:'x',code:'X',openQty:10,openVal:1000000}];
+ const row={itemId:'x',qty:10,dir:'OUT',date:'2026-12-03',unitCost:90000};
+ s.invMethod='SPECIFIC';s.inventoryTxns=[row];
+ assert.equal(a.computeInventorySummary()[0].invalidTxns,1);
+ assert.match(a.queryAiLocal('tồn kho').text,/kiểm tra dữ liệu: 1/);
+ s.inventoryTxns=[{...row,dir:'IN',unitCost:'sai'}];
+ assert.equal(a.computeInventorySummary()[0].invalidTxns,1);
+ s.inventoryTxns=[{...row,voided:true}];
+ ok(a.recordInventoryTxn({itemCode:'X',kind:'OUT',qty:10,date:'2026-12-05',unitCost:100000}));
+});
+test('12.63 Giữ lượng lẻ qua ba phương pháp',()=>{
+ for(const method of ['AVG','FIFO','SPECIFIC']){
+  const a=fresh(),s=a.getState();s.invMethod=method;
+  s.inventoryItems=[{id:'item',code:'SP',openQty:0,openVal:0}];
+  const input={itemCode:'SP',qty:0.001,date:'2026-12-01',unitCost:1000000};
+  ok(a.recordInventoryTxn({...input,kind:'IN'}));
+  assert.equal(a.computeInventorySummary()[0].qty,0.001);
+  ok(a.recordInventoryTxn({...input,kind:'OUT'}));
+  assert.equal(a.computeInventorySummary()[0].qty,0);
+ }
+});

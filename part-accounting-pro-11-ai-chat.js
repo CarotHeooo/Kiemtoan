@@ -81,7 +81,7 @@
       `THUẾ GTGT: Đầu vào=${Math.round(tax.vatIn)}đ | Đầu ra=${Math.round(tax.vatOut)}đ | Phải nộp=${Math.round(tax.vatPayable)}đ | CT thuế lỗi=${tax.invalidCount || 0}`,
       (() => { const tc = computeTaxCompliance(); return `RỦI RO THUẾ: HĐ>=5tr tiền mặt/thiếu CK=${tc.cashRiskVouchers.length} (VAT rủi ro=${tc.vatAtRisk}đ) | TNDN tạm tính=${tc.cit.estimatedCit}đ (${tc.cit.citRatePct}%)`; })(),
       `CÔNG NỢ: AR tổng=${Math.round(arTotal)}đ (quá hạn=${Math.round(arOverdue)}đ) | AP tổng=${Math.round(apTotal)}đ (quá hạn=${Math.round(apOverdue)}đ)`,
-      `TỒN KHO: Giá trị=${Math.round(invTotalVal)}đ | Mặt hàng=${invList.length} | Lỗi âm=${invNegCount}`,
+      `TỒN KHO: Giá trị=${Math.round(invTotalVal)}đ | Mặt hàng=${invList.length} | Lỗi âm=${invNegCount} | Mã cần kiểm tra dữ liệu=${invList.filter(x=>x.invalidOpening||x.invalidTxns).length}`,
       `CHECKLIST KHÓA SỔ: Đạt ${checklist.passCount} • Cảnh báo ${checklist.warnCount} • Lỗi ${checklist.failCount}`,
     ].join('\n');
   }
@@ -248,7 +248,7 @@
       const monthlyDep = assets.reduce((s, a) => s + periodDepreciation(a), 0);
       parts.push(
         `📦 Tồn kho & Tài sản cố định:`,
-        `• Tồn kho: ${invList.length} mặt hàng | Tổng giá trị: ${fmt(invVal)} | Dòng lỗi âm: ${invNeg}`,
+        `• Tồn kho: ${invList.length} mặt hàng | Tổng giá trị: ${fmt(invVal)} | Dòng lỗi âm: ${invNeg} | Mã cần kiểm tra dữ liệu: ${invList.filter(x=>x.invalidOpening||x.invalidTxns).length}`,
         `• TSCĐ: ${assets.length} tài sản | Khấu hao tháng ước tính: ${fmt(monthlyDep)}`
       );
       links.push({ label: 'Mở Tồn kho →', mod: 'inventory' }, { label: 'Mở TSCĐ →', mod: 'assets' });

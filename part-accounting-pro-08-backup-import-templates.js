@@ -316,7 +316,7 @@
         ((kind === 'IN' || specific) && !(effUnit > 0))) {
       return { ok: false, error: 'Số lượng hoặc đơn giá không hợp lệ. Giá đích danh phải lớn hơn 0.' };
     }
-    const history = (state.inventoryTxns || []).filter(x => x && !x.reversedById && x.itemId === item.id);
+    const history = (state.inventoryTxns || []).filter(x => x && !x.reversedById && !x.voided && x.itemId === item.id);
     const candidate = { date: dt, dir: kind, qty, unitCost: effUnit };
     const priorAmounts = new Map();
     if (history.some(x => x.date > dt || (kind === 'IN' && x.dir === 'OUT' && x.date === dt))) {
@@ -330,6 +330,7 @@
       if (x.date >= dt && (q < 0 || v < -0.5) && !shortage) shortage = x.date;
       if (priorAmounts.has(x) && priorAmounts.get(x) !== delta) changed = x.date;
     });
+    if (result.residualDate) return {ok:false,error:'Hết số lượng nhưng còn giá trị kho ngày '+result.residualDate+'. Kiểm tra đơn giá xuất và lô hàng trước khi ghi.'};
     if (shortage && !t.allowNegative) return { ok: false, error: 'Không đủ tồn kho hoặc giá trị kho tại ngày ' + shortage };
     if (changed) return { ok: false, error: 'Phiếu làm thay đổi giá trị đã ghi ngày ' + changed + '. Hãy xử lý phiếu liên quan trước.' };
     if (result.invalidOpening || result.invalidTxns || !Number.isSafeInteger(amount) || amount < 0 ||

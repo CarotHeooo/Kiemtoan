@@ -1991,8 +1991,8 @@ function protectedRows(book,months) {
       txns.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((a.dir === 'IN' ? 0 : 1) - (b.dir === 'IN' ? 0 : 1)));
       let qty = Number(it.openQty) || 0;
       let val = Number(it.openVal) || 0;
-      const invalidOpening = qty < 0 || val < 0 || (qty === 0 && val !== 0);
-      let invalidTxns = 0;
+      const invalidOpening = ![it.openQty??0,it.openVal??0].every(x=>Number.isFinite(Number(x))) || qty < 0 || val < 0 || (qty === 0 && val !== 0);
+      let invalidTxns = 0, residualDate = '';
       let firstLayer = 0;
       const fifoLayers = qty > 0 ? [{ qty, unit: qty > 0 ? val / qty : 0 }] : [];
       txns.forEach((t) => {
@@ -2000,7 +2000,8 @@ function protectedRows(book,months) {
         const tq = Number(t.qty) || 0;
         const price=activeMethod==='SPECIFIC'&&t.dir==='OUT' ? (t.lotUnitCost??t.unitCost) : t.unitCost;
         const tu=Number(price)||0;
-        if (!(tq > 0) || tu < 0 || !isValidIsoDate(t.date) || (t.dir !== 'IN' && t.dir !== 'OUT')) { invalidTxns++; return; }
+        if (!(tq > 0) || !Number.isFinite(tq) ||
+            (t.dir==='IN' && (price==null || !String(price).trim() || !Number.isFinite(Number(price)))) || tu < 0 || !isValidIsoDate(t.date) || (t.dir !== 'IN' && t.dir !== 'OUT')) { invalidTxns++; return; }
         if (t.dir === 'IN') {
           qty += tq;
           val += tq * tu;
@@ -2029,13 +2030,18 @@ function protectedRows(book,months) {
             val -= tq * avg;
           }
         }
-        if (Math.abs(qty) < 1e-10) qty = 0;
+        // Only cancel floating point dust from subtraction, never a small receipt.
+        if (t.dir==='OUT' && Math.abs(qty) <= 8*Number.EPSILON*tq) qty = 0;
+        if (qty===0 && Math.round(val)!==0) {
+          invalidTxns++;
+          residualDate ||= t.date;
+        }
         if (Math.abs(val) < 1e-8) val = 0;
         if (onMovement) onMovement(t, qty, val, Math.round(val) - before);
       });
       return {
         id: it.id, code: it.code, name: it.name, warehouse: it.warehouse || 'Kho chính',
-        qty: Number(qty.toFixed(2)), value: Math.round(val),
+        qty: Number(qty.toFixed(10)) || qty, residualDate, value: Math.round(val),
         unitAvg: qty > 0 ? Math.round(val / qty) : 0,
         negative: qty < 0,
         negativeValue: val < -0.5,
@@ -4349,7 +4355,7 @@ function beUnitsExact(f,p,v) {
         ((kind === 'IN' || specific) && !(effUnit > 0))) {
       return { ok: false, error: 'Số lượng hoặc đơn giá không hợp lệ. Giá đích danh phải lớn hơn 0.' };
     }
-    const history = (state.inventoryTxns || []).filter(x => x && !x.reversedById && x.itemId === item.id);
+    const history = (state.inventoryTxns || []).filter(x => x && !x.reversedById && !x.voided && x.itemId === item.id);
     const candidate = { date: dt, dir: kind, qty, unitCost: effUnit };
     const priorAmounts = new Map();
     if (history.some(x => x.date > dt || (kind === 'IN' && x.dir === 'OUT' && x.date === dt))) {
@@ -4363,6 +4369,7 @@ function beUnitsExact(f,p,v) {
       if (x.date >= dt && (q < 0 || v < -0.5) && !shortage) shortage = x.date;
       if (priorAmounts.has(x) && priorAmounts.get(x) !== delta) changed = x.date;
     });
+    if (result.residualDate) return {ok:false,error:'Hết số lượng nhưng còn giá trị kho ngày '+result.residualDate+'. Kiểm tra đơn giá xuất và lô hàng trước khi ghi.'};
     if (shortage && !t.allowNegative) return { ok: false, error: 'Không đủ tồn kho hoặc giá trị kho tại ngày ' + shortage };
     if (changed) return { ok: false, error: 'Phiếu làm thay đổi giá trị đã ghi ngày ' + changed + '. Hãy xử lý phiếu liên quan trước.' };
     if (result.invalidOpening || result.invalidTxns || !Number.isSafeInteger(amount) || amount < 0 ||
@@ -6339,7 +6346,7 @@ function beUnitsExact(f,p,v) {
       `THUẾ GTGT: Đầu vào=${Math.round(tax.vatIn)}đ | Đầu ra=${Math.round(tax.vatOut)}đ | Phải nộp=${Math.round(tax.vatPayable)}đ | CT thuế lỗi=${tax.invalidCount || 0}`,
       (() => { const tc = computeTaxCompliance(); return `RỦI RO THUẾ: HĐ>=5tr tiền mặt/thiếu CK=${tc.cashRiskVouchers.length} (VAT rủi ro=${tc.vatAtRisk}đ) | TNDN tạm tính=${tc.cit.estimatedCit}đ (${tc.cit.citRatePct}%)`; })(),
       `CÔNG NỢ: AR tổng=${Math.round(arTotal)}đ (quá hạn=${Math.round(arOverdue)}đ) | AP tổng=${Math.round(apTotal)}đ (quá hạn=${Math.round(apOverdue)}đ)`,
-      `TỒN KHO: Giá trị=${Math.round(invTotalVal)}đ | Mặt hàng=${invList.length} | Lỗi âm=${invNegCount}`,
+      `TỒN KHO: Giá trị=${Math.round(invTotalVal)}đ | Mặt hàng=${invList.length} | Lỗi âm=${invNegCount} | Mã cần kiểm tra dữ liệu=${invList.filter(x=>x.invalidOpening||x.invalidTxns).length}`,
       `CHECKLIST KHÓA SỔ: Đạt ${checklist.passCount} • Cảnh báo ${checklist.warnCount} • Lỗi ${checklist.failCount}`,
     ].join('\n');
   }
@@ -6506,7 +6513,7 @@ function beUnitsExact(f,p,v) {
       const monthlyDep = assets.reduce((s, a) => s + periodDepreciation(a), 0);
       parts.push(
         `📦 Tồn kho & Tài sản cố định:`,
-        `• Tồn kho: ${invList.length} mặt hàng | Tổng giá trị: ${fmt(invVal)} | Dòng lỗi âm: ${invNeg}`,
+        `• Tồn kho: ${invList.length} mặt hàng | Tổng giá trị: ${fmt(invVal)} | Dòng lỗi âm: ${invNeg} | Mã cần kiểm tra dữ liệu: ${invList.filter(x=>x.invalidOpening||x.invalidTxns).length}`,
         `• TSCĐ: ${assets.length} tài sản | Khấu hao tháng ước tính: ${fmt(monthlyDep)}`
       );
       links.push({ label: 'Mở Tồn kho →', mod: 'inventory' }, { label: 'Mở TSCĐ →', mod: 'assets' });
@@ -7230,7 +7237,7 @@ function beUnitsExact(f,p,v) {
             <div class="ap-acc-field"><label>Mã VT (nhập/xuất)</label><input id="accTxCode" placeholder="SP01" /></div>
             <div class="ap-acc-field"><label>Loại phiếu</label><select id="accTxDir"><option value="IN">Nhập kho (IN)</option><option value="OUT">Xuất kho (OUT)</option></select></div>
             <div class="ap-acc-field"><label>Số lượng</label><input id="accTxQty" type="number" min="0" placeholder="10" /></div>
-            <div class="ap-acc-field"><label>Đơn giá nhập (VNĐ)</label><input id="accTxCost" type="number" min="0" value="0" /></div>
+            <div class="ap-acc-field"><label>Đơn giá nhập / xuất đích danh (VNĐ)</label><input id="accTxCost" type="number" min="0" value="0" /></div>
             <div class="ap-acc-field"><label>Ngày ghi</label><input id="accTxDate" type="date" value="${todayISO()}" /></div>
           </div>
           <div class="ap-acc-actions"><button type="button" class="btn-secondary btn-sm" data-acc-act="inv-txn">📦 Ghi phiếu nhập/xuất kho</button></div>
@@ -7244,7 +7251,7 @@ function beUnitsExact(f,p,v) {
                   <td class="num">${esc(i.qty)}</td>
                   <td class="num">${fmt(i.unitAvg)}</td>
                   <td class="num">${fmt(i.value)}</td>
-                  <td>${i.negative ? '<span class="ap-acc-tag err">Tồn âm!</span>' : '<span class="ap-acc-tag ok">Ổn</span>'}</td>
+                  <td>${i.residualDate ? '<span class="ap-acc-tag err">Hết lượng, còn giá trị</span>' : i.invalidOpening || i.invalidTxns ? '<span class="ap-acc-tag err">Kiểm tra dữ liệu</span>' : i.negative || i.negativeValue ? '<span class="ap-acc-tag err">Tồn âm!</span>' : '<span class="ap-acc-tag ok">Ổn</span>'}</td>
                 </tr>`).join('') : '<tr><td colspan="6">Chưa có danh mục hàng tồn kho.</td></tr>'}
               </tbody>
             </table>

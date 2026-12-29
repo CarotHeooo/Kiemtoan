@@ -280,7 +280,7 @@
             <div class="ap-acc-field"><label>Mã VT (nhập/xuất)</label><input id="accTxCode" placeholder="SP01" /></div>
             <div class="ap-acc-field"><label>Loại phiếu</label><select id="accTxDir"><option value="IN">Nhập kho (IN)</option><option value="OUT">Xuất kho (OUT)</option></select></div>
             <div class="ap-acc-field"><label>Số lượng</label><input id="accTxQty" type="number" min="0" placeholder="10" /></div>
-            <div class="ap-acc-field"><label>Đơn giá nhập (VNĐ)</label><input id="accTxCost" type="number" min="0" value="0" /></div>
+            <div class="ap-acc-field"><label>Đơn giá nhập / xuất đích danh (VNĐ)</label><input id="accTxCost" type="number" min="0" value="0" /></div>
             <div class="ap-acc-field"><label>Ngày ghi</label><input id="accTxDate" type="date" value="${todayISO()}" /></div>
           </div>
           <div class="ap-acc-actions"><button type="button" class="btn-secondary btn-sm" data-acc-act="inv-txn">📦 Ghi phiếu nhập/xuất kho</button></div>
@@ -294,7 +294,7 @@
                   <td class="num">${esc(i.qty)}</td>
                   <td class="num">${fmt(i.unitAvg)}</td>
                   <td class="num">${fmt(i.value)}</td>
-                  <td>${i.negative ? '<span class="ap-acc-tag err">Tồn âm!</span>' : '<span class="ap-acc-tag ok">Ổn</span>'}</td>
+                  <td>${i.residualDate ? '<span class="ap-acc-tag err">Hết lượng, còn giá trị</span>' : i.invalidOpening || i.invalidTxns ? '<span class="ap-acc-tag err">Kiểm tra dữ liệu</span>' : i.negative || i.negativeValue ? '<span class="ap-acc-tag err">Tồn âm!</span>' : '<span class="ap-acc-tag ok">Ổn</span>'}</td>
                 </tr>`).join('') : '<tr><td colspan="6">Chưa có danh mục hàng tồn kho.</td></tr>'}
               </tbody>
             </table>

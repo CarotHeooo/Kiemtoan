@@ -953,8 +953,8 @@
       txns.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || ((a.dir === 'IN' ? 0 : 1) - (b.dir === 'IN' ? 0 : 1)));
       let qty = Number(it.openQty) || 0;
       let val = Number(it.openVal) || 0;
-      const invalidOpening = qty < 0 || val < 0 || (qty === 0 && val !== 0);
-      let invalidTxns = 0;
+      const invalidOpening = ![it.openQty??0,it.openVal??0].every(x=>Number.isFinite(Number(x))) || qty < 0 || val < 0 || (qty === 0 && val !== 0);
+      let invalidTxns = 0, residualDate = '';
       let firstLayer = 0;
       const fifoLayers = qty > 0 ? [{ qty, unit: qty > 0 ? val / qty : 0 }] : [];
       txns.forEach((t) => {
@@ -962,7 +962,8 @@
         const tq = Number(t.qty) || 0;
         const price=activeMethod==='SPECIFIC'&&t.dir==='OUT' ? (t.lotUnitCost??t.unitCost) : t.unitCost;
         const tu=Number(price)||0;
-        if (!(tq > 0) || tu < 0 || !isValidIsoDate(t.date) || (t.dir !== 'IN' && t.dir !== 'OUT')) { invalidTxns++; return; }
+        if (!(tq > 0) || !Number.isFinite(tq) ||
+            (t.dir==='IN' && (price==null || !String(price).trim() || !Number.isFinite(Number(price)))) || tu < 0 || !isValidIsoDate(t.date) || (t.dir !== 'IN' && t.dir !== 'OUT')) { invalidTxns++; return; }
         if (t.dir === 'IN') {
           qty += tq;
           val += tq * tu;
@@ -991,13 +992,18 @@
             val -= tq * avg;
           }
         }
-        if (Math.abs(qty) < 1e-10) qty = 0;
+        // Only cancel floating point dust from subtraction, never a small receipt.
+        if (t.dir==='OUT' && Math.abs(qty) <= 8*Number.EPSILON*tq) qty = 0;
+        if (qty===0 && Math.round(val)!==0) {
+          invalidTxns++;
+          residualDate ||= t.date;
+        }
         if (Math.abs(val) < 1e-8) val = 0;
         if (onMovement) onMovement(t, qty, val, Math.round(val) - before);
       });
       return {
         id: it.id, code: it.code, name: it.name, warehouse: it.warehouse || 'Kho chính',
-        qty: Number(qty.toFixed(2)), value: Math.round(val),
+        qty: Number(qty.toFixed(10)) || qty, residualDate, value: Math.round(val),
         unitAvg: qty > 0 ? Math.round(val / qty) : 0,
         negative: qty < 0,
         negativeValue: val < -0.5,
