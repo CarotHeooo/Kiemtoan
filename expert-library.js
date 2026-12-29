@@ -282,9 +282,12 @@ var PROCEDURES = [
 ['Dự phòng','Đánh giá','Kiểm tra giả định, dữ liệu quá khứ, sự kiện sau kỳ, tính lại dự phòng']
 ].map(function (r) { return { area: r[0], assertion: r[1], procedure: r[2] }; });
 
+// AP02 · Same rounding boundary as the gross purchase journal.
 function calcVat(amountIncl, ratePercent) {
+  if(!validCalc(amountIncl)||!Number.isSafeInteger(Number(amountIncl))||!validCalc(ratePercent))
+    return {error:'Kiểm tra số tiền nguyên VND và thuế suất.'};
   var a = Number(amountIncl) || 0; if (a < 0 || !(Number(ratePercent) >= 0 && Number(ratePercent) <= 100)) return { error: 'Số tiền và thuế suất GTGT (0-100%) không hợp lệ' }; var r = (Number(ratePercent) || 0) / 100;
-  var net = r === 0 ? a : a / (1 + r);
+  var net = r === 0 ? a : (a * 100) / (100 + Number(ratePercent));
   return { net: Math.round(net), vat: a - Math.round(net), gross: a, rate: Number(ratePercent) || 0 };
 }
 function citRate(prevYearRevenue, taxYear) {

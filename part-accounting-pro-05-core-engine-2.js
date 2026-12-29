@@ -173,13 +173,7 @@
   }
 
   function vatPaymentKind(method) {
-    if (typeof method !== 'string' && !Number.isSafeInteger(method)) return 'pending';
-    const s = String(method).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d').trim().replace(/\s+/g,' ');
-    if (/^(?:thanh toan )?khong dung tien mat[.]?$/.test(s)) return 'noncash';
-    if (/\b(chua|khong|not|unpaid|pending|failed|cho|huy|loi|that bai|du kien|tu choi|se|tra sau|tra cham)\b/.test(s)) return 'pending';
-    const bank = /\b(?:tk\s*)?112\d*\b|\bchuyen\s*khoan\b|\bngan\s*hang\b|\bbank\b|\bck\b/.test(s);
-    const cash = /\b(?:tk\s*)?111\d*\b|\btm\b|\btien\s*mat\b|\bcash\b/.test(s);
-    return bank === cash ? 'pending' : bank ? 'bank' : 'cash';
+    return AuditInput.paymentKind(method);
   }
 
   // Canonical stored values only. Localized numbers are parsed at import.

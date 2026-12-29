@@ -1,3 +1,4 @@
+// AuditPro · Đọc AGENTS.md trước khi sửa. AP05 · Đối chiếu XML, VAT, trùng và chiều mua bán trước khi ghi. Sửa part-* theo build.json.
 /* SMART SCAN ACCOUNTING — v1.0 (Integrated into Accounting Pro / AuditPro v9.1)
  * Isolated namespace: window.SmartScanAccounting
  * Storage key: localStorage['auditpro_smart_scan_v1']
@@ -1464,7 +1465,6 @@
     const vatAmount = parseNumberVN(getFieldVal(rec, 'vatAmount'));
     const total = parseNumberVN(getFieldVal(rec, 'total'));
     const words = getFieldVal(rec, 'amountInWords');
-    const payMethod = normText(getFieldVal(rec, 'paymentMethod'));
 
     const _mstOk = (m) => { const s = String(m || '').replace(/\D/g, ''); if (!/^\d{10}(\d{3})?$/.test(s)) return false; const w = [31,29,23,19,17,13,7,5,3]; let sum = 0; for (let i = 0; i < 9; i++) sum += Number(s[i]) * w[i]; return (10 - (sum % 11)) % 10 === Number(s[9]); };
     // 1. Invoice / Doc number structure
@@ -1594,14 +1594,7 @@
     // 12. Contradictions & NĐ 181/2025 cash threshold
     const contradictions = [];
     if (sellerMst && buyerMst && sellerMst === buyerMst) contradictions.push('MST người bán trùng MST người mua.');
-    const _accApiQ = global.AccountingPro;
-    const _payKindQ = (_accApiQ && typeof _accApiQ.vatPaymentKind === 'function')
-      ? _accApiQ.vatPaymentKind(getFieldVal(rec, 'paymentMethod'))
-      : (/\b(chua|khong|not|unpaid|pending|tra sau|tra cham)\b/.test(payMethod) && !/^(?:thanh toan )?khong dung tien mat[.]?$/.test(payMethod)
-          ? 'pending'
-          : (/^(?:thanh toan )?khong dung tien mat[.]?$/.test(payMethod) || /\b(chuyen khoan|ngan hang|bank|ck|112\d*)\b/.test(payMethod)
-              ? 'bank'
-              : (/\b(tien mat|cash|tm|111\d*)\b/.test(payMethod) ? 'cash' : 'pending')));
+    const _payKindQ = AuditInput.paymentKind(getFieldVal(rec, 'paymentMethod'));
     if (isInv && _payKindQ === 'cash' && total >= 5000000) {
       contradictions.push('HĐ >= 5.000.000đ thanh toán tiền mặt (cảnh báo điều kiện khấu trừ GTGT theo NĐ 181/2025/NĐ-CP).');
     }
@@ -1730,16 +1723,9 @@
     const subtotal = parseNumberVN(getFieldVal(rec, 'subtotal'));
     const vatAmount = parseNumberVN(getFieldVal(rec, 'vatAmount'));
     const total = parseNumberVN(getFieldVal(rec, 'total')) || (subtotal + vatAmount);
-    const payMethod = normText(getFieldVal(rec, 'paymentMethod'));
-    const _payKindSsa = (accApi && typeof accApi.vatPaymentKind === 'function')
-      ? accApi.vatPaymentKind(getFieldVal(rec, 'paymentMethod'))
-      : (/\b(chua|khong|not|unpaid|pending|tra sau|tra cham)\b/.test(payMethod) && !/^khong dung tien mat[.]?$/.test(payMethod)
-          ? 'pending'
-          : (/^khong dung tien mat[.]?$/.test(payMethod) || /\b(chuyen khoan|ngan hang|bank|ck|112\d*)\b/.test(payMethod)
-              ? 'bank'
-              : (/\b(tien mat|cash|tm|111\d*)\b/.test(payMethod) ? 'cash' : 'pending')));
+    const _payKindSsa = AuditInput.paymentKind(getFieldVal(rec, 'paymentMethod'));
     const isCash = _payKindSsa === 'cash';
-    const isBankPaid = _payKindSsa === 'bank' || _payKindSsa === 'noncash';
+    const isBankPaid = _payKindSsa === 'bank';
     const payAcc = isCash ? '1111' : (isBankPaid ? '1121' : '331');
 
     let debitAccount = regime === 'TT133_2016' ? '6422' : '6427';
@@ -4663,8 +4649,9 @@
     const paymentMethod = _xmlTag(ttChung, 'HTTToan') || _xmlTag(raw, 'HTTToan') || '';
     const _pmLow = String(paymentMethod).toLowerCase();
     const mode=_pmLow.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
-    const _isCashXml = /^(?:tm|tien mat|cash|111\d*)$/.test(mode);
-    const _isBankXml = /^(?:ck|chuyen khoan|ngan hang|bank|112\d*)$/.test(mode);
+    const payKind = AuditInput.paymentKind(paymentMethod);
+    const _isCashXml = payKind==='cash' && /^(?:tm|tien mat|cash|111\d*)$/.test(mode);
+    const _isBankXml = payKind==='bank' && /^(?:ck|chuyen khoan|ngan hang|bank|112\d*)$/.test(mode);
     const uncertain=!!mode&&!_isCashXml&&!_isBankXml||repeated(raw,['HTTToan']);
     const invoiceDirection=(() => {
         try {

@@ -1,3 +1,4 @@
+// AuditPro · Đọc AGENTS.md trước khi sửa. AP02 · Dùng chung đầu vào với kế toán, kiểm toán và đối chiếu Telegram.
 // AuditPro • Boundary between localized user input and canonical stored data.
 // Never apply localized grouping to stored JSON numbers, dates or XML quantities.
 const AuditInput = (() => {
@@ -106,14 +107,14 @@ const AuditInput = (() => {
   function normVi(raw){
     return String(raw??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').replace(/\s+/g,' ').trim();
   }
-  function paymentKind(raw){
-    const s=normVi(raw);
-    if(!s)return 'pending';
-    if(/^(?:thanh toan )?khong dung tien mat[.]?$/.test(s))return 'noncash';
-    if(/\b(?:chua|khong|not|unpaid|pending|tra sau|tra cham|cong no)\b/.test(s))return 'pending';
-    if(/\b(?:chuyen khoan|ngan hang|bank|ck|112\d*|the|vi dien tu)\b/.test(s))return 'bank';
-    if(/^(?:thanh toan )?(?:tm|tien mat|cash|111\d*)$/.test(s)||/\b(?:tien mat|cash|tm|111\d*)\b/.test(s))return 'cash';
-    return 'pending';
+  function paymentKind(method) {
+    if (typeof method !== 'string' && !Number.isSafeInteger(method)) return 'pending';
+    const s = normVi(method);
+    if (/^(?:thanh toan )?khong dung tien mat[.]?$/.test(s)) return 'noncash';
+    if (/\b(chua|khong|not|unpaid|pending|failed|cho|huy|loi|that bai|du kien|tu choi|se|tra sau|tra cham)\b/.test(s)) return 'pending';
+    const bank = /\b(?:tk\s*)?112\d*\b|\bchuyen\s*khoan\b|\bngan\s*hang\b|\bbank\b|\bck\b/.test(s);
+    const cash = /\b(?:tk\s*)?111\d*\b|\btm\b|\btien\s*mat\b|\bcash\b/.test(s);
+    return bank === cash ? 'pending' : bank ? 'bank' : 'cash';
   }
   function invoiceKey(raw){
     const s=String(raw??'').trim().toLowerCase().replace(/\s+/g,'');

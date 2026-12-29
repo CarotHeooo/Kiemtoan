@@ -1,3 +1,4 @@
+// AuditPro · Đọc AGENTS.md trước khi sửa. AP06–07 · Bảo toàn dữ liệu, trạng thái và 4 theme. Sửa part-* theo build.json.
 
     (async function init() {
       loadPrefs();

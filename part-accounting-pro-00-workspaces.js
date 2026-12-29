@@ -1,3 +1,4 @@
+// AuditPro · Đọc AGENTS.md trước khi sửa. AP02–04 · Cân Nợ/Có, kỳ, khóa sổ và bằng chứng. Sửa part-* theo build.json.
 /* ACCOUNTING PRO — Phân hệ nghiệp vụ kế toán độc lập tích hợp trong AuditPro v9.0
  * Namespace duy nhất: window.AccountingPro
  * Kho lưu trữ riêng: localStorage['auditpro_accounting_v1'] (KHÔNG chạm 13 kho IndexedDB của AuditPro)

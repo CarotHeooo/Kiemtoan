@@ -1,3 +1,4 @@
+// AuditPro · Đọc AGENTS.md trước khi sửa. AP05 · Đối chiếu XML, VAT, trùng và chiều mua bán trước khi ghi. Sửa part-* theo build.json.
 /* SMART SCAN ACCOUNTING — v1.0 (Integrated into Accounting Pro / AuditPro v9.1)
  * Isolated namespace: window.SmartScanAccounting
  * Storage key: localStorage['auditpro_smart_scan_v1']

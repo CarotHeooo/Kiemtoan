@@ -1,3 +1,5 @@
+import {checkRules} from './audit-rules.mjs';
+checkRules('FE');
 // Validate the entire manifest and all scripts before replacing any bundle.
 import {readFileSync,readdirSync,writeFileSync,renameSync,existsSync} from 'node:fs';
 import {Script} from 'node:vm';

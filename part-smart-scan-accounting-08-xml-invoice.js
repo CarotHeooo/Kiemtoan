@@ -149,8 +149,9 @@
     const paymentMethod = _xmlTag(ttChung, 'HTTToan') || _xmlTag(raw, 'HTTToan') || '';
     const _pmLow = String(paymentMethod).toLowerCase();
     const mode=_pmLow.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/đ/g,'d');
-    const _isCashXml = /^(?:tm|tien mat|cash|111\d*)$/.test(mode);
-    const _isBankXml = /^(?:ck|chuyen khoan|ngan hang|bank|112\d*)$/.test(mode);
+    const payKind = AuditInput.paymentKind(paymentMethod);
+    const _isCashXml = payKind==='cash' && /^(?:tm|tien mat|cash|111\d*)$/.test(mode);
+    const _isBankXml = payKind==='bank' && /^(?:ck|chuyen khoan|ngan hang|bank|112\d*)$/.test(mode);
     const uncertain=!!mode&&!_isCashXml&&!_isBankXml||repeated(raw,['HTTToan']);
     const invoiceDirection=(() => {
         try {
