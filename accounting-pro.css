@@ -577,3 +577,37 @@ html, body {
   padding-left: 2px !important;
   padding-right: 2px !important;
 }
+
+/* Tổng quan · thao tác theo hồ sơ đang mở */
+#accountingProRoot #apCompanyToggle {
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;
+  flex:0 1 210px;min-width:0;min-height:44px;gap:0 4px;
+  padding:4px 6px!important;font-size:13px!important;line-height:1.22;
+  background:var(--surface-3)!important;color:var(--text)!important;border-radius:14px;
+}
+#accountingProRoot #apCompanyToggle span{white-space:nowrap;color:inherit!important}
+#accountingProRoot #apCompanyPanel[hidden]{display:none!important}
+#apCompanyPanel{margin-bottom:10px;background:var(--surface-3);color:var(--text);border:1px solid var(--border);padding:12px;border-radius:16px;display:grid;gap:9px;text-align:left;min-width:0}
+#apCompanyPanel .ap-co-line,#apCompanyPanel .ap-co-totals{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+#apCompanyPanel #apCompanyChoice{flex:1;min-width:0;width:0;min-height:44px}
+#apCompanyPanel button{min-height:44px;min-width:44px;white-space:normal;font-size:13px}
+#apCompanyPanel [data-co-close]{font-size:22px;padding:0}
+#apCompanyPanel .ap-co-totals{background:var(--bg);border-radius:10px;padding:9px;flex-wrap:wrap;font-size:13px}
+#apCompanyPanel .ap-co-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#apCompanyPanel [data-co-file="scan"]{grid-column:1/-1}
+@media(max-width:600px){
+  html body #accountingProRoot .ap-acc-hero-title-row:has(#apCompanyToggle){gap:4px}
+  html body #accountingProRoot .ap-acc-hero-title-row:has(#apCompanyToggle)>h2{flex:0 0 auto;font-size:16px!important}
+  #accountingProRoot #apCompanyToggle{flex:1 1 0;font-size:12px!important}
+  #accountingProRoot #apCompanyToggle+.ap-acc-badge{font-size:12px!important;padding:5px 7px!important}
+}
+@media(max-width:355px){
+  html body #accountingProRoot .ap-acc-hero-title-row:has(#apCompanyToggle)>h2{font-size:14px!important}
+  #accountingProRoot #apCompanyToggle+.ap-acc-badge{font-size:11px!important;padding:4px!important}
+}
+#accountingProRoot #apCompanyToggle[aria-expanded="true"]{border-color:var(--accent)!important}
+@media(min-width:601px){
+  html body #accountingProRoot .ap-acc-hero-title-row:has(#apCompanyToggle){display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+  #accountingProRoot #apCompanyToggle{padding-inline:18px!important}
+  #accountingProRoot #apCompanyToggle+.ap-acc-badge{justify-self:end}
+}

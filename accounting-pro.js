@@ -1294,6 +1294,7 @@ function protectedRows(book,months) {
     if (!v.ok) return { ok: false, errors: v.errors, warnings: v.warnings };
     const je = {
       id: uid('je'),
+      ...(batch&&entry.glRows?{glRows:entry.glRows,glFile:entry.glFile||''}:{}),
       ...(entry.glInfo?{glInfo:{...entry.glInfo}}:{}),
       code: entry.code || nextJeCode('BT-'),
       idempotencyKey: entry.idempotencyKey || '',
@@ -2762,6 +2763,9 @@ function beUnitsExact(f,p,v) {
       { key: 'INV_15x', label: 'Tồn kho ↔ TK 151/152/153/155/156/157', sub: invSub, gl: netByRegex(/^(151|152|153|155|156|157)/, 'D') },
       { key: 'FA_214', label: 'Hao mòn lũy kế TSCĐ ↔ TK 214', sub: faAccumSub, gl: netByRegex(/^214/, 'C') }
     ].map((c) => {
+      const covered={AR_131:ar.rows.length,AP_331:ap.rows.length,INV_15x:invSummary.length,
+        FA_214:(state.fixedAssets||[]).some(a=>a&&a.startDate<=state.periodEnd&&(!disposedAsset(a)||a.disposal?.date>state.periodEnd))};
+      c.noDetail=!covered[c.key];
       const diff = fromMinor(toMinor(c.sub)-toMinor(c.gl));
       const mismatched = diff!==0;
       return Object.assign({}, c, { diff, ok: !mismatched });
@@ -2841,7 +2845,7 @@ function beUnitsExact(f,p,v) {
     if (parentChild.length) findings.push({ sev: 'warn', msg: `Đã ghi sổ cả TK tổng hợp và TK chi tiết (${parentChild.join(', ')}) — nguy cơ cộng trùng trên BCTC, cần rà soát.` });
     const xchk = crossCheckSubledgers();
     xchk.mismatches.forEach((m) => {
-      findings.push({ sev: 'warn', msg: `Lệch sổ chi tiết & sổ cái (${m.label}): Sổ chi tiết ${fmt(m.sub)} vs Sổ cái ${fmt(m.gl)} (chênh ${fmt(m.diff)}).` });
+      findings.push({ sev: 'warn', msg: m.noDetail?`Thiếu sổ chi tiết (${m.label}). Sổ cái ${fmt(m.gl)}, chưa tính được chênh lệch.`:`Lệch sổ chi tiết & sổ cái (${m.label}): Sổ chi tiết ${fmt(m.sub)} vs Sổ cái ${fmt(m.gl)} (chênh ${fmt(m.diff)}).` });
     });
     const _bmCash = computeAccountBalances();
     const _bmList = Array.isArray(_bmCash) ? _bmCash : Object.keys(_bmCash || {}).map((k) => ({ code: k, ...(_bmCash[k] || {}) }));
@@ -2947,6 +2951,46 @@ function beUnitsExact(f,p,v) {
     for(const x of list){
       const {j,m,d,inv,party,dr,cr,cash,paid,total,adj}=x;
       const expense=dr(/^(15|21|24|6|8)/);
+      // Signals from transaction facts only. No automatic adjustment, tax assessment or write-back.
+      const review=(code,label,value,detail,action)=>{
+        add(x,code,label,value,detail,action);
+        const hit=hits[hits.length-1];
+        hit.exposure=0;
+        hit.reviewValue=value;
+        hit.missingProof=action;
+      };
+      const saleText=/\b(BAN HANG|BAN HANG HOA|DOANH THU DICH VU|CUNG CAP DICH VU)\b/.test(d);
+      const reversal=adj||/\b(DAO BUT TOAN|HOAN NHAP|HUY|KET CHUYEN|CHIET KHAU|GIAM TRU|DIEU CHINH)\b/.test(d);
+      if(!reversal&&saleText&&dr(/^511/)&&!cr(/^(911|521)/))
+        review('REV_DIRECTION','Kiểm tra chiều doanh thu',dr(/^511/),'Nợ 511 · '+j.desc,'Kiểm tra bút toán đảo, giảm trừ, kết chuyển và giao dịch bán gốc.');
+      if(!reversal&&cr(/^511/)&&/\b(CHUA (?:BAN GIAO|GIAO HANG|NGHIEM THU|CHUYEN QUYEN)|GHI NHAN TRUOC KHI GIAO)\b/.test(d)&&
+         !(m.delivery&&j.date.slice(0,7)!==m.delivery.slice(0,7)))
+        review('CUTOFF_REV','Doanh thu cần kiểm tra thời điểm',cr(/^511/),'Có 511 · '+j.desc,'Đối chiếu hợp đồng, giao nhận và thời điểm chuyển quyền. Chưa kết luận sai kỳ.');
+      if(m.invoiceDate&&m.invoiceDate.slice(0,7)!==j.date.slice(0,7))
+        review('INVOICE_PERIOD','Ngày hóa đơn khác tháng ghi sổ',total,'Hóa đơn '+m.invoiceDate+' · ghi sổ '+j.date,'Xác minh ngày nhận hóa đơn, dồn tích và thời điểm phát sinh.');
+      if(m.rate!=null&&![0,5,8,10].includes(m.rate))
+        review('VAT_RATE_REVIEW','Thuế suất cần kiểm tra',m.vat??total,'Thuế suất '+m.rate+'% ngoài nhóm sàng lọc 0/5/8/10%'+(m.vat==null?' · chưa có tiền thuế':' · VAT '+fmt(m.vat)),'Kiểm tra loại hàng, phương pháp thuế, thời điểm và hóa đơn gốc.');
+      if(m.vat!=null){
+        const postedTax=dr(/^133/)+cr(/^3331/);
+        const calculated=m.base!=null&&m.rate!=null?Math.round(m.base*m.rate/100):null;
+        const diffTax=Math.max(calculated==null?0:Math.abs(calculated-m.vat),postedTax>0?Math.abs(postedTax-m.vat):0);
+        if(diffTax>1)
+          review('VAT_RECON','Đối chiếu VAT',diffTax,'VAT tệp '+fmt(m.vat)+(calculated==null?'':' · '+fmt(m.base)+' × '+m.rate+'% = '+fmt(calculated))+(postedTax?' · TK 133/3331 '+fmt(postedTax):''),'So từng hóa đơn, mức thuế, phân bổ và làm tròn. Không suy ra tiền trước thuế từ tổng Nợ.');
+      }
+      if(expense&&/\b(KHONG CO|KHONG|THIEU|CHUA CO) HOA DON\b/.test(d)&&!inv)
+        review('MISSING_INVOICE','Thiếu hóa đơn theo diễn giải',expense,j.desc,'Bổ sung chứng từ hoặc hồ sơ ngoại lệ, chưa kết luận loại chi phí.');
+      if(j.lines.length===3){
+        for(const side of ['debit','credit']){
+          const pair=j.lines.filter(l=>l[side]>0);
+          if(pair.length!==2||pair.some(l=>String(l.note||'').trim()))continue;
+          const minor=pair[0][side]<pair[1][side]?pair[0]:pair[1];
+          const small=minor[side],same=pair[0].account===pair[1].account;
+          const residual=side==='credit'&&/^131/.test(minor.account)&&small<=total/10&&!reversal&&!/THU TIEN KHACH|BU TRU|THANH TOAN TUNG PHAN/.test(d);
+          if(small>0&&(residual||same&&small<=total/100))
+            review('SMALL_BALANCE_LINE','Kiểm tra dòng nhỏ trong bút toán cân',small,(side==='debit'?'Nợ ':'Có ')+pair.map(l=>l.account+' '+fmt(l[side])).join(' + ')+' · Nợ = Có = '+fmt(total),
+              'Đối chiếu '+(residual?'khoản Có 131 ≤10% với sổ công nợ và chứng từ bù trừ':'phần tách ≤1% cùng tài khoản với chứng từ gốc')+'. Chưa kết luận sai, không tự xóa.');
+        }
+      }
       const _penRe=/^(642[278]|641|627|811)/;
       if(dr(_penRe)&&/\b(QDVP\w*|PHAT (?:VI PHAM|HANH CHINH)|XU PHAT)\b/.test(d))
         add(x,'NON_DEDUCT_EXP','Phạt ghi vào chi phí cần xác minh',dr(_penRe),'Nợ TK 6422/6427/6428/641/627/811','Kiểm tra quyết định xử phạt, phân biệt phạt hợp đồng và phạt hành chính.');
@@ -3067,6 +3111,7 @@ function beUnitsExact(f,p,v) {
     }
     // Keep one review item for a cash instalment, including both reasons.
     const split=new Map(hits.filter(h=>h.code==='SPLIT_TX').map(h=>[h.journal,h]));
+    hits.sort((a,b)=>(b.reviewValue??b.exposure)-(a.reviewValue??a.exposure));
     return hits.filter(h=>{
       if(h.code!=='NON_DEDUCT_EXP'||!split.has(h.journal)||!cashRisks.has(h.journal))return true;
       const item=split.get(h.journal);
@@ -3079,7 +3124,7 @@ function beUnitsExact(f,p,v) {
   /* ==================== v9.61: QUÉT CHỦ ĐỘNG 6 BƯỚC (0 TOKEN + 5.000+ HĐ) ==================== */
   function findingBasis(e){
     const source=e.auditId?'Chứng từ kiểm toán '+e.auditId+' ↔ '+e.voucherId:e.evidenceRefs.length?'Nhật ký · '+e.evidenceRefs.join(', '):'Tổng hợp kỳ '+state.periodLabel+' · chưa có mã bút toán';
-    const confidence=e.rootCauseStatus==='verified'?'Đã đối chiếu số học':
+    const confidence=e.noDetail?'Chưa có số chi tiết để tính chênh lệch':e.rootCauseStatus==='verified'?'Đã đối chiếu số học':
       e.incompleteIdentity?'Chưa đủ thông tin đối tác hoặc ký hiệu hóa đơn để kết luận':
       e.code.startsWith('SUB_')?'Chênh lệch sổ, chưa rõ nguyên nhân':
       e.journal?'Dấu hiệu trên sổ, chưa xác minh bản gốc':'Giả thuyết cần xác minh';
@@ -3251,6 +3296,13 @@ function beUnitsExact(f,p,v) {
     // Bước 6: Tổng hợp danh sách sai lệch thực sự cần chú ý
     const sequenceGaps=journalSequenceGaps((state.journalEntries||[]).filter(j=>j&&j.date>=state.periodStart&&j.date<=state.periodEnd));
     const recipientGaps=[];
+    const activeGl=postedJEs.filter(j=>j.date>=state.periodStart&&j.date<=state.periodEnd&&!j.reversesId&&!j.reversedById);
+    const glFiles=[...new Set(activeGl.map(j=>j.glFile).filter(Boolean))];
+    const unknownSource=activeGl.filter(j=>!j.glFile).length;
+    const glScope=activeGl.length?'Toàn sổ kỳ '+state.periodLabel+' · '+activeGl.length+' bút toán đang xét. '+
+      (glFiles.length?'Tệp GL: '+glFiles.slice(0,3).join(', ')+(glFiles.length>3?' và '+(glFiles.length-3)+' tệp khác':'')+'. ':'')+
+      (unknownSource?unknownSource+' bút toán không có tên tệp (nhập tay, phiên bản cũ hoặc nguồn khác). ':'')+
+      (unknownSource||glFiles.length>1?'Để kiểm tra riêng từng doanh nghiệp, chọn Quét GL trên tệp gốc.':''):'';
     const glHits=screenJournal(postedJEs,state.periodStart,state.periodEnd,recipientGaps);
     const exceptions = [...glHits,...auditChecks(inPeriod)];
     if(global.SmartScanAccounting?.ledgerEvidence)
@@ -3277,6 +3329,12 @@ function beUnitsExact(f,p,v) {
     }
     if (xchk.mismatches && xchk.mismatches.length) {
       xchk.mismatches.forEach((m) => {
+        if(m.noDetail){
+          exceptions.push({sev:'P1',code:'SUB_'+m.key,noDetail:true,amount:0,title:'Thiếu sổ chi tiết · '+m.label,
+            why:'Sổ cái '+fmt(m.gl)+' · chưa có dữ liệu chi tiết để tính chênh lệch.',
+            action:'Bổ sung sổ chi tiết và số dư đầu kỳ cho '+m.label+'. Không điều chỉnh chỉ dựa trên cảnh báo này.'});
+          return;
+        }
         exceptions.push({
           sev: 'P0', code: `SUB_${m.key}`, amount: Math.abs(m.diff),
           title: `Lệch sổ chi tiết ↔ sổ cái: ${m.label}`,
@@ -3361,7 +3419,7 @@ function beUnitsExact(f,p,v) {
     }
     exceptions.forEach((e) => {
       e.misstatementType = /^(TB_UNBALANCED|JE_UNBALANCED)/.test(e.code) ? 'factual' : 'judgmental';
-      e.misstatementLabel = e.code.startsWith('SUB_') ? 'Chênh lệch cần đối chiếu' : e.misstatementType === 'factual' ? 'Sai sót chắc chắn (factual)' : 'Nghi vấn cần xác minh (judgmental)';
+      e.misstatementLabel = e.noDetail?'Thiếu sổ chi tiết':e.code.startsWith('SUB_') ? 'Chênh lệch cần đối chiếu' : e.misstatementType === 'factual' ? 'Sai sót chắc chắn (factual)' : 'Nghi vấn cần xác minh (judgmental)';
       if (!Array.isArray(e.evidenceRefs)) {
         e.evidenceRefs = Array.isArray(e.refs) && e.refs.length ? e.refs.slice() : (e.journal ? [e.journal] : []);
       }
@@ -3371,12 +3429,12 @@ function beUnitsExact(f,p,v) {
     const screeningThreshold=fs.balancedTB&&fs.balancedBS?Math.round(Math.abs(fs.revenue)*0.01):0;
     for(const e of exceptions){
       e.aboveThreshold=screeningThreshold>0&&Math.abs(e.exposure??e.amount??0)>=screeningThreshold;
-      e.assessment=e.rootCauseStatus==='verified'?'Đã xác nhận lệch số học':
+      e.assessment=e.noDetail?'Thiếu sổ chi tiết':e.rootCauseStatus==='verified'?'Đã xác nhận lệch số học':
         e.incompleteIdentity||e.missingProof||/^(VOUCHER_INVALID|LEDGER_INTEGRITY|PAYMENT_LIMIT|AUDIT_SOURCE_GAP)/.test(e.code)?'Thiếu hoặc lỗi dữ liệu':
         e.code.startsWith('SUB_')?'Chênh lệch cần đối chiếu':'Nghi vấn cần xác minh';
     }
     const sevOrder = { P0: 0, P1: 1, P2: 2, P3: 3 };
-    exceptions.sort((a, b) => ((sevOrder[a.sev] ?? 9) - (sevOrder[b.sev] ?? 9)) || ((b.exposure??b.amount) - (a.exposure??a.amount)));
+    exceptions.sort((a, b) => ((sevOrder[a.sev] ?? 9) - (sevOrder[b.sev] ?? 9)) || ((b.reviewValue??b.exposure??b.amount) - (a.reviewValue??a.exposure??a.amount)));
     // Deduplicate exposure per unique evidence ref so overlapping warnings never inflate risk totals
     const maxExposure = new Map();
     let _uniqueExposureTotal = 0;
@@ -3387,6 +3445,7 @@ function beUnitsExact(f,p,v) {
       if (_bySev[e.sev] !== undefined) _bySev[e.sev]++;
       const _val = Math.max(0, Number(e.exposure ?? e.amount) || 0);
       if (String(e.code || '').startsWith('SUB_')) {
+        if(e.noDetail)return;
         _subledgerGapCount++;
         _subledgerGapTotal += _val;
         return;
@@ -3424,12 +3483,12 @@ function beUnitsExact(f,p,v) {
     ].join('\n');
 
     return {
-      durationMs,screeningThreshold,
+      durationMs,screeningThreshold,glScope,
       stages: [
         { step: 1, name: 'AI 1 — Đọc & phân loại', status: 'DONE', summary: `${inPeriod.length} CT trong kỳ (${counts.inInv} mua vào, ${counts.outInv} bán ra, ${counts.other} khác), ${invalidVouchers.length} lỗi, ${outOfPeriod.length} ngoài kỳ.` },
         { step: 2, name: 'AI 2 — Đối chiếu chứng từ ↔ sổ', status: unpostedInvoices.length ? 'WARN' : 'DONE', summary: `${postedJEs.length} bút toán đã ghi sổ • ${unpostedInvoices.length} hóa đơn chưa khớp sổ.` },
         { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (recipientGaps.length || glHits.length || cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${glHits.length} cảnh báo GL${recipientGaps.length ? " • "+recipientGaps.length+" nhóm thiếu bên nhận (xem CSV, chưa tính rủi ro)" : ""} • ${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr chưa rõ thanh toán qua NH • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
-        { step: 4, name: 'AI 4 — Bản chất & căn cứ KT', status: (!fs.balancedTB || (xchk.mismatches && xchk.mismatches.length)) ? 'ERR' : (sensitiveCit.length ? 'WARN' : 'DONE'), summary: `CĐPS ${fs.balancedTB ? 'cân' : 'LỆCH'} • ${(xchk.mismatches || []).length} lệch sổ chi tiết ↔ sổ cái • ${sensitiveCit.length} CP nhạy cảm TNDN.` },
+        { step: 4, name: 'AI 4 — Bản chất & căn cứ KT', status: (!fs.balancedTB || (xchk.mismatches||[]).some(m=>!m.noDetail)) ? 'ERR' : (sensitiveCit.length||xchk.mismatches?.length ? 'WARN' : 'DONE'), summary: `CĐPS ${fs.balancedTB ? 'cân' : 'LỆCH'} • ${xchk.mismatches.filter(m=>!m.noDetail).length} lệch sổ • ${xchk.mismatches.filter(m=>m.noDetail).length} thiếu sổ chi tiết • ${sensitiveCit.length} CP nhạy cảm TNDN.` },
         { step: 5, name: 'AI 5 — Kiểm tra chéo', status: multiFlagCount ? 'WARN' : 'DONE', summary: `${multiFlagCount} chứng từ dính từ 2 cờ rủi ro trở lên (đã ưu tiên rà soát).` },
         { step: 6, name: 'AI 6 — Tổng hợp & kết luận', status: exceptions.some((e) => e.sev === 'P0') ? 'ERR' : (exceptions.length ? 'WARN' : 'DONE'), summary: `${exceptions.filter((e) => e.sev === 'P0').length} P0 • ${exceptions.filter((e) => e.sev === 'P1').length} P1 • ${exceptions.filter((e) => e.sev === 'P2').length} P2 (${durationMs}ms, 0 token).` }
       ],
@@ -3718,7 +3777,7 @@ function beUnitsExact(f,p,v) {
     return checksumString(JSON.stringify(auditDocuments().map(d=>[d.id,d.doc_number,d.doc_date,d.total,d.vendor])));
   }
   /* ==================== v9.65: NHẬP HÀNG LOẠT CSV 5.000+ HĐ & XUẤT BÁO CÁO SAI LỆCH ==================== */
-  let aiExFilter = 'ALL';
+  let aiExFilter = 'ALL', glPage=0, glPageScope='';
 
   function _normalizeImportDate(raw) { return AuditInput.date(raw); }
 
@@ -3893,7 +3952,7 @@ function beUnitsExact(f,p,v) {
         const dr=total('debit'),cr=total('credit');
         if (dr!==cr || !Number.isSafeInteger(dr)) return notify('Không ghi GL. Tổng Nợ/Có lệch hoặc vượt ngưỡng an toàn.', 'error');
         summary='\n'+parsed.entries.length+' bút toán · Nợ = Có = '+fromMinor(dr).toLocaleString('vi-VN')+' đ';
-        if(global.confirm(label+' · '+file.name+' · '+company+' · '+state.periodLabel+summary+'?'))await apply(text,parsed);
+        if(global.confirm(label+' · '+file.name+' · '+company+' · '+state.periodLabel+summary+'?'))await apply(text,parsed,file.name);
         return;
       }
       if (global.confirm(label+' · '+file.name+' · '+company+' · '+state.periodLabel+summary+'?')) apply(text);
@@ -3953,9 +4012,9 @@ function beUnitsExact(f,p,v) {
       if (/^[\s]*[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t.trim())) t = "'" + t;
       return '"' + t.replace(/"/g, '""') + '"';
     };
-    const header = ['MucDo', 'LoaiSaiSot', 'MaChungTu', 'Ngay', 'DoiTac', 'SoTien', 'SoCoRuiRo', 'LyDoViSaoCoLoi', 'HuongXuLy', 'TrangThai', 'MaLienQuan','NguonSo','MucXacMinh','CanCuThamKhao','CanBoSung','DinhKhoanGoc','TepNguon','MaQuyTac'];
+    const header = ['MucDo', 'LoaiSaiSot', 'MaChungTu', 'Ngay', 'DoiTac', 'SoTien', 'SoCoRuiRo', 'LyDoViSaoCoLoi', 'HuongXuLy', 'TrangThai', 'MaLienQuan','NguonSo','MucXacMinh','CanCuThamKhao','CanBoSung','DinhKhoanGoc','TepNguon','MaQuyTac','DongCSV','SoChungTuGoc','HoSo','YNghiaSoTien','PhamVi'];
     const byCode=new Map();
-    if(p.exceptions.some(e=>e.journal)){
+    if(p.exceptions.some(e=>e.journal)||p.recipientGaps.length||p.sequenceGaps.length){
       for(const j of p.entries||state.journalEntries){
         if(j.code)byCode.set(j.code,byCode.has(j.code)?null:j);
       }
@@ -3974,8 +4033,10 @@ function beUnitsExact(f,p,v) {
         rows.push([it.sev, 'CẦN XÁC NHẬN', it.code, it.docDate, it.partner, it.amount, it.flagCount, (it.reasons || []).join('; '), action,'Cần xác nhận','']);
       });
     }
+    const meanings=new Map();
     p.exceptions.forEach((e) => {
-      rows.push([e.sev, e.journal?e.code:e.misstatementLabel, e.journal||e.code,e.date||'',e.party||'', e.exposure??e.amount??0,1,e.why,e.action,e.misstatementLabel,(e.refs||[]).slice(1).join(' / '),e.basis.source,e.basis.confidence,e.basis.law,e.missingProof||'',journalText(e.journal),fileName||'',e.code]);
+      if(e.reviewValue!=null)meanings.set(rows.length,e.code==='VAT_RECON'?'Chênh lệch VAT tuyệt đối lớn nhất, chưa xác định thiệt hại':'Giá trị cần kiểm tra, chưa xác định thiệt hại');
+      rows.push([e.sev, e.journal?e.code:e.misstatementLabel, e.journal||e.code,e.date||'',e.party||'', e.noDetail?'':e.reviewValue??e.exposure??e.amount??0,1,e.why,e.action,e.misstatementLabel,(e.refs||[]).slice(1).join(' / '),e.basis.source,e.basis.confidence,e.basis.law,e.missingProof||'',journalText(e.journal),fileName||'',e.code]);
     });
     for(const gap of p.sequenceGaps){
       rows.push(['INFO','SEQUENCE_GAP',gap.before,'','','',0,
@@ -3987,7 +4048,17 @@ function beUnitsExact(f,p,v) {
         'Cùng ngày và diễn giải · tổng chi '+fmt(gap.total)+' · chưa xác định cùng bên nhận',
         'Bổ sung mã đối tác hoặc MST và kiểm tra chứng từ gốc.','Thiếu dữ liệu',gap.refs.slice(1).join(' / ')]);
     }
-    for(const row of rows)while(row.length<header.length)row.push('');
+    const profile=summary?'Quét riêng tệp':listWorkspaces().find(w=>w.id===getActiveWorkspaceId())?.name||getActiveWorkspaceId();
+    for(let i=1;i<rows.length;i++){
+      const row=rows[i];
+      const entry=byCode.get(row[2]);
+      while(row.length<header.length)row.push('');
+      row[16]=fileName||entry?.glFile||(entry?'Không có tên tệp':'');
+      row[18]=entry?.glRows||'';
+      row[19]=entry?.glInfo?.receipt||'';
+      row[22]=summary?'Chỉ tệp GL':'Toàn sổ '+state.periodLabel;
+      row[20]=profile;row[21]=meanings.get(i)||"";
+    }
     const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -6667,11 +6738,12 @@ function beUnitsExact(f,p,v) {
       const detail=[];
       if(e.journal)for(const code of new Set(e.evidenceRefs)){
         const found=journals.get(code)||[];
+        if(found.length===1&&found[0].glRows)detail.push((found[0].glFile||'GL')+' · dòng dữ liệu CSV '+found[0].glRows);
         detail.push(found.length===1?journalProof(found[0]):code+' · Không xác định duy nhất bút toán trong kỳ');
       }
       const pattern=accountGroups[e.code];
       if(pattern){
-        detail.push('Chênh lệch = sổ chi tiết − sổ cái. Số 0 có thể do chưa nhập chi tiết.');
+        detail.push(e.noDetail?'Chưa có sổ chi tiết để tính chênh lệch.':'Chênh lệch = sổ chi tiết − sổ cái. Số 0 có thể do chưa nhập chi tiết.');
         for(const a of balances)if(pattern.test(a.code)&&(a.openD||a.openC||a.perD||a.perC))
           detail.push('TK '+a.code+' · Nợ / Có\nĐầu kỳ '+fmt(a.openD)+' / '+fmt(a.openC)+'\nPhát sinh '+fmt(a.perD)+' / '+fmt(a.perC)+'\nCuối kỳ '+fmt(a.closeD)+' / '+fmt(a.closeC));
       }
@@ -7675,9 +7747,15 @@ function beUnitsExact(f,p,v) {
             const review=prepareReview(p);
             const filteredEx = aiExFilter === 'ALL' ? p.exceptions : p.exceptions.filter((e) => e.sev === aiExFilter);
             const mf = p.multiFlagItems || [];
+            const scope=JSON.stringify([getActiveWorkspaceId(),state.periodLabel,aiExFilter,filteredEx.length]);
+            if(scope!==glPageScope){glPageScope=scope;glPage=0;}
+            const pages=Math.ceil(filteredEx.length/40);
+            glPage=Math.max(0,Math.min(glPage,pages-1));
+            const visibleHits=filteredEx.slice(glPage*40,glPage*40+40);
             const pillStyle = (k) => aiExFilter === k ? 'class="btn-primary btn-sm"' : 'class="btn-secondary btn-sm"';
             return `<div class="ap-acc-note" style="margin-bottom:8px;">
               ${review}
+              ${p.glScope?`<p style="overflow-wrap:anywhere">${esc(p.glScope)}</p>`:''}
               <strong>Quy trình tự tìm lỗi 6 bước (${p.durationMs}ms • 0 token):</strong> ${p0} P0 • ${p1} P1 • ${p2} P2<br/>
               ${p.sequenceGaps.length ? `<details><summary>Kiểm tra dãy mã · ${p.sequenceGaps.length} khoảng trống</summary><p>Kiểm tra quy tắc đánh số và phạm vi dữ liệu. Chưa đủ căn cứ xác định thiếu giao dịch.</p>${p.sequenceGaps.slice(0,20).map(g=>`<p>Không thấy ${esc(g.missing)} trong kỳ, giữa ${esc(g.before)} và ${esc(g.after)}.</p>`).join('')}${p.sequenceGaps.length>20?'Xem đầy đủ trong CSV sai lệch.':''}</details>` : ''}
               ${p.stages.map((st) => `• <strong>${esc(st.name)}</strong> [${esc(st.status)}]: ${esc(st.summary)}`).join('<br/>')}
@@ -7705,9 +7783,9 @@ function beUnitsExact(f,p,v) {
                 <button type="button" ${pillStyle('P1')} data-acc-act="ai-ex-filter" data-ex-sev="P1">P1 (${p1})</button>
                 <button type="button" ${pillStyle('P2')} data-acc-act="ai-ex-filter" data-ex-sev="P2">P2 (${p2})</button>
               </div>
-              ${filteredEx.length ? `<div style="margin-top:6px;"><strong>Vấn đề cần chú ý trước:</strong><br/>${filteredEx.slice(0, 8).map(renderProof).join('')}</div>` : '<div style="margin-top:6px;"><em>Không có sai lệch nào ở bộ lọc này.</em></div>'}
-              ${filteredEx.length>8?`<details><summary>Xem thêm ${filteredEx.length-8} cảnh báo</summary>${filteredEx.slice(8).map(renderProof).join('')}</details>`:''}
-              <details><summary>Hướng dẫn nhập GL</summary><p>Mỗi MaBT và Ngay là một bút toán. Sáu cột cũ vẫn dùng được. Cột bổ sung ghi một lần cho mỗi bút toán, tách mã bút toán khi khác mặt hàng hoặc đối tác. TonDau là số lượng đầu kỳ, SLNhap và SLXuat là số lượng phát sinh, GiaVonChuan là tổng giá vốn đối chiếu. Không tự tạo thẻ kho hoặc sổ công nợ.</p><p>Cảnh báo GL là dấu hiệu cần xác minh. Số tiền liên quan không phải số tiền sai. Không cộng các cảnh báo để tính thiệt hại.</p></details>
+              ${filteredEx.length ? `<div style="margin-top:6px;">${pages>1?`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" class="btn-secondary" data-acc-act="gl-prev" ${glPage?'':'disabled'}>Trước</button>Trang ${glPage+1}/${pages}<button type="button" class="btn-secondary" data-acc-act="gl-next" ${glPage+1<pages?'':'disabled'}>Tiếp</button></div>`:'<strong>Vấn đề cần chú ý trước:</strong>'}<br/>${visibleHits.slice(0, 8).map(renderProof).join('')}</div>` : '<div style="margin-top:6px;"><em>Không có sai lệch nào ở bộ lọc này.</em></div>'}
+              ${visibleHits.length>8?`<details><summary>Xem thêm ${visibleHits.length-8} cảnh báo</summary>${visibleHits.slice(8).map(renderProof).join('')}</details>`:''}
+              <details><summary>Hướng dẫn nhập GL</summary><p>Mỗi MaBT và Ngay là một bút toán. Sáu cột cũ vẫn dùng được. Chọn Quét GL để kiểm tra riêng tệp. Ghi sổ sẽ cộng dữ liệu vào hồ sơ đang mở. MSTCongTy là mã số thuế của đơn vị ghi sổ, MST là mã đối tác. Có thể thêm SoChungTu, NgayHoaDon, TienTruocThue, TienVAT, ThueSuatVAT (ghi 10 hoặc 10%). Cột bổ sung ghi một lần cho mỗi bút toán, tách mã bút toán khi khác mặt hàng hoặc đối tác. TonDau là số lượng đầu kỳ, SLNhap và SLXuat là số lượng phát sinh, GiaVonChuan là tổng giá vốn đối chiếu. Không tự tạo thẻ kho hoặc sổ công nợ.</p><p>Cảnh báo GL là dấu hiệu cần xác minh. Số tiền liên quan không phải số tiền sai. Không cộng các cảnh báo để tính thiệt hại.</p></details>
               ${mf.length ? `<div style="margin-top:6px; padding-top:6px; border-top:1px solid rgba(255,255,255,0.12);"><strong>AI 5 — Chứng từ dính nhiều cờ nhất (ưu tiên số 1):</strong><br/>${mf.slice(0, 5).map((it) => `• <strong>${esc(it.code)}</strong> (${esc(it.docDate)} • ${fmt(it.amount)}) — ${esc(it.reasons.join(', '))}`).join('<br/>')}</div>` : ''}
               ${p0+p1 ? `<div class="ap-acc-actions" style="margin-top:8px;"><button type="button" class="btn-primary btn-sm" style="width:100%;" data-acc-act="ai-explain-exceptions">Giải thích P0/P1 tại máy</button></div>` : ''}
             </div>`;
@@ -7800,9 +7878,11 @@ function beUnitsExact(f,p,v) {
           <div class="ap-acc-hero-top">
             <div class="ap-acc-hero-title-row">
               <h2>${esc(MODULES.find(m=>m.id===activeModule)?.title || 'Kế toán')}</h2>
+              ${activeModule==='overview'?`<button type="button" id="apCompanyToggle" class="btn-secondary" aria-controls="apCompanyPanel" aria-expanded="false"><span>Quản lý công ty</span> <span>&amp; dữ liệu</span></button>`:''}
               <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
             </div>
           </div>
+          ${activeModule==='overview'?companyPanel():''}
           <div class="ap-controls ap-shortcuts">
             <details class="ap-menu ap-export" name="ap-controls"><summary>Xuất báo cáo</summary><div class="ap-acc-actions-2col">
               <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">In A4 ký tay &amp; Chọn định dạng</button>
@@ -7856,7 +7936,62 @@ function beUnitsExact(f,p,v) {
     }
   }
 
+  function companyPanel(){
+    const id=getActiveWorkspaceId(), companies=listWorkspaces();
+    const count=rows=>rows.filter(r=>r&&!r.voided).length.toLocaleString('vi-VN');
+    return `<section id="apCompanyPanel" hidden aria-label="Quản lý công ty và dữ liệu">
+      <div class="ap-co-line"><strong>Quản lý công ty &amp; dữ liệu</strong>
+        <button type="button" class="btn-secondary" data-co-close aria-label="Đóng quản lý công ty">×</button></div>
+      <label for="apCompanyChoice">Hồ sơ đang mở · Kỳ ${esc(state.periodLabel)}</label>
+      <div class="ap-co-line">
+        <select id="apCompanyChoice" class="ap-acc-input">${companies.map(w=>`<option value="${esc(w.id)}" ${w.id===id?'selected':''}>${esc(w.name)}</option>`).join('')}</select>
+        <button type="button" class="btn-secondary" data-co-link="ws-add">+ Công ty</button>
+      </div>
+      <div class="ap-co-totals"><span>Bút toán <b>${count(state.journalEntries)}</b></span><span>Chứng từ <b>${count(state.vouchers)}</b></span></div>
+      <small>Toàn bộ các kỳ của hồ sơ, trừ mục đã hủy.</small>
+      <div class="ap-co-actions">
+        <button type="button" class="btn-primary" data-co-file="gl">Nhập GL</button>
+        <button type="button" class="btn-secondary" data-co-link="export-csv">Xuất nhật ký</button>
+        <button type="button" class="btn-secondary" data-co-link="import-json-btn">Nhập JSON</button>
+        <button type="button" class="btn-secondary" data-co-link="export-json">Xuất JSON</button>
+        <button type="button" class="btn-secondary" data-co-link="auto-backup">Sao lưu ngay</button>
+        <button type="button" class="btn-secondary" data-co-link="restore-auto-backup">Khôi phục</button>
+        <button type="button" class="btn-secondary" data-co-file="scan">Quét GL và xuất CSV · không ghi sổ</button>
+      </div>
+      <input type="file" hidden data-co-input="gl" accept=".csv,.tsv,.txt">
+      <input type="file" hidden data-co-input="scan" accept=".csv,.tsv,.txt">
+    </section>`;
+  }
+
+  function bindCompanyPanel(root){
+    const panel=root.querySelector('#apCompanyPanel'),trigger=root.querySelector('#apCompanyToggle');
+    if(!panel||!trigger)return;
+    function toggle(open){
+      panel.hidden=!open;
+      trigger.setAttribute('aria-expanded',String(open));
+      if(!open)trigger.focus();
+      else for(const d of root.querySelectorAll('.ap-menu[open]'))d.open=false;
+    }
+    trigger.onclick=()=>toggle(panel.hidden);
+    panel.querySelector('[data-co-close]').onclick=()=>toggle(false);
+    trigger.onkeydown=panel.onkeydown=e=>{if(e.key==='Escape'&&!panel.hidden)toggle(false);};
+    panel.querySelector('#apCompanyChoice').onchange=function(){
+      const res=switchWorkspace(this.value);
+      if(!res.ok)this.value=getActiveWorkspaceId();
+      notify(res.ok?'Đã chuyển sang hồ sơ: '+res.workspace.name:res.error,res.ok?'success':'error');
+    };
+    for(const b of panel.querySelectorAll('[data-co-link]')){
+      b.onclick=()=>root.querySelector('[data-acc-act="'+b.dataset.coLink+'"]')?.click();
+    }
+    for(const b of panel.querySelectorAll('[data-co-file]')){
+      const input=panel.querySelector('[data-co-input="'+b.dataset.coFile+'"]');
+      b.onclick=()=>input.click();
+      input.onchange=()=>{if(input.isConnected)(b.dataset.coFile==='scan'?scanJournalFile:importBulkJournalFile)(input);};
+    }
+  }
+
   function bindEvents(root) {
+    bindCompanyPanel(root);
     bindReportTrace(root);
     root.querySelectorAll('[data-book-step]').forEach(b=>b.onclick=()=>{
       if(b.isConnected&&!b.disabled){ledgerPage=Math.max(0,ledgerPage+Number(b.dataset.bookStep));render();}
@@ -8525,6 +8660,9 @@ function beUnitsExact(f,p,v) {
       if (!String(txt || '').trim()) return notify('Nhập câu hỏi trước khi gửi nhé.', 'info');
       if (inp) inp.value = '';
       sendAccountingAiChat(txt);
+    } else if (act === 'gl-prev'||act === 'gl-next') {
+      glPage+=act==='gl-next'?1:-1;
+      render();
     } else if (act === 'ai-ex-filter') {
       const nextFilter=btn.getAttribute('data-ex-sev')||'ALL';
       if(aiExFilter===nextFilter)return;
@@ -8994,6 +9132,7 @@ function beUnitsExact(f,p,v) {
     for(const x of crossCheckSubledgers().checks){
       const covered=x.key==='INV_15x'?state.inventoryItems.length:x.key==='FA_214'?state.fixedAssets.length:
         state.arApItems.some(i=>!i.voided&&i.kind===x.key.slice(0,2));
+      if(x.noDetail){add('Sổ chi tiết',x.label+' · sổ cái '+fmt(x.gl),null,'','Thiếu chi tiết');continue;}
       add('Sổ chi tiết',x.label+' · '+fmt(x.sub)+' − '+fmt(x.gl),x.diff,'',!covered?'Thiếu chi tiết':x.diff?'Lệch':'Khớp tổng');
     }
     for(const x of computeInventorySummary())if(x.invalidOpening||x.invalidTxns||x.negative||x.negativeValue)
@@ -9124,9 +9263,11 @@ function beUnitsExact(f,p,v) {
     const delim = head.includes('\t') ? '\t' : (head.split(';').length > head.split(',').length ? ';' : ',');
     const invalid = { headers: [], rows: [[]] };
     const rows = [];
+    let startLine=1,lineNumber=1;
     let row = [], field = '', quoted = false, closed = false;
     for (let i = 0; i <= raw.length; i++) {
       const ch = raw[i] ?? '\n';
+      if(ch==='\n'||ch==='\r'&&raw[i+1]!=='\n')lineNumber++;
       if (quoted) {
         if (ch !== '"') field += ch;
         else if (raw[i+1] === '"') { field += '"'; i++; }
@@ -9135,7 +9276,10 @@ function beUnitsExact(f,p,v) {
         row.push(field.trim());
         field = ''; closed = false;
         if (ch !== delim) {
+          if(!rawRows)Object.defineProperty(row,'csvLine',{value:startLine});
           if (row.length > 1 || row[0]) rows.push(row);
+          if(ch==='\r'&&raw[i+1]==='\n')lineNumber++;
+          startLine=lineNumber;
           row = [];
           if (ch === '\r' && raw[i+1] === '\n') i++;
         }
@@ -9171,7 +9315,11 @@ function beUnitsExact(f,p,v) {
     const iCredit = _colIdx(headers, ['co', 'credit', 'psco', 'phatsinhco']);
     const isSingleLineFormat = (iDebitAcc >= 0 && iCreditAcc >= 0 && iAmount >= 0);
     if(isSingleLineFormat && (iAcc>=0||iDebit>=0||iCredit>=0))return {entries:[],skipped:rows.length};
+    const sourceRows=new Map();
     const metaCols={
+      invoiceDate:['ngayhoadon','ngayhd','invoicedate'],vat:['tienvat','tienthuegtgt','vatamount'],
+      rate:['thuesuatvat','thuesuatgtgt','vatrate'],base:['tientruocthue','tienhangtruocthue','amountexvat'],
+      receipt:['sochungtu','soct'],ownerTax:['mstcongty','mstdonvi','companytaxid'],
       series:['kyhieu','kyhieuhoadon','series'],invoice:['sohd','sohoadon','invoice','invoiceno'],party:['madoituong','mancckh','mancc','makh','partnerid','doitac','tendoitac','tenncc','tenkh','partner','vendor','khachhang','nhacungcap'],mst:['mst','taxcode','masothue'],
       originalSeries:['kyhieugoc'],original:['sohdgoc','sohoadongoc'],delivery:['ngaybangiao','ngaybangiaothucte'],
       sku:['mahang','sku'],open:['tondau','tondauky'],inQty:['slnhap'],outQty:['slxuat'],expected:['giavonchuan']
@@ -9181,17 +9329,23 @@ function beUnitsExact(f,p,v) {
     const groups = new Map();
     const seen = new Set();
     let skipped = 0;
-    rows.forEach((r) => {
+    rows.forEach((r,rowIndex) => {
       if (r.length!==headers.length || iCode<0 || !String(r[iCode]||'').trim()) { skipped++; return; }
       const code = String(r[iCode]).trim();
       const date = _normalizeImportDate(iDate >= 0 ? r[iDate] : '');
       const infoKey=code+'|'+date;
+      if(!sourceRows.has(infoKey))sourceRows.set(infoKey,[]);
+      sourceRows.get(infoKey).push(r.csvLine??rowIndex+2);
       if(!meta.has(infoKey))meta.set(infoKey,{});
       const info=meta.get(infoKey);
       for(const [k,cols] of metaIndexes)for(const i of cols){
         if(!r[i])continue;
-        const value=k==='delivery'?_normalizeImportDate(r[i]):['open','inQty','outQty','expected'].includes(k)?parseMoneyVN(r[i]):r[i];
-        if((k==='delivery'&&!isValidIsoDate(value))||(typeof value==='number'&&(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER||(k!=='open'&&value<0)))||
+        const value=k==='invoiceDate'?_normalizeImportDate(r[i]):
+          k==='rate'?parseMoneyVN(r[i].replace(/%$/,'').trim()):
+          ['vat','base'].includes(k)?parseMoneyVN(r[i]):k==='delivery'?_normalizeImportDate(r[i]):['open','inQty','outQty','expected'].includes(k)?parseMoneyVN(r[i]):r[i];
+        if((k==='ownerTax'&&!/^\d{10}(?:-?\d{3})?$/.test(value))||
+           (k==='rate'&&(value>100||!/^\d+(?:[.,]\d+)?\s*%?$/.test(r[i])))||
+           (['invoiceDate','delivery'].includes(k)&&!isValidIsoDate(value))||(typeof value==='number'&&(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER||(k!=='open'&&value<0)))||
            (info[k]!==undefined&&info[k]!==value)){skipped++;return;}
         info[k]=value;
       }
@@ -9226,11 +9380,14 @@ function beUnitsExact(f,p,v) {
       if (!g.desc && iDesc >= 0) g.desc = String(r[iDesc] || '').trim();
       g.lines.push({ account: acc, note: iNote >= 0 ? r[iNote] : '', debit: Number.isFinite(debit) ? debit : 0, credit: Number.isFinite(credit) ? credit : 0 });
     });
-    for(const [key,g] of groups)if(Object.keys(meta.get(key)).length)g.glInfo=meta.get(key);
+    for(const [key,g] of groups){
+      if(Object.keys(meta.get(key)).length)g.glInfo=meta.get(key);
+      g.glRows=sourceRows.get(key).join(', ');
+    }
     return { entries: Array.from(groups.values()), skipped };
   }
 
-  function importBulkJournalCsv(text, prepared) {
+  function importBulkJournalCsv(text, prepared, fileName='') {
     if (!state) loadState();
     const parsed = prepared||parseBulkJournalCsv(text);
     const reject = (msg) => {
@@ -9239,6 +9396,22 @@ function beUnitsExact(f,p,v) {
     };
     if (!parsed.entries.length || parsed.skipped) return reject('Kiểm tra mã, cột, dòng trùng hoặc không hợp lệ ('+parsed.skipped+').');
     if (bookPending || state.recoveryNotice || stagingScan || !ledgerIsCurrent()) return reject('Sổ đã thay đổi.');
+    if(['viewer','readonly','read_only'].includes(global.getCloudSession?.()?.user?.role))return reject('Tài khoản chỉ đọc.');
+    const ownerId=x=>String(x.glInfo?.ownerTax||'').replace(/[. -]/g,'');
+    const owners=new Set(parsed.entries.map(ownerId).filter(Boolean));
+    const active=state.journalEntries.filter(j=>!j.voided);
+    for(const j of active)if(ownerId(j))owners.add(ownerId(j));
+    if(owners.size>1)return reject('Khác MST đơn vị trong lô hoặc trong sổ. Chọn hồ sơ riêng.');
+    const months=new Set(parsed.entries.map(e=>e.date.slice(0,7)));
+    const prior=active.filter(j=>months.has(String(j.date).slice(0,7))||j.glRows||j.glInfo);
+    if(prior.length){
+      const existing=new Set(prior.map(j=>j.code));
+      if(parsed.entries.some(e=>existing.has(e.code)))return reject('Trùng mã bút toán đã ghi trong sổ.');
+      const id=getActiveWorkspaceId(),company=listWorkspaces().find(w=>w.id===id)?.name||id;
+      const files=[...new Set(prior.map(j=>j.glFile||'Chưa rõ nguồn'))].slice(0,3).join(', ');
+      const answer=global.prompt?.('Cảnh báo nhập chung sổ · '+company+'\nĐã có '+prior.length+' bút toán cùng tháng hoặc từ lô GL trước ('+files+'). Tệp mới: '+(fileName||'GL')+'. Báo cáo sẽ gộp các lô. Nếu khác doanh nghiệp, hủy và tạo hồ sơ riêng hoặc chọn Quét GL.\nChỉ khi cùng doanh nghiệp, nhập GỘP để tiếp tục.');
+      if(String(answer||'').trim().toUpperCase()!=='GỘP'||id!==getActiveWorkspaceId()||!ledgerIsCurrent())return reject('Chưa xác nhận gộp sổ. Không ghi dữ liệu.');
+    }
     const previous = state;
     let committed=false;
     try {
@@ -9248,7 +9421,7 @@ function beUnitsExact(f,p,v) {
       const index=j=>{batch.codes.add(String(j.code||'').trim());batch.signatures.set(journalSignature(j),j);};
       for(const j of state.journalEntries)if(!j.voided)index(j);
       for (const e of parsed.entries) {
-        const res=postLinkedEntry({...e,desc:e.desc || ('Nhập GL '+e.code)},null,null,batch);
+        const res=postLinkedEntry({...e,glFile:String(fileName).slice(0,255),desc:e.desc || ('Nhập GL '+e.code)},null,null,batch);
         if(res.ok)index(res.entry);
         if (!res.ok) return reject(e.code+' · '+res.errors.join(' '));
       }

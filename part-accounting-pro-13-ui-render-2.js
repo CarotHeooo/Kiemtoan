@@ -67,9 +67,11 @@
           <div class="ap-acc-hero-top">
             <div class="ap-acc-hero-title-row">
               <h2>${esc(MODULES.find(m=>m.id===activeModule)?.title || 'Kế toán')}</h2>
+              ${activeModule==='overview'?`<button type="button" id="apCompanyToggle" class="btn-secondary" aria-controls="apCompanyPanel" aria-expanded="false"><span>Quản lý công ty</span> <span>&amp; dữ liệu</span></button>`:''}
               <span class="ap-acc-badge">Kỳ ${esc(state.periodLabel)}</span>
             </div>
           </div>
+          ${activeModule==='overview'?companyPanel():''}
           <div class="ap-controls ap-shortcuts">
             <details class="ap-menu ap-export" name="ap-controls"><summary>Xuất báo cáo</summary><div class="ap-acc-actions-2col">
               <button type="button" class="btn-primary btn-sm ap-span-2" data-acc-act="export-live-report">In A4 ký tay &amp; Chọn định dạng</button>
@@ -123,7 +125,62 @@
     }
   }
 
+  function companyPanel(){
+    const id=getActiveWorkspaceId(), companies=listWorkspaces();
+    const count=rows=>rows.filter(r=>r&&!r.voided).length.toLocaleString('vi-VN');
+    return `<section id="apCompanyPanel" hidden aria-label="Quản lý công ty và dữ liệu">
+      <div class="ap-co-line"><strong>Quản lý công ty &amp; dữ liệu</strong>
+        <button type="button" class="btn-secondary" data-co-close aria-label="Đóng quản lý công ty">×</button></div>
+      <label for="apCompanyChoice">Hồ sơ đang mở · Kỳ ${esc(state.periodLabel)}</label>
+      <div class="ap-co-line">
+        <select id="apCompanyChoice" class="ap-acc-input">${companies.map(w=>`<option value="${esc(w.id)}" ${w.id===id?'selected':''}>${esc(w.name)}</option>`).join('')}</select>
+        <button type="button" class="btn-secondary" data-co-link="ws-add">+ Công ty</button>
+      </div>
+      <div class="ap-co-totals"><span>Bút toán <b>${count(state.journalEntries)}</b></span><span>Chứng từ <b>${count(state.vouchers)}</b></span></div>
+      <small>Toàn bộ các kỳ của hồ sơ, trừ mục đã hủy.</small>
+      <div class="ap-co-actions">
+        <button type="button" class="btn-primary" data-co-file="gl">Nhập GL</button>
+        <button type="button" class="btn-secondary" data-co-link="export-csv">Xuất nhật ký</button>
+        <button type="button" class="btn-secondary" data-co-link="import-json-btn">Nhập JSON</button>
+        <button type="button" class="btn-secondary" data-co-link="export-json">Xuất JSON</button>
+        <button type="button" class="btn-secondary" data-co-link="auto-backup">Sao lưu ngay</button>
+        <button type="button" class="btn-secondary" data-co-link="restore-auto-backup">Khôi phục</button>
+        <button type="button" class="btn-secondary" data-co-file="scan">Quét GL và xuất CSV · không ghi sổ</button>
+      </div>
+      <input type="file" hidden data-co-input="gl" accept=".csv,.tsv,.txt">
+      <input type="file" hidden data-co-input="scan" accept=".csv,.tsv,.txt">
+    </section>`;
+  }
+
+  function bindCompanyPanel(root){
+    const panel=root.querySelector('#apCompanyPanel'),trigger=root.querySelector('#apCompanyToggle');
+    if(!panel||!trigger)return;
+    function toggle(open){
+      panel.hidden=!open;
+      trigger.setAttribute('aria-expanded',String(open));
+      if(!open)trigger.focus();
+      else for(const d of root.querySelectorAll('.ap-menu[open]'))d.open=false;
+    }
+    trigger.onclick=()=>toggle(panel.hidden);
+    panel.querySelector('[data-co-close]').onclick=()=>toggle(false);
+    trigger.onkeydown=panel.onkeydown=e=>{if(e.key==='Escape'&&!panel.hidden)toggle(false);};
+    panel.querySelector('#apCompanyChoice').onchange=function(){
+      const res=switchWorkspace(this.value);
+      if(!res.ok)this.value=getActiveWorkspaceId();
+      notify(res.ok?'Đã chuyển sang hồ sơ: '+res.workspace.name:res.error,res.ok?'success':'error');
+    };
+    for(const b of panel.querySelectorAll('[data-co-link]')){
+      b.onclick=()=>root.querySelector('[data-acc-act="'+b.dataset.coLink+'"]')?.click();
+    }
+    for(const b of panel.querySelectorAll('[data-co-file]')){
+      const input=panel.querySelector('[data-co-input="'+b.dataset.coFile+'"]');
+      b.onclick=()=>input.click();
+      input.onchange=()=>{if(input.isConnected)(b.dataset.coFile==='scan'?scanJournalFile:importBulkJournalFile)(input);};
+    }
+  }
+
   function bindEvents(root) {
+    bindCompanyPanel(root);
     bindReportTrace(root);
     root.querySelectorAll('[data-book-step]').forEach(b=>b.onclick=()=>{
       if(b.isConnected&&!b.disabled){ledgerPage=Math.max(0,ledgerPage+Number(b.dataset.bookStep));render();}
@@ -792,6 +849,9 @@
       if (!String(txt || '').trim()) return notify('Nhập câu hỏi trước khi gửi nhé.', 'info');
       if (inp) inp.value = '';
       sendAccountingAiChat(txt);
+    } else if (act === 'gl-prev'||act === 'gl-next') {
+      glPage+=act==='gl-next'?1:-1;
+      render();
     } else if (act === 'ai-ex-filter') {
       const nextFilter=btn.getAttribute('data-ex-sev')||'ALL';
       if(aiExFilter===nextFilter)return;
