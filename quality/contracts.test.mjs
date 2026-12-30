@@ -77,3 +77,12 @@ test('Mã hóa văn bản ở Kế toán và Smart Scan',()=>{
     assert.equal(esc(null),'');assert.equal(esc('<a&"\'>'),'&lt;a&amp;&quot;&#39;&gt;');
   }
 });
+
+test('GTGT · cùng ngưỡng cho sổ, Smart Scan và Telegram khi chạy đủ hai kho',()=>{
+  const limit=vm.runInNewContext(sharedInput+'\nAuditInput.vatCashLimit');
+  const scan=vm.runInNewContext(sharedInput+'\n'+extract('smart-scan-accounting.js','scanCashLimit')+'\nscanCashLimit');
+  const checks=[limit,scan];
+  if(full)checks.push(rules(api+'/worker.js','isIsoDateTg','vatCashLimitTg').vatCashLimitTg);
+  for(const fn of checks)for(const [day,out] of [['2025-06-30',20000000],['2025-07-01',5000000],
+    ['2026-12-31',5000000],['2025-02-29',null],['',null]])assert.equal(fn(day),out,day);
+});

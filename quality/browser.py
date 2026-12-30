@@ -51,6 +51,19 @@ def interact(p):
       window.closeHeaderUserMenuSafe();
       if(menu.classList.contains('open')||menu.style.display!=='none'||pill.getAttribute('aria-expanded')!=='false')throw Error('menu');
     }""")
+    for key in ('emerald','slate','dark','navy'):
+        click('#hdrThemeBtn')
+        click('[data-set-theme="'+key+'"]')
+        wait()
+        actual=js("""()=>{
+          const root=document.documentElement;
+          return [root.dataset.theme,localStorage.auditpro_theme_v1,
+            document.querySelector('[data-set-theme][aria-pressed=true]')?.dataset.setTheme,
+            document.querySelector('meta[name=theme-color]').content.toLowerCase(),
+            getComputedStyle(document.body).getPropertyValue('--bg').trim().toLowerCase()];
+        }""")
+        assert actual[:3]==[key]*3 and actual[3] and actual[3]==actual[4],actual
+    print('Theme controls 4/4')
     def ev(n):click('[data-evid=e%d]'%n)
     js("switchTab('scan')");wait()
     ev(33);ev(87);ev(88);wait()

@@ -1,4 +1,5 @@
 // Default: complete local release gate. Isolated GitHub repositories use --frontend-only.
+import {runSuite} from '../audit-rules.mjs';
 import {spawnSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -21,7 +22,9 @@ run(node,['sync-version.mjs','--check']);
 if(full)run(node,['script/build.mjs','--check'],api);
 run(node,['quality/inventory.mjs',...(full?['--full']:[])]);
 run(node,['verify.mjs',...args]);
-for(const f of ['accounting.test.mjs','director.test.mjs','static.test.mjs','quality/contracts.test.mjs'])run(node,[f]);
-if(full)run(node,['test/api.test.mjs'],api);
+const env={...process.env,AUDIT_FULL:full?'1':'0'};
+for(const [file,min] of [['accounting.test.mjs',261],['director.test.mjs',34],['static.test.mjs',4],
+    ['quality/contracts.test.mjs',full?9:6]])runSuite(file,min,root,env);
+if(full)runSuite('test/api.test.mjs',120,api,env);
 run(process.env.PYTHON||'python3',['quality/browser.py']);
 console.log(full?'PASS full local':'PASS frontend only. API and 13 cross-repository checks excluded.');
