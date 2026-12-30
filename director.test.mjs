@@ -315,3 +315,30 @@ test('Dãy mã cùng tiền tố, cùng độ dài, đủ dày và không cộng
  A.setActivePeriod('2027-01');
  assert.equal(A.runProactiveAuditPipeline().sequenceGaps.length,0);
 });
+
+test('GL: nguồn, thuế, khác tháng, không dùng nhãn mẫu và không cộng thành thiệt hại',()=>{
+ const A=fresh();
+ const csv='MaBT,Ngay,DienGiai,TKNo,TKCo,SoTien,NgayHoaDon,TienTruocThue,TienVAT,ThueSuatVAT,LoaiSaiPham\r\n\r\n'+
+   'A,2026-12-01,"Ghi nhận doanh thu\r\nchưa giao hàng",131,511,110000,2026-11-30,100000,9000,10%,\r\n'+
+   'B,2026-12-12,Bán hàng hóa,511,131,200000,2026-12-12,200000,14000,7,\r\n'+
+   'C,2026-12-11,Bán hàng hóa,131,511,300000,2026-12-11,300000,30000,10,LECH_NO_CO';
+ const entries=A.parseBulkJournalCsv(csv).entries;
+ assert.equal(entries[0].glRows,'3');assert.equal(entries[1].glRows,'5');
+ assert.equal(A.importBulkJournalCsv(csv).added,3);
+ const hits=A.runProactiveAuditPipeline().exceptions.filter(e=>e.journal);
+ assert.deepEqual(plain(hits.map(h=>h.code).sort()),['CUTOFF_REV','INVOICE_PERIOD','REV_DIRECTION','VAT_RATE_REVIEW','VAT_RECON']);
+ assert.equal(hits.find(h=>h.code==='VAT_RECON').reviewValue,1000);
+ assert.ok(hits.every(h=>h.journal!=='C'&&h.exposure===0));
+});
+test('GL: chặn lô khác MST, lô chưa xác nhận và dữ liệu hỏng, giữ sổ nguyên vẹn',()=>{
+ const A=fresh(),head='MaBT,Ngay,DienGiai,TKNo,TKCo,SoTien,MSTCongTy,NgayHoaDon,TienVAT\n';
+ const row=(id,mst)=>id+',2026-12-01,Thu,1111,131,2000,'+mst+',2026-12-01,0';
+ const a=row('A','0101234567'),b=row('B','0312345678');
+ for(const x of [a+'\n'+b,a.replace(',2026-12-01,0',',2026-02-30,0'),a.replace(/0$/,'abc')])
+   assert.equal(A.importBulkJournalCsv(head+x).added,0);
+ assert.equal(A.importBulkJournalCsv(head+a).added,1);
+ for(const x of [b,a,a.replace('A,','C,')])assert.equal(A.importBulkJournalCsv(head+x).added,0);
+ assert.equal(A.getState().journalEntries.length,1);
+ const gap=A.runProactiveAuditPipeline().exceptions.find(e=>e.code==='SUB_AR_131');
+ assert.equal(gap.noDetail,true);assert.equal(gap.amount,0);
+});

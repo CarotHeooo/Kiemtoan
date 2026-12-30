@@ -265,7 +265,9 @@
         status: hasCriticalDiff ? 'fail' : 'warn',
         msg: `Cần xác nhận (${_hDiffs.length} trường lệch giữa 2 nguồn) · ${detail}`
       });
-    } else if (rec.hybridConsensus === true) {
+    } else if (rec.hybridConsensus === true && rec.localOcrText && rec.aiOcrText &&
+      reconcileHybridFields(extractStructuredData(rec.localOcrText,rec.docTypeId,[]).fields,
+        extractStructuredData(rec.aiOcrText,rec.docTypeId,[]).fields,rec).consensus) {
       checks.push({
         id: 16,
         name: 'Đối chiếu đồng thuận OCR ↔ AI',

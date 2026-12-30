@@ -60,16 +60,29 @@
     try { if (global.AccountingPro && global.AccountingPro.getActiveWorkspaceId) return String(global.AccountingPro.getActiveWorkspaceId() || 'default'); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', e && e.message ? e.message : e); }
     return 'default';
   }
-  function currentCompanyMst() {
+  function scanProfileMst() {
     if (!store) loadStore();
     const by = (store.settings && store.settings.mstByProfile) || {};
-    return String(by[currentProfileId()] || (!Object.keys(by).length && store.settings && store.settings.companyMst) || '');
+    return String(by[currentProfileId()] || (currentProfileId()==='default' && !Object.keys(by).length && store.settings && store.settings.companyMst) || '');
   }
+  function companyIdentity(includeJournal=false) {
+    const account=global.AccountingPro?.getState?.();
+    const ids=new Set([scanProfileMst(),account?.taxCode,account?.companyTaxCode].map(taxKey).filter(Boolean));
+    if(includeJournal) for(const j of account?.journalEntries||[]) {
+      if(!j.voided && j.glInfo?.ownerTax) ids.add(taxKey(j.glInfo.ownerTax));
+    }
+    const mst=ids.values().next().value||'';
+    const conflict=ids.size>1 || (!!mst&&!/^\d{10}(?:\d{3})?$/.test(mst));
+    return {mst:conflict?'':mst,conflict};
+  }
+  function currentCompanyMst() { return companyIdentity().mst; }
   function saveCompanyMst(v) {
     if (!store) loadStore();
     const mst = String(v || '').replace(/[^0-9-]/g, '');
     if (!store.settings.mstByProfile) store.settings.mstByProfile = {};
-    store.settings.mstByProfile[currentProfileId()] = mst;
+    const by=store.settings.mstByProfile;
+    if(!Object.keys(by).length && store.settings.companyMst) by.default=store.settings.companyMst;
+    by[currentProfileId()] = mst;
     store.settings.companyMst = mst;
     saveStore();
     return mst;

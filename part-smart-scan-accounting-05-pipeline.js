@@ -32,7 +32,7 @@
     return record;
   }
 
-  function reconcileHybridFields(localFields, aiFields) {
+  function reconcileHybridFields(localFields, aiFields, rec) {
     const keys = [
       ['docNo', 'Số chứng từ'],
       ['docDate', 'Ngày chứng từ'],
@@ -58,7 +58,16 @@
         diffs.push({ key: k, label, localVal: lv, aiVal: av });
       }
     }
-    return diffs;
+    const values=keys.map(([k])=>getFieldVal(rec,k).trim());
+    const [,date,seller,buyer,,rate,base,tax,total]=values;
+    const [b,t,sum]=[base,tax,total].map(v=>AuditInput.vnd(v));
+    const consensus=['vat_in','vat_out','sales_invoice','einvoice'].includes(rec.docTypeId) &&
+      !diffs.length && /^\d{1,8}$/.test(values[0]) && values.every(Boolean) && AuditInput.isISO(date) &&
+      [seller,buyer].every(x=>/^\d{10}(?:\d{3})?$/.test(taxKey(x))) && taxKey(seller)!==taxKey(buyer) &&
+      [b,t,sum].every(Number.isSafeInteger) && b>0 && t>=0 && b+t===sum &&
+      /^(0|5|8|10)$/.test(rate) && Math.round(b*Number(rate)/100)===t &&
+      keys.every(([k],i)=>values[i]===String(localFields[k]?.value??'').trim());
+    return {diffs, consensus};
   }
 
   function runAnalysisPipeline(rec, rawText, wordBoxes, engineName) {
@@ -103,8 +112,9 @@
     if (rec.localOcrText && rec.aiOcrText && rec.localOcrText.trim() && rec.aiOcrText.trim()) {
       const localExt = extractStructuredData(rec.localOcrText, rec.docTypeId, []);
       const aiExt = extractStructuredData(rec.aiOcrText, rec.docTypeId, []);
-      rec.hybridDiff = reconcileHybridFields(localExt.fields, aiExt.fields);
-      rec.hybridConsensus = rec.hybridDiff.length === 0;
+      const match=reconcileHybridFields(localExt.fields, aiExt.fields, rec);
+      rec.hybridDiff=match.diffs;
+      rec.hybridConsensus=match.consensus;
     } else {
       rec.hybridDiff = [];
       rec.hybridConsensus = false;
@@ -247,6 +257,13 @@
     if(store&&!store.records.includes(rec)&&draftQueues.get(rec)!==store)return {ok:false,error:'Phiên Smart Scan đã thay đổi. Mở lại hồ sơ.'};
     if (rec.batchSource && opts!==canPostCase) return {ok:false,error:'CẦN XÁC NHẬN · Đối chiếu hồ sơ trước khi ghi sổ.'};
     if (rec.profileId && rec.profileId!==currentProfileId())return {ok:false,error:'Khác công ty.'};
+    if(['vat_in','vat_out','sales_invoice','einvoice'].includes(rec.docTypeId)){
+      const {mst,conflict}=companyIdentity(true);
+      const seller=taxKey(getFieldVal(rec,'sellerMst')),buyer=taxKey(getFieldVal(rec,'buyerMst'));
+      const expected=rec.docTypeId==='vat_out'?seller:rec.docTypeId==='vat_in'?buyer:'';
+      if(conflict || (seller && seller===buyer) || (mst && (expected ? expected!==mst : mst!==seller && mst!==buyer)))
+        return {ok:false,error:'Kiểm tra MST công ty và chiều mua/bán trước khi ghi sổ.'};
+    }
     if (rec.incomplete)return {ok:false,error:'Bản gốc thiếu hoặc chưa đọc đầy đủ. Bổ sung bản rõ trước khi ghi.'};
     if (uncertainFields(rec).length)return {ok:false,error:'CẦN XÁC NHẬN · Kiểm tra các trường OCR có độ tin cậy thấp.'};
     if (rec.ocrUncertain)return {ok:false,error:'CẦN XÁC NHẬN · OCR thiếu trang, độ tin cậy thấp hoặc các lần đọc khác số. Quét lại bản rõ.'};

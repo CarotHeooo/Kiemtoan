@@ -159,8 +159,10 @@
     if(['viewer','readonly','read_only'].includes(String(global.getCloudSession?.()?.user?.role||'').trim().toLowerCase()))return reject('Tài khoản chỉ đọc.');
     const ownerId=x=>String(x.glInfo?.ownerTax||'').replace(/[. -]/g,'');
     const owners=new Set(parsed.entries.map(ownerId).filter(Boolean));
-    const profileTax=String(state.taxCode||'').replace(/[. -]/g,'');
-    if(profileTax)owners.add(profileTax);
+    for(const value of [state.taxCode,state.companyTaxCode,global.SmartScanAccounting?.scanProfileMst?.()]){
+      const id=String(value||'').replace(/[. -]/g,'');
+      if(id)owners.add(id);
+    }
     const active=state.journalEntries.filter(j=>!j.voided);
     for(const j of active)if(ownerId(j))owners.add(ownerId(j));
     if(owners.size>1)return reject('Khác MST đơn vị trong lô hoặc trong sổ. Chọn hồ sơ riêng.');

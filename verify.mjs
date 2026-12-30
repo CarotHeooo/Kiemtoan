@@ -3079,13 +3079,15 @@ await runTest('T206','Gợi ý chỉ lưu khi đồng ý, tách công ty, dừng
  vm.runInNewContext(source,withInput(c));
  const scan=c.SmartScanAccounting,s=scan.loadStore();
  s.settings.companyMst='0100109106';
+ assert.equal(scan.currentCompanyMst(),'','Không mang MST cũ sang công ty khác');
+ s.settings.mstByProfile={A:'0100109106'};
  const rec={id:'R',rawText:'Hóa đơn\nSố HĐ: 123',docTypeId:'vat_in',accountChoice:'156',accountEdited:true,
  fields:{sellerMst:{value:'0301442379'},docNo:{verified:true,value:'123'}}};
  const key=scan.learnedKey(rec);
  assert.ok(key);
  scan.learnApproved(rec,false);assert.ok(!s.caseRules?.[key]);
  scan.learnApproved(rec,true);const rule=s.caseRules[key];assert.equal(rule.account,'156');
- ws='B';assert.notEqual(scan.learnedKey(rec),key);
+ ws='B';assert.equal(scan.currentCompanyMst(),'');assert.notEqual(scan.learnedKey(rec),key);
  ws='A';scan.learnApproved({...rec,id:'R2',accountChoice:'152',accountPrediction:{value:'156',source:'R',at:rule.at}},true);
  assert.equal(rule.suspended,true);assert.equal(rule.accepted,0);
 });

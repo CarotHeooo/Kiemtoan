@@ -175,16 +175,29 @@
     try { if (global.AccountingPro && global.AccountingPro.getActiveWorkspaceId) return String(global.AccountingPro.getActiveWorkspaceId() || 'default'); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-01-storage]', e && e.message ? e.message : e); }
     return 'default';
   }
-  function currentCompanyMst() {
+  function scanProfileMst() {
     if (!store) loadStore();
     const by = (store.settings && store.settings.mstByProfile) || {};
-    return String(by[currentProfileId()] || (!Object.keys(by).length && store.settings && store.settings.companyMst) || '');
+    return String(by[currentProfileId()] || (currentProfileId()==='default' && !Object.keys(by).length && store.settings && store.settings.companyMst) || '');
   }
+  function companyIdentity(includeJournal=false) {
+    const account=global.AccountingPro?.getState?.();
+    const ids=new Set([scanProfileMst(),account?.taxCode,account?.companyTaxCode].map(taxKey).filter(Boolean));
+    if(includeJournal) for(const j of account?.journalEntries||[]) {
+      if(!j.voided && j.glInfo?.ownerTax) ids.add(taxKey(j.glInfo.ownerTax));
+    }
+    const mst=ids.values().next().value||'';
+    const conflict=ids.size>1 || (!!mst&&!/^\d{10}(?:\d{3})?$/.test(mst));
+    return {mst:conflict?'':mst,conflict};
+  }
+  function currentCompanyMst() { return companyIdentity().mst; }
   function saveCompanyMst(v) {
     if (!store) loadStore();
     const mst = String(v || '').replace(/[^0-9-]/g, '');
     if (!store.settings.mstByProfile) store.settings.mstByProfile = {};
-    store.settings.mstByProfile[currentProfileId()] = mst;
+    const by=store.settings.mstByProfile;
+    if(!Object.keys(by).length && store.settings.companyMst) by.default=store.settings.companyMst;
+    by[currentProfileId()] = mst;
     store.settings.companyMst = mst;
     saveStore();
     return mst;
@@ -1091,10 +1104,10 @@
     let directionUnknown = false;
     if (t.includes('hoa don') && scored[0] && invoiceTypes.includes(scored[0].id)) {
       const digits = (v) => String(v || '').replace(/\D/g, '');
-      const own = digits(currentCompanyMst() || global.AccountingPro?.getState?.()?.taxCode);
+      const own = companyIdentity(true).mst;
       const parties = extractStructuredData(rawText, 'vat_in', []).fields;
-      const isSeller = !!own && digits(parties.sellerMst?.value) === own;
-      const isBuyer = !!own && digits(parties.buyerMst?.value) === own;
+      const isSeller = !!own && parties.sellerMst?.confidence >= 90 && digits(parties.sellerMst?.value) === own;
+      const isBuyer = !!own && parties.buyerMst?.confidence >= 90 && digits(parties.buyerMst?.value) === own;
       let side = isSeller !== isBuyer ? (isSeller ? 'vat_out' : 'vat_in') : '';
       directionUnknown = !side;
       if (!side) side = /xuat ban|hoa don ban hang/.test(t) ? 'vat_out' : 'vat_in';
@@ -1293,7 +1306,9 @@
       const sellerPos = lastOf(['người bán', 'đơn vị bán', 'bên bán', 'seller', 'nban']);
       const buyerPos = lastOf(['người mua', 'đơn vị mua', 'bên mua', 'khách hàng', 'buyer', 'nmua']);
       // Mẫu chuẩn: sau khối người bán, "Tên đơn vị" mở đầu khối người mua.
-      if (sellerPos >= 0 && ctx.lastIndexOf('tên đơn vị') > sellerPos) return 'buyer';
+      const unit = ctx.lastIndexOf('tên đơn vị');
+      const start = idx - ctx.length;
+      if (sellerPos >= 0 && unit > sellerPos && mstOcc.some(o => o.role==='seller' && o.labeled && o.index>start+sellerPos && o.index<start+unit)) return 'buyer';
       if (sellerPos < 0 && buyerPos < 0) return '';
       return buyerPos > sellerPos ? 'buyer' : 'seller';
     };
@@ -1316,8 +1331,10 @@
     const labeledMsts = mstOcc.filter((x) => x.labeled).map((x) => x.code);
     const sellerOcc = mstOcc.find((x) => x.role === 'seller') || mstOcc.find((x) => x.role !== 'buyer');
     const buyerOcc = mstOcc.find((x) => x.role === 'buyer' && (!sellerOcc || x.code !== sellerOcc.code)) || mstOcc.find((x) => (!sellerOcc || x.code !== sellerOcc.code) && x.role !== 'seller');
-    const sellerMstVal = sellerOcc ? sellerOcc.code : '';
-    const buyerMstVal = buyerOcc ? buyerOcc.code : '';
+    const ambiguous = ['seller','buyer'].some(role => new Set(mstOcc.filter(o=>o.labeled && o.role===role).map(o=>o.code)).size>1) ||
+      mstOcc.some(o=>o.role==='buyer' && o.code===sellerOcc?.code);
+    const sellerMstVal = !ambiguous && sellerOcc ? sellerOcc.code : '';
+    const buyerMstVal = !ambiguous && buyerOcc ? buyerOcc.code : '';
     const isoDate = AuditInput.dateFromText(text);
 
     const findBox = (val,field) => {
@@ -1339,15 +1356,16 @@
 
     let sellerName = matchLine(text, [/(?:tên người bán|đơn vị bán hàng)\s*[:\-]\s*(.+)/i, /(?<!mst\s)(?:người bán)\s*[:\-]\s*(.+)/i], 78);
     if (/^\d{10}(-\d{3})?$/.test(String(sellerName.value || '').trim())) sellerName = { value: '', confidence: 0 };
+    if (!sellerName.value && sellerOcc?.role==='seller') sellerName=matchLine(text.slice(0,sellerOcc.index),[/(?:người bán|đơn vị bán|bên bán)\s*[:\-]?\s*tên đơn vị\s*[:\-][ \t]*(.+)/i],78);
     const buyerAt = text.search(/người mua|đơn vị mua|bên mua|khách hàng/i);
     const sellerLabelled = /đơn vị bán|người bán|bên bán/i.test(text);
-    let buyerName = matchLine(buyerAt >= 0 || sellerLabelled ? text.slice(Math.max(0, buyerAt)) : '', [/tên đơn vị\s*[:\-][ \t]*(.+)/i], 76);
+    let buyerName = matchLine(buyerAt >= 0 ? text.slice(buyerAt) : sellerLabelled && sellerOcc && buyerOcc ? text.slice(sellerOcc.index,buyerOcc.index) : '', [/tên đơn vị\s*[:\-][ \t]*(.+)/i], 76);
     if (!buyerName.value) buyerName = matchLine(text, [/(?:tên người mua|đơn vị mua hàng|đơn vị mua|người mua hàng|người mua|khách hàng)\s*[:\-][ \t]*(.+)/i], 76);
     // Số phải có chữ số; không lấy "Mẫu số", "Mã số thuế", "Số tài khoản".
     const docNo = matchLine(text, [
-      /(?:số hóa đơn|số hđ|số phiếu|số chứng từ|mã chứng từ)\s*[:\-#]?\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})/i,
-      /(?:^|\n)[ \t]*số\s*[:\-#.]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})(?![\p{L}\d])/iu,
-      /(?<!(?:mẫu|mã)\s)(?<![\p{L}])số\s*[:#]\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})/iu
+      /(?:số hóa đơn|số hđ|số phiếu|số chứng từ|mã chứng từ)\s*[:\-#]?\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})(?![\p{L}\d\/-])/iu,
+      /(?:^|\n)[ \t]*số\s*[:\-#.]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})(?![\p{L}\d\/-])/iu,
+      /(?<!(?:mẫu|mã)\s)(?<![\p{L}])số\s*[:#]\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})(?![\p{L}\d\/-])/iu
     ], 82);
     const series = matchLine(text, [/(?:ký hiệu|serial)\s*[:\-]?\s*([A-Z0-9]{2,10})/i], 80);
     const lookupCode = matchLine(text, [/(?:mã tra cứu|mã bí mật|mã cqt)\s*[:\-]?\s*([A-Z0-9\-]{4,40})/i], 78);
@@ -1735,7 +1753,9 @@
         status: hasCriticalDiff ? 'fail' : 'warn',
         msg: `Cần xác nhận (${_hDiffs.length} trường lệch giữa 2 nguồn) · ${detail}`
       });
-    } else if (rec.hybridConsensus === true) {
+    } else if (rec.hybridConsensus === true && rec.localOcrText && rec.aiOcrText &&
+      reconcileHybridFields(extractStructuredData(rec.localOcrText,rec.docTypeId,[]).fields,
+        extractStructuredData(rec.aiOcrText,rec.docTypeId,[]).fields,rec).consensus) {
       checks.push({
         id: 16,
         name: 'Đối chiếu đồng thuận OCR ↔ AI',
@@ -1995,7 +2015,7 @@
     return record;
   }
 
-  function reconcileHybridFields(localFields, aiFields) {
+  function reconcileHybridFields(localFields, aiFields, rec) {
     const keys = [
       ['docNo', 'Số chứng từ'],
       ['docDate', 'Ngày chứng từ'],
@@ -2021,7 +2041,16 @@
         diffs.push({ key: k, label, localVal: lv, aiVal: av });
       }
     }
-    return diffs;
+    const values=keys.map(([k])=>getFieldVal(rec,k).trim());
+    const [,date,seller,buyer,,rate,base,tax,total]=values;
+    const [b,t,sum]=[base,tax,total].map(v=>AuditInput.vnd(v));
+    const consensus=['vat_in','vat_out','sales_invoice','einvoice'].includes(rec.docTypeId) &&
+      !diffs.length && /^\d{1,8}$/.test(values[0]) && values.every(Boolean) && AuditInput.isISO(date) &&
+      [seller,buyer].every(x=>/^\d{10}(?:\d{3})?$/.test(taxKey(x))) && taxKey(seller)!==taxKey(buyer) &&
+      [b,t,sum].every(Number.isSafeInteger) && b>0 && t>=0 && b+t===sum &&
+      /^(0|5|8|10)$/.test(rate) && Math.round(b*Number(rate)/100)===t &&
+      keys.every(([k],i)=>values[i]===String(localFields[k]?.value??'').trim());
+    return {diffs, consensus};
   }
 
   function runAnalysisPipeline(rec, rawText, wordBoxes, engineName) {
@@ -2066,8 +2095,9 @@
     if (rec.localOcrText && rec.aiOcrText && rec.localOcrText.trim() && rec.aiOcrText.trim()) {
       const localExt = extractStructuredData(rec.localOcrText, rec.docTypeId, []);
       const aiExt = extractStructuredData(rec.aiOcrText, rec.docTypeId, []);
-      rec.hybridDiff = reconcileHybridFields(localExt.fields, aiExt.fields);
-      rec.hybridConsensus = rec.hybridDiff.length === 0;
+      const match=reconcileHybridFields(localExt.fields, aiExt.fields, rec);
+      rec.hybridDiff=match.diffs;
+      rec.hybridConsensus=match.consensus;
     } else {
       rec.hybridDiff = [];
       rec.hybridConsensus = false;
@@ -2210,6 +2240,13 @@
     if(store&&!store.records.includes(rec)&&draftQueues.get(rec)!==store)return {ok:false,error:'Phiên Smart Scan đã thay đổi. Mở lại hồ sơ.'};
     if (rec.batchSource && opts!==canPostCase) return {ok:false,error:'CẦN XÁC NHẬN · Đối chiếu hồ sơ trước khi ghi sổ.'};
     if (rec.profileId && rec.profileId!==currentProfileId())return {ok:false,error:'Khác công ty.'};
+    if(['vat_in','vat_out','sales_invoice','einvoice'].includes(rec.docTypeId)){
+      const {mst,conflict}=companyIdentity(true);
+      const seller=taxKey(getFieldVal(rec,'sellerMst')),buyer=taxKey(getFieldVal(rec,'buyerMst'));
+      const expected=rec.docTypeId==='vat_out'?seller:rec.docTypeId==='vat_in'?buyer:'';
+      if(conflict || (seller && seller===buyer) || (mst && (expected ? expected!==mst : mst!==seller && mst!==buyer)))
+        return {ok:false,error:'Kiểm tra MST công ty và chiều mua/bán trước khi ghi sổ.'};
+    }
     if (rec.incomplete)return {ok:false,error:'Bản gốc thiếu hoặc chưa đọc đầy đủ. Bổ sung bản rõ trước khi ghi.'};
     if (uncertainFields(rec).length)return {ok:false,error:'CẦN XÁC NHẬN · Kiểm tra các trường OCR có độ tin cậy thấp.'};
     if (rec.ocrUncertain)return {ok:false,error:'CẦN XÁC NHẬN · OCR thiếu trang, độ tin cậy thấp hoặc các lần đọc khác số. Quét lại bản rõ.'};
@@ -5224,15 +5261,15 @@
           : (Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : null));
     const vatRateLabel = hasMixedRates ? distinctRates.map((r) => `${r}%`).join(' + ') : /^\d+%$/.test(vatRateRaw)?`${vatRate}%`:'CẦN XÁC NHẬN';
     // TChat 4 là dòng ghi chú, không phải hàng hóa.
+    const repeated=(block,keys)=>keys.some(tag=>(block.match(new RegExp('<(?:[\\w-]+:)?'+tag+'(?=[\\s/>])','gi'))||[]).length>1);
     const goodsRows = Array.from(raw.matchAll(/<(?:[\w-]+:)?HHDVu\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?HHDVu>/gi), (m) => m[1])
-      .filter((b) => !(_xmlTag(b, 'TChat') === '4' && !Number(_xmlTag(b, 'ThTien'))));
+      .filter((b) => !(_xmlTag(b, 'TChat') === '4' && !repeated(b,['TChat','ThTien','SLuong','DGia','STCKhau']) && ['ThTien','SLuong','DGia','STCKhau'].every(k=>/^(?:0+(?:\.0+)?)?$/.test(_xmlTag(b,k)))));
     const itemCount = goodsRows.length;
     // XML decimals are not Vietnamese thousands separators. Ambiguous values require review.
     const items=[];
     const ambiguousVnd=/^(VND|VNĐ)$/.test(currency)&&['TgTCThue','TgTThue','TgTTTBSo'].some(k=>/^[1-9]\d{0,2}\.\d{3}$/.test(_xmlTag(ttoan,k)));
     let unsafeInvoice=malformed||!docNo||!sellerTax||!['VND','VNĐ'].includes(currency)||ambiguousVnd||hasMixedRates || !/^\d+%$/.test(vatRateRaw) ||
       !['TgTCThue','TgTThue','TgTTTBSo'].every(k=>/^\d+(?:\.0+)?$/.test(_xmlTag(ttoan,k))&&Number.isSafeInteger(Number(_xmlTag(ttoan,k))));
-    const repeated=(block,keys)=>keys.some(tag=>(block.match(new RegExp('<(?:[\\w-]+:)?'+tag+'(?=[\\s/>])','gi'))||[]).length>1);
     if(repeated(raw,['HTTToan','DLHDon','TTChung','NBan','NMua','TToan','KHHDon','DVTTe','KHMSHDon'])||
        [nban,nmua].some(b=>repeated(b,['Ten','MST']))||!_xmlTag(ttChung,'DVTTe')||
        !/^\d{4}-\d\d-\d\d$/.test(_xmlTag(ttChung,'NLap'))||!Number.isFinite(Date.parse(docDate))||
@@ -5247,7 +5284,9 @@
       const rate=_xmlTag(b,'TSuat');
       if(repeated(b,['SLuong','DGia','ThTien','TSuat','THHDVu','DVTinh','TChat','STCKhau'])||!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||amount!==Math.round(qty*unitPrice)||
          rate&&rate!==vatRateRaw||Number(_xmlTag(b,'STCKhau'))||!['','1'].includes(_xmlTag(b,'TChat')))unsafeInvoice=true;
-      items.push({name,unit,qty,unitPrice,amount});
+      const lineRate=rateNumber(rate);
+      if(rate && (!Number.isFinite(lineRate)||lineRate>100)) unsafeInvoice=true;
+      items.push({name,unit,qty,unitPrice,amount,...(Number.isFinite(lineRate)&&lineRate<=100?{vatRate:lineRate}:{})});
     }
     const tags=[...raw.matchAll(/<(?:[\w-]+:)?TSuat\b[^>]*>([^<]*)</gi)].map(m=>m[1].trim());
     if(tags.some(t=>t!==vatRateRaw))unsafeInvoice=true;
@@ -5269,9 +5308,10 @@
     const uncertain=!!mode&&!_isCashXml&&!_isBankXml||repeated(raw,['HTTToan']);
     const invoiceDirection=(() => {
         try {
-          const ownMst = String((window.AccountingPro && window.AccountingPro.getState && (window.AccountingPro.getState().companyTaxCode || window.AccountingPro.getState().taxCode)) || '').replace(/[^\d]/g, '');
+          const ownMst = companyIdentity(true).mst;
           const sMst = String(sellerTax || '').replace(/[^\d]/g, '');
           const bMst = String(buyerTax || '').replace(/[^\d]/g, '');
+          if (sMst && sMst===bMst) return 'unknown';
           if (ownMst && sMst && sMst === ownMst) return 'sale';
           if (ownMst && bMst && bMst === ownMst) return 'purchase';
         } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-08-xml-invoice]', e && e.message ? e.message : e); }
@@ -5336,6 +5376,7 @@
   /* ==================== END PARSER XML TCT ==================== */
 
   global.SmartScanAccounting = {
+    scanProfileMst, currentCompanyMst,
     STORAGE_KEY,
     SCHEMA_VERSION,
     DOC_TYPES,

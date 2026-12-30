@@ -167,7 +167,9 @@
       const sellerPos = lastOf(['người bán', 'đơn vị bán', 'bên bán', 'seller', 'nban']);
       const buyerPos = lastOf(['người mua', 'đơn vị mua', 'bên mua', 'khách hàng', 'buyer', 'nmua']);
       // Mẫu chuẩn: sau khối người bán, "Tên đơn vị" mở đầu khối người mua.
-      if (sellerPos >= 0 && ctx.lastIndexOf('tên đơn vị') > sellerPos) return 'buyer';
+      const unit = ctx.lastIndexOf('tên đơn vị');
+      const start = idx - ctx.length;
+      if (sellerPos >= 0 && unit > sellerPos && mstOcc.some(o => o.role==='seller' && o.labeled && o.index>start+sellerPos && o.index<start+unit)) return 'buyer';
       if (sellerPos < 0 && buyerPos < 0) return '';
       return buyerPos > sellerPos ? 'buyer' : 'seller';
     };
@@ -190,8 +192,10 @@
     const labeledMsts = mstOcc.filter((x) => x.labeled).map((x) => x.code);
     const sellerOcc = mstOcc.find((x) => x.role === 'seller') || mstOcc.find((x) => x.role !== 'buyer');
     const buyerOcc = mstOcc.find((x) => x.role === 'buyer' && (!sellerOcc || x.code !== sellerOcc.code)) || mstOcc.find((x) => (!sellerOcc || x.code !== sellerOcc.code) && x.role !== 'seller');
-    const sellerMstVal = sellerOcc ? sellerOcc.code : '';
-    const buyerMstVal = buyerOcc ? buyerOcc.code : '';
+    const ambiguous = ['seller','buyer'].some(role => new Set(mstOcc.filter(o=>o.labeled && o.role===role).map(o=>o.code)).size>1) ||
+      mstOcc.some(o=>o.role==='buyer' && o.code===sellerOcc?.code);
+    const sellerMstVal = !ambiguous && sellerOcc ? sellerOcc.code : '';
+    const buyerMstVal = !ambiguous && buyerOcc ? buyerOcc.code : '';
     const isoDate = AuditInput.dateFromText(text);
 
     const findBox = (val,field) => {
@@ -213,15 +217,16 @@
 
     let sellerName = matchLine(text, [/(?:tên người bán|đơn vị bán hàng)\s*[:\-]\s*(.+)/i, /(?<!mst\s)(?:người bán)\s*[:\-]\s*(.+)/i], 78);
     if (/^\d{10}(-\d{3})?$/.test(String(sellerName.value || '').trim())) sellerName = { value: '', confidence: 0 };
+    if (!sellerName.value && sellerOcc?.role==='seller') sellerName=matchLine(text.slice(0,sellerOcc.index),[/(?:người bán|đơn vị bán|bên bán)\s*[:\-]?\s*tên đơn vị\s*[:\-][ \t]*(.+)/i],78);
     const buyerAt = text.search(/người mua|đơn vị mua|bên mua|khách hàng/i);
     const sellerLabelled = /đơn vị bán|người bán|bên bán/i.test(text);
-    let buyerName = matchLine(buyerAt >= 0 || sellerLabelled ? text.slice(Math.max(0, buyerAt)) : '', [/tên đơn vị\s*[:\-][ \t]*(.+)/i], 76);
+    let buyerName = matchLine(buyerAt >= 0 ? text.slice(buyerAt) : sellerLabelled && sellerOcc && buyerOcc ? text.slice(sellerOcc.index,buyerOcc.index) : '', [/tên đơn vị\s*[:\-][ \t]*(.+)/i], 76);
     if (!buyerName.value) buyerName = matchLine(text, [/(?:tên người mua|đơn vị mua hàng|đơn vị mua|người mua hàng|người mua|khách hàng)\s*[:\-][ \t]*(.+)/i], 76);
     // Số phải có chữ số; không lấy "Mẫu số", "Mã số thuế", "Số tài khoản".
     const docNo = matchLine(text, [
-      /(?:số hóa đơn|số hđ|số phiếu|số chứng từ|mã chứng từ)\s*[:\-#]?\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})/i,
-      /(?:^|\n)[ \t]*số\s*[:\-#.]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})(?![\p{L}\d])/iu,
-      /(?<!(?:mẫu|mã)\s)(?<![\p{L}])số\s*[:#]\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})/iu
+      /(?:số hóa đơn|số hđ|số phiếu|số chứng từ|mã chứng từ)\s*[:\-#]?\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})(?![\p{L}\d\/-])/iu,
+      /(?:^|\n)[ \t]*số\s*[:\-#.]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})(?![\p{L}\d\/-])/iu,
+      /(?<!(?:mẫu|mã)\s)(?<![\p{L}])số\s*[:#]\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})(?![\p{L}\d\/-])/iu
     ], 82);
     const series = matchLine(text, [/(?:ký hiệu|serial)\s*[:\-]?\s*([A-Z0-9]{2,10})/i], 80);
     const lookupCode = matchLine(text, [/(?:mã tra cứu|mã bí mật|mã cqt)\s*[:\-]?\s*([A-Z0-9\-]{4,40})/i], 78);

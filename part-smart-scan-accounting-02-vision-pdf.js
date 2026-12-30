@@ -471,10 +471,10 @@
     let directionUnknown = false;
     if (t.includes('hoa don') && scored[0] && invoiceTypes.includes(scored[0].id)) {
       const digits = (v) => String(v || '').replace(/\D/g, '');
-      const own = digits(currentCompanyMst() || global.AccountingPro?.getState?.()?.taxCode);
+      const own = companyIdentity(true).mst;
       const parties = extractStructuredData(rawText, 'vat_in', []).fields;
-      const isSeller = !!own && digits(parties.sellerMst?.value) === own;
-      const isBuyer = !!own && digits(parties.buyerMst?.value) === own;
+      const isSeller = !!own && parties.sellerMst?.confidence >= 90 && digits(parties.sellerMst?.value) === own;
+      const isBuyer = !!own && parties.buyerMst?.confidence >= 90 && digits(parties.buyerMst?.value) === own;
       let side = isSeller !== isBuyer ? (isSeller ? 'vat_out' : 'vat_in') : '';
       directionUnknown = !side;
       if (!side) side = /xuat ban|hoa don ban hang/.test(t) ? 'vat_out' : 'vat_in';

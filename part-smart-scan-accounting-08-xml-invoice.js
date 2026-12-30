@@ -113,15 +113,15 @@
           : (Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : null));
     const vatRateLabel = hasMixedRates ? distinctRates.map((r) => `${r}%`).join(' + ') : /^\d+%$/.test(vatRateRaw)?`${vatRate}%`:'CẦN XÁC NHẬN';
     // TChat 4 là dòng ghi chú, không phải hàng hóa.
+    const repeated=(block,keys)=>keys.some(tag=>(block.match(new RegExp('<(?:[\\w-]+:)?'+tag+'(?=[\\s/>])','gi'))||[]).length>1);
     const goodsRows = Array.from(raw.matchAll(/<(?:[\w-]+:)?HHDVu\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?HHDVu>/gi), (m) => m[1])
-      .filter((b) => !(_xmlTag(b, 'TChat') === '4' && !Number(_xmlTag(b, 'ThTien'))));
+      .filter((b) => !(_xmlTag(b, 'TChat') === '4' && !repeated(b,['TChat','ThTien','SLuong','DGia','STCKhau']) && ['ThTien','SLuong','DGia','STCKhau'].every(k=>/^(?:0+(?:\.0+)?)?$/.test(_xmlTag(b,k)))));
     const itemCount = goodsRows.length;
     // XML decimals are not Vietnamese thousands separators. Ambiguous values require review.
     const items=[];
     const ambiguousVnd=/^(VND|VNĐ)$/.test(currency)&&['TgTCThue','TgTThue','TgTTTBSo'].some(k=>/^[1-9]\d{0,2}\.\d{3}$/.test(_xmlTag(ttoan,k)));
     let unsafeInvoice=malformed||!docNo||!sellerTax||!['VND','VNĐ'].includes(currency)||ambiguousVnd||hasMixedRates || !/^\d+%$/.test(vatRateRaw) ||
       !['TgTCThue','TgTThue','TgTTTBSo'].every(k=>/^\d+(?:\.0+)?$/.test(_xmlTag(ttoan,k))&&Number.isSafeInteger(Number(_xmlTag(ttoan,k))));
-    const repeated=(block,keys)=>keys.some(tag=>(block.match(new RegExp('<(?:[\\w-]+:)?'+tag+'(?=[\\s/>])','gi'))||[]).length>1);
     if(repeated(raw,['HTTToan','DLHDon','TTChung','NBan','NMua','TToan','KHHDon','DVTTe','KHMSHDon'])||
        [nban,nmua].some(b=>repeated(b,['Ten','MST']))||!_xmlTag(ttChung,'DVTTe')||
        !/^\d{4}-\d\d-\d\d$/.test(_xmlTag(ttChung,'NLap'))||!Number.isFinite(Date.parse(docDate))||
@@ -136,7 +136,9 @@
       const rate=_xmlTag(b,'TSuat');
       if(repeated(b,['SLuong','DGia','ThTien','TSuat','THHDVu','DVTinh','TChat','STCKhau'])||!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||amount!==Math.round(qty*unitPrice)||
          rate&&rate!==vatRateRaw||Number(_xmlTag(b,'STCKhau'))||!['','1'].includes(_xmlTag(b,'TChat')))unsafeInvoice=true;
-      items.push({name,unit,qty,unitPrice,amount});
+      const lineRate=rateNumber(rate);
+      if(rate && (!Number.isFinite(lineRate)||lineRate>100)) unsafeInvoice=true;
+      items.push({name,unit,qty,unitPrice,amount,...(Number.isFinite(lineRate)&&lineRate<=100?{vatRate:lineRate}:{})});
     }
     const tags=[...raw.matchAll(/<(?:[\w-]+:)?TSuat\b[^>]*>([^<]*)</gi)].map(m=>m[1].trim());
     if(tags.some(t=>t!==vatRateRaw))unsafeInvoice=true;
@@ -158,9 +160,10 @@
     const uncertain=!!mode&&!_isCashXml&&!_isBankXml||repeated(raw,['HTTToan']);
     const invoiceDirection=(() => {
         try {
-          const ownMst = String((window.AccountingPro && window.AccountingPro.getState && (window.AccountingPro.getState().companyTaxCode || window.AccountingPro.getState().taxCode)) || '').replace(/[^\d]/g, '');
+          const ownMst = companyIdentity(true).mst;
           const sMst = String(sellerTax || '').replace(/[^\d]/g, '');
           const bMst = String(buyerTax || '').replace(/[^\d]/g, '');
+          if (sMst && sMst===bMst) return 'unknown';
           if (ownMst && sMst && sMst === ownMst) return 'sale';
           if (ownMst && bMst && bMst === ownMst) return 'purchase';
         } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-08-xml-invoice]', e && e.message ? e.message : e); }
@@ -225,6 +228,7 @@
   /* ==================== END PARSER XML TCT ==================== */
 
   global.SmartScanAccounting = {
+    scanProfileMst, currentCompanyMst,
     STORAGE_KEY,
     SCHEMA_VERSION,
     DOC_TYPES,

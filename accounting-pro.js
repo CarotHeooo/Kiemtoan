@@ -2961,7 +2961,8 @@ function beUnitsExact(f,p,v) {
       };
       const saleText=/\b(BAN HANG|BAN HANG HOA|DOANH THU DICH VU|CUNG CAP DICH VU)\b/.test(d);
       const reversal=adj||/\b(DAO BUT TOAN|HOAN NHAP|HUY|KET CHUYEN|CHIET KHAU|GIAM TRU|DIEU CHINH)\b/.test(d);
-      if(!reversal&&saleText&&dr(/^511/)&&!cr(/^(911|521)/))
+      const revenueDirection=!reversal&&saleText&&dr(/^511/)&&!cr(/^(911|521)/);
+      if(revenueDirection)
         review('REV_DIRECTION','Kiểm tra chiều doanh thu',dr(/^511/),'Nợ 511 · '+j.desc,'Kiểm tra bút toán đảo, giảm trừ, kết chuyển và giao dịch bán gốc.');
       if(!reversal&&cr(/^511/)&&/\b(CHUA (?:BAN GIAO|GIAO HANG|NGHIEM THU|CHUYEN QUYEN)|GHI NHAN TRUOC KHI GIAO)\b/.test(d)&&
          !(m.delivery&&j.date.slice(0,7)!==m.delivery.slice(0,7)))
@@ -2992,7 +2993,7 @@ function beUnitsExact(f,p,v) {
         }
       }
       const _penRe=/^(642[278]|641|627|811)/;
-      if(dr(_penRe)&&/\b(QDVP\w*|PHAT (?:VI PHAM|HANH CHINH|CHAM (?:NOP|KE KHAI))|TIEN CHAM NOP|CHAM NOP (?:THUE|BAO HIEM|BHXH|BHYT|BHTN)|XU PHAT)\b/.test(d)&&!/\b(HOAN|GIAM|DAO BUT TOAN|THUONG)\b/.test(d))
+      if(dr(_penRe)&&/\b(QDVP\w*|PHAT (?:VI PHAM|HANH CHINH|CHAM (?:NOP|KE KHAI))|TIEN CHAM NOP|CHAM NOP (?:THUE|BAO HIEM|BHXH|BHYT|BHTN)|XU PHAT)\b/.test(d)&&!/\b(DAO BUT TOAN|HOAN NHAP|(?:HOAN|GIAM|MIEN)(?: LAI)?(?: TIEN| KHOAN| MUC)? (?:PHAT|CHAM NOP|QDVP\w*))\b/.test(d))
         add(x,'NON_DEDUCT_EXP','Phạt ghi vào chi phí cần xác minh',dr(_penRe),'Nợ TK 6422/6427/6428/641/627/811','Kiểm tra quyết định xử phạt, phân biệt phạt hợp đồng và phạt hành chính.');
       else if(cash>=5000000&&inv&&(expense||paid)){
         cashRisks.add(j.code);
@@ -3037,7 +3038,7 @@ function beUnitsExact(f,p,v) {
       ];
       for(const [pattern,amt,label] of nature)if(amt&&pattern.test(d)&&!/(QUYET TOAN TAM UNG|HOAN UNG|KHAU HAO|SUA CHUA|THANH LY)/.test(d))
         add(x,'WRONG_NATURE','Nghi sai bản chất hạch toán',amt,label+' · '+j.desc,'Đối chiếu hợp đồng, biên bản, điều kiện ghi nhận và tài khoản đối ứng.');
-      if(dr(/^511/)>0&&!cr(/^911/)&&!j.reversesId&&!m.original&&!/\b(KET CHUYEN|GIAM GIA|TRA LAI|CHIET KHAU|HANG BAN BI TRA|DAO BUT TOAN|DIEU CHINH GIAM|GIAM TRU)\b/.test(d))
+      if(!revenueDirection&&dr(/^511/)>0&&!cr(/^911/)&&!j.reversesId&&!m.original&&!/\b(KET CHUYEN|GIAM GIA|TRA LAI|CHIET KHAU|HANG BAN BI TRA|DAO BUT TOAN|DIEU CHINH GIAM|GIAM TRU)\b/.test(d))
         add(x,'WRONG_NATURE','Nghi sai bản chất hạch toán',dr(/^511/),'Nợ 511 bất thường · '+j.desc,'Kiểm tra chứng từ giảm trừ doanh thu, hàng bán bị trả lại hoặc bút toán kết chuyển 911.');
       if(cr(/^642/)>0&&!dr(/^911/)&&!j.reversesId&&!m.original&&!/\b(KET CHUYEN|HOAN|DAO BUT TOAN|DIEU CHINH GIAM|PHAN BO|TRICH TRUOC)\b/.test(d))
         add(x,'WRONG_NATURE','Nghi sai bản chất hạch toán',cr(/^642/),'Có 642 bất thường · '+j.desc,'Kiểm tra chứng từ giảm chi phí, hoàn nhập hoặc bút toán kết chuyển 911.');
@@ -9403,8 +9404,10 @@ function beUnitsExact(f,p,v) {
     if(['viewer','readonly','read_only'].includes(String(global.getCloudSession?.()?.user?.role||'').trim().toLowerCase()))return reject('Tài khoản chỉ đọc.');
     const ownerId=x=>String(x.glInfo?.ownerTax||'').replace(/[. -]/g,'');
     const owners=new Set(parsed.entries.map(ownerId).filter(Boolean));
-    const profileTax=String(state.taxCode||'').replace(/[. -]/g,'');
-    if(profileTax)owners.add(profileTax);
+    for(const value of [state.taxCode,state.companyTaxCode,global.SmartScanAccounting?.scanProfileMst?.()]){
+      const id=String(value||'').replace(/[. -]/g,'');
+      if(id)owners.add(id);
+    }
     const active=state.journalEntries.filter(j=>!j.voided);
     for(const j of active)if(ownerId(j))owners.add(ownerId(j));
     if(owners.size>1)return reject('Khác MST đơn vị trong lô hoặc trong sổ. Chọn hồ sơ riêng.');
