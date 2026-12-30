@@ -45,7 +45,15 @@
     for (const [k, label] of keys) {
       const lv = localFields && localFields[k] ? String(localFields[k].value ?? '').trim() : '';
       const av = aiFields && aiFields[k] ? String(aiFields[k].value ?? '').trim() : '';
-      const key=v=>['subtotal','vatAmount','total'].includes(k)&&/^\d{1,3}(?:[., ]\d{3})+$/.test(v)?v.replace(/\D/g,''):v;
+      const key=v=>{
+        if(['subtotal','vatAmount','total'].includes(k)&&/^\d{1,3}(?:[., ]\d{3})+$/.test(v))return v.replace(/\D/g,'');
+        if(['sellerMst','buyerMst'].includes(k))return v.replace(/[\s-]+/g,'');
+        if(k==='docDate'&&/^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}$/.test(v)){
+          const m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
+          return m?`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:v;
+        }
+        return v;
+      };
       if ((lv || av) && key(lv)!==key(av)) {
         diffs.push({ key: k, label, localVal: lv, aiVal: av });
       }
@@ -96,8 +104,10 @@
       const localExt = extractStructuredData(rec.localOcrText, rec.docTypeId, []);
       const aiExt = extractStructuredData(rec.aiOcrText, rec.docTypeId, []);
       rec.hybridDiff = reconcileHybridFields(localExt.fields, aiExt.fields);
+      rec.hybridConsensus = rec.hybridDiff.length === 0;
     } else {
       rec.hybridDiff = [];
+      rec.hybridConsensus = false;
     }
 
     prepareCase(rec);

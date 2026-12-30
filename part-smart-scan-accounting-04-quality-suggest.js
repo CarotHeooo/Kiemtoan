@@ -251,6 +251,42 @@
         check.status='fail';check.msg='Thiếu thuế suất hoặc tiền thuế. Không mặc định 0%.';
       }
     }
+    // 16. Dual-source consensus check (OCR cục bộ ↔ AI Vision)
+    const _hDiffs = Array.isArray(rec.hybridDiff) ? rec.hybridDiff.filter((d) => !(rec.fields && rec.fields[d.key] && rec.fields[d.key].verified)) : [];
+    const _criticalHybridKeys = new Set(['docNo', 'docDate', 'sellerMst', 'buyerMst', 'subtotal', 'vatAmount', 'total']);
+    if (_hDiffs.length) {
+      const hasCriticalDiff = _hDiffs.some((d) => _criticalHybridKeys.has(d.key));
+      const detail = _hDiffs.slice(0, 4).map((d) => `${d.label}: OCR="${d.localVal || 'trống'}" ≠ AI="${d.aiVal || 'trống'}"`).join(' · ');
+      checks.push({
+        id: 16,
+        name: 'Đối chiếu đồng thuận OCR ↔ AI',
+        status: hasCriticalDiff ? 'fail' : 'warn',
+        msg: `Cần xác nhận (${_hDiffs.length} trường lệch giữa 2 nguồn) · ${detail}`
+      });
+    } else if (rec.hybridConsensus === true) {
+      checks.push({
+        id: 16,
+        name: 'Đối chiếu đồng thuận OCR ↔ AI',
+        status: 'pass',
+        msg: 'OCR cục bộ và AI Vision trùng khớp hoàn toàn các trường trọng yếu.'
+      });
+    }
+
+    // 17. Per-line multi-rate VAT reconciliation (when line items carry vatRate)
+    const _ratedItems = items.filter((it) => it && it.amount > 0 && it.vatRate !== undefined && it.vatRate !== null && String(it.vatRate).trim() !== '');
+    if (isInv && _ratedItems.length && vatAmount >= 0 && _ratedItems.length === items.length) {
+      const _sumLineVat = _ratedItems.reduce((s, it) => s + Math.round(Number(it.amount) * Number(it.vatRate) / 100), 0);
+      const _diffLineVat = Math.abs(_sumLineVat - vatAmount);
+      if (_diffLineVat > 0) {
+        checks.push({
+          id: 17,
+          name: 'Đối chiếu thuế GTGT từng dòng hàng',
+          status: 'fail',
+          msg: `Lệch ${fmt(_diffLineVat)}: tổng thuế theo dòng (${fmt(_sumLineVat)}) ≠ tiền thuế trên hóa đơn (${fmt(vatAmount)}).`
+        });
+      }
+    }
+
     const fails = checks.filter((c) => c.status === 'fail').length;
     const warns = checks.filter((c) => c.status === 'warn').length;
     const infos = checks.filter((c) => c.status === 'info').length;
