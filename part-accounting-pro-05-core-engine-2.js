@@ -300,10 +300,11 @@
     });
     // Aggregate only unique cash invoices with a known supplier on the same day.
     for (const { v, day, gross, amt, vatAmt, key, isCash, isBank, pmRaw, row } of inputs) {
-      if (vatAmt>0 && !isBank && (gross >= 5000000 || (day && cashByDay.get(day) >= 5000000))) {
+      const limit=AuditInput.vatCashLimit(v.docDate);
+      if (vatAmt>0 && !isBank && (gross >= limit || (day && cashByDay.get(day) >= limit))) {
         if(row)Object.assign(row,{included:0,
           status:isCash?'Đã loại khỏi VAT khấu trừ':'Chờ xác nhận thanh toán, chưa tính khấu trừ',
-          note:day&&gross<5000000?'Cộng tiền mặt cùng ngày và nhà cung cấp từ 5tr':'HĐ >= 5tr trả tiền mặt/chưa rõ CK'});
+          note:(day&&gross<limit?'Gộp tiền mặt cùng ngày và nhà cung cấp':'Tiền mặt/chưa rõ thanh toán')+' ≥ '+fmt(limit)+(v.docDate>=AuditInput.taxRules.nonCashVatStart?' (NĐ 181/2025)':'')});
         const detail = { id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, amount: gross, vatAmt, vatRate:Number(v.vatRate), paymentMethod: pmRaw, payLabel:pmRaw || "Chưa ghi hình thức TT" };
         if (isCash) {
           nonDeductibleCashVatIn += vatAmt;
@@ -324,7 +325,9 @@
     if (!state) loadState();
     const tax = computeTaxSummary();
     const fs = computeFinancialStatements();
-    const NON_CASH_THRESHOLD = 5000000; // NĐ 181/2025: HĐ mua vào >= 5.000.000đ (gồm VAT)
+    const limit=AuditInput.vatCashLimit(state.periodStart);
+    const sameLimit=limit===AuditInput.vatCashLimit(state.periodEnd);
+    const cashBasis=!sameLimit?'theo ngày hóa đơn':state.periodStart>=AuditInput.taxRules.nonCashVatStart?'NĐ 181/2025':'TT 219/2013';
     // Reuse the schedule after deduplication and aggregation of VAT-inclusive totals.
     const cashRiskVouchers = [...tax.nonDeductibleCashVouchers, ...tax.pendingPaymentVouchers].filter(v=>v.vatAmt>0);
     const vatAtRisk = cashRiskVouchers.reduce((sum,v)=>sum+v.vatAmt,0);
@@ -377,7 +380,7 @@
       risks.push({
         sev: 'warn',
         code: 'VAT_NON_CASH',
-        msg: `${cashRiskVouchers.length} HĐ đầu vào ≥ 5.000.000đ trả tiền mặt hoặc chưa ghi rõ chuyển khoản — VAT có nguy cơ bị loại khấu trừ: ${fmt(vatAtRisk)} (NĐ 181/2025).`
+        msg: `${cashRiskVouchers.length} HĐ đầu vào đạt ngưỡng riêng hoặc gộp ngày, trả tiền mặt hoặc chưa ghi rõ chuyển khoản — VAT có nguy cơ bị loại khấu trừ: ${fmt(vatAtRisk)} (${cashBasis}).`
       });
     }
     if (tax.invalidCount > 0) {
@@ -439,7 +442,7 @@
     }
     return {
       tax,
-      nonCashThreshold: NON_CASH_THRESHOLD,
+      nonCashThreshold: sameLimit?limit:null, cashBasis,
       cashRiskVouchers,
       vatAtRisk,
       dupVatExcluded,
@@ -761,7 +764,7 @@ function beUnitsExact(f,p,v) {
     }
     const tcDiag = computeTaxCompliance();
     if (tcDiag.cashRiskVouchers.length > 0) {
-      findings.push({ sev: 'warn', msg: `Rủi ro khấu trừ GTGT (NĐ 181/2025): ${tcDiag.cashRiskVouchers.length} HĐ đầu vào ≥ 5.000.000đ trả tiền mặt/chưa rõ CK (${fmt(tcDiag.vatAtRisk)} VAT có nguy cơ bị loại).` });
+      findings.push({ sev: 'warn', msg: `Rủi ro khấu trừ GTGT (${tcDiag.cashBasis}): ${tcDiag.cashRiskVouchers.length} HĐ đầu vào đạt ngưỡng riêng hoặc gộp ngày, trả tiền mặt/chưa rõ CK (${fmt(tcDiag.vatAtRisk)} VAT có nguy cơ bị loại).` });
     }
     if (state.recoveryNotice) findings.push({ sev: 'err', msg: state.recoveryNotice });
     const codes = {};

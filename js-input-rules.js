@@ -136,9 +136,15 @@ const AuditInput = (() => {
     vat8Start:'2025-07-01',
     vat8End:'2026-12-31',
     vat8WarnFrom:'2026-12-25',
+    nonCashVatStart:'2025-07-01',
     nonCashVatThreshold:5000000,
     legacyCashThreshold:20000000
   });
+  // Ngưỡng sàng lọc GTGT trên giá gồm thuế. TT 219/2013 Điều 15 và NĐ 181/2025 Điều 26.
+  function vatCashLimit(day){
+    if(!isISO(day))return null;
+    return day<taxRules.nonCashVatStart?taxRules.legacyCashThreshold:taxRules.nonCashVatThreshold;
+  }
   function isVat8Active(isoDate){
     const d=String(isoDate??'').slice(0,10);
     return isISO(d)&&d>=taxRules.vat8Start&&d<=taxRules.vat8End;
@@ -147,5 +153,5 @@ const AuditInput = (() => {
     const d=String(isoDate??'').slice(0,10);
     return isISO(d)&&d>=taxRules.vat8WarnFrom&&d<=taxRules.vat8End;
   }
-  return Object.freeze({questionMoney,decimal,vnd,isISO,date,dateFromText,phrase,normVi,paymentKind,invoiceKey,localDateISO,bhxhCap,taxRules,isVat8Active,isVat8Transition});
+  return Object.freeze({questionMoney,decimal,vnd,isISO,date,dateFromText,phrase,normVi,paymentKind,invoiceKey,localDateISO,bhxhCap,taxRules,vatCashLimit,isVat8Active,isVat8Transition});
 })();

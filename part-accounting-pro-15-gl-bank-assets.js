@@ -608,7 +608,7 @@
           </div>
           <div style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);border-radius:12px;padding:10px 12px;">
             <b>3. AI Kế toán & tự tìm lỗi 6 bước</b><br/>
-            Bấm <b>AI Kế toán</b> để xem quy trình tự soát lỗi 6 bước (0 token, chạy ngay trên máy): lọc trùng hóa đơn, HĐ đầu vào ≥ 5.000.000đ trả tiền mặt (NĐ 181/2025), lệch CĐPS và chi phí nhạy cảm TNDN. Có thể hỏi tiếp bằng Cloud AI.
+            Bấm <b>AI Kế toán</b> để xem quy trình tự soát lỗi 6 bước (0 token, chạy ngay trên máy): lọc trùng hóa đơn, thanh toán tiền mặt theo ngưỡng GTGT tại ngày hóa đơn, lệch CĐPS và chi phí nhạy cảm TNDN. Có thể hỏi tiếp bằng Cloud AI.
           </div>
           <div style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);border-radius:12px;padding:10px 12px;">
             <b>4. Thuế GTGT, BCTC & Khóa sổ</b><br/>

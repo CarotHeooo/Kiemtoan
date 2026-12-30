@@ -2363,10 +2363,11 @@ function protectedRows(book,months) {
     });
     // Aggregate only unique cash invoices with a known supplier on the same day.
     for (const { v, day, gross, amt, vatAmt, key, isCash, isBank, pmRaw, row } of inputs) {
-      if (vatAmt>0 && !isBank && (gross >= 5000000 || (day && cashByDay.get(day) >= 5000000))) {
+      const limit=AuditInput.vatCashLimit(v.docDate);
+      if (vatAmt>0 && !isBank && (gross >= limit || (day && cashByDay.get(day) >= limit))) {
         if(row)Object.assign(row,{included:0,
           status:isCash?'Đã loại khỏi VAT khấu trừ':'Chờ xác nhận thanh toán, chưa tính khấu trừ',
-          note:day&&gross<5000000?'Cộng tiền mặt cùng ngày và nhà cung cấp từ 5tr':'HĐ >= 5tr trả tiền mặt/chưa rõ CK'});
+          note:(day&&gross<limit?'Gộp tiền mặt cùng ngày và nhà cung cấp':'Tiền mặt/chưa rõ thanh toán')+' ≥ '+fmt(limit)+(v.docDate>=AuditInput.taxRules.nonCashVatStart?' (NĐ 181/2025)':'')});
         const detail = { id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, amount: gross, vatAmt, vatRate:Number(v.vatRate), paymentMethod: pmRaw, payLabel:pmRaw || "Chưa ghi hình thức TT" };
         if (isCash) {
           nonDeductibleCashVatIn += vatAmt;
@@ -2387,7 +2388,9 @@ function protectedRows(book,months) {
     if (!state) loadState();
     const tax = computeTaxSummary();
     const fs = computeFinancialStatements();
-    const NON_CASH_THRESHOLD = 5000000; // NĐ 181/2025: HĐ mua vào >= 5.000.000đ (gồm VAT)
+    const limit=AuditInput.vatCashLimit(state.periodStart);
+    const sameLimit=limit===AuditInput.vatCashLimit(state.periodEnd);
+    const cashBasis=!sameLimit?'theo ngày hóa đơn':state.periodStart>=AuditInput.taxRules.nonCashVatStart?'NĐ 181/2025':'TT 219/2013';
     // Reuse the schedule after deduplication and aggregation of VAT-inclusive totals.
     const cashRiskVouchers = [...tax.nonDeductibleCashVouchers, ...tax.pendingPaymentVouchers].filter(v=>v.vatAmt>0);
     const vatAtRisk = cashRiskVouchers.reduce((sum,v)=>sum+v.vatAmt,0);
@@ -2440,7 +2443,7 @@ function protectedRows(book,months) {
       risks.push({
         sev: 'warn',
         code: 'VAT_NON_CASH',
-        msg: `${cashRiskVouchers.length} HĐ đầu vào ≥ 5.000.000đ trả tiền mặt hoặc chưa ghi rõ chuyển khoản — VAT có nguy cơ bị loại khấu trừ: ${fmt(vatAtRisk)} (NĐ 181/2025).`
+        msg: `${cashRiskVouchers.length} HĐ đầu vào đạt ngưỡng riêng hoặc gộp ngày, trả tiền mặt hoặc chưa ghi rõ chuyển khoản — VAT có nguy cơ bị loại khấu trừ: ${fmt(vatAtRisk)} (${cashBasis}).`
       });
     }
     if (tax.invalidCount > 0) {
@@ -2502,7 +2505,7 @@ function protectedRows(book,months) {
     }
     return {
       tax,
-      nonCashThreshold: NON_CASH_THRESHOLD,
+      nonCashThreshold: sameLimit?limit:null, cashBasis,
       cashRiskVouchers,
       vatAtRisk,
       dupVatExcluded,
@@ -2824,7 +2827,7 @@ function beUnitsExact(f,p,v) {
     }
     const tcDiag = computeTaxCompliance();
     if (tcDiag.cashRiskVouchers.length > 0) {
-      findings.push({ sev: 'warn', msg: `Rủi ro khấu trừ GTGT (NĐ 181/2025): ${tcDiag.cashRiskVouchers.length} HĐ đầu vào ≥ 5.000.000đ trả tiền mặt/chưa rõ CK (${fmt(tcDiag.vatAtRisk)} VAT có nguy cơ bị loại).` });
+      findings.push({ sev: 'warn', msg: `Rủi ro khấu trừ GTGT (${tcDiag.cashBasis}): ${tcDiag.cashRiskVouchers.length} HĐ đầu vào đạt ngưỡng riêng hoặc gộp ngày, trả tiền mặt/chưa rõ CK (${fmt(tcDiag.vatAtRisk)} VAT có nguy cơ bị loại).` });
     }
     if (state.recoveryNotice) findings.push({ sev: 'err', msg: state.recoveryNotice });
     const codes = {};
@@ -2944,7 +2947,7 @@ function beUnitsExact(f,p,v) {
         DOUBLE_PAY_NEG_AP:(!x.vendor||!x.series)&&'Đối chiếu nhà cung cấp, hóa đơn, chứng từ chi và các lần trả từng phần.',
         SPLIT_TX:!x.vendor&&'Xác minh bên nhận và các lần thanh toán trong ngày.'
       })[code]||'';
-      hits.push({code,missingProof,incompleteIdentity:['DOUBLE_PAY_NEG_AP','DUP_INV'].includes(code)&&(!x.vendor||!x.series),sev:'P1',title,amount:0,exposure:amount,journal:j.code,date:j.date,party,refs,
+      hits.push({code,missingProof,incompleteIdentity:['DOUBLE_PAY_NEG_AP','DUP_INV'].includes(code)&&(!x.vendor||!x.series),sev:'P1',title,amount:0,exposure:amount,journal:j.code,date:j.date,invoiceDate:x.m.invoiceDate||j.date,party,refs,
         why:[j.code,j.date,party,x.series?'Ký hiệu '+x.series:'',inv?'HĐ '+inv:'',fmt(amount),why].filter(Boolean).join(' · '),action});
     };
     const sales=new Set(list.filter(x=>x.inv&&x.cr(/^511/)&&!x.adj).map(x=>x.key));
@@ -2992,17 +2995,17 @@ function beUnitsExact(f,p,v) {
               'Đối chiếu '+(residual?'khoản Có 131 ≤10% với sổ công nợ và chứng từ bù trừ':'phần tách ≤1% cùng tài khoản với chứng từ gốc')+'. Chưa kết luận sai, không tự xóa.');
         }
       }
+      const cashLimit=AuditInput.vatCashLimit(m.invoiceDate||j.date);
       const _penRe=/^(642[278]|641|627|811)/;
       if(dr(_penRe)&&/\b(QDVP\w*|PHAT (?:VI PHAM|HANH CHINH|CHAM (?:NOP|KE KHAI))|TIEN CHAM NOP|CHAM NOP (?:THUE|BAO HIEM|BHXH|BHYT|BHTN)|XU PHAT)\b/.test(d)&&!/\b(DAO BUT TOAN|HOAN NHAP|(?:HOAN|GIAM|MIEN)(?: LAI)?(?: TIEN| KHOAN| MUC)? (?:PHAT|CHAM NOP|QDVP\w*))\b/.test(d))
         add(x,'NON_DEDUCT_EXP','Phạt ghi vào chi phí cần xác minh',dr(_penRe),'Nợ TK 6422/6427/6428/641/627/811','Kiểm tra quyết định xử phạt, phân biệt phạt hợp đồng và phạt hành chính.');
-      else if(cash>=5000000&&inv&&(expense||paid)){
+      else if(cashLimit!==null&&cash>=cashLimit&&inv&&(expense||paid)){
         cashRisks.add(j.code);
-        add(x,'NON_DEDUCT_EXP','Thanh toán tiền mặt cần kiểm tra',cash,'Có 111 · ngưỡng sàng lọc 5 triệu','Xác minh hóa đơn, quy định tại ngày chi, ngoại lệ và chứng từ thanh toán. Chưa kết luận chi phí bị loại.');
+        add(x,'NON_DEDUCT_EXP','Thanh toán tiền mặt cần kiểm tra',cash,'Có 111 · ngưỡng sàng lọc '+fmt(cashLimit)+(m.invoiceDate?' theo ngày hóa đơn':' theo ngày ghi sổ, cần xác minh ngày hóa đơn'),'Xác minh hóa đơn, quy định tại ngày chi, ngoại lệ và chứng từ thanh toán. Chưa kết luận chi phí bị loại.');
       }
-      if(cash>0&&cash<20000000&&(party||inv||/CHIA NHO|CUNG NGAY/.test(d))&&!/\b(LUONG|NOP TIEN VAO|RUT TIEN)\b/.test(d)){
-        const _nonCashThr=(typeof AuditInput!=='undefined'&&AuditInput.taxRules)?AuditInput.taxRules.nonCashVatThreshold:5000000;
-        const _legacyThr=(typeof AuditInput!=='undefined'&&AuditInput.taxRules)?AuditInput.taxRules.legacyCashThreshold:20000000;
-        const band=cash<_nonCashThr?_nonCashThr:_legacyThr;
+      if(cashLimit!==null&&cash>0&&cash<AuditInput.taxRules.legacyCashThreshold&&(party||inv||/CHIA NHO|CUNG NGAY/.test(d))&&!/\b(LUONG|NOP TIEN VAO|RUT TIEN)\b/.test(d)){
+        // Vẫn soát chia nhỏ theo mốc lịch sử, tách khỏi số thuế thực tính.
+        const band=cash<cashLimit?cashLimit:AuditInput.taxRules.legacyCashThreshold;
         const purpose=d.split(/\b(?:DOT|LAN|HOA DON|HD|INV)\b/)[0].replace(/[^A-Z0-9 ]/g,'').trim();
         // Do not infer a common payee from a shared expense description.
         const mst=String(m.mst||'').trim();
@@ -3102,7 +3105,7 @@ function beUnitsExact(f,p,v) {
       }
       const basis=recipient ? (recipient.startsWith('mst:')?'cùng MST':'cùng đối tác theo dữ liệu') :
         'các đợt đánh số · chưa xác định cùng bên nhận';
-      const threshold=fmt(band)+(band===20000000?' (mốc lịch sử)':'');
+      const threshold=fmt(band)+(band===AuditInput.taxRules.legacyCashThreshold&&items.every(x=>(x.m.invoiceDate||x.j.date)>=AuditInput.taxRules.nonCashVatStart)?' (mốc lịch sử)':'');
       for(const x of items)add(x,'SPLIT_TX','Cụm chi tiền mặt cần đối chiếu',x.cash,
         items.length+' khoản cùng ngày · '+basis+' · tổng '+fmt(total)+' · ngưỡng sàng lọc '+threshold+' · '+refs.slice(0,8).join(', '),
         'Đối chiếu người nhận, đơn hàng, hợp đồng và các lần chi. Chưa kết luận vi phạm.',refs.slice(0,8).filter(v=>v!==x.j.code));
@@ -3120,7 +3123,7 @@ function beUnitsExact(f,p,v) {
     return hits.filter(h=>{
       if(h.code!=='NON_DEDUCT_EXP'||!split.has(h.journal)||!cashRisks.has(h.journal))return true;
       const item=split.get(h.journal);
-      item.why+=' · chi tiền mặt từ 5 triệu';
+      item.why+=' · chi tiền mặt đạt ngưỡng tại ngày đối chiếu';
       item.action+=' Kiểm tra điều kiện thanh toán và ngoại lệ.';
       return false;
     });
@@ -3134,7 +3137,7 @@ function beUnitsExact(f,p,v) {
       e.code.startsWith('SUB_')?'Chênh lệch sổ, chưa rõ nguyên nhân':
       e.journal?'Dấu hiệu trên sổ, chưa xác minh bản gốc':'Giả thuyết cần xác minh';
     let law='Chưa đối chiếu căn cứ pháp lý cho giao dịch';
-    if((e.code==='SPLIT_TX'||(e.code==='NON_DEDUCT_EXP'&&e.why.includes('Có 111')))&&e.date>='2025-07-01'){
+    if((e.code==='SPLIT_TX'||(e.code==='NON_DEDUCT_EXP'&&e.why.includes('Có 111')))&&(e.invoiceDate||e.date)>=AuditInput.taxRules.nonCashVatStart){
       const rule=global.AuditProLibrary?.LAW_LIBRARY?.find(l=>l.code==='181/2025/NĐ-CP');
       if(rule&&(!rule.expires||e.date<=rule.expires))law='Tham khảo GTGT · Điều 26 '+rule.code+' · thư viện cục bộ, cần kiểm tra hiệu lực và ngoại lệ. Không kết luận về TNDN.';
     }
@@ -3283,7 +3286,7 @@ function beUnitsExact(f,p,v) {
     const _tax = computeTaxSummary();
     [..._tax.nonDeductibleCashVouchers, ..._tax.pendingPaymentVouchers].filter((x) => x.vatAmt > 0).forEach((x) => {
       cashRisk.push({ id: x.id, code: x.code || x.id, amount: x.amount, vatAmt: x.vatAmt });
-      addFlag(x.id, 'Thiếu chứng từ chuyển khoản (≥ 5tr)', 'P1');
+      addFlag(x.id, 'Kiểm tra chứng từ thanh toán không dùng tiền mặt', 'P1');
     });
 
     // Bước 4: Kiểm tra bản chất nghiệp vụ & căn cứ kế toán
@@ -3365,8 +3368,8 @@ function beUnitsExact(f,p,v) {
       const vatRisk = cashRisk.reduce((s, x) => s + x.vatAmt, 0);
       exceptions.push({
         sev: 'P1', code: 'VAT_NON_CASH', amount: vatRisk,
-        title: `${cashRisk.length} HĐ đầu vào ≥ 5.000.000đ thiếu chứng từ chuyển khoản`,
-        why: `Có nguy cơ không được khấu trừ ${fmt(vatRisk)} thuế GTGT theo NĐ 181/2025.`,
+        title: `${cashRisk.length} HĐ đầu vào cần kiểm tra thanh toán, kể cả gộp ngày`,
+        why: `Có nguy cơ không được khấu trừ ${fmt(vatRisk)} thuế GTGT theo ngưỡng tại ngày hóa đơn.`,
         action: 'Bổ sung ủy nhiệm chi/sao kê ngân hàng hoặc điều chỉnh giảm VAT được khấu trừ.'
       });
     }
@@ -3492,7 +3495,7 @@ function beUnitsExact(f,p,v) {
       stages: [
         { step: 1, name: 'AI 1 — Đọc & phân loại', status: 'DONE', summary: `${inPeriod.length} CT trong kỳ (${counts.inInv} mua vào, ${counts.outInv} bán ra, ${counts.other} khác), ${invalidVouchers.length} lỗi, ${outOfPeriod.length} ngoài kỳ.` },
         { step: 2, name: 'AI 2 — Đối chiếu chứng từ ↔ sổ', status: unpostedInvoices.length ? 'WARN' : 'DONE', summary: `${postedJEs.length} bút toán đã ghi sổ • ${unpostedInvoices.length} hóa đơn chưa khớp sổ.` },
-        { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (recipientGaps.length || glHits.length || cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${glHits.length} cảnh báo GL${recipientGaps.length ? " • "+recipientGaps.length+" nhóm thiếu bên nhận (xem CSV, chưa tính rủi ro)" : ""} • ${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr chưa rõ thanh toán qua NH • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
+        { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (recipientGaps.length || glHits.length || cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${glHits.length} cảnh báo GL${recipientGaps.length ? " • "+recipientGaps.length+" nhóm thiếu bên nhận (xem CSV, chưa tính rủi ro)" : ""} • ${dups.length} nghi trùng • ${cashRisk.length} HĐ cần kiểm tra thanh toán • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
         { step: 4, name: 'AI 4 — Bản chất & căn cứ KT', status: (!fs.balancedTB || (xchk.mismatches||[]).some(m=>!m.noDetail)) ? 'ERR' : (sensitiveCit.length||xchk.mismatches?.length ? 'WARN' : 'DONE'), summary: `CĐPS ${fs.balancedTB ? 'cân' : 'LỆCH'} • ${xchk.mismatches.filter(m=>!m.noDetail).length} lệch sổ • ${xchk.mismatches.filter(m=>m.noDetail).length} thiếu sổ chi tiết • ${sensitiveCit.length} CP nhạy cảm TNDN.` },
         { step: 5, name: 'AI 5 — Kiểm tra chéo', status: multiFlagCount ? 'WARN' : 'DONE', summary: `${multiFlagCount} chứng từ dính từ 2 cờ rủi ro trở lên (đã ưu tiên rà soát).` },
         { step: 6, name: 'AI 6 — Tổng hợp & kết luận', status: exceptions.some((e) => e.sev === 'P0') ? 'ERR' : (exceptions.length ? 'WARN' : 'DONE'), summary: `${exceptions.filter((e) => e.sev === 'P0').length} P0 • ${exceptions.filter((e) => e.sev === 'P1').length} P1 • ${exceptions.filter((e) => e.sev === 'P2').length} P2 (${durationMs}ms, 0 token).` }
@@ -6456,7 +6459,7 @@ function beUnitsExact(f,p,v) {
       `KPI: Tiền & NH=${ledgerMoney(fs.cashTotal)}đ | Phải thu 131=${ledgerMoney(fs.tradeReceivables)}đ | Phải trả 331=${ledgerMoney(fs.tradePayables)}đ | Khách trả trước=${fs.customerAdvances}đ | Trả trước NCC=${fs.supplierAdvances}đ | Doanh thu=${ledgerMoney(fs.revenue)}đ | Chi phí=${ledgerMoney(fs.expenses)}đ | LN kỳ=${ledgerMoney(fs.netProfit)}đ`,
       `BCTC: Tổng Tài sản=${ledgerMoney(fs.assets)}đ | Tổng Nguồn vốn=${ledgerMoney(fs.liabilities + fs.equity + fs.unclosedProfit)}đ | CĐPS cân=${fs.balancedTB ? 'CÓ' : 'KHÔNG'} | BCTC cân=${fs.balancedBS ? 'CÓ' : 'KHÔNG'}`,
       `THUẾ GTGT: Đầu vào=${Math.round(tax.vatIn)}đ | Đầu ra=${Math.round(tax.vatOut)}đ | Phải nộp=${Math.round(tax.vatPayable)}đ | CT thuế lỗi=${tax.invalidCount || 0}`,
-      (() => { const tc = computeTaxCompliance(); return `RỦI RO THUẾ: HĐ>=5tr tiền mặt/thiếu CK=${tc.cashRiskVouchers.length} (VAT rủi ro=${tc.vatAtRisk}đ) | TNDN tạm tính=${tc.cit.estimatedCit}đ (${tc.cit.citRatePct}%)`; })(),
+      (() => { const tc = computeTaxCompliance(); return `RỦI RO THUẾ: HĐ tiền mặt/thiếu CK (kể cả gộp ngày, ${tc.cashBasis})=${tc.cashRiskVouchers.length} (VAT rủi ro=${tc.vatAtRisk}đ) | TNDN tạm tính=${tc.cit.estimatedCit}đ (${tc.cit.citRatePct}%)`; })(),
       `CÔNG NỢ: AR tổng=${Math.round(arTotal)}đ (quá hạn=${Math.round(arOverdue)}đ) | AP tổng=${Math.round(apTotal)}đ (quá hạn=${Math.round(apOverdue)}đ)`,
       `TỒN KHO: Giá trị=${Math.round(invTotalVal)}đ | Mặt hàng=${invList.length} | Lỗi âm=${invNegCount} | Mã cần kiểm tra dữ liệu=${invList.filter(x=>x.invalidOpening||x.invalidTxns).length}`,
       `CHECKLIST KHÓA SỔ: Đạt ${checklist.passCount} • Cảnh báo ${checklist.warnCount} • Lỗi ${checklist.failCount}`,
@@ -7489,13 +7492,13 @@ function beUnitsExact(f,p,v) {
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">TNDN trước giảm</div><div class="ap-acc-kpi-val">${fmt(tc.cit.citBeforeReduction != null ? tc.cit.citBeforeReduction : tc.cit.estimatedCit)}</div></div>
             ${tc.cit.isCit30Eligible ? `<div class="ap-acc-kpi"><div class="ap-acc-kpi-label">Giảm 30% (NĐ 398/2026)</div><div class="ap-acc-kpi-val pos">-${fmt(tc.cit.citReduction30)}</div></div>` : ''}
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">${tc.cit.isCit30Eligible ? 'TNDN nếu đủ điều kiện giảm' : 'TNDN tạm tính'}</div><div class="ap-acc-kpi-val warn">${fmt(tc.cit.estimatedCit)}</div></div>
-            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT rủi ro (HĐ ≥ 5tr)</div><div class="ap-acc-kpi-val ${tc.vatAtRisk ? 'neg' : 'pos'}">${fmt(tc.vatAtRisk)}</div></div>
+            <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT rủi ro thanh toán</div><div class="ap-acc-kpi-val ${tc.vatAtRisk ? 'neg' : 'pos'}">${fmt(tc.vatAtRisk)}</div></div>
             <div class="ap-acc-kpi"><div class="ap-acc-kpi-label">VAT nghi trùng tạm loại</div><div class="ap-acc-kpi-val ${tc.dupVatExcluded ? 'warn' : 'pos'}">${fmt(tc.dupVatExcluded || 0)}</div></div>
           </div>
-          ${tc.risks.length ? `<div class="ap-acc-note" style="margin-top:10px;"><strong>Cảnh báo rủi ro Thuế tự động (0 token):</strong><br/>${tc.risks.map((r) => `• ${esc(r.msg)}`).join('<br/>')}</div>` : `<div class="ap-acc-note" style="margin-top:10px;"><strong>Kiểm tra rủi ro Thuế (0 token):</strong> Chưa phát hiện HĐ đầu vào ≥ 5.000.000đ trả tiền mặt hay chứng từ thuế lỗi trong kỳ.</div>`}
+          ${tc.risks.length ? `<div class="ap-acc-note" style="margin-top:10px;"><strong>Cảnh báo rủi ro Thuế tự động (0 token):</strong><br/>${tc.risks.map((r) => `• ${esc(r.msg)}`).join('<br/>')}</div>` : `<div class="ap-acc-note" style="margin-top:10px;"><strong>Kiểm tra rủi ro Thuế (0 token):</strong> Chưa phát hiện rủi ro thanh toán hay chứng từ thuế lỗi trong kỳ.</div>`}
           <div class="ap-acc-note" style="margin-top:8px;"><strong>Căn cứ & Giới hạn:</strong><br/>
           • <em>TNDN:</em> ${esc(tc.cit.citTierLabel)} — ${esc(tc.cit.citLegalBasis || 'Luật Thuế TNDN 67/2025/QH15')}${tc.cit.isCit30Eligible ? ` (Trước giảm: ${fmt(tc.cit.citBeforeReduction)} • Giảm 30%: ${fmt(tc.cit.citReduction30)} • Sau giảm: ${fmt(tc.cit.citAfterReduction)})` : ''} — chưa loại chi phí không được trừ.<br/>
-          • <em>GTGT (NĐ 181/2025):</em> Cần chứng từ thanh toán không dùng tiền mặt cho hóa đơn mua vào ≥ 5.000.000đ (gồm VAT).<br/>
+          • <em>GTGT (${esc(tc.cashBasis)}):</em> Kiểm tra thanh toán không dùng tiền mặt từ ${tc.nonCashThreshold?fmt(tc.nonCashThreshold):"ngưỡng áp dụng từng ngày"} (gồm VAT), kể cả gộp ngày và ngoại lệ.<br/>
           • <em>Lưu ý:</em> Số liệu tạm tính để rà soát nội bộ; chuyên gia/kế toán trưởng cần chốt trước khi nộp tờ khai.</div>
           <div class="ap-acc-card" style="margin-top:12px;">
             <div class="ap-acc-section-head">
@@ -9853,7 +9856,7 @@ function beUnitsExact(f,p,v) {
           </div>
           <div style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);border-radius:12px;padding:10px 12px;">
             <b>3. AI Kế toán & tự tìm lỗi 6 bước</b><br/>
-            Bấm <b>AI Kế toán</b> để xem quy trình tự soát lỗi 6 bước (0 token, chạy ngay trên máy): lọc trùng hóa đơn, HĐ đầu vào ≥ 5.000.000đ trả tiền mặt (NĐ 181/2025), lệch CĐPS và chi phí nhạy cảm TNDN. Có thể hỏi tiếp bằng Cloud AI.
+            Bấm <b>AI Kế toán</b> để xem quy trình tự soát lỗi 6 bước (0 token, chạy ngay trên máy): lọc trùng hóa đơn, thanh toán tiền mặt theo ngưỡng GTGT tại ngày hóa đơn, lệch CĐPS và chi phí nhạy cảm TNDN. Có thể hỏi tiếp bằng Cloud AI.
           </div>
           <div style="background:rgba(30,41,59,0.9);border:1px solid rgba(148,163,184,0.25);border-radius:12px;padding:10px 12px;">
             <b>4. Thuế GTGT, BCTC & Khóa sổ</b><br/>

@@ -342,3 +342,16 @@ test('GL: chặn lô khác MST, lô chưa xác nhận và dữ liệu hỏng, gi
  const gap=A.runProactiveAuditPipeline().exceptions.find(e=>e.code==='SUB_AR_131');
  assert.equal(gap.noDetail,true);assert.equal(gap.amount,0);
 });
+
+test('GL · ưu tiên ngày hóa đơn khi ghi sổ sau ngày chuyển ngưỡng',()=>{
+ const a=fresh();
+ assert.equal(a.setActivePeriod('2025-07').ok,true);
+ const csv=['MaBT,Ngay,DienGiai,TKNo,TKCo,SoTien,NgayHoaDon',
+   'V,2025-07-01,Vốn,1111,411,50000000,',
+   'A,2025-07-02,Mua HĐ MV101,6427,1111,11000000,2025-06-30',
+   'B,2025-07-02,Mua HĐ MV102,6427,1111,11000000,2025-07-01'].join('\n');
+ assert.equal(a.importBulkJournalCsv(csv).added,3);
+ const hits=a.runProactiveAuditPipeline().exceptions;
+ assert.deepEqual(plain(hits.filter(h=>h.code==='NON_DEDUCT_EXP').map(h=>h.journal)),['B']);
+ assert.ok(hits.some(h=>h.journal==='A'&&h.code==='INVOICE_PERIOD'));
+});

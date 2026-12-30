@@ -14,7 +14,10 @@ const results = [];
 const frontendOnly = process.argv.includes('--frontend-only');
 const crossRepo = new Set(['T125','T147','T157','T158','T160','T161','T162','T166','T167','T168','T169','T177','T180']);
 let skipped=0;
+const seenTestIds=new Set();
 async function runTest(id, name, fn) {
+  assert.ok(!seenTestIds.has(id),'Trùng mã kiểm thử '+id);
+  seenTestIds.add(id);
   if(frontendOnly && crossRepo.has(id)){
     console.log('SKIP API', id, name);
     skipped++;
@@ -2817,7 +2820,7 @@ await runTest('T182', 'v9.67: TAX-CIT-01 — Tạm tính thuế TNDN theo bậc 
 await runTest('T183', 'v9.67: Giao diện Trung tâm Thuế hiển thị bảng thuế suất GTGT, TNDN tạm tính & cảnh báo rủi ro', () => {
   const src = fs.readFileSync('accounting-pro.js', 'utf8');
   assert.ok(src.includes('Thuế suất GTGT') && src.includes('TNDN tạm tính') && src.includes('Cảnh báo rủi ro Thuế tự động (0 token)'), 'UI Thuế phải đủ 3 bảng/khối mới');
-  assert.ok(src.includes('RỦI RO THUẾ: HĐ>=5tr'), 'buildAccountingAiContext phải truyền thông tin rủi ro thuế cho AI');
+  assert.ok(src.includes('RỦI RO THUẾ: HĐ tiền mặt/thiếu CK') && src.includes('kể cả gộp ngày, ${tc.cashBasis})=${tc.cashRiskVouchers.length}'), 'buildAccountingAiContext phải truyền thông tin rủi ro thuế cho AI');
   return 'Tax UI + AI context enrichment OK';
 });
 
@@ -3298,7 +3301,8 @@ const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);
 console.log('SKIPPED:',skipped);
 assert.equal(skipped,frontendOnly?crossRepo.size:0);
-assert.ok(results.length+skipped>=213,'Thiếu ca kiểm thử');
+for(let i=1;i<=222;i++)assert.ok(seenTestIds.has('T'+i),'Thiếu ca kiểm thử T'+i);
+assert.equal(crossRepo.size,13,'Kiểm tra lại danh sách ca liên kho');
 if (passed !== results.length) process.exit(1);
 
 

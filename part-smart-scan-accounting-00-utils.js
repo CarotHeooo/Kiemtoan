@@ -99,14 +99,13 @@
 
   // Same policy for OCR, XML, grouped reviews and the local checklist.
   function scanCashLimit(day){
-    if(!AuditInput.isISO(day))return null;
-    return day<'2025-07-01'?AuditInput.taxRules.legacyCashThreshold:AuditInput.taxRules.nonCashVatThreshold;
+    return AuditInput.vatCashLimit(day);
   }
   function scanCashWarning(day,total){
     const limit=scanCashLimit(day);
     if(limit===null||!Number.isSafeInteger(total)||total<limit)return '';
     return 'Thanh toán tiền mặt từ '+fmt(limit)+' · kiểm tra điều kiện khấu trừ GTGT và ngoại lệ theo ngày hóa đơn'+
-      (day>='2025-07-01'?' (NĐ 181/2025/NĐ-CP).':'.');
+      (day>=AuditInput.taxRules.nonCashVatStart?' (NĐ 181/2025/NĐ-CP).':'.');
   }
   function parseNumberVN(raw) {
     if(raw==null||raw==='')return 0;

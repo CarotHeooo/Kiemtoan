@@ -79,7 +79,7 @@
       `KPI: Tiền & NH=${ledgerMoney(fs.cashTotal)}đ | Phải thu 131=${ledgerMoney(fs.tradeReceivables)}đ | Phải trả 331=${ledgerMoney(fs.tradePayables)}đ | Khách trả trước=${fs.customerAdvances}đ | Trả trước NCC=${fs.supplierAdvances}đ | Doanh thu=${ledgerMoney(fs.revenue)}đ | Chi phí=${ledgerMoney(fs.expenses)}đ | LN kỳ=${ledgerMoney(fs.netProfit)}đ`,
       `BCTC: Tổng Tài sản=${ledgerMoney(fs.assets)}đ | Tổng Nguồn vốn=${ledgerMoney(fs.liabilities + fs.equity + fs.unclosedProfit)}đ | CĐPS cân=${fs.balancedTB ? 'CÓ' : 'KHÔNG'} | BCTC cân=${fs.balancedBS ? 'CÓ' : 'KHÔNG'}`,
       `THUẾ GTGT: Đầu vào=${Math.round(tax.vatIn)}đ | Đầu ra=${Math.round(tax.vatOut)}đ | Phải nộp=${Math.round(tax.vatPayable)}đ | CT thuế lỗi=${tax.invalidCount || 0}`,
-      (() => { const tc = computeTaxCompliance(); return `RỦI RO THUẾ: HĐ>=5tr tiền mặt/thiếu CK=${tc.cashRiskVouchers.length} (VAT rủi ro=${tc.vatAtRisk}đ) | TNDN tạm tính=${tc.cit.estimatedCit}đ (${tc.cit.citRatePct}%)`; })(),
+      (() => { const tc = computeTaxCompliance(); return `RỦI RO THUẾ: HĐ tiền mặt/thiếu CK (kể cả gộp ngày, ${tc.cashBasis})=${tc.cashRiskVouchers.length} (VAT rủi ro=${tc.vatAtRisk}đ) | TNDN tạm tính=${tc.cit.estimatedCit}đ (${tc.cit.citRatePct}%)`; })(),
       `CÔNG NỢ: AR tổng=${Math.round(arTotal)}đ (quá hạn=${Math.round(arOverdue)}đ) | AP tổng=${Math.round(apTotal)}đ (quá hạn=${Math.round(apOverdue)}đ)`,
       `TỒN KHO: Giá trị=${Math.round(invTotalVal)}đ | Mặt hàng=${invList.length} | Lỗi âm=${invNegCount} | Mã cần kiểm tra dữ liệu=${invList.filter(x=>x.invalidOpening||x.invalidTxns).length}`,
       `CHECKLIST KHÓA SỔ: Đạt ${checklist.passCount} • Cảnh báo ${checklist.warnCount} • Lỗi ${checklist.failCount}`,

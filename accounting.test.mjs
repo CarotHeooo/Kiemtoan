@@ -1006,6 +1006,18 @@ test('12.75 · WRONG_NATURE bắt Nợ 511 và Có 642 bất thường nhưng b�
     }
     S.getStore().settings.companyMst='';
   });
+  test('Smart Scan · không đảo bên bán, không cắt số, không xác nhận hai nguồn trống',()=>{
+    const text=inv.replace('Đơn vị bán hàng (Seller):','Người bán\nTên đơn vị:').replace('Tên đơn vị: CÔNG TY XYZ','Người mua: CÔNG TY XYZ');
+    const fields=S.extractStructuredData(text,'vat_in',[]).fields;
+    assert.deepEqual([fields.sellerMst.value,fields.buyerMst.value],['0100109106','0300588569']);
+    const long=inv.replace('Số (No.): 123','Số hóa đơn: 123456789012345678901');
+    assert.equal(S.extractStructuredData(long,'vat_in',[]).fields.docNo.value,'');
+    const rec=S.newScanRecord('test');
+    rec.localOcrText='?';rec.aiOcrText='?';
+    S.runAnalysisPipeline(rec,'?',[],'manual');
+    assert.equal(rec.hybridConsensus,false);
+    assert.ok(!S.validateOcrQuality(rec).checks.some(c=>c.id===16&&c.status==='pass'));
+  });
   test('Smart Scan · đọc mẫu song ngữ, không lấy Mẫu số làm số hóa đơn',()=>{
     const f=S.extractStructuredData(inv,'vat_in',[]).fields;
     assert.deepEqual(['docNo','docDate','buyerName','buyerMst','total'].map(k=>f[k].value),['123','2026-12-15','CÔNG TY XYZ','0300588569','1080000']);
@@ -1020,3 +1032,22 @@ test('12.75 · WRONG_NATURE bắt Nợ 511 và Có 642 bất thường nhưng b�
     assert.equal(debit('payment_order','Phí chuyển tiền'),'6427');
   });
 }
+
+test('GTGT · ngưỡng theo ngày, gộp sau khử trùng, chuyển kỳ và bảng kê',()=>{
+  const a=fresh();
+  const input=(day,id,amount)=>bill(id,'TM',{docDate:day,amount});
+  const rows=[input('2025-06-30','1',11000000),input('2025-07-01','2',3300000),
+    input('2025-07-01','3',3300000),input('2025-07-01','03',3300000)];
+  a.getState().vouchers=rows;
+  ok(a.setActivePeriod('2025-06'));
+  const june=a.computeTaxSummary();
+  assert.deepEqual([june.vatIn,june.nonDeductibleCashVatIn,june.vatCredit],[1000000,0,1000000]);
+  assert.equal(a.computeTaxCompliance().nonCashThreshold,20000000);
+  assert.equal(a.buildVatScheduleRows('IN')[1][12],1000000);
+  ok(a.setActivePeriod('2025-07'));
+  const july=a.computeTaxSummary();
+  assert.deepEqual([july.vatIn,july.nonDeductibleCashVatIn,july.openingVatCredit,july.vatCredit],[0,600000,1000000,1000000]);
+  assert.equal(a.computeTaxCompliance().nonCashThreshold,5000000);
+  assert.equal(a.buildVatScheduleRows('IN').slice(1).reduce((n,row)=>n+row[12],0),0);
+  assert.equal(a.computeTaxCompliance().vatAtRisk,600000);
+});
