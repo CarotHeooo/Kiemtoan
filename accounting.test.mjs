@@ -956,3 +956,33 @@ test('12.74 · nhập GL chặn quyền VIEWER/READONLY không phân biệt hoa 
  assert.equal(r.added,0);
  assert.match(r.errors[0].errors.join(' '),/chỉ đọc/i);
 });
+test('12.75 · NON_DEDUCT_EXP bắt phạt chậm nộp thuế/BHXH/chậm kê khai và loại trừ hoàn phạt',()=>{
+ const mem=new Map();
+ const window={localStorage:{getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,String(v)),removeItem:k=>mem.delete(k),key:i=>[...mem.keys()][i]??null,get length(){return mem.size;}}};
+ const ctx={window,localStorage:window.localStorage,console};
+ vm.createContext(ctx);vm.runInContext(source,ctx);
+ const a=window.AccountingPro;
+ assert.equal(a.setActivePeriod('2026-12').ok,true);
+ for(const [code,date,desc,amt] of [
+   ['P1','2026-12-01','Tiền phạt chậm nộp thuế GTGT',1500000],
+   ['P2','2026-12-02','Tiền chậm nộp bảo hiểm xã hội',2000000],
+   ['P3','2026-12-03','Phạt chậm kê khai thuế TNDN',3000000],
+   ['OK1','2026-12-04','Hoàn tiền chậm nộp thuế GTGT',1000000]
+ ]) assert.equal(a.postJournalEntry({code,date,desc,lines:[{account:'6428',debit:amt,credit:0},{account:'1121',debit:0,credit:amt}]}).ok,true);
+ const hits=a.runProactiveAuditPipeline().exceptions.filter(h=>h.code==='NON_DEDUCT_EXP').map(h=>h.journal).sort();
+ assert.equal(JSON.stringify(hits),JSON.stringify(['P1','P2','P3']));
+});
+test('12.75 · WRONG_NATURE bắt Nợ 511 và Có 642 bất thường nhưng bỏ qua kết chuyển 911',()=>{
+ const mem=new Map();
+ const window={localStorage:{getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,String(v)),removeItem:k=>mem.delete(k),key:i=>[...mem.keys()][i]??null,get length(){return mem.size;}}};
+ const ctx={window,localStorage:window.localStorage,console};
+ vm.createContext(ctx);vm.runInContext(source,ctx);
+ const a=window.AccountingPro;
+ assert.equal(a.setActivePeriod('2026-12').ok,true);
+ assert.equal(a.postJournalEntry({code:'WN1',date:'2026-12-05',desc:'Hạch toán điều chỉnh doanh thu kỳ này',lines:[{account:'511',debit:5000000,credit:0},{account:'131',debit:0,credit:5000000}]}).ok,true);
+ assert.equal(a.postJournalEntry({code:'WN2',date:'2026-12-06',desc:'Bút toán ghi giảm chi phí quản lý',lines:[{account:'1121',debit:4000000,credit:0},{account:'6427',debit:0,credit:4000000}]}).ok,true);
+ assert.equal(a.postJournalEntry({code:'KC1',date:'2026-12-31',desc:'Kết chuyển doanh thu cuối kỳ',lines:[{account:'511',debit:50000000,credit:0},{account:'911',debit:0,credit:50000000}]}).ok,true);
+ assert.equal(a.postJournalEntry({code:'KC2',date:'2026-12-31',desc:'Kết chuyển chi phí quản lý',lines:[{account:'911',debit:12000000,credit:0},{account:'6427',debit:0,credit:12000000}]}).ok,true);
+ const hits=a.runProactiveAuditPipeline().exceptions.filter(h=>h.code==='WRONG_NATURE').map(h=>h.journal).sort();
+ assert.equal(JSON.stringify(hits),JSON.stringify(['WN1','WN2']));
+});

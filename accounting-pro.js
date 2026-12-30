@@ -2992,7 +2992,7 @@ function beUnitsExact(f,p,v) {
         }
       }
       const _penRe=/^(642[278]|641|627|811)/;
-      if(dr(_penRe)&&/\b(QDVP\w*|PHAT (?:VI PHAM|HANH CHINH)|XU PHAT)\b/.test(d))
+      if(dr(_penRe)&&/\b(QDVP\w*|PHAT (?:VI PHAM|HANH CHINH|CHAM (?:NOP|KE KHAI))|TIEN CHAM NOP|CHAM NOP (?:THUE|BAO HIEM|BHXH|BHYT|BHTN)|XU PHAT)\b/.test(d)&&!/\b(HOAN|GIAM|DAO BUT TOAN|THUONG)\b/.test(d))
         add(x,'NON_DEDUCT_EXP','Phạt ghi vào chi phí cần xác minh',dr(_penRe),'Nợ TK 6422/6427/6428/641/627/811','Kiểm tra quyết định xử phạt, phân biệt phạt hợp đồng và phạt hành chính.');
       else if(cash>=5000000&&inv&&(expense||paid)){
         cashRisks.add(j.code);
@@ -3037,6 +3037,10 @@ function beUnitsExact(f,p,v) {
       ];
       for(const [pattern,amt,label] of nature)if(amt&&pattern.test(d)&&!/(QUYET TOAN TAM UNG|HOAN UNG|KHAU HAO|SUA CHUA|THANH LY)/.test(d))
         add(x,'WRONG_NATURE','Nghi sai bản chất hạch toán',amt,label+' · '+j.desc,'Đối chiếu hợp đồng, biên bản, điều kiện ghi nhận và tài khoản đối ứng.');
+      if(dr(/^511/)>0&&!cr(/^911/)&&!j.reversesId&&!m.original&&!/\b(KET CHUYEN|GIAM GIA|TRA LAI|CHIET KHAU|HANG BAN BI TRA|DAO BUT TOAN|DIEU CHINH GIAM|GIAM TRU)\b/.test(d))
+        add(x,'WRONG_NATURE','Nghi sai bản chất hạch toán',dr(/^511/),'Nợ 511 bất thường · '+j.desc,'Kiểm tra chứng từ giảm trừ doanh thu, hàng bán bị trả lại hoặc bút toán kết chuyển 911.');
+      if(cr(/^642/)>0&&!dr(/^911/)&&!j.reversesId&&!m.original&&!/\b(KET CHUYEN|HOAN|DAO BUT TOAN|DIEU CHINH GIAM|PHAN BO|TRICH TRUOC)\b/.test(d))
+        add(x,'WRONG_NATURE','Nghi sai bản chất hạch toán',cr(/^642/),'Có 642 bất thường · '+j.desc,'Kiểm tra chứng từ giảm chi phí, hoàn nhập hoặc bút toán kết chuyển 911.');
       if(m.delivery&&cr(/^511/)&&j.date.slice(0,7)!==m.delivery.slice(0,7))
         add(x,'CUTOFF_REV','Doanh thu và bàn giao khác kỳ',cr(/^511/),'Bàn giao '+m.delivery,'Kiểm tra thời điểm chuyển quyền và nghiệm thu.');
       if(m.delivery&&dr(/^(6[234]|8)/)&&j.date.slice(0,7)!==m.delivery.slice(0,7))
