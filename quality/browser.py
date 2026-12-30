@@ -98,6 +98,10 @@ def restore_checks(page):
         return {id,record_count:count,data,checksum_sha256:bad?'0'.repeat(64):await sha256Hex(JSON.stringify(data))};
       };
       const attempt=(checkOnly=true)=>cloudRestoreBackup('sample',{checkOnly});
+      const fetchOk=window.cloudApiFetch;
+      window.cloudApiFetch=async()=>{throw Error('Mất kết nối')};
+      expect('Mất kết nối giữ nguyên cả hai kho',!await attempt(false)&&!await exists()&&!localStorage.getItem(key));
+      window.cloudApiFetch=fetchOk;
       const burst=await Promise.all(Array.from({length:12},()=>attempt()));
       expect('12 lần bấm chỉ kiểm tra một lần',calls===1&&burst.filter(Boolean).length===1);
       expect('Ghi thử không để lại bản ghi',!await exists()&&!localStorage.getItem(key));
@@ -135,7 +139,7 @@ def main():
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or None)
         try:
-            for test,width in [(compare,1280),(check_policy,1280),(interact,390),(restore_checks,320)]:
+            for test,width in [(compare,1280),(check_policy,1280),(check_policy,390),(interact,390),(restore_checks,320)]:
                 page=browser.new_page(service_workers='block',viewport={'width':width,'height':800})
                 errors=exercise(page,origin)
                 test(page)
