@@ -255,6 +255,7 @@
     if (!v.ok) return { ok: false, errors: v.errors, warnings: v.warnings };
     const je = {
       id: uid('je'),
+      ...(batch&&entry.glRows?{glRows:entry.glRows,glFile:entry.glFile||''}:{}),
       ...(entry.glInfo?{glInfo:{...entry.glInfo}}:{}),
       code: entry.code || nextJeCode('BT-'),
       idempotencyKey: entry.idempotencyKey || '',

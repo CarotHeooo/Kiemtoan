@@ -76,6 +76,46 @@
     for(const x of list){
       const {j,m,d,inv,party,dr,cr,cash,paid,total,adj}=x;
       const expense=dr(/^(15|21|24|6|8)/);
+      // Signals from transaction facts only. No automatic adjustment, tax assessment or write-back.
+      const review=(code,label,value,detail,action)=>{
+        add(x,code,label,value,detail,action);
+        const hit=hits[hits.length-1];
+        hit.exposure=0;
+        hit.reviewValue=value;
+        hit.missingProof=action;
+      };
+      const saleText=/\b(BAN HANG|BAN HANG HOA|DOANH THU DICH VU|CUNG CAP DICH VU)\b/.test(d);
+      const reversal=adj||/\b(DAO BUT TOAN|HOAN NHAP|HUY|KET CHUYEN|CHIET KHAU|GIAM TRU|DIEU CHINH)\b/.test(d);
+      if(!reversal&&saleText&&dr(/^511/)&&!cr(/^(911|521)/))
+        review('REV_DIRECTION','Kiểm tra chiều doanh thu',dr(/^511/),'Nợ 511 · '+j.desc,'Kiểm tra bút toán đảo, giảm trừ, kết chuyển và giao dịch bán gốc.');
+      if(!reversal&&cr(/^511/)&&/\b(CHUA (?:BAN GIAO|GIAO HANG|NGHIEM THU|CHUYEN QUYEN)|GHI NHAN TRUOC KHI GIAO)\b/.test(d)&&
+         !(m.delivery&&j.date.slice(0,7)!==m.delivery.slice(0,7)))
+        review('CUTOFF_REV','Doanh thu cần kiểm tra thời điểm',cr(/^511/),'Có 511 · '+j.desc,'Đối chiếu hợp đồng, giao nhận và thời điểm chuyển quyền. Chưa kết luận sai kỳ.');
+      if(m.invoiceDate&&m.invoiceDate.slice(0,7)!==j.date.slice(0,7))
+        review('INVOICE_PERIOD','Ngày hóa đơn khác tháng ghi sổ',total,'Hóa đơn '+m.invoiceDate+' · ghi sổ '+j.date,'Xác minh ngày nhận hóa đơn, dồn tích và thời điểm phát sinh.');
+      if(m.rate!=null&&![0,5,8,10].includes(m.rate))
+        review('VAT_RATE_REVIEW','Thuế suất cần kiểm tra',m.vat??total,'Thuế suất '+m.rate+'% ngoài nhóm sàng lọc 0/5/8/10%'+(m.vat==null?' · chưa có tiền thuế':' · VAT '+fmt(m.vat)),'Kiểm tra loại hàng, phương pháp thuế, thời điểm và hóa đơn gốc.');
+      if(m.vat!=null){
+        const postedTax=dr(/^133/)+cr(/^3331/);
+        const calculated=m.base!=null&&m.rate!=null?Math.round(m.base*m.rate/100):null;
+        const diffTax=Math.max(calculated==null?0:Math.abs(calculated-m.vat),postedTax>0?Math.abs(postedTax-m.vat):0);
+        if(diffTax>1)
+          review('VAT_RECON','Đối chiếu VAT',diffTax,'VAT tệp '+fmt(m.vat)+(calculated==null?'':' · '+fmt(m.base)+' × '+m.rate+'% = '+fmt(calculated))+(postedTax?' · TK 133/3331 '+fmt(postedTax):''),'So từng hóa đơn, mức thuế, phân bổ và làm tròn. Không suy ra tiền trước thuế từ tổng Nợ.');
+      }
+      if(expense&&/\b(KHONG CO|KHONG|THIEU|CHUA CO) HOA DON\b/.test(d)&&!inv)
+        review('MISSING_INVOICE','Thiếu hóa đơn theo diễn giải',expense,j.desc,'Bổ sung chứng từ hoặc hồ sơ ngoại lệ, chưa kết luận loại chi phí.');
+      if(j.lines.length===3){
+        for(const side of ['debit','credit']){
+          const pair=j.lines.filter(l=>l[side]>0);
+          if(pair.length!==2||pair.some(l=>String(l.note||'').trim()))continue;
+          const minor=pair[0][side]<pair[1][side]?pair[0]:pair[1];
+          const small=minor[side],same=pair[0].account===pair[1].account;
+          const residual=side==='credit'&&/^131/.test(minor.account)&&small<=total/10&&!reversal&&!/THU TIEN KHACH|BU TRU|THANH TOAN TUNG PHAN/.test(d);
+          if(small>0&&(residual||same&&small<=total/100))
+            review('SMALL_BALANCE_LINE','Kiểm tra dòng nhỏ trong bút toán cân',small,(side==='debit'?'Nợ ':'Có ')+pair.map(l=>l.account+' '+fmt(l[side])).join(' + ')+' · Nợ = Có = '+fmt(total),
+              'Đối chiếu '+(residual?'khoản Có 131 ≤10% với sổ công nợ và chứng từ bù trừ':'phần tách ≤1% cùng tài khoản với chứng từ gốc')+'. Chưa kết luận sai, không tự xóa.');
+        }
+      }
       const _penRe=/^(642[278]|641|627|811)/;
       if(dr(_penRe)&&/\b(QDVP\w*|PHAT (?:VI PHAM|HANH CHINH)|XU PHAT)\b/.test(d))
         add(x,'NON_DEDUCT_EXP','Phạt ghi vào chi phí cần xác minh',dr(_penRe),'Nợ TK 6422/6427/6428/641/627/811','Kiểm tra quyết định xử phạt, phân biệt phạt hợp đồng và phạt hành chính.');
@@ -196,6 +236,7 @@
     }
     // Keep one review item for a cash instalment, including both reasons.
     const split=new Map(hits.filter(h=>h.code==='SPLIT_TX').map(h=>[h.journal,h]));
+    hits.sort((a,b)=>(b.reviewValue??b.exposure)-(a.reviewValue??a.exposure));
     return hits.filter(h=>{
       if(h.code!=='NON_DEDUCT_EXP'||!split.has(h.journal)||!cashRisks.has(h.journal))return true;
       const item=split.get(h.journal);
@@ -208,7 +249,7 @@
   /* ==================== v9.61: QUÉT CHỦ ĐỘNG 6 BƯỚC (0 TOKEN + 5.000+ HĐ) ==================== */
   function findingBasis(e){
     const source=e.auditId?'Chứng từ kiểm toán '+e.auditId+' ↔ '+e.voucherId:e.evidenceRefs.length?'Nhật ký · '+e.evidenceRefs.join(', '):'Tổng hợp kỳ '+state.periodLabel+' · chưa có mã bút toán';
-    const confidence=e.rootCauseStatus==='verified'?'Đã đối chiếu số học':
+    const confidence=e.noDetail?'Chưa có số chi tiết để tính chênh lệch':e.rootCauseStatus==='verified'?'Đã đối chiếu số học':
       e.incompleteIdentity?'Chưa đủ thông tin đối tác hoặc ký hiệu hóa đơn để kết luận':
       e.code.startsWith('SUB_')?'Chênh lệch sổ, chưa rõ nguyên nhân':
       e.journal?'Dấu hiệu trên sổ, chưa xác minh bản gốc':'Giả thuyết cần xác minh';
@@ -380,6 +421,13 @@
     // Bước 6: Tổng hợp danh sách sai lệch thực sự cần chú ý
     const sequenceGaps=journalSequenceGaps((state.journalEntries||[]).filter(j=>j&&j.date>=state.periodStart&&j.date<=state.periodEnd));
     const recipientGaps=[];
+    const activeGl=postedJEs.filter(j=>j.date>=state.periodStart&&j.date<=state.periodEnd&&!j.reversesId&&!j.reversedById);
+    const glFiles=[...new Set(activeGl.map(j=>j.glFile).filter(Boolean))];
+    const unknownSource=activeGl.filter(j=>!j.glFile).length;
+    const glScope=activeGl.length?'Toàn sổ kỳ '+state.periodLabel+' · '+activeGl.length+' bút toán đang xét. '+
+      (glFiles.length?'Tệp GL: '+glFiles.slice(0,3).join(', ')+(glFiles.length>3?' và '+(glFiles.length-3)+' tệp khác':'')+'. ':'')+
+      (unknownSource?unknownSource+' bút toán không có tên tệp (nhập tay, phiên bản cũ hoặc nguồn khác). ':'')+
+      (unknownSource||glFiles.length>1?'Để kiểm tra riêng từng doanh nghiệp, chọn Quét GL trên tệp gốc.':''):'';
     const glHits=screenJournal(postedJEs,state.periodStart,state.periodEnd,recipientGaps);
     const exceptions = [...glHits,...auditChecks(inPeriod)];
     if(global.SmartScanAccounting?.ledgerEvidence)
@@ -406,6 +454,12 @@
     }
     if (xchk.mismatches && xchk.mismatches.length) {
       xchk.mismatches.forEach((m) => {
+        if(m.noDetail){
+          exceptions.push({sev:'P1',code:'SUB_'+m.key,noDetail:true,amount:0,title:'Thiếu sổ chi tiết · '+m.label,
+            why:'Sổ cái '+fmt(m.gl)+' · chưa có dữ liệu chi tiết để tính chênh lệch.',
+            action:'Bổ sung sổ chi tiết và số dư đầu kỳ cho '+m.label+'. Không điều chỉnh chỉ dựa trên cảnh báo này.'});
+          return;
+        }
         exceptions.push({
           sev: 'P0', code: `SUB_${m.key}`, amount: Math.abs(m.diff),
           title: `Lệch sổ chi tiết ↔ sổ cái: ${m.label}`,
@@ -490,7 +544,7 @@
     }
     exceptions.forEach((e) => {
       e.misstatementType = /^(TB_UNBALANCED|JE_UNBALANCED)/.test(e.code) ? 'factual' : 'judgmental';
-      e.misstatementLabel = e.code.startsWith('SUB_') ? 'Chênh lệch cần đối chiếu' : e.misstatementType === 'factual' ? 'Sai sót chắc chắn (factual)' : 'Nghi vấn cần xác minh (judgmental)';
+      e.misstatementLabel = e.noDetail?'Thiếu sổ chi tiết':e.code.startsWith('SUB_') ? 'Chênh lệch cần đối chiếu' : e.misstatementType === 'factual' ? 'Sai sót chắc chắn (factual)' : 'Nghi vấn cần xác minh (judgmental)';
       if (!Array.isArray(e.evidenceRefs)) {
         e.evidenceRefs = Array.isArray(e.refs) && e.refs.length ? e.refs.slice() : (e.journal ? [e.journal] : []);
       }
@@ -500,12 +554,12 @@
     const screeningThreshold=fs.balancedTB&&fs.balancedBS?Math.round(Math.abs(fs.revenue)*0.01):0;
     for(const e of exceptions){
       e.aboveThreshold=screeningThreshold>0&&Math.abs(e.exposure??e.amount??0)>=screeningThreshold;
-      e.assessment=e.rootCauseStatus==='verified'?'Đã xác nhận lệch số học':
+      e.assessment=e.noDetail?'Thiếu sổ chi tiết':e.rootCauseStatus==='verified'?'Đã xác nhận lệch số học':
         e.incompleteIdentity||e.missingProof||/^(VOUCHER_INVALID|LEDGER_INTEGRITY|PAYMENT_LIMIT|AUDIT_SOURCE_GAP)/.test(e.code)?'Thiếu hoặc lỗi dữ liệu':
         e.code.startsWith('SUB_')?'Chênh lệch cần đối chiếu':'Nghi vấn cần xác minh';
     }
     const sevOrder = { P0: 0, P1: 1, P2: 2, P3: 3 };
-    exceptions.sort((a, b) => ((sevOrder[a.sev] ?? 9) - (sevOrder[b.sev] ?? 9)) || ((b.exposure??b.amount) - (a.exposure??a.amount)));
+    exceptions.sort((a, b) => ((sevOrder[a.sev] ?? 9) - (sevOrder[b.sev] ?? 9)) || ((b.reviewValue??b.exposure??b.amount) - (a.reviewValue??a.exposure??a.amount)));
     // Deduplicate exposure per unique evidence ref so overlapping warnings never inflate risk totals
     const maxExposure = new Map();
     let _uniqueExposureTotal = 0;
@@ -516,6 +570,7 @@
       if (_bySev[e.sev] !== undefined) _bySev[e.sev]++;
       const _val = Math.max(0, Number(e.exposure ?? e.amount) || 0);
       if (String(e.code || '').startsWith('SUB_')) {
+        if(e.noDetail)return;
         _subledgerGapCount++;
         _subledgerGapTotal += _val;
         return;
@@ -553,12 +608,12 @@
     ].join('\n');
 
     return {
-      durationMs,screeningThreshold,
+      durationMs,screeningThreshold,glScope,
       stages: [
         { step: 1, name: 'AI 1 — Đọc & phân loại', status: 'DONE', summary: `${inPeriod.length} CT trong kỳ (${counts.inInv} mua vào, ${counts.outInv} bán ra, ${counts.other} khác), ${invalidVouchers.length} lỗi, ${outOfPeriod.length} ngoài kỳ.` },
         { step: 2, name: 'AI 2 — Đối chiếu chứng từ ↔ sổ', status: unpostedInvoices.length ? 'WARN' : 'DONE', summary: `${postedJEs.length} bút toán đã ghi sổ • ${unpostedInvoices.length} hóa đơn chưa khớp sổ.` },
         { step: 3, name: 'AI 3 — Trùng & bất thường', status: dups.length ? 'ERR' : (recipientGaps.length || glHits.length || cashRisk.length || outliers.length ? 'WARN' : 'DONE'), summary: `${glHits.length} cảnh báo GL${recipientGaps.length ? " • "+recipientGaps.length+" nhóm thiếu bên nhận (xem CSV, chưa tính rủi ro)" : ""} • ${dups.length} nghi trùng • ${cashRisk.length} HĐ ≥5tr chưa rõ thanh toán qua NH • ${outliers.length} giá trị đột biến • ${weekendLarge.length} cuối tuần.` },
-        { step: 4, name: 'AI 4 — Bản chất & căn cứ KT', status: (!fs.balancedTB || (xchk.mismatches && xchk.mismatches.length)) ? 'ERR' : (sensitiveCit.length ? 'WARN' : 'DONE'), summary: `CĐPS ${fs.balancedTB ? 'cân' : 'LỆCH'} • ${(xchk.mismatches || []).length} lệch sổ chi tiết ↔ sổ cái • ${sensitiveCit.length} CP nhạy cảm TNDN.` },
+        { step: 4, name: 'AI 4 — Bản chất & căn cứ KT', status: (!fs.balancedTB || (xchk.mismatches||[]).some(m=>!m.noDetail)) ? 'ERR' : (sensitiveCit.length||xchk.mismatches?.length ? 'WARN' : 'DONE'), summary: `CĐPS ${fs.balancedTB ? 'cân' : 'LỆCH'} • ${xchk.mismatches.filter(m=>!m.noDetail).length} lệch sổ • ${xchk.mismatches.filter(m=>m.noDetail).length} thiếu sổ chi tiết • ${sensitiveCit.length} CP nhạy cảm TNDN.` },
         { step: 5, name: 'AI 5 — Kiểm tra chéo', status: multiFlagCount ? 'WARN' : 'DONE', summary: `${multiFlagCount} chứng từ dính từ 2 cờ rủi ro trở lên (đã ưu tiên rà soát).` },
         { step: 6, name: 'AI 6 — Tổng hợp & kết luận', status: exceptions.some((e) => e.sev === 'P0') ? 'ERR' : (exceptions.length ? 'WARN' : 'DONE'), summary: `${exceptions.filter((e) => e.sev === 'P0').length} P0 • ${exceptions.filter((e) => e.sev === 'P1').length} P1 • ${exceptions.filter((e) => e.sev === 'P2').length} P2 (${durationMs}ms, 0 token).` }
       ],

@@ -125,7 +125,7 @@
         await global.navigator.locks.request(r.key,()=>{
           assertReview(r);
           const user=global.getCloudSession?.()?.user;
-          if(['readonly','read_only','viewer'].includes(user?.role))throw Error('Tài khoản chỉ đọc.');
+          if(['readonly','read_only','viewer'].includes(String(user?.role||'').trim().toLowerCase()))throw Error('Tài khoản chỉ đọc.');
           if(isPeriodLocked(state.periodLabel))throw Error('Kỳ đã khóa.');
           const history=reviewHistory(r.key);
           if(history.raw!==r.records.raw)throw Error('Lịch sử đã đổi. Mở lại Trợ lý AI.');
@@ -210,7 +210,7 @@
     return result;
   }
   function readAuditVouchers(){
-    if(bookPending||!ledgerIsCurrent()||state.recoveryNotice||['readonly','viewer','read_only'].includes(global.getCloudSession?.()?.user?.role))
+    if(bookPending||!ledgerIsCurrent()||state.recoveryNotice||['readonly','viewer','read_only'].includes(String(global.getCloudSession?.()?.user?.role||'').trim().toLowerCase()))
       return notify('Chưa thể ghi vào hồ sơ hiện tại.','warn');
     const docs=auditDocuments(),groups=[...new Set(docs.map(d=>String(d.audit_id||'')))];
     if(!groups.length)return notify('Chưa có chứng từ phù hợp với hồ sơ.','info');

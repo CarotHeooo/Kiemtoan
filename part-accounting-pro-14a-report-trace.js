@@ -161,6 +161,7 @@
     for(const x of crossCheckSubledgers().checks){
       const covered=x.key==='INV_15x'?state.inventoryItems.length:x.key==='FA_214'?state.fixedAssets.length:
         state.arApItems.some(i=>!i.voided&&i.kind===x.key.slice(0,2));
+      if(x.noDetail){add('Sổ chi tiết',x.label+' · sổ cái '+fmt(x.gl),null,'','Thiếu chi tiết');continue;}
       add('Sổ chi tiết',x.label+' · '+fmt(x.sub)+' − '+fmt(x.gl),x.diff,'',!covered?'Thiếu chi tiết':x.diff?'Lệch':'Khớp tổng');
     }
     for(const x of computeInventorySummary())if(x.invalidOpening||x.invalidTxns||x.negative||x.negativeValue)

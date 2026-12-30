@@ -700,6 +700,9 @@ function beUnitsExact(f,p,v) {
       { key: 'INV_15x', label: 'Tồn kho ↔ TK 151/152/153/155/156/157', sub: invSub, gl: netByRegex(/^(151|152|153|155|156|157)/, 'D') },
       { key: 'FA_214', label: 'Hao mòn lũy kế TSCĐ ↔ TK 214', sub: faAccumSub, gl: netByRegex(/^214/, 'C') }
     ].map((c) => {
+      const covered={AR_131:ar.rows.length,AP_331:ap.rows.length,INV_15x:invSummary.length,
+        FA_214:(state.fixedAssets||[]).some(a=>a&&a.startDate<=state.periodEnd&&(!disposedAsset(a)||a.disposal?.date>state.periodEnd))};
+      c.noDetail=!covered[c.key];
       const diff = fromMinor(toMinor(c.sub)-toMinor(c.gl));
       const mismatched = diff!==0;
       return Object.assign({}, c, { diff, ok: !mismatched });
@@ -779,7 +782,7 @@ function beUnitsExact(f,p,v) {
     if (parentChild.length) findings.push({ sev: 'warn', msg: `Đã ghi sổ cả TK tổng hợp và TK chi tiết (${parentChild.join(', ')}) — nguy cơ cộng trùng trên BCTC, cần rà soát.` });
     const xchk = crossCheckSubledgers();
     xchk.mismatches.forEach((m) => {
-      findings.push({ sev: 'warn', msg: `Lệch sổ chi tiết & sổ cái (${m.label}): Sổ chi tiết ${fmt(m.sub)} vs Sổ cái ${fmt(m.gl)} (chênh ${fmt(m.diff)}).` });
+      findings.push({ sev: 'warn', msg: m.noDetail?`Thiếu sổ chi tiết (${m.label}). Sổ cái ${fmt(m.gl)}, chưa tính được chênh lệch.`:`Lệch sổ chi tiết & sổ cái (${m.label}): Sổ chi tiết ${fmt(m.sub)} vs Sổ cái ${fmt(m.gl)} (chênh ${fmt(m.diff)}).` });
     });
     const _bmCash = computeAccountBalances();
     const _bmList = Array.isArray(_bmCash) ? _bmCash : Object.keys(_bmCash || {}).map((k) => ({ code: k, ...(_bmCash[k] || {}) }));

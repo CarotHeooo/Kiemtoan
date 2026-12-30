@@ -23,9 +23,11 @@
     const delim = head.includes('\t') ? '\t' : (head.split(';').length > head.split(',').length ? ';' : ',');
     const invalid = { headers: [], rows: [[]] };
     const rows = [];
+    let startLine=1,lineNumber=1;
     let row = [], field = '', quoted = false, closed = false;
     for (let i = 0; i <= raw.length; i++) {
       const ch = raw[i] ?? '\n';
+      if(ch==='\n'||ch==='\r'&&raw[i+1]!=='\n')lineNumber++;
       if (quoted) {
         if (ch !== '"') field += ch;
         else if (raw[i+1] === '"') { field += '"'; i++; }
@@ -34,7 +36,10 @@
         row.push(field.trim());
         field = ''; closed = false;
         if (ch !== delim) {
+          if(!rawRows)Object.defineProperty(row,'csvLine',{value:startLine});
           if (row.length > 1 || row[0]) rows.push(row);
+          if(ch==='\r'&&raw[i+1]==='\n')lineNumber++;
+          startLine=lineNumber;
           row = [];
           if (ch === '\r' && raw[i+1] === '\n') i++;
         }
@@ -70,7 +75,11 @@
     const iCredit = _colIdx(headers, ['co', 'credit', 'psco', 'phatsinhco']);
     const isSingleLineFormat = (iDebitAcc >= 0 && iCreditAcc >= 0 && iAmount >= 0);
     if(isSingleLineFormat && (iAcc>=0||iDebit>=0||iCredit>=0))return {entries:[],skipped:rows.length};
+    const sourceRows=new Map();
     const metaCols={
+      invoiceDate:['ngayhoadon','ngayhd','invoicedate'],vat:['tienvat','tienthuegtgt','vatamount'],
+      rate:['thuesuatvat','thuesuatgtgt','vatrate'],base:['tientruocthue','tienhangtruocthue','amountexvat'],
+      receipt:['sochungtu','soct'],ownerTax:['mstcongty','mstdonvi','companytaxid'],
       series:['kyhieu','kyhieuhoadon','series'],invoice:['sohd','sohoadon','invoice','invoiceno'],party:['madoituong','mancckh','mancc','makh','partnerid','doitac','tendoitac','tenncc','tenkh','partner','vendor','khachhang','nhacungcap'],mst:['mst','taxcode','masothue'],
       originalSeries:['kyhieugoc'],original:['sohdgoc','sohoadongoc'],delivery:['ngaybangiao','ngaybangiaothucte'],
       sku:['mahang','sku'],open:['tondau','tondauky'],inQty:['slnhap'],outQty:['slxuat'],expected:['giavonchuan']
@@ -80,17 +89,23 @@
     const groups = new Map();
     const seen = new Set();
     let skipped = 0;
-    rows.forEach((r) => {
+    rows.forEach((r,rowIndex) => {
       if (r.length!==headers.length || iCode<0 || !String(r[iCode]||'').trim()) { skipped++; return; }
       const code = String(r[iCode]).trim();
       const date = _normalizeImportDate(iDate >= 0 ? r[iDate] : '');
       const infoKey=code+'|'+date;
+      if(!sourceRows.has(infoKey))sourceRows.set(infoKey,[]);
+      sourceRows.get(infoKey).push(r.csvLine??rowIndex+2);
       if(!meta.has(infoKey))meta.set(infoKey,{});
       const info=meta.get(infoKey);
       for(const [k,cols] of metaIndexes)for(const i of cols){
         if(!r[i])continue;
-        const value=k==='delivery'?_normalizeImportDate(r[i]):['open','inQty','outQty','expected'].includes(k)?parseMoneyVN(r[i]):r[i];
-        if((k==='delivery'&&!isValidIsoDate(value))||(typeof value==='number'&&(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER||(k!=='open'&&value<0)))||
+        const value=k==='invoiceDate'?_normalizeImportDate(r[i]):
+          k==='rate'?parseMoneyVN(r[i].replace(/%$/,'').trim()):
+          ['vat','base'].includes(k)?parseMoneyVN(r[i]):k==='delivery'?_normalizeImportDate(r[i]):['open','inQty','outQty','expected'].includes(k)?parseMoneyVN(r[i]):r[i];
+        if((k==='ownerTax'&&!/^\d{10}(?:-?\d{3})?$/.test(value))||
+           (k==='rate'&&(value>100||!/^\d+(?:[.,]\d+)?\s*%?$/.test(r[i])))||
+           (['invoiceDate','delivery'].includes(k)&&!isValidIsoDate(value))||(typeof value==='number'&&(!Number.isFinite(value)||Math.abs(value)>Number.MAX_SAFE_INTEGER||(k!=='open'&&value<0)))||
            (info[k]!==undefined&&info[k]!==value)){skipped++;return;}
         info[k]=value;
       }
@@ -125,11 +140,14 @@
       if (!g.desc && iDesc >= 0) g.desc = String(r[iDesc] || '').trim();
       g.lines.push({ account: acc, note: iNote >= 0 ? r[iNote] : '', debit: Number.isFinite(debit) ? debit : 0, credit: Number.isFinite(credit) ? credit : 0 });
     });
-    for(const [key,g] of groups)if(Object.keys(meta.get(key)).length)g.glInfo=meta.get(key);
+    for(const [key,g] of groups){
+      if(Object.keys(meta.get(key)).length)g.glInfo=meta.get(key);
+      g.glRows=sourceRows.get(key).join(', ');
+    }
     return { entries: Array.from(groups.values()), skipped };
   }
 
-  function importBulkJournalCsv(text, prepared) {
+  function importBulkJournalCsv(text, prepared, fileName='') {
     if (!state) loadState();
     const parsed = prepared||parseBulkJournalCsv(text);
     const reject = (msg) => {
@@ -138,6 +156,24 @@
     };
     if (!parsed.entries.length || parsed.skipped) return reject('Kiểm tra mã, cột, dòng trùng hoặc không hợp lệ ('+parsed.skipped+').');
     if (bookPending || state.recoveryNotice || stagingScan || !ledgerIsCurrent()) return reject('Sổ đã thay đổi.');
+    if(['viewer','readonly','read_only'].includes(String(global.getCloudSession?.()?.user?.role||'').trim().toLowerCase()))return reject('Tài khoản chỉ đọc.');
+    const ownerId=x=>String(x.glInfo?.ownerTax||'').replace(/[. -]/g,'');
+    const owners=new Set(parsed.entries.map(ownerId).filter(Boolean));
+    const profileTax=String(state.taxCode||'').replace(/[. -]/g,'');
+    if(profileTax)owners.add(profileTax);
+    const active=state.journalEntries.filter(j=>!j.voided);
+    for(const j of active)if(ownerId(j))owners.add(ownerId(j));
+    if(owners.size>1)return reject('Khác MST đơn vị trong lô hoặc trong sổ. Chọn hồ sơ riêng.');
+    const months=new Set(parsed.entries.map(e=>e.date.slice(0,7)));
+    const prior=active.filter(j=>months.has(String(j.date).slice(0,7))||j.glRows||j.glInfo);
+    if(prior.length){
+      const existing=new Set(prior.map(j=>j.code));
+      if(parsed.entries.some(e=>existing.has(e.code)))return reject('Trùng mã bút toán đã ghi trong sổ.');
+      const id=getActiveWorkspaceId(),company=listWorkspaces().find(w=>w.id===id)?.name||id;
+      const files=[...new Set(prior.map(j=>j.glFile||'Chưa rõ nguồn'))].slice(0,3).join(', ');
+      const answer=global.prompt?.('Cảnh báo nhập chung sổ · '+company+'\nĐã có '+prior.length+' bút toán cùng tháng hoặc từ lô GL trước ('+files+'). Tệp mới: '+(fileName||'GL')+'. Báo cáo sẽ gộp các lô. Nếu khác doanh nghiệp, hủy và tạo hồ sơ riêng hoặc chọn Quét GL.\nChỉ khi cùng doanh nghiệp, nhập GỘP để tiếp tục.');
+      if(String(answer||'').trim().toUpperCase()!=='GỘP'||id!==getActiveWorkspaceId()||!ledgerIsCurrent())return reject('Chưa xác nhận gộp sổ. Không ghi dữ liệu.');
+    }
     const previous = state;
     let committed=false;
     try {
@@ -147,7 +183,7 @@
       const index=j=>{batch.codes.add(String(j.code||'').trim());batch.signatures.set(journalSignature(j),j);};
       for(const j of state.journalEntries)if(!j.voided)index(j);
       for (const e of parsed.entries) {
-        const res=postLinkedEntry({...e,desc:e.desc || ('Nhập GL '+e.code)},null,null,batch);
+        const res=postLinkedEntry({...e,glFile:String(fileName).slice(0,255),desc:e.desc || ('Nhập GL '+e.code)},null,null,batch);
         if(res.ok)index(res.entry);
         if (!res.ok) return reject(e.code+' · '+res.errors.join(' '));
       }

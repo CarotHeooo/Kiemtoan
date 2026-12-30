@@ -1,5 +1,5 @@
   /* ==================== v9.65: NHẬP HÀNG LOẠT CSV 5.000+ HĐ & XUẤT BÁO CÁO SAI LỆCH ==================== */
-  let aiExFilter = 'ALL';
+  let aiExFilter = 'ALL', glPage=0, glPageScope='';
 
   function _normalizeImportDate(raw) { return AuditInput.date(raw); }
 
@@ -158,7 +158,7 @@
     const reader = new FileReader();
     reader.onload = async () => {
       if (state!==ledger || before!==owner() || !ledgerIsCurrent() || state.recoveryNotice ||
-          ['viewer','readonly','read_only'].includes(global.getCloudSession?.()?.user?.role))
+          ['viewer','readonly','read_only'].includes(String(global.getCloudSession?.()?.user?.role||'').trim().toLowerCase()))
         return notify('Chưa nhập. Kiểm tra quyền, công ty, kỳ và phiên bản sổ.', 'error');
       const text=String(reader.result||'');
       if (!text.trim() || text.includes('�')) return notify('Tệp trống hoặc sai mã UTF-8.', 'warn');
@@ -174,7 +174,7 @@
         const dr=total('debit'),cr=total('credit');
         if (dr!==cr || !Number.isSafeInteger(dr)) return notify('Không ghi GL. Tổng Nợ/Có lệch hoặc vượt ngưỡng an toàn.', 'error');
         summary='\n'+parsed.entries.length+' bút toán · Nợ = Có = '+fromMinor(dr).toLocaleString('vi-VN')+' đ';
-        if(global.confirm(label+' · '+file.name+' · '+company+' · '+state.periodLabel+summary+'?'))await apply(text,parsed);
+        if(global.confirm(label+' · '+file.name+' · '+company+' · '+state.periodLabel+summary+'?'))await apply(text,parsed,file.name);
         return;
       }
       if (global.confirm(label+' · '+file.name+' · '+company+' · '+state.periodLabel+summary+'?')) apply(text);
@@ -234,9 +234,9 @@
       if (/^[\s]*[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t.trim())) t = "'" + t;
       return '"' + t.replace(/"/g, '""') + '"';
     };
-    const header = ['MucDo', 'LoaiSaiSot', 'MaChungTu', 'Ngay', 'DoiTac', 'SoTien', 'SoCoRuiRo', 'LyDoViSaoCoLoi', 'HuongXuLy', 'TrangThai', 'MaLienQuan','NguonSo','MucXacMinh','CanCuThamKhao','CanBoSung','DinhKhoanGoc','TepNguon','MaQuyTac'];
+    const header = ['MucDo', 'LoaiSaiSot', 'MaChungTu', 'Ngay', 'DoiTac', 'SoTien', 'SoCoRuiRo', 'LyDoViSaoCoLoi', 'HuongXuLy', 'TrangThai', 'MaLienQuan','NguonSo','MucXacMinh','CanCuThamKhao','CanBoSung','DinhKhoanGoc','TepNguon','MaQuyTac','DongCSV','SoChungTuGoc','HoSo','YNghiaSoTien','PhamVi'];
     const byCode=new Map();
-    if(p.exceptions.some(e=>e.journal)){
+    if(p.exceptions.some(e=>e.journal)||p.recipientGaps.length||p.sequenceGaps.length){
       for(const j of p.entries||state.journalEntries){
         if(j.code)byCode.set(j.code,byCode.has(j.code)?null:j);
       }
@@ -255,8 +255,10 @@
         rows.push([it.sev, 'CẦN XÁC NHẬN', it.code, it.docDate, it.partner, it.amount, it.flagCount, (it.reasons || []).join('; '), action,'Cần xác nhận','']);
       });
     }
+    const meanings=new Map();
     p.exceptions.forEach((e) => {
-      rows.push([e.sev, e.journal?e.code:e.misstatementLabel, e.journal||e.code,e.date||'',e.party||'', e.exposure??e.amount??0,1,e.why,e.action,e.misstatementLabel,(e.refs||[]).slice(1).join(' / '),e.basis.source,e.basis.confidence,e.basis.law,e.missingProof||'',journalText(e.journal),fileName||'',e.code]);
+      if(e.reviewValue!=null)meanings.set(rows.length,e.code==='VAT_RECON'?'Chênh lệch VAT tuyệt đối lớn nhất, chưa xác định thiệt hại':'Giá trị cần kiểm tra, chưa xác định thiệt hại');
+      rows.push([e.sev, e.journal?e.code:e.misstatementLabel, e.journal||e.code,e.date||'',e.party||'', e.noDetail?'':e.reviewValue??e.exposure??e.amount??0,1,e.why,e.action,e.misstatementLabel,(e.refs||[]).slice(1).join(' / '),e.basis.source,e.basis.confidence,e.basis.law,e.missingProof||'',journalText(e.journal),fileName||'',e.code]);
     });
     for(const gap of p.sequenceGaps){
       rows.push(['INFO','SEQUENCE_GAP',gap.before,'','','',0,
@@ -268,7 +270,17 @@
         'Cùng ngày và diễn giải · tổng chi '+fmt(gap.total)+' · chưa xác định cùng bên nhận',
         'Bổ sung mã đối tác hoặc MST và kiểm tra chứng từ gốc.','Thiếu dữ liệu',gap.refs.slice(1).join(' / ')]);
     }
-    for(const row of rows)while(row.length<header.length)row.push('');
+    const profile=summary?'Quét riêng tệp':listWorkspaces().find(w=>w.id===getActiveWorkspaceId())?.name||getActiveWorkspaceId();
+    for(let i=1;i<rows.length;i++){
+      const row=rows[i];
+      const entry=byCode.get(row[2]);
+      while(row.length<header.length)row.push('');
+      row[16]=fileName||entry?.glFile||(entry?'Không có tên tệp':'');
+      row[18]=entry?.glRows||'';
+      row[19]=entry?.glInfo?.receipt||'';
+      row[22]=summary?'Chỉ tệp GL':'Toàn sổ '+state.periodLabel;
+      row[20]=profile;row[21]=meanings.get(i)||"";
+    }
     const csv = '\uFEFF' + rows.map((r) => r.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);

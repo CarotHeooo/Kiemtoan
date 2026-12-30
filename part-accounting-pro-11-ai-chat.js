@@ -366,11 +366,12 @@
       const detail=[];
       if(e.journal)for(const code of new Set(e.evidenceRefs)){
         const found=journals.get(code)||[];
+        if(found.length===1&&found[0].glRows)detail.push((found[0].glFile||'GL')+' · dòng dữ liệu CSV '+found[0].glRows);
         detail.push(found.length===1?journalProof(found[0]):code+' · Không xác định duy nhất bút toán trong kỳ');
       }
       const pattern=accountGroups[e.code];
       if(pattern){
-        detail.push('Chênh lệch = sổ chi tiết − sổ cái. Số 0 có thể do chưa nhập chi tiết.');
+        detail.push(e.noDetail?'Chưa có sổ chi tiết để tính chênh lệch.':'Chênh lệch = sổ chi tiết − sổ cái. Số 0 có thể do chưa nhập chi tiết.');
         for(const a of balances)if(pattern.test(a.code)&&(a.openD||a.openC||a.perD||a.perC))
           detail.push('TK '+a.code+' · Nợ / Có\nĐầu kỳ '+fmt(a.openD)+' / '+fmt(a.openC)+'\nPhát sinh '+fmt(a.perD)+' / '+fmt(a.perC)+'\nCuối kỳ '+fmt(a.closeD)+' / '+fmt(a.closeC));
       }

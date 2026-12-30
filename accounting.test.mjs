@@ -924,3 +924,35 @@ test('12.66 · trọng yếu thiếu cơ sở hoặc sai tỷ lệ không dùng 
  assert.equal(m.overall,null);assert.match(m.warning,/cơ sở/);assert.match(m.warning,/20%/);
  assert.equal(a.computeMateriality('profit',5,99).performance,null);
 });
+test('12.74 · nhập GL chặn khác MSTCongTy ngay cả khi sổ rỗng',()=>{
+ const a=fresh();
+ const s=a.getState();
+ s.taxCode='0309999999';
+ const csv=[
+   'MaBT,Ngay,DienGiai,TKNo,TKCo,SoTien,MSTCongTy',
+   'BT001,2026-12-01,Test khac MST,1111,5111,1000000,0101234567'
+ ].join('\n');
+ const r=a.importBulkJournalCsv(csv);
+ assert.equal(r.added,0);
+ assert.match(r.errors[0].errors.join(' '),/Khác MST/);
+ assert.equal(s.journalEntries.length,0);
+});
+test('12.74 · nhập GL chặn quyền VIEWER/READONLY không phân biệt hoa thường',()=>{
+ const mem=new Map();
+ const window={
+   localStorage:{getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,String(v)),removeItem:k=>mem.delete(k),key:i=>[...mem.keys()][i]??null,get length(){return mem.size;}},
+   getCloudSession:()=>({user:{role:'VIEWER'}})
+ };
+ const ctx={window,localStorage:window.localStorage,console};
+ vm.createContext(ctx);vm.runInContext(source,ctx);
+ const a=window.AccountingPro;
+ assert.equal(a.setActivePeriod('2026-12').ok,true);
+ a.getState().taxCode='0309999999';
+ const csv=[
+   'MaBT,Ngay,DienGiai,TKNo,TKCo,SoTien,MSTCongTy',
+   'BT002,2026-12-01,Test readonly,1111,511,1000000,0309999999'
+ ].join('\n');
+ const r=a.importBulkJournalCsv(csv);
+ assert.equal(r.added,0);
+ assert.match(r.errors[0].errors.join(' '),/chỉ đọc/i);
+});
