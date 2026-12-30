@@ -701,7 +701,10 @@
     try{
       const set=await reviewBatch(false);
       const targets=set.cases.filter(c=>(!single||c.root===single)&&eligible(c));
-      if(!targets.length)return {ok:false,error:'CẦN XÁC NHẬN · Chưa có hóa đơn đủ điều kiện ghi sổ.'};
+      if(!targets.length){
+        const gaps=[...new Set((set.cases.find(c=>c.root===single)?.issues||[]).map(i=>i.field))];
+        return {ok:false,error:'CẦN XÁC NHẬN · Chưa có hóa đơn đủ điều kiện ghi sổ.'+(gaps.length?' Còn: '+gaps.slice(0,8).join(', ')+(gaps.length>8?' và '+(gaps.length-8)+' mục khác':'')+'.':'')};
+      }
       const evidenceKey=cases=>JSON.stringify(cases.map(c=>c.docs.map(d=>[d.id,d.fileHash,d.fields,d.lineItems,d.bankTxs])));
       const reviewed=evidenceKey(targets);
       const preview=previewBatch(targets);

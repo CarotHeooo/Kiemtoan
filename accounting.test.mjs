@@ -986,3 +986,37 @@ test('12.75 · WRONG_NATURE bắt Nợ 511 và Có 642 bất thường nhưng b�
  const hits=a.runProactiveAuditPipeline().exceptions.filter(h=>h.code==='WRONG_NATURE').map(h=>h.journal).sort();
  assert.equal(JSON.stringify(hits),JSON.stringify(['WN1','WN2']));
 });
+
+// Smart Scan · hồi quy 30/12/2026: chiều mua/bán, trích xuất trường, định khoản không nhầm từ bỏ dấu.
+{
+  const mem={},ctx={console,localStorage:{getItem:k=>mem[k]??null,setItem:(k,v)=>{mem[k]=String(v);},removeItem:k=>{delete mem[k];}},setTimeout,clearTimeout,crypto:globalThis.crypto};
+  ctx.window=ctx;vm.createContext(ctx);
+  vm.runInContext(inputSource+readFileSync(new URL('./smart-scan-accounting.js',import.meta.url),'utf8'),ctx);
+  const S=ctx.SmartScanAccounting;
+  const inv=['HÓA ĐƠN GIÁ TRỊ GIA TĂNG','Mẫu số: 1','Ký hiệu: 1C26TAA','Đơn vị bán hàng (Seller): CÔNG TY ABC','Mã số thuế (Tax code): 0100109106','Số (No.): 123',
+    'Ngày (Date) 15 tháng (month) 12 năm (year) 2026','Tên đơn vị: CÔNG TY XYZ','Mã số thuế: 0300588569','Tổng tiền hàng: 1.000.000','Thuế suất GTGT: 8%','Tiền thuế GTGT: 80.000',
+    'Tổng cộng tiền thanh toán (Total payment): 1.080.000'].join('\n');
+  test('Smart Scan · chưa khai MST công ty thì không tự coi là hóa đơn đầu ra',()=>{
+    const c=S.classifyDocument(inv);assert.equal(c.primary.id,'vat_in');assert.equal(c.needsUserConfirmation,true);
+  });
+  test('Smart Scan · MST công ty quyết định mua/bán',()=>{
+    for(const [mst,id] of [['0300588569','vat_in'],['0100109106','vat_out']]){
+      S.getStore().settings.companyMst=mst;
+      const c=S.classifyDocument(inv);assert.equal(c.primary.id,id);assert.equal(c.needsUserConfirmation,false);
+    }
+    S.getStore().settings.companyMst='';
+  });
+  test('Smart Scan · đọc mẫu song ngữ, không lấy Mẫu số làm số hóa đơn',()=>{
+    const f=S.extractStructuredData(inv,'vat_in',[]).fields;
+    assert.deepEqual(['docNo','docDate','buyerName','buyerMst','total'].map(k=>f[k].value),['123','2026-12-15','CÔNG TY XYZ','0300588569','1080000']);
+  });
+  test('Smart Scan · thuế ≠ thuê, số lượng ≠ lương, chi phí ≠ phí ngân hàng',()=>{
+    const v=x=>({value:String(x),confidence:99});
+    const debit=(docTypeId,rawText)=>S.suggestAccountingEntry({docTypeId,rawText,fields:{total:v(1080000),...(docTypeId==='vat_in'?{subtotal:v(1000000),vatAmount:v(80000),vatRate:v(8)}:{})}}).debitAccount;
+    assert.equal(debit('vat_in','Hàng hóa nhập kho. Mã số thuế. Thuế suất'),'156');
+    assert.equal(debit('payment','Mua vật tư, số lượng 10'),'331');
+    assert.equal(debit('payment','Trả lương tháng 12'),'334');
+    assert.equal(debit('payment_order','Thanh toán chi phí vận chuyển'),'331');
+    assert.equal(debit('payment_order','Phí chuyển tiền'),'6427');
+  });
+}

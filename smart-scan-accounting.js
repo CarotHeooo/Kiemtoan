@@ -1086,44 +1086,32 @@
       };
     }
 
-    // Phan biet mua/ban bang MST doanh nghiep nam o muc Nguoi ban hay Nguoi mua
-    try {
-      const myMst = currentCompanyMst().replace(/[^0-9-]/g, '');
-      if (myMst && t.includes('hoa don')) {
-        const iBan = t.indexOf('nguoi ban'); const iMua = t.indexOf('nguoi mua');
-        const iMine = t.replace(/[^0-9a-z-]/g, ' ').indexOf(myMst);
-        const rawMine = t.indexOf(myMst);
-        const pos = rawMine >= 0 ? rawMine : iMine;
-        if (pos >= 0 && iBan >= 0 && iMua > iBan) {
-          const isSeller = pos > iBan && pos < iMua;
-          const isBuyer = pos > iMua;
-          scored.forEach((x) => {
-            if (isSeller && x.id === 'vat_out') x.confidence = 96;
-            if (isSeller && x.id === 'vat_in') x.confidence = Math.min(x.confidence, 40);
-            if (isBuyer && x.id === 'vat_in') x.confidence = 96;
-            if (isBuyer && x.id === 'vat_out') x.confidence = Math.min(x.confidence, 40);
-          });
-          scored.sort((a, b) => b.confidence - a.confidence);
-        }
+    // Chiều mua/bán chỉ xác định bằng MST công ty. "Đơn vị bán hàng", "Bên mua" là chữ in sẵn trên mọi hóa đơn.
+    const invoiceTypes = ['vat_in', 'vat_out', 'sales_invoice', 'einvoice'];
+    let directionUnknown = false;
+    if (t.includes('hoa don') && scored[0] && invoiceTypes.includes(scored[0].id)) {
+      const digits = (v) => String(v || '').replace(/\D/g, '');
+      const own = digits(currentCompanyMst() || global.AccountingPro?.getState?.()?.taxCode);
+      const parties = extractStructuredData(rawText, 'vat_in', []).fields;
+      const isSeller = !!own && digits(parties.sellerMst?.value) === own;
+      const isBuyer = !!own && digits(parties.buyerMst?.value) === own;
+      let side = isSeller !== isBuyer ? (isSeller ? 'vat_out' : 'vat_in') : '';
+      directionUnknown = !side;
+      if (!side) side = /xuat ban|hoa don ban hang/.test(t) ? 'vat_out' : 'vat_in';
+      let chosen = scored.find((x) => x.id === side);
+      if (!chosen) {
+        const d = DOC_TYPES.find((x) => x.id === side);
+        chosen = { id: d.id, name: d.name, voucherType: d.voucherType, hits: 0, confidence: 0 };
+        scored.push(chosen);
       }
-    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-02-vision-pdf]', e && e.message ? e.message : e); }
-    // 6c app tu doan mua/ban khi chua khop MST
-    if (t.includes('hoa don')) {
-      const sellScore = ['ban hang', 'xuat ban', 'khach hang', 'ben mua'].filter((k) => t.includes(k)).length;
-      const buyScore = ['mua vao', 'nhap mua', 'nha cung cap', 'ben ban'].filter((k) => t.includes(k)).length;
-      scored.forEach((x) => {
-        if (sellScore > buyScore && x.id === 'vat_out') x.confidence = Math.max(x.confidence, 88);
-        if (sellScore > buyScore && x.id === 'vat_in') x.confidence = Math.min(x.confidence, 70);
-        if (buyScore > sellScore && x.id === 'vat_in') x.confidence = Math.max(x.confidence, 88);
-        if (buyScore > sellScore && x.id === 'vat_out') x.confidence = Math.min(x.confidence, 70);
-      });
+      scored.forEach((x) => { if (invoiceTypes.includes(x.id)) x.confidence = Math.min(x.confidence, 70); });
+      chosen.confidence = directionUnknown ? 75 : 96;
       scored.sort((a, b) => b.confidence - a.confidence);
     }
     const top = scored[0];
     const second = scored[1];
     const multiDetected = scored.filter((x) => x.confidence >= 55);
-    const hasTie = t.includes('hoa don') && second && ((top.id === 'vat_in' && second.id === 'vat_out') || (top.id === 'vat_out' && second.id === 'vat_in')) && Math.abs(top.confidence - second.confidence) < 5;
-    const ambiguous = hasTie || top.confidence < 60 || (second && top.confidence - second.confidence < 15);
+    const ambiguous = directionUnknown || top.confidence < 60 || (second && top.confidence - second.confidence < 15);
 
     return {
       primary: DOC_TYPES.find((d) => d.id === top.id),
@@ -1131,7 +1119,7 @@
       multiDetected,
       needsUserConfirmation: ambiguous,
       reason: ambiguous
-        ? 'Độ chắc chắn chưa cao hoặc có nhiều loại chứng từ gần nhau — cần người dùng xác nhận.'
+        ? directionUnknown ? 'Chưa xác định được mua vào hay bán ra. Nhập MST công ty hoặc chọn đúng loại rồi bấm "Xác nhận loại đang chọn".' : 'Độ chắc chắn chưa cao hoặc có nhiều loại chứng từ gần nhau — cần người dùng xác nhận.'
         : `Nhận diện tự động (${top.confidence}%).`
     };
   }
@@ -1296,13 +1284,16 @@
   }
 
   function extractStructuredData(rawText, docTypeId, wordBoxes) {
-    const text = String(rawText || '');
+    // Bỏ chú thích tiếng Anh của mẫu song ngữ, ví dụ "Người bán (Seller):".
+    const text = String(rawText || '').replace(/[ \t]*\((?=[A-Za-z .,'\/&-]{1,45}\))[^)]*\b(?:serial|form|no|date|day|month|year|seller|buyer|company|unit|name|tax code|address|payment|total|amount|vat|customer|words)\b[^)]*\)/gi, '');
     const normMst = (x) => String(x || '').replace(/[\s.]/g, '');
     const mstRoleAt = (idx) => {
       const ctx = text.slice(Math.max(0, idx - 220), idx).toLowerCase();
       const lastOf = (words) => Math.max(...words.map((w) => ctx.lastIndexOf(w)));
       const sellerPos = lastOf(['người bán', 'đơn vị bán', 'bên bán', 'seller', 'nban']);
       const buyerPos = lastOf(['người mua', 'đơn vị mua', 'bên mua', 'khách hàng', 'buyer', 'nmua']);
+      // Mẫu chuẩn: sau khối người bán, "Tên đơn vị" mở đầu khối người mua.
+      if (sellerPos >= 0 && ctx.lastIndexOf('tên đơn vị') > sellerPos) return 'buyer';
       if (sellerPos < 0 && buyerPos < 0) return '';
       return buyerPos > sellerPos ? 'buyer' : 'seller';
     };
@@ -1348,15 +1339,25 @@
 
     let sellerName = matchLine(text, [/(?:tên người bán|đơn vị bán hàng)\s*[:\-]\s*(.+)/i, /(?<!mst\s)(?:người bán)\s*[:\-]\s*(.+)/i], 78);
     if (/^\d{10}(-\d{3})?$/.test(String(sellerName.value || '').trim())) sellerName = { value: '', confidence: 0 };
-    const buyerName = matchLine(text, [/(?:tên người mua|đơn vị mua hàng|người mua|khách hàng)\s*[:\-]\s*(.+)/i], 76);
-    let docNo = matchLine(text, [/(?:số hóa đơn|số hđ|số phiếu|mã chứng từ|số)\s*[:\-#]?\s*([A-Z0-9\-\/]{1,20})/i], 82);
-    if (docNo.value && !/\d/.test(docNo.value)) docNo = { value: '', confidence: 0 };
+    const buyerAt = text.search(/người mua|đơn vị mua|bên mua|khách hàng/i);
+    const sellerLabelled = /đơn vị bán|người bán|bên bán/i.test(text);
+    let buyerName = matchLine(buyerAt >= 0 || sellerLabelled ? text.slice(Math.max(0, buyerAt)) : '', [/tên đơn vị\s*[:\-][ \t]*(.+)/i], 76);
+    if (!buyerName.value) buyerName = matchLine(text, [/(?:tên người mua|đơn vị mua hàng|đơn vị mua|người mua hàng|người mua|khách hàng)\s*[:\-][ \t]*(.+)/i], 76);
+    // Số phải có chữ số; không lấy "Mẫu số", "Mã số thuế", "Số tài khoản".
+    const docNo = matchLine(text, [
+      /(?:số hóa đơn|số hđ|số phiếu|số chứng từ|mã chứng từ)\s*[:\-#]?\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})/i,
+      /(?:^|\n)[ \t]*số\s*[:\-#.]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})(?![\p{L}\d])/iu,
+      /(?<!(?:mẫu|mã)\s)(?<![\p{L}])số\s*[:#]\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})/iu
+    ], 82);
     const series = matchLine(text, [/(?:ký hiệu|serial)\s*[:\-]?\s*([A-Z0-9]{2,10})/i], 80);
     const lookupCode = matchLine(text, [/(?:mã tra cứu|mã bí mật|mã cqt)\s*[:\-]?\s*([A-Z0-9\-]{4,40})/i], 78);
     const subtotalM = matchLine(text, [/(?:cộng tiền hàng|tiền hàng|thành tiền chưa thuế)[ \t]*:?[ \t]*([^|\r\n]+)/i], 80);
     const vatRateM = matchLine(text, [/(?:thuế suất gtgt|thuế suất|gtgt|vat)\s*[:\-]?\s*(0|5|8|10)\s*%/i], 82);
     const vatAmtM = matchLine(text, [/(?:tiền thuế gtgt|tiền thuế)[ \t]*:?[ \t]*([^|\r\n]+)/i], 79);
-    const totalM = matchLine(text, [/(?:tổng cộng tiền thanh toán|tổng tiền thanh toán|tổng thanh toán|tổng tiền|số tiền)[ \t]*:?[ \t]*([^|\r\n]+)/i], 82);
+    const totalM = matchLine(text, [
+      /(?:tổng cộng tiền thanh toán|tổng tiền thanh toán|tổng cộng thanh toán|tổng thanh toán)[ \t]*:?[ \t]*([^|\r\n]+)/i,
+      /(?:tổng tiền(?!\s*(?:hàng|thuế|chưa))|số tiền(?!\s*(?:viết|bằng|thuế)))[ \t]*:?[ \t]*([^|\r\n]+)/i
+    ], 82);
     const wordsM = matchLine(text, [/(?:số tiền viết bằng chữ|viết bằng chữ|bằng chữ)\s*[:\-]\s*(.+)/i], 74);
     const payMethodM = matchLine(text, [/(?:hình thức thanh toán|httt)\s*[:\-]\s*(.+)/i], 78);
 
@@ -1663,6 +1664,8 @@
     const _payKindQ = AuditInput.paymentKind(getFieldVal(rec, 'paymentMethod'));
     const cashNote=scanCashWarning(docDate,total);
     if(rec.docTypeId==='vat_in'&&_payKindQ==='cash'&&cashNote)contradictions.push(cashNote);
+    if(isInv&&vatRate===8&&AuditInput.isISO(docDate)&&docDate>AuditInput.taxRules.vat8End)
+      contradictions.push('Hóa đơn lập từ 01/01/2027 ghi thuế suất 8%. Giảm thuế theo NQ 204/2025/QH15 hết hiệu lực 31/12/2026; kiểm tra văn bản mới hoặc hóa đơn điều chỉnh.');
     checks.push({
       id: 12,
       name: 'Mâu thuẫn nghiệp vụ',
@@ -1843,7 +1846,9 @@
     if (docTypeId === 'vat_in') {
       // AI-03: Bỏ cụm tiêu đề cột mẫu "tên hàng hóa, dịch vụ" để tránh gán nhầm dịch vụ vào TK 156
       const textNoColHdr = text.replace(/ten\s+hang\s+hoa[,;\s/]+dich\s+vu/g, '').replace(/hang\s+hoa[,;\s/]+dich\s+vu/g, '');
-      const isServiceDesc = /\b(tu van|dich vu|thue|cuoc|bao tri|sua chua|van chuyen)\b/.test(textNoColHdr);
+      // Bỏ dấu làm "thuế" trùng "thuê", nên xét "thuê" trên văn bản còn dấu.
+      const isServiceDesc = /\b(tu van|dich vu|cuoc|bao tri|sua chua|van chuyen)\b/.test(textNoColHdr) ||
+        /(?<!\p{L})thuê(?!\p{L})|\bthue (?:van phong|xe|nha|kho|mat bang)\b/u.test(String(rec.rawText || '').normalize('NFC').toLowerCase());
       if (!isServiceDesc && (textNoColHdr.includes('hang hoa') || textNoColHdr.includes('nhap kho') || textNoColHdr.includes('ton kho'))) {
         debitAccount = '156';
         expenseItem = 'Hàng hóa nhập kho';
@@ -1878,7 +1883,8 @@
       expenseItem = 'Thu tiền khách hàng';
     } else if (docTypeId === 'payment') {
       // AI-06: Phân biệt chi lương (334) với trả NCC (331)
-      if (/\b(luong|tien luong|nhan vien|tam ung luong)\b/.test(text)) {
+      // "Số lượng" bỏ dấu thành "so luong"; chỉ nhận cụm từ tiền lương.
+      if (/(?<!\p{L})(?:tiền lương|trả lương|chi lương|lương tháng|ứng lương|thanh toán lương)(?!\p{L})|\b(?:tien luong|tra luong|chi luong|luong thang|ung luong)\b/u.test(String(rec.rawText || '').normalize('NFC').toLowerCase())) {
         debitAccount = '334';
         expenseItem = 'Chi trả lương nhân viên';
       } else {
@@ -1888,7 +1894,9 @@
       creditAccount = '1111';
     } else if (docTypeId === 'debit_note' || docTypeId === 'payment_order') {
       // AI-06: Không khớp từ "phiếu" (phieu) thành "phí" (phi)
-      debitAccount = /\bphi\b/.test(text) ? (regime === 'TT133_2016' ? '6422' : '6427') : '331';
+      // "Chi phí ..." trả nhà cung cấp là tất toán 331, không ghi chi phí lần nữa.
+      const bankFee = /(?<!chi )(?<!\p{L})(?:phí|phi) (?:chuyển tiền|chuyển khoản|chuyen tien|chuyen khoan|dịch vụ|dich vu|quản lý tài khoản|quan ly tai khoan|thường niên|thuong nien|duy trì|duy tri|sms|ngân hàng|ngan hang)/u.test(String(rec.rawText || '').normalize('NFC').toLowerCase());
+      debitAccount = bankFee ? (regime === 'TT133_2016' ? '6422' : '6427') : '331';
       creditAccount = '1121';
       expenseItem = 'Chi qua ngân hàng';
     } else if (docTypeId === 'credit_note') {
@@ -4460,7 +4468,10 @@
     try{
       const set=await reviewBatch(false);
       const targets=set.cases.filter(c=>(!single||c.root===single)&&eligible(c));
-      if(!targets.length)return {ok:false,error:'CẦN XÁC NHẬN · Chưa có hóa đơn đủ điều kiện ghi sổ.'};
+      if(!targets.length){
+        const gaps=[...new Set((set.cases.find(c=>c.root===single)?.issues||[]).map(i=>i.field))];
+        return {ok:false,error:'CẦN XÁC NHẬN · Chưa có hóa đơn đủ điều kiện ghi sổ.'+(gaps.length?' Còn: '+gaps.slice(0,8).join(', ')+(gaps.length>8?' và '+(gaps.length-8)+' mục khác':'')+'.':'')};
+      }
       const evidenceKey=cases=>JSON.stringify(cases.map(c=>c.docs.map(d=>[d.id,d.fileHash,d.fields,d.lineItems,d.bankTxs])));
       const reviewed=evidenceKey(targets);
       const preview=previewBatch(targets);
@@ -5212,7 +5223,10 @@
           ? distinctRates[0]
           : (Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : null));
     const vatRateLabel = hasMixedRates ? distinctRates.map((r) => `${r}%`).join(' + ') : /^\d+%$/.test(vatRateRaw)?`${vatRate}%`:'CẦN XÁC NHẬN';
-    const itemCount = (raw.match(/<(?:[\w-]+:)?HHDVu\b/gi) || []).length;
+    // TChat 4 là dòng ghi chú, không phải hàng hóa.
+    const goodsRows = Array.from(raw.matchAll(/<(?:[\w-]+:)?HHDVu\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?HHDVu>/gi), (m) => m[1])
+      .filter((b) => !(_xmlTag(b, 'TChat') === '4' && !Number(_xmlTag(b, 'ThTien'))));
+    const itemCount = goodsRows.length;
     // XML decimals are not Vietnamese thousands separators. Ambiguous values require review.
     const items=[];
     const ambiguousVnd=/^(VND|VNĐ)$/.test(currency)&&['TgTCThue','TgTThue','TgTTTBSo'].some(k=>/^[1-9]\d{0,2}\.\d{3}$/.test(_xmlTag(ttoan,k)));
@@ -5227,8 +5241,8 @@
       const t=_xmlTag(block,key);
       return /^\d+(?:\.\d+)?$/.test(t)&&Number.isFinite(+t)?+t:null;
     };
-    for(const match of raw.matchAll(/<(?:[\w-]+:)?HHDVu\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?HHDVu>/gi)){
-      const b=match[1],name=_xmlTag(b,'THHDVu'),unit=_xmlTag(b,'DVTinh');
+    for(const b of goodsRows){
+      const name=_xmlTag(b,'THHDVu'),unit=_xmlTag(b,'DVTinh');
       const qty=decimal(b,'SLuong'),unitPrice=decimal(b,'DGia'),amount=decimal(b,'ThTien');
       const rate=_xmlTag(b,'TSuat');
       if(repeated(b,['SLuong','DGia','ThTien','TSuat','THHDVu','DVTinh','TChat','STCKhau'])||!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||amount!==Math.round(qty*unitPrice)||

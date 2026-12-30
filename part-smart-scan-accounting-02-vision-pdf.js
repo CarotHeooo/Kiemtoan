@@ -466,44 +466,32 @@
       };
     }
 
-    // Phan biet mua/ban bang MST doanh nghiep nam o muc Nguoi ban hay Nguoi mua
-    try {
-      const myMst = currentCompanyMst().replace(/[^0-9-]/g, '');
-      if (myMst && t.includes('hoa don')) {
-        const iBan = t.indexOf('nguoi ban'); const iMua = t.indexOf('nguoi mua');
-        const iMine = t.replace(/[^0-9a-z-]/g, ' ').indexOf(myMst);
-        const rawMine = t.indexOf(myMst);
-        const pos = rawMine >= 0 ? rawMine : iMine;
-        if (pos >= 0 && iBan >= 0 && iMua > iBan) {
-          const isSeller = pos > iBan && pos < iMua;
-          const isBuyer = pos > iMua;
-          scored.forEach((x) => {
-            if (isSeller && x.id === 'vat_out') x.confidence = 96;
-            if (isSeller && x.id === 'vat_in') x.confidence = Math.min(x.confidence, 40);
-            if (isBuyer && x.id === 'vat_in') x.confidence = 96;
-            if (isBuyer && x.id === 'vat_out') x.confidence = Math.min(x.confidence, 40);
-          });
-          scored.sort((a, b) => b.confidence - a.confidence);
-        }
+    // Chiều mua/bán chỉ xác định bằng MST công ty. "Đơn vị bán hàng", "Bên mua" là chữ in sẵn trên mọi hóa đơn.
+    const invoiceTypes = ['vat_in', 'vat_out', 'sales_invoice', 'einvoice'];
+    let directionUnknown = false;
+    if (t.includes('hoa don') && scored[0] && invoiceTypes.includes(scored[0].id)) {
+      const digits = (v) => String(v || '').replace(/\D/g, '');
+      const own = digits(currentCompanyMst() || global.AccountingPro?.getState?.()?.taxCode);
+      const parties = extractStructuredData(rawText, 'vat_in', []).fields;
+      const isSeller = !!own && digits(parties.sellerMst?.value) === own;
+      const isBuyer = !!own && digits(parties.buyerMst?.value) === own;
+      let side = isSeller !== isBuyer ? (isSeller ? 'vat_out' : 'vat_in') : '';
+      directionUnknown = !side;
+      if (!side) side = /xuat ban|hoa don ban hang/.test(t) ? 'vat_out' : 'vat_in';
+      let chosen = scored.find((x) => x.id === side);
+      if (!chosen) {
+        const d = DOC_TYPES.find((x) => x.id === side);
+        chosen = { id: d.id, name: d.name, voucherType: d.voucherType, hits: 0, confidence: 0 };
+        scored.push(chosen);
       }
-    } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-02-vision-pdf]', e && e.message ? e.message : e); }
-    // 6c app tu doan mua/ban khi chua khop MST
-    if (t.includes('hoa don')) {
-      const sellScore = ['ban hang', 'xuat ban', 'khach hang', 'ben mua'].filter((k) => t.includes(k)).length;
-      const buyScore = ['mua vao', 'nhap mua', 'nha cung cap', 'ben ban'].filter((k) => t.includes(k)).length;
-      scored.forEach((x) => {
-        if (sellScore > buyScore && x.id === 'vat_out') x.confidence = Math.max(x.confidence, 88);
-        if (sellScore > buyScore && x.id === 'vat_in') x.confidence = Math.min(x.confidence, 70);
-        if (buyScore > sellScore && x.id === 'vat_in') x.confidence = Math.max(x.confidence, 88);
-        if (buyScore > sellScore && x.id === 'vat_out') x.confidence = Math.min(x.confidence, 70);
-      });
+      scored.forEach((x) => { if (invoiceTypes.includes(x.id)) x.confidence = Math.min(x.confidence, 70); });
+      chosen.confidence = directionUnknown ? 75 : 96;
       scored.sort((a, b) => b.confidence - a.confidence);
     }
     const top = scored[0];
     const second = scored[1];
     const multiDetected = scored.filter((x) => x.confidence >= 55);
-    const hasTie = t.includes('hoa don') && second && ((top.id === 'vat_in' && second.id === 'vat_out') || (top.id === 'vat_out' && second.id === 'vat_in')) && Math.abs(top.confidence - second.confidence) < 5;
-    const ambiguous = hasTie || top.confidence < 60 || (second && top.confidence - second.confidence < 15);
+    const ambiguous = directionUnknown || top.confidence < 60 || (second && top.confidence - second.confidence < 15);
 
     return {
       primary: DOC_TYPES.find((d) => d.id === top.id),
@@ -511,7 +499,7 @@
       multiDetected,
       needsUserConfirmation: ambiguous,
       reason: ambiguous
-        ? 'Độ chắc chắn chưa cao hoặc có nhiều loại chứng từ gần nhau — cần người dùng xác nhận.'
+        ? directionUnknown ? 'Chưa xác định được mua vào hay bán ra. Nhập MST công ty hoặc chọn đúng loại rồi bấm "Xác nhận loại đang chọn".' : 'Độ chắc chắn chưa cao hoặc có nhiều loại chứng từ gần nhau — cần người dùng xác nhận.'
         : `Nhận diện tự động (${top.confidence}%).`
     };
   }

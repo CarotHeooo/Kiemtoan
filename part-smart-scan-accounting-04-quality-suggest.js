@@ -194,6 +194,8 @@
     const _payKindQ = AuditInput.paymentKind(getFieldVal(rec, 'paymentMethod'));
     const cashNote=scanCashWarning(docDate,total);
     if(rec.docTypeId==='vat_in'&&_payKindQ==='cash'&&cashNote)contradictions.push(cashNote);
+    if(isInv&&vatRate===8&&AuditInput.isISO(docDate)&&docDate>AuditInput.taxRules.vat8End)
+      contradictions.push('Hóa đơn lập từ 01/01/2027 ghi thuế suất 8%. Giảm thuế theo NQ 204/2025/QH15 hết hiệu lực 31/12/2026; kiểm tra văn bản mới hoặc hóa đơn điều chỉnh.');
     checks.push({
       id: 12,
       name: 'Mâu thuẫn nghiệp vụ',
@@ -374,7 +376,9 @@
     if (docTypeId === 'vat_in') {
       // AI-03: Bỏ cụm tiêu đề cột mẫu "tên hàng hóa, dịch vụ" để tránh gán nhầm dịch vụ vào TK 156
       const textNoColHdr = text.replace(/ten\s+hang\s+hoa[,;\s/]+dich\s+vu/g, '').replace(/hang\s+hoa[,;\s/]+dich\s+vu/g, '');
-      const isServiceDesc = /\b(tu van|dich vu|thue|cuoc|bao tri|sua chua|van chuyen)\b/.test(textNoColHdr);
+      // Bỏ dấu làm "thuế" trùng "thuê", nên xét "thuê" trên văn bản còn dấu.
+      const isServiceDesc = /\b(tu van|dich vu|cuoc|bao tri|sua chua|van chuyen)\b/.test(textNoColHdr) ||
+        /(?<!\p{L})thuê(?!\p{L})|\bthue (?:van phong|xe|nha|kho|mat bang)\b/u.test(String(rec.rawText || '').normalize('NFC').toLowerCase());
       if (!isServiceDesc && (textNoColHdr.includes('hang hoa') || textNoColHdr.includes('nhap kho') || textNoColHdr.includes('ton kho'))) {
         debitAccount = '156';
         expenseItem = 'Hàng hóa nhập kho';
@@ -409,7 +413,8 @@
       expenseItem = 'Thu tiền khách hàng';
     } else if (docTypeId === 'payment') {
       // AI-06: Phân biệt chi lương (334) với trả NCC (331)
-      if (/\b(luong|tien luong|nhan vien|tam ung luong)\b/.test(text)) {
+      // "Số lượng" bỏ dấu thành "so luong"; chỉ nhận cụm từ tiền lương.
+      if (/(?<!\p{L})(?:tiền lương|trả lương|chi lương|lương tháng|ứng lương|thanh toán lương)(?!\p{L})|\b(?:tien luong|tra luong|chi luong|luong thang|ung luong)\b/u.test(String(rec.rawText || '').normalize('NFC').toLowerCase())) {
         debitAccount = '334';
         expenseItem = 'Chi trả lương nhân viên';
       } else {
@@ -419,7 +424,9 @@
       creditAccount = '1111';
     } else if (docTypeId === 'debit_note' || docTypeId === 'payment_order') {
       // AI-06: Không khớp từ "phiếu" (phieu) thành "phí" (phi)
-      debitAccount = /\bphi\b/.test(text) ? (regime === 'TT133_2016' ? '6422' : '6427') : '331';
+      // "Chi phí ..." trả nhà cung cấp là tất toán 331, không ghi chi phí lần nữa.
+      const bankFee = /(?<!chi )(?<!\p{L})(?:phí|phi) (?:chuyển tiền|chuyển khoản|chuyen tien|chuyen khoan|dịch vụ|dich vu|quản lý tài khoản|quan ly tai khoan|thường niên|thuong nien|duy trì|duy tri|sms|ngân hàng|ngan hang)/u.test(String(rec.rawText || '').normalize('NFC').toLowerCase());
+      debitAccount = bankFee ? (regime === 'TT133_2016' ? '6422' : '6427') : '331';
       creditAccount = '1121';
       expenseItem = 'Chi qua ngân hàng';
     } else if (docTypeId === 'credit_note') {

@@ -158,13 +158,16 @@
   }
 
   function extractStructuredData(rawText, docTypeId, wordBoxes) {
-    const text = String(rawText || '');
+    // Bỏ chú thích tiếng Anh của mẫu song ngữ, ví dụ "Người bán (Seller):".
+    const text = String(rawText || '').replace(/[ \t]*\((?=[A-Za-z .,'\/&-]{1,45}\))[^)]*\b(?:serial|form|no|date|day|month|year|seller|buyer|company|unit|name|tax code|address|payment|total|amount|vat|customer|words)\b[^)]*\)/gi, '');
     const normMst = (x) => String(x || '').replace(/[\s.]/g, '');
     const mstRoleAt = (idx) => {
       const ctx = text.slice(Math.max(0, idx - 220), idx).toLowerCase();
       const lastOf = (words) => Math.max(...words.map((w) => ctx.lastIndexOf(w)));
       const sellerPos = lastOf(['người bán', 'đơn vị bán', 'bên bán', 'seller', 'nban']);
       const buyerPos = lastOf(['người mua', 'đơn vị mua', 'bên mua', 'khách hàng', 'buyer', 'nmua']);
+      // Mẫu chuẩn: sau khối người bán, "Tên đơn vị" mở đầu khối người mua.
+      if (sellerPos >= 0 && ctx.lastIndexOf('tên đơn vị') > sellerPos) return 'buyer';
       if (sellerPos < 0 && buyerPos < 0) return '';
       return buyerPos > sellerPos ? 'buyer' : 'seller';
     };
@@ -210,15 +213,25 @@
 
     let sellerName = matchLine(text, [/(?:tên người bán|đơn vị bán hàng)\s*[:\-]\s*(.+)/i, /(?<!mst\s)(?:người bán)\s*[:\-]\s*(.+)/i], 78);
     if (/^\d{10}(-\d{3})?$/.test(String(sellerName.value || '').trim())) sellerName = { value: '', confidence: 0 };
-    const buyerName = matchLine(text, [/(?:tên người mua|đơn vị mua hàng|người mua|khách hàng)\s*[:\-]\s*(.+)/i], 76);
-    let docNo = matchLine(text, [/(?:số hóa đơn|số hđ|số phiếu|mã chứng từ|số)\s*[:\-#]?\s*([A-Z0-9\-\/]{1,20})/i], 82);
-    if (docNo.value && !/\d/.test(docNo.value)) docNo = { value: '', confidence: 0 };
+    const buyerAt = text.search(/người mua|đơn vị mua|bên mua|khách hàng/i);
+    const sellerLabelled = /đơn vị bán|người bán|bên bán/i.test(text);
+    let buyerName = matchLine(buyerAt >= 0 || sellerLabelled ? text.slice(Math.max(0, buyerAt)) : '', [/tên đơn vị\s*[:\-][ \t]*(.+)/i], 76);
+    if (!buyerName.value) buyerName = matchLine(text, [/(?:tên người mua|đơn vị mua hàng|đơn vị mua|người mua hàng|người mua|khách hàng)\s*[:\-][ \t]*(.+)/i], 76);
+    // Số phải có chữ số; không lấy "Mẫu số", "Mã số thuế", "Số tài khoản".
+    const docNo = matchLine(text, [
+      /(?:số hóa đơn|số hđ|số phiếu|số chứng từ|mã chứng từ)\s*[:\-#]?\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})/i,
+      /(?:^|\n)[ \t]*số\s*[:\-#.]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})(?![\p{L}\d])/iu,
+      /(?<!(?:mẫu|mã)\s)(?<![\p{L}])số\s*[:#]\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})/iu
+    ], 82);
     const series = matchLine(text, [/(?:ký hiệu|serial)\s*[:\-]?\s*([A-Z0-9]{2,10})/i], 80);
     const lookupCode = matchLine(text, [/(?:mã tra cứu|mã bí mật|mã cqt)\s*[:\-]?\s*([A-Z0-9\-]{4,40})/i], 78);
     const subtotalM = matchLine(text, [/(?:cộng tiền hàng|tiền hàng|thành tiền chưa thuế)[ \t]*:?[ \t]*([^|\r\n]+)/i], 80);
     const vatRateM = matchLine(text, [/(?:thuế suất gtgt|thuế suất|gtgt|vat)\s*[:\-]?\s*(0|5|8|10)\s*%/i], 82);
     const vatAmtM = matchLine(text, [/(?:tiền thuế gtgt|tiền thuế)[ \t]*:?[ \t]*([^|\r\n]+)/i], 79);
-    const totalM = matchLine(text, [/(?:tổng cộng tiền thanh toán|tổng tiền thanh toán|tổng thanh toán|tổng tiền|số tiền)[ \t]*:?[ \t]*([^|\r\n]+)/i], 82);
+    const totalM = matchLine(text, [
+      /(?:tổng cộng tiền thanh toán|tổng tiền thanh toán|tổng cộng thanh toán|tổng thanh toán)[ \t]*:?[ \t]*([^|\r\n]+)/i,
+      /(?:tổng tiền(?!\s*(?:hàng|thuế|chưa))|số tiền(?!\s*(?:viết|bằng|thuế)))[ \t]*:?[ \t]*([^|\r\n]+)/i
+    ], 82);
     const wordsM = matchLine(text, [/(?:số tiền viết bằng chữ|viết bằng chữ|bằng chữ)\s*[:\-]\s*(.+)/i], 74);
     const payMethodM = matchLine(text, [/(?:hình thức thanh toán|httt)\s*[:\-]\s*(.+)/i], 78);
 

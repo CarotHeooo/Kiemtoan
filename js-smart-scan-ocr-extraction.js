@@ -253,7 +253,10 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       const mstLabeled = t.match(/(?:mst|mã số thuế|ma so thue)[:\s#-]*(\d{10}(?:-\d{3})?)/i);
       const mstFallback = mstLabeled ? null : Array.from(t.matchAll(/\b(\d{10}(?:-\d{3})?)\b/g)).map((m) => m[1]).find((c) => c.includes('-') || !/^0[35789]/.test(c));
       const mstMatch = mstLabeled || (mstFallback ? [mstFallback, mstFallback] : null);
-      const noMatch = t.match(/(?:số|so|no\.?|hđ|hd|pc)[:\s#-]*([A-Z0-9\-\/]{3,16})/i);
+      // Số chứng từ phải có chữ số; bỏ "Mẫu số", "Mã số thuế", "Số tài khoản".
+      const noMatch = t.match(/(?:số (?:hóa đơn|hđ|phiếu|chứng từ)|so (?:hoa don|hd|phieu|chung tu)|invoice no)\.?\s*[:#-]?\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})/i)
+        || t.match(/(?:^|\n)[ \t]*(?:số|so|no)\s*[:#.-]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})(?![\p{L}\d])/iu)
+        || t.match(/(?<!(?:mẫu|mã)\s)(?<![\p{L}])số\s*[:#]\s*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{1,20})/iu);
       const dateMatch = t.match(/(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})/);
       let isoDate = '';
       if (dateMatch) {
@@ -262,20 +265,30 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
           isoDate = `${dateMatch[3]}-${String(dateMatch[2]).padStart(2, '0')}-${String(dateMatch[1]).padStart(2, '0')}`;
         }
       }
-      // AI-05: Ưu tiên số tiền có nhãn tổng tiền (hỗ trợ cả < 1 triệu như 550.000), tránh lấy hạn mức lớn hơn
-      const totalLabeled = t.match(/(?:tổng(?:\s+cộng|\s+tiền|\s+thanh\s+toán)?|tong(?:\s+cong|\s+tien|\s+thanh\s+toan)?|thành\s+tiền|thanh\s+toan)[:\s#]*([\d.,]{4,})/i);
+      // Dạng phổ biến trên hóa đơn: "Ngày 15 tháng 12 năm 2026".
+      if (!isoDate && !dateMatch) isoDate = AuditInput.dateFromText(t.normalize('NFC'));
+      // AI-05: Ưu tiên tổng thanh toán, rồi tổng cộng/tổng tiền, cuối cùng mới đến "thành tiền".
       const _parseTotalCand = (raw) => {
-        const s = String(raw || '').replace(/[^\d.,]/g, '');
-        if (!s) return 0;
-        if ((s.match(/[.,]/g) || []).length >= 1 && /^\d{1,3}(?:[.,]\d{3})+$/.test(s)) return Number(s.replace(/[.,]/g, ''));
-        return Number(s.replace(/[^\d]/g, '')) || 0;
+        const s = String(raw || '').replace(/[.,]+$/, '');
+        if (/^\d{1,3}(?:[.,]\d{3})+$/.test(s)) return Number(s.replace(/[.,]/g, ''));
+        return /^\d+$/.test(s) ? Number(s) : 0;
       };
+      const totalTiers = [
+        /(?:tổng(?: cộng)?(?: tiền)? thanh toán|tong(?: cong)?(?: tien)? thanh toan|total payment)[^\d\n]{0,30}(\d[\d.,]{3,})/giu,
+        /(?:tổng cộng|tổng tiền(?! hàng| thuế| chưa)|tong cong|tong tien(?! hang| thue| chua))[^\d\n]{0,20}(\d[\d.,]{3,})/giu,
+        /(?:thành tiền|thanh toán|thanh toan|số tiền|so tien)[\s:#]*(\d[\d.,]{3,})/giu
+      ];
+      let labeledTotal = 0;
+      for (const re of totalTiers) {
+        const found = Array.from(t.normalize('NFC').matchAll(re), (m) => _parseTotalCand(m[1])).filter(Boolean);
+        if (found.length) { labeledTotal = found[found.length - 1]; break; }
+      }
       const nums = Array.from(t.matchAll(/\b\d{1,3}(?:[.,]\d{3})+\b/g))
         .map((m) => Number(m[0].replace(/[.,]/g, '')))
         .filter((n) => n >= 1000)
         .sort((a, b) => b - a);
 
-      const total = totalLabeled ? _parseTotalCand(totalLabeled[1]) : (nums[0] || 0);
+      const total = labeledTotal || nums[0] || 0;
       return {
         doc_type: docType,
         fields: {
@@ -401,7 +414,8 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       const _tot = Number(document.getElementById('fTotal').value) || 0;
       if (!_dn || !_dd) return toast('Thiếu số hoặc ngày chứng từ — không lưu bản chưa rõ.', 'warn');
       if (_tot < 0) return toast('Tổng tiền không được âm.', 'warn');
-      if ((APP.documents||[]).some((d)=>d.audit_id===targetAuditId && String(d.doc_number).trim().toLowerCase()===_dn.toLowerCase() && d.doc_date===_dd && Math.abs((Number(d.total)||0)-_tot)<1)) return toast('Chứng từ này đã lưu rồi — chặn lưu trùng.', 'warn');
+      const _mst = document.getElementById('fTaxCode').value.trim();
+      if ((APP.documents||[]).some((d)=>d.audit_id===targetAuditId && String(d.doc_number).trim().toLowerCase()===_dn.toLowerCase() && d.doc_date===_dd && Math.abs((Number(d.total)||0)-_tot)<1 && !(d.tax_code && _mst && d.tax_code!==_mst))) return toast('Chứng từ này đã lưu rồi — chặn lưu trùng.', 'warn');
       const payEl = document.getElementById('fPayMethod');
       const doc = {
         ...evidence,

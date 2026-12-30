@@ -112,7 +112,10 @@
           ? distinctRates[0]
           : (Number.isFinite(vatRateNum) && vatRateRaw.includes('%') ? vatRateNum : null));
     const vatRateLabel = hasMixedRates ? distinctRates.map((r) => `${r}%`).join(' + ') : /^\d+%$/.test(vatRateRaw)?`${vatRate}%`:'CẦN XÁC NHẬN';
-    const itemCount = (raw.match(/<(?:[\w-]+:)?HHDVu\b/gi) || []).length;
+    // TChat 4 là dòng ghi chú, không phải hàng hóa.
+    const goodsRows = Array.from(raw.matchAll(/<(?:[\w-]+:)?HHDVu\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?HHDVu>/gi), (m) => m[1])
+      .filter((b) => !(_xmlTag(b, 'TChat') === '4' && !Number(_xmlTag(b, 'ThTien'))));
+    const itemCount = goodsRows.length;
     // XML decimals are not Vietnamese thousands separators. Ambiguous values require review.
     const items=[];
     const ambiguousVnd=/^(VND|VNĐ)$/.test(currency)&&['TgTCThue','TgTThue','TgTTTBSo'].some(k=>/^[1-9]\d{0,2}\.\d{3}$/.test(_xmlTag(ttoan,k)));
@@ -127,8 +130,8 @@
       const t=_xmlTag(block,key);
       return /^\d+(?:\.\d+)?$/.test(t)&&Number.isFinite(+t)?+t:null;
     };
-    for(const match of raw.matchAll(/<(?:[\w-]+:)?HHDVu\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?HHDVu>/gi)){
-      const b=match[1],name=_xmlTag(b,'THHDVu'),unit=_xmlTag(b,'DVTinh');
+    for(const b of goodsRows){
+      const name=_xmlTag(b,'THHDVu'),unit=_xmlTag(b,'DVTinh');
       const qty=decimal(b,'SLuong'),unitPrice=decimal(b,'DGia'),amount=decimal(b,'ThTien');
       const rate=_xmlTag(b,'TSuat');
       if(repeated(b,['SLuong','DGia','ThTien','TSuat','THHDVu','DVTinh','TChat','STCKhau'])||!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||amount!==Math.round(qty*unitPrice)||
