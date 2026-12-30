@@ -215,11 +215,16 @@
         debit:uncertain?'131':_isCashXml?'1111':_isBankXml?'1121':'131',
         credit:'511',vatCredit:vatAmount>0?'3331':'',vatDebit:'',
         note:'Hóa đơn bán ra. Kiểm tra thanh toán, thời điểm ghi nhận doanh thu và thuế đầu ra.'
-      }:{
-        debit: '6421',
+      }:invoiceDirection==='purchase'?{
+        debit: '',
         vatDebit: vatAmount > 0 ? '1331' : '',
         credit: uncertain?'331':_isCashXml ? '1111' : (_isBankXml ? '1121' : '331'),
-        note: `Đề xuất theo HTTToan="${paymentMethod || 'chưa ghi'}" (Có ${uncertain?'331':_isCashXml ? '1111' : (_isBankXml ? '1121' : '331')}) — kiểm tra chiều hóa đơn (mua vào/bán ra) trước khi ghi sổ.`
+        note: `Hóa đơn mua vào (Có ${uncertain?'331':_isCashXml ? '1111' : (_isBankXml ? '1121' : '331')}) — chọn đúng TK Nợ (156/152/211/642...) theo bản chất hàng hóa, dịch vụ trước khi ghi sổ.`
+      }:{
+        debit: '',
+        vatDebit: '',
+        credit: '',
+        note: 'Chưa xác định chiều hóa đơn (mua vào/bán ra) — đối chiếu MST công ty và chọn TK Nợ/Có trước khi ghi sổ.'
       },
       warnings,
       summaryText

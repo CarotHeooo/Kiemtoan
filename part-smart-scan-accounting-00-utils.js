@@ -98,6 +98,7 @@
   }
 
   // Same policy for OCR, XML, grouped reviews and the local checklist.
+  function normVatRateText(raw){ return String(raw ?? '').trim().replace(/\s*%\s*$/, ''); }
   function scanCashLimit(day){
     return AuditInput.vatCashLimit(day);
   }

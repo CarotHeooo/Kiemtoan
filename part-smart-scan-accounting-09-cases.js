@@ -9,7 +9,8 @@
   const taxKey = s => String(s||'').replace(/[.\s-]/g,'');
   const caseRole = r => caseRoles[r.docTypeId] || '';
   const caseMoney = (r,k) => {
-    const n=AuditInput.vnd(cf(r,k));
+    const raw=k==='vatRate'?normVatRateText(cf(r,k)):cf(r,k);
+    const n=AuditInput.vnd(raw);
     return n>=0?n:null;
   };
   const caseRecords = (owner=currentProfileId()) => (store.records||[]).filter(r=>r.profileId===owner && r.batchSource && !r.deletedAt);

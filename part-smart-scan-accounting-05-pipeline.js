@@ -65,7 +65,7 @@
       !diffs.length && /^\d{1,8}$/.test(values[0]) && values.every(Boolean) && AuditInput.isISO(date) &&
       [seller,buyer].every(x=>/^\d{10}(?:\d{3})?$/.test(taxKey(x))) && taxKey(seller)!==taxKey(buyer) &&
       [b,t,sum].every(Number.isSafeInteger) && b>0 && t>=0 && b+t===sum &&
-      /^(0|5|8|10)$/.test(rate) && Math.round(b*Number(rate)/100)===t &&
+      /^(0|5|8|10)$/.test(normVatRateText(rate)) && Math.round(b*Number(normVatRateText(rate))/100)===t &&
       keys.every(([k],i)=>values[i]===String(localFields[k]?.value??'').trim());
     return {diffs, consensus};
   }
@@ -293,7 +293,7 @@
       const other=store?.records.find(x=>x.id===d.matchId);
       if(d.reasons?.some(s=>/SHA-256|Trùng mã tra cứu/.test(s)))return true;
       return other&&caseRole(other)==='invoice'&&caseRole(rec)==='invoice'&&invoiceNumber(rec)&&
-        invoiceNumber(rec)===invoiceNumber(other)&&cf(rec,'sellerMst')&&taxKey(cf(rec,'sellerMst'))===taxKey(cf(other,'sellerMst'))&&
+        AuditInput.invoiceKey(invoiceNumber(rec))===AuditInput.invoiceKey(invoiceNumber(other))&&cf(rec,'sellerMst')&&taxKey(cf(rec,'sellerMst'))===taxKey(cf(other,'sellerMst'))&&
         cf(rec,'series')&&refKey(cf(rec,'series'))===refKey(cf(other,'series'))&&cf(rec,'docDate').slice(0,4)===cf(other,'docDate').slice(0,4);
     }))
       return {ok:false,error:'Tệp, mã tra cứu hoặc hóa đơn đã tồn tại. Kiểm tra bản gốc trước khi ghi sổ.'};
@@ -316,7 +316,7 @@
     const total = AuditInput.vnd(getFieldVal(rec,'total'));
     if (!AuditInput.isISO(getFieldVal(rec,'docDate')))return {ok:false,error:'Ngày chứng từ không hợp lệ.'};
     for(const key of ['subtotal','vatAmount','vatRate']){
-      const raw=cf(rec,key);
+      const raw=key==='vatRate'?normVatRateText(cf(rec,key)):cf(rec,key);
       if(raw!=='' && !(AuditInput.vnd(raw)>=0))return {ok:false,error:'Kiểm tra tiền hàng, thuế và thuế suất trước khi ghi sổ.'};
     }
     if (!Number.isFinite(total) || total <= 0) {
@@ -327,7 +327,7 @@
     }
     if(rec.suggestion.requiresManualEntry || !rec.suggestion.lines?.length)
       return {ok:false,error:rec.suggestion.note || 'Cần đối chiếu bút toán trước khi ghi sổ.'};
-    const vatRate = parseNumberVN(getFieldVal(rec, 'vatRate')) || 0;
+    const vatRate = parseNumberVN(normVatRateText(getFieldVal(rec, 'vatRate'))) || 0;
     const docDate = getFieldVal(rec, 'docDate');
     const docNo = getFieldVal(rec, 'docNo');
     const dt = DOC_TYPES.find((d) => d.id === rec.docTypeId) || DOC_TYPES[DOC_TYPES.length - 1];
@@ -364,7 +364,7 @@
       desc: rec.suggestion.description,
       sellerMst: getFieldVal(rec, 'sellerMst') || '', buyerMst: getFieldVal(rec, 'buyerMst') || '',
       series: getFieldVal(rec, 'series') || '', paymentMethod: getFieldVal(rec, 'paymentMethod') || '',
-      amountExVat: parseNumberVN(getFieldVal(rec, 'subtotal')) || undefined,
+      amountExVat: cf(rec,'subtotal')!=='' ? parseNumberVN(getFieldVal(rec, 'subtotal')) : undefined,
       vatAmount: cf(rec,'vatAmount')!=='' ? parseNumberVN(getFieldVal(rec,'vatAmount')) : undefined,
       enteredBy: global.getCloudSession?.()?.user?.username || 'Smart Scan Accounting',
       sourceRef: 'smartscan:' + rec.id,
@@ -374,7 +374,7 @@
     };
     const jRes=periodOnlyBlock ? accApi.addVoucher(input) : accApi.postScanVoucher(input,{
       date:docDate,desc:rec.suggestion.description,lines:jeLines,
-          idempotencyKey: 'smartscan:' + ([getFieldVal(rec,'sellerMst'), getFieldVal(rec,'series'), docNo, docDate, total].map((x)=>String(x||'').trim().toLowerCase()).filter(Boolean).join('|') || rec.id),
+          idempotencyKey: 'smartscan:' + ([taxKey(getFieldVal(rec,'sellerMst')), refKey(getFieldVal(rec,'series')), AuditInput.invoiceKey(docNo), docDate, total].map((x)=>String(x||'').trim().toLowerCase()).filter(Boolean).join('|') || rec.id),
     });
     if(!jRes.ok)return {ok:false,error:(jRes.errors||[]).join(' ')||'Không lưu được chứng từ.'};
     rec.linkedVoucherId=jRes.voucher.id;
