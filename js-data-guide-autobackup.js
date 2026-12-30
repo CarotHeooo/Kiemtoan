@@ -89,7 +89,7 @@
     }
     function computeSelfReviewSummary() {
       const audits = APP.audits || [];
-      const findings = APP.findings || [];
+      const findings = AuditEvidence.current(APP.findings||[],APP.documents);
       const docs = APP.documents || [];
       const draftAudits = audits.filter((a) => a.self_review_status !== 'Đã tự soát' && a.status !== 'Hoàn thành').length;
       const draftFindings = findings.filter((f) => f.self_review_status !== 'Đã tự soát' && f.status !== 'Đã đóng').length;

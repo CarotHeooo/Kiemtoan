@@ -83,7 +83,7 @@ Ghi rõ lưu ý: Đây là gợi ý tham khảo, kiểm toán viên phải tự 
     function computeSmartAlerts() {
       const alerts = [];
       const b = typeof computeSlaBuckets === 'function' ? computeSlaBuckets() : { overdue: [], dueSoon: [] };
-      const findings = Array.isArray(APP.findings) ? APP.findings : [];
+      const findings = AuditEvidence.current(APP.findings||[],APP.documents);
 
       if (b.overdue.length) {
         alerts.push({ level: 'danger', text: `${b.overdue.length} kiến nghị đang QUÁ HẠN khắc phục SLA.`, tab: 'findings' });

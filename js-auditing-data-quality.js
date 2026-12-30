@@ -372,7 +372,7 @@
 
     function buildAuditIntelligenceSummary(auditId = null) {
       const docs = auditId ? (APP.documents || []).filter((d) => d && d.audit_id === auditId) : (APP.documents || []);
-      const findings = auditId ? (APP.findings || []).filter((f) => f && f.audit_id === auditId) : (APP.findings || []);
+      const findings = AuditEvidence.current((APP.findings||[]).filter(f=>f&&(!auditId||f.audit_id===auditId)),APP.documents);
       const dq = runDataQualityAudit(docs);
       const fin = runFinancialAnalysis(docs);
       const facts = computeCrossCheckAuditFacts(docs);
@@ -380,7 +380,7 @@
       const blindSpots = auditId ? computeTraceabilityBlindSpots(auditId) : null;
       const withProv = docs.filter((d) => Array.isArray(d.source_locations) && d.source_locations.length > 0).length;
       const closedWithEv = findings.filter((f) => f.status === 'Đã đóng' && String(f.remediation_note || '').trim()).length;
-      const openHigh = findings.filter((f) => f.risk === 'Cao' && f.status !== 'Đã đóng').length;
+      const openHigh = findings.filter((f) => ['Cao','Nghiêm trọng'].includes(f.risk) && f.status !== 'Đã đóng').length;
       const priorities = [];
       if (dq.counts.cao > 0) priorities.push(`Xử lý ${dq.counts.cao} lỗi chất lượng dữ liệu mức Cao (điểm DQ: ${dq.score}/100).`);
       if (facts.sai_lech_so_hoc.length > 0) priorities.push(`Đối chiếu ${facts.sai_lech_so_hoc.length} chứng từ sai lệch số học.`);

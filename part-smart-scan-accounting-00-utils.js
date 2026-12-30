@@ -41,6 +41,9 @@
     { id: 'sub_ledger', name: 'Sổ chi tiết tài khoản', voucherType: 'Chứng từ khác', kw: ['sổ chi tiết tài khoản', 'sổ chi tiết', 'tài khoản đối ứng', 'mẫu số s38'] },
     { id: 'general_journal', name: 'Nhật ký chung', voucherType: 'Chứng từ khác', kw: ['sổ nhật ký chung', 'mẫu số s03a', 'đã ghi sổ cái', 'tk nợ', 'tk có'] },
     { id: 'goods_list', name: 'Bảng kê hàng hóa và dịch vụ', voucherType: 'Chứng từ khác', kw: ['bảng kê hàng hóa', 'bảng kê hóa đơn', 'hàng hóa, dịch vụ mua vào', 'hàng hóa, dịch vụ bán ra'] },
+    { id:'request',name:'Đề nghị mua hàng',voucherType:'Khác',kw:['đề nghị mua hàng','phiếu đề nghị mua'] },
+    { id:'quote',name:'Báo giá',voucherType:'Khác',kw:['báo giá','bảng báo giá'] },
+    { id:'tax_return',name:'Tờ khai thuế',voucherType:'Khác',kw:['tờ khai thuế','kỳ tính thuế'] },
     { id: 'other', name: 'Chứng từ kế toán khác', voucherType: 'Chứng từ khác', kw: [] }
   ];
 
@@ -94,6 +97,17 @@
       .trim();
   }
 
+  // Same policy for OCR, XML, grouped reviews and the local checklist.
+  function scanCashLimit(day){
+    if(!AuditInput.isISO(day))return null;
+    return day<'2025-07-01'?AuditInput.taxRules.legacyCashThreshold:AuditInput.taxRules.nonCashVatThreshold;
+  }
+  function scanCashWarning(day,total){
+    const limit=scanCashLimit(day);
+    if(limit===null||!Number.isSafeInteger(total)||total<limit)return '';
+    return 'Thanh toán tiền mặt từ '+fmt(limit)+' · kiểm tra điều kiện khấu trừ GTGT và ngoại lệ theo ngày hóa đơn'+
+      (day>='2025-07-01'?' (NĐ 181/2025/NĐ-CP).':'.');
+  }
   function parseNumberVN(raw) {
     if(raw==null||raw==='')return 0;
     return AuditInput.decimal(raw);

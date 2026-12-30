@@ -62,6 +62,7 @@
       sum+=delta;
       const v=vouchers.get(j?.voucherId);
       rows.push({account,debit,credit,source,delta:fromMinor(delta),date:j?.date||'',code:j?.code||j?.id||'',
+        voucherId:j?.voucherId||'',docDate:v?.docDate||'',
         desc:j?.desc||'',document:v?.docNo||j?.glInfo?.invoice||'',party:v?.party||j?.glInfo?.party||'',
         link:!j?'Số dư khai báo':v?'Đã liên kết':j.voucherId?'Liên kết lỗi':j.glInfo?.invoice?'Số HĐ khai báo':'Chưa liên kết'});
     }
@@ -224,7 +225,7 @@
       output.innerHTML=selected.slice(page*size,page*size+size).map(x=>{
         const label=checks?x.area+' · '+x.status+' · '+(typeof x.value==='number'?fmt(x.value):x.value):
           (x.code||x.source)+' · TK '+x.account+' · '+fmt(x.delta);
-        const lines=checks?[x.subject,x.ref]:[x.date+' · '+x.source,x.desc,'Nợ '+fmt(x.debit)+' · Có '+fmt(x.credit),[x.link,x.document,x.party].filter(Boolean).join(' · ')];
+        const lines=checks?[x.subject,x.ref]:[x.date+' · '+x.source,x.desc,'Nợ '+fmt(x.debit)+' · Có '+fmt(x.credit),[x.link,x.document,x.docDate,x.party,x.voucherId].filter(Boolean).join(' · ')];
         return '<details><summary style="cursor:pointer;padding:12px 0">'+esc(label)+'</summary>'+lines.filter(Boolean).map(esc).join('<br>')+'</details>';
       }).join('')||'Không có dòng phù hợp.';
     }
@@ -254,9 +255,9 @@
         return '"'+s.replace(/"/g,'""')+'"';
       };
       const header=checks?['Nhom','DoiTuong','GiaTri','ThamChieu','TrangThai']:
-        ['TK','No','Co','Nguon','DongGop','Ngay','MaBT','DienGiai','SoCT','DoiTac','LienKet'];
+        ['TK','No','Co','Nguon','DongGop','Ngay','MaBT','DienGiai','SoCT','DoiTac','LienKet','MaPhieu','NgayChungTu'];
       const data=selected.map(x=>[trace.period,metric.value,...(checks?[x.area,x.subject,x.value,x.ref,x.status]:
-        [x.account,x.debit,x.credit,x.source,x.delta,x.date,x.code,x.desc,x.document,x.party,x.link])]);
+        [x.account,x.debit,x.credit,x.source,x.delta,x.date,x.code,x.desc,x.document,x.party,x.link,x.voucherId,x.docDate])]);
       const csv=[['Ky','ChiTieu',...header],...data].map(r=>r.map(cell).join(',')).join('\r\n');
       const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
       const a=document.createElement('a');a.href=url;a.download='AuditPro_'+metric.value+'_'+trace.period+'.csv';

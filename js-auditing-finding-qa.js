@@ -44,7 +44,7 @@
       _origOpenFindingModal(id, presetAuditId);
       const f = id ? APP.findings.find((x) => x.id === id) : null;
       document.getElementById('fnBasis').value = (f && f.evidence_basis) ? f.evidence_basis : 'Sự kiện đã xác minh';
-      document.getElementById('fnImpactVnd').value = (f && f.financial_impact) ? f.financial_impact : '';
+      document.getElementById('fnImpactVnd').value = (f && f.financial_impact!=null) ? f.financial_impact : '';
       document.getElementById('fnResidualRisk').value = (f && f.residual_risk) ? f.residual_risk : 'Chưa đánh giá';
 
       const docSel = document.getElementById('fnDocRefs');
@@ -120,6 +120,16 @@
       if (nextStatus === 'Đã đóng' && (!remVal2 || !docRefs.length)) {
         return toast('AP-24: Bắt buộc nhập bằng chứng khắc phục và gắn ít nhất 1 tài liệu liên kết trước khi đóng phát hiện.', 'error');
       }
+      const impactText=document.getElementById('fnImpactVnd').value.trim();
+      const impact=impactText?AuditInput.vnd(impactText):null;
+      if(impact!==null&&(!Number.isSafeInteger(impact)||impact<0))return toast('Kiểm tra số tiền ảnh hưởng, cần số nguyên đồng không âm.','error');
+      let evidenceSnapshot=null;
+      if(nextStatus==='Đã đóng'){
+        const check=AuditEvidence.recheck({audit_id:targetAuditId2,doc_refs:docRefs},AuditEvidence.indexDocs(APP.documents));
+        if(check.issues.length)return toast('Chưa thể đóng · '+check.issues.join(' · '),'error');
+        if(!globalThis.confirm('Đã kiểm tra lại việc khắc phục trên '+check.rows.length+' tài liệu? Kết quả này do người duyệt xác nhận.'))return;
+        evidenceSnapshot=check.stamp;
+      }
       const history = (prev && Array.isArray(prev.edit_history)) ? [...prev.edit_history] : [];
       history.push({
         time: new Date().toISOString(),
@@ -137,7 +147,7 @@
         risk: document.getElementById('fnRisk').value,
         status: document.getElementById('fnStatus').value,
         evidence_basis: document.getElementById('fnBasis').value,
-        financial_impact: Math.max(0, Number(document.getElementById('fnImpactVnd').value) || 0),
+        financial_impact: impact, evidenceSnapshot,
         residual_risk: document.getElementById('fnResidualRisk').value,
         self_review_status: document.getElementById('fnSelfReview') ? document.getElementById('fnSelfReview').value : 'Nháp',
         self_reviewed_at: document.getElementById('fnSelfReview') && document.getElementById('fnSelfReview').value === 'Đã tự soát' ? new Date().toISOString() : (prev ? (prev.self_reviewed_at || '') : ''),

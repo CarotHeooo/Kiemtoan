@@ -180,9 +180,9 @@
     if (_has8PctXml && docDate && String(docDate) >= '2027-01-01') {
       warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     }
-    if (invoiceDirection!=='sale' && !uncertain && _isCashXml && total >= 5000000) {
-      warnings.push(`Thanh toán tiền mặt (${total.toLocaleString('vi-VN')}đ) >= 5.000.000đ — rủi ro không đủ điều kiện khấu trừ GTGT (NĐ 181/2025).`);
-    }
+    const cashNote=scanCashWarning(docDate,total);
+    if(invoiceDirection!=='sale'&&!uncertain&&_isCashXml&&cashNote)warnings.push(cashNote);
+
     if (subTotal > 0 && vatAmount >= 0 && subTotal + vatAmount !== total) {
       warnings.push(`Lệch cộng tổng: Tiền hàng (${subTotal}) + Thuế (${vatAmount}) ≠ Tổng thanh toán (${total}).`);
     }
@@ -226,7 +226,7 @@
     SCHEMA_VERSION,
     DOC_TYPES,
     WORKFLOW_STEPS,
-    readCases, reviewBatch, confirmCase, ledgerChanged,
+    reviewPdfPages, ledgerEvidence, readCases, reviewBatch, confirmCase, ledgerChanged,
     resetAccountView(){
       verifiedSources.clear();
       activeRecordId=selectedFieldKey=null;

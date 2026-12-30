@@ -43,7 +43,9 @@
       const audit = (APP.audits || []).find((a) => a.id === aid);
       if (!audit) return toast('Không tìm thấy cuộc kiểm toán', 'error');
 
-      const findings = (APP.findings || []).filter((f) => f.audit_id === aid || f.audit_code === audit.code);
+      const originals = AuditEvidence.scopedFindings(audit,APP.audits,APP.findings||[]);
+      if(!originals)return toast('Trùng mã hồ sơ. Gắn lại phát hiện cũ với đúng cuộc kiểm toán trước khi xuất.', 'error');
+      const findings = AuditEvidence.current(originals,APP.documents);
       const safeCode = String(audit.code || 'KT').replace(/[^a-zA-Z0-9_-]/g, '_');
       const todayStr = new Date().toLocaleDateString('vi-VN');
 

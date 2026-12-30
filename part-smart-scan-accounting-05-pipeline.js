@@ -54,7 +54,8 @@
   }
 
   function runAnalysisPipeline(rec, rawText, wordBoxes, engineName) {
-    if(rec.batchSource && rec.linkedJournalId)return rec;
+    if(rec.linkedJournalId)return rec;
+    rec.typeCorrected=false;
     const eng = engineName || rec.ocrEngine || 'manual';
     const textStr = String(rawText || '');
     if (eng === 'local-tesseract') rec.localOcrText = textStr;
@@ -236,6 +237,7 @@
     if(store&&!store.records.includes(rec)&&draftQueues.get(rec)!==store)return {ok:false,error:'Phiên Smart Scan đã thay đổi. Mở lại hồ sơ.'};
     if (rec.batchSource && opts!==canPostCase) return {ok:false,error:'CẦN XÁC NHẬN · Đối chiếu hồ sơ trước khi ghi sổ.'};
     if (rec.profileId && rec.profileId!==currentProfileId())return {ok:false,error:'Khác công ty.'};
+    if (rec.incomplete)return {ok:false,error:'Bản gốc thiếu hoặc chưa đọc đầy đủ. Bổ sung bản rõ trước khi ghi.'};
     if (uncertainFields(rec).length)return {ok:false,error:'CẦN XÁC NHẬN · Kiểm tra các trường OCR có độ tin cậy thấp.'};
     if (rec.ocrUncertain)return {ok:false,error:'CẦN XÁC NHẬN · OCR thiếu trang, độ tin cậy thấp hoặc các lần đọc khác số. Quét lại bản rõ.'};
     if((rec.hybridDiff||[]).some(d=>!rec.fields?.[d.key]?.verified))
@@ -253,13 +255,21 @@
     if (failChecks.length) {
       return { ok: false, error: 'Chưa ghi sổ — còn kiểm tra FAIL: ' + failChecks.map((c) => c.name + ': ' + c.msg).join(' '), errors: failChecks.map((c) => c.msg) };
     }
-    if (rec.needsUserConfirmation) {
+    if (typeUnclear(rec)) {
       return { ok: false, error: 'Chưa ghi sổ — chứng từ còn cần người dùng xác nhận hướng mua/bán hoặc loại chứng từ.' };
     }
     // MEDIUM-01: Luôn tính lại trùng ngay trước khi ghi sổ (không dựa vào rec.duplicates cũ)
     rec.duplicates = detectDuplicates(rec);
     // AI-02 + MEDIUM-02: Chặn trùng cứng; cho phép bỏ qua chỉ khi truyền opts.allowDuplicate kèm lý do bắt buộc & ghi audit log
     const _hardDups = (rec.duplicates || []).filter((d) => d && d.severity !== 'soft');
+    if(_hardDups.some(d=>{
+      const other=store?.records.find(x=>x.id===d.matchId);
+      if(d.reasons?.some(s=>/SHA-256|Trùng mã tra cứu/.test(s)))return true;
+      return other&&caseRole(other)==='invoice'&&caseRole(rec)==='invoice'&&invoiceNumber(rec)&&
+        invoiceNumber(rec)===invoiceNumber(other)&&cf(rec,'sellerMst')&&taxKey(cf(rec,'sellerMst'))===taxKey(cf(other,'sellerMst'))&&
+        cf(rec,'series')&&refKey(cf(rec,'series'))===refKey(cf(other,'series'))&&cf(rec,'docDate').slice(0,4)===cf(other,'docDate').slice(0,4);
+    }))
+      return {ok:false,error:'Tệp, mã tra cứu hoặc hóa đơn đã tồn tại. Kiểm tra bản gốc trước khi ghi sổ.'};
     if (_hardDups.length > 0) {
       const _allowDup = typeof opts === 'object' && opts && opts.allowDuplicate === true;
       const _dupReason = _allowDup ? String(opts.duplicateReason || opts.reason || '').trim() : '';
@@ -288,6 +298,8 @@
     if (rec.docTypeId === 'bank_statement' && (!Array.isArray(rec.transactions) || rec.transactions.length === 0)) {
       return { ok: false, error: 'Chưa ghi sổ — sao kê ngân hàng chưa có dòng giao dịch hợp lệ.' };
     }
+    if(rec.suggestion.requiresManualEntry || !rec.suggestion.lines?.length)
+      return {ok:false,error:rec.suggestion.note || 'Cần đối chiếu bút toán trước khi ghi sổ.'};
     const vatRate = parseNumberVN(getFieldVal(rec, 'vatRate')) || 0;
     const docDate = getFieldVal(rec, 'docDate');
     const docNo = getFieldVal(rec, 'docNo');

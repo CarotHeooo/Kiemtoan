@@ -179,6 +179,10 @@
         }
       });
 
+      if(findings.some(f=>f.status==='Đã đóng')&&globalThis.AuditEvidence){
+        const idx=AuditEvidence.indexDocs(APP.documents);
+        for(const f of findings)if(AuditEvidence.recheck(f,idx).reopen)addGap('GAP-13','Cần tái kiểm tra bằng chứng đóng phát hiện.');
+      }
       const noFindingComplete = status === 'Hoàn thành' && conclusion === 'Không phát hiện' && gaps.length === 0;
       const findingComplete = status === 'Hoàn thành' && findings.length > 0 && gaps.length === 0;
       return { gaps, complete: noFindingComplete || findingComplete, suppressedByNA: false };
@@ -345,10 +349,11 @@
       const audits = {};
       (APP.audits || []).forEach((a) => { audits[a.id] = a.code || a.name || a.id; });
       const procs = (APP.procedures || []).filter((p) => !auditId || p.audit_id === auditId);
+      const idx=globalThis.AuditEvidence?.indexDocs(APP.documents);
       return procs.map((p) => {
         const ch = resolveProcedureChain(p);
         const ev = evaluateTraceabilityGaps(p, ch);
-        const remStatus = ch.findings.length ? ch.findings.map((f) => `${f.title || f.id}: ${f.status || 'Mở'}`).join('; ') : (p.conclusion === 'Không phát hiện' ? 'Không cần khắc phục' : '—');
+        const remStatus = ch.findings.length ? ch.findings.map((f) => `${f.title || f.id}: ${idx&&AuditEvidence.recheck(f,idx).reopen?'Cần mở lại':f.status || 'Mở'}`).join('; ') : (p.conclusion === 'Không phát hiện' ? 'Không cần khắc phục' : '—');
         return {
           Ma_KT: audits[p.audit_id] || p.audit_id || '',
           Ma_Thu_Tuc: p.code || p.id,
@@ -385,8 +390,15 @@
       const riskOpts = (APP.risk_universe || []).map((r) => `<option value="${esc(r.id)}">${esc(r.code || r.id)} — ${esc((r.title || r.name || '').slice(0, 40))}</option>`).join('');
       const ctrlOpts = (APP.rcm || []).map((c) => `<option value="${esc(c.id)}">${esc(c.code || c.id)} — ${esc((c.control_name || c.title || '').slice(0, 40))}</option>`).join('');
       const sugg = suggestTraceabilityLinks(auditId);
+      const tasks=AuditEvidence.plan(auditId,APP.documents,APP.findings);
 
       let html = `
+        <details class="card" ${tasks.length?'open':''}>
+          <summary><b>Ưu tiên kiểm tra · ${tasks.length}</b></summary>
+          <p>Soát theo cuộc kiểm toán đang mở. Không cộng các dấu hiệu thành thiệt hại.</p>
+          ${tasks.slice(0,40).map(t=>'<p style="overflow-wrap:anywhere"><b>P'+t.rank+' · '+esc(t.title)+'</b><br>'+esc(t.action)+'<br><small>Nguồn · '+esc(t.refs.join(', '))+'</small></p>').join('')}
+          ${tasks.length>40?'Hiển thị 40 mục ưu tiên đầu tiên.':''}
+        </details>
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
           <strong class="text-sm">Chuỗi truy vết dọc (tối ưu iPhone)</strong>
           <button type="button" class="btn-secondary btn-sm" data-ap-act="exportTraceMatrixExcel" data-ap-a="${esc(auditId)}">📊 Xuất Trace_Matrix (.xlsx)</button>

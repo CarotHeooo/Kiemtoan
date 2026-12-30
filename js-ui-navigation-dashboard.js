@@ -142,9 +142,9 @@
       const totalAudits = APP.audits.length;
       const inProgress = APP.audits.filter((a) => ['Thực địa', 'Soát xét', 'Báo cáo'].includes(a.status)).length;
       const completed = APP.audits.filter((a) => a.status === 'Hoàn thành').length;
-      const openFindings = APP.findings.filter((f) => f.status !== 'Đã đóng');
+      const openFindings = AuditEvidence.current(APP.findings||[],APP.documents).filter((f) => f.status !== 'Đã đóng');
       const highFindings = openFindings.filter((f) => f.risk === 'Cao').length;
-      const overdueFindings = APP.findings.filter(isOverdue);
+      const overdueFindings = AuditEvidence.current(APP.findings||[],APP.documents).filter(isOverdue);
 
       document.getElementById('kpiGrid').innerHTML = `
         <div class="kpi navy">
@@ -248,7 +248,7 @@
 
     function renderOverdueList(overdueFindings) {
       const box = document.getElementById('overdueList');
-      const soon = APP.findings.filter((f) => f.status !== 'Đã đóng' && !isOverdue(f))
+      const soon = AuditEvidence.current(APP.findings||[],APP.documents).filter((f) => f.status !== 'Đã đóng' && !isOverdue(f))
         .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'))
         .slice(0, 2);
       const combined = [...overdueFindings, ...soon].slice(0, 3);

@@ -339,8 +339,8 @@
 }
 
 .ssa-field.low-conf {
-  border-color:#90b4d4;
-  background:rgba(144, 180, 212, 0.10);
+  border-color:rgba(174,128,50,.55);
+  background:rgba(192,145,61,.13);
 }
 
 .ssa-field.selected {
@@ -833,3 +833,16 @@ button.ssa-step.done {
     min-height: 34px !important;
   }
 }
+
+.ssa-review {overflow-wrap:anywhere;min-width:0}
+.ssa-review .ssa-toolbar {display:flex;flex-wrap:wrap;gap:8px;margin-block:10px}
+.ssa-review select,.ssa-review button,.ssa-field [data-review-field] {min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.ssa-review select {flex:1 1 100%;background:var(--surface-2,transparent);color:inherit;border:1px solid var(--border,currentColor);border-radius:12px;padding:8px}
+.ssa-review .ssa-toolbar button {flex:1}
+.ssa-review [data-ssa-open] {width:100%;margin-top:6px;text-align:left}
+
+.ssa-check-list {border-inline-start:3px solid rgba(181,137,62,.65);padding-inline:12px;margin:6px 0 14px}
+.ssa-check-list summary,.ssa-review summary {min-height:44px;cursor:pointer;padding-block:10px;box-sizing:border-box}
+.ssa-check-list dl {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;font-size:.9375rem;font-variant-numeric:tabular-nums}
+.ssa-check-list dd {margin:0;text-align:end;font-weight:600;white-space:pre-wrap}
+.ssa-gap {border-inline-start:3px solid rgba(170,80,84,.66);padding-inline:10px}

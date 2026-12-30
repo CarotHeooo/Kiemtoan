@@ -214,8 +214,10 @@
       const sf = document.getElementById('findingFilterStatus').value;
       const sort = document.getElementById('findingSort').value;
 
+      const docIndex=AuditEvidence.indexDocs(APP.documents);
+      const reopen=f=>f.status==='Đã đóng'&&AuditEvidence.recheck(f,docIndex).reopen;
       let list = APP.findings.filter((f) => {
-        const effStatus = isOverdue(f) ? 'Quá hạn' : f.status;
+        const effStatus = reopen(f)?'Mở':isOverdue(f) ? 'Quá hạn' : f.status;
         if (rf && f.risk !== rf) return false;
         if (sf && effStatus !== sf) return false;
         if (!q) return true;
@@ -247,7 +249,7 @@
             </div>
             <div class="text-sm text-muted">${esc((f.condition || '').slice(0, 140))}${(f.condition || '').length > 140 ? '…' : ''}</div>
             <div class="item-meta">
-              <span class="badge ${od ? 'badge-cao' : f.status === 'Đã đóng' ? 'badge-thap' : 'badge-info'}">${od ? 'Quá hạn' : esc(f.status)}</span>
+              <span class="badge ${od||reopen(f) ? 'badge-cao' : f.status === 'Đã đóng' ? 'badge-thap' : 'badge-info'}">${reopen(f)?'Cần mở lại · kiểm tra bằng chứng':od ? 'Quá hạn' : esc(f.status)}</span>
               <span>📁 ${esc(aud ? aud.code : 'Chung')}</span>
               <span>👤 ${esc(f.owner || '—')}</span>
               <span>⏰ Hạn: ${fmtDate(f.due_date)}</span>

@@ -136,6 +136,9 @@
       a.review_history = a.review_history || [];
       const actionLabel = type === 'approve' ? 'Duyệt & Khóa' : type === 'return' ? 'Trả lại' : 'Mở lại hồ sơ';
       if (type === 'approve') {
+        const scoped=AuditEvidence.scopedFindings(a,APP.audits,APP.findings||[]);
+        if(!scoped||AuditEvidence.current(scoped,APP.documents).some(f=>f.needsEvidenceReview))
+          return toast('Chưa thể khóa. Kiểm tra lại liên kết hồ sơ và bằng chứng của các phát hiện đã đóng.', 'warn');
         const pendingProcs = (APP.procedures || []).filter((p) => p && p.audit_id === auditId && /chưa test|chưa thực hiện|pending/i.test(String(p.status || '')));
         if (pendingProcs.length > 0) {
           return toast(`Chưa thể duyệt & khóa hồ sơ: còn ${pendingProcs.length} thủ tục chưa thực hiện (ví dụ: ${pendingProcs[0].title || pendingProcs[0].code || pendingProcs[0].id}).`, 'warn');
@@ -190,9 +193,9 @@
         const high = APP.findings.filter((f) => f.risk === 'Cao').length;
         const med = APP.findings.filter((f) => f.risk === 'Trung bình').length;
         const low = APP.findings.filter((f) => f.risk === 'Thấp').length;
-        const overdue = APP.findings.filter(isOverdue);
+        const overdue = AuditEvidence.current(APP.findings||[],APP.documents).filter(isOverdue);
         const byOwner = {};
-        APP.findings.filter((f) => f.status !== 'Đã đóng').forEach((f) => {
+        AuditEvidence.current(APP.findings||[],APP.documents).filter((f) => f.status !== 'Đã đóng').forEach((f) => {
           const k = (f.owner || 'Chưa phân công').split('—')[0].trim();
           if (!byOwner[k]) byOwner[k] = { open: 0, overdue: 0 };
           byOwner[k].open++;

@@ -1,4 +1,35 @@
   // ==================== 12-CHECK DATA QUALITY GATE ====================
+  // Cùng một kiểm tra cho OCR, đề xuất và lần tính lại ngay trước khi ghi sổ.
+  function scanAmounts(rec) {
+    const invoice=['vat_in','vat_out','sales_invoice'].includes(rec.docTypeId);
+    const read=key=>{
+      const field=rec.fields?.[key];
+      const raw=field?.userValue ?? field?.value;
+      if(raw==null || (typeof raw==='string'&&!raw.trim()))return null;
+      return AuditInput.vnd(raw);
+    };
+    const net=read('subtotal'), tax=read('vatAmount'), gross=read('total');
+    const bad=msg=>({error:msg,net,tax,gross});
+    if(rec.docTypeId==='vat_invoice')return bad('Chọn hóa đơn đầu vào hoặc đầu ra trước khi định khoản.');
+    if([gross,net,tax].some(n=>n!==null&&(!Number.isSafeInteger(n)||n<0||n>9e13)))
+      return bad('Kiểm tra tiền hàng, thuế và tổng thanh toán. Cần số nguyên đồng không âm trong giới hạn lưu trữ.');
+    if(!(gross>0))return bad('Thiếu tổng thanh toán hợp lệ. Đối chiếu chứng từ gốc.');
+    if(tax!==null && tax>=gross)return bad('Thuế GTGT phải nhỏ hơn tổng thanh toán.');
+    if(invoice){
+      const rawRate=getFieldVal(rec,'vatRate').trim();
+      if(rawRate!==''&&!/^(0|5|8|10)$/.test(rawRate))
+        return bad('Thuế suất chưa hỗ trợ. Kiểm tra hóa đơn gốc hoặc hạch toán thủ công.');
+      if(rawRate!==''&&tax!==null&&Math.round((net??(gross-tax))*Number(rawRate)/100)!==tax)
+        return bad('Tiền thuế không khớp thuế suất. Kiểm tra tiền hàng và các mức thuế trên hóa đơn.');
+      if(net!==null && (net<=0||net>gross))return bad('Tiền hàng phải dương và không vượt tổng thanh toán.');
+      if(net!==null && tax!==null && net+tax!==gross)
+        return bad('Tiền hàng cộng thuế lệch tổng thanh toán '+fmt(Math.abs(net+tax-gross))+'. Kiểm tra giảm giá và điều chỉnh.');
+      if(tax===null && ((net!==null && net!==gross)||parseNumberVN(getFieldVal(rec,'vatRate'))>0))
+        return bad('Thiếu tiền thuế GTGT. Đối chiếu hóa đơn trước khi ghi sổ.');
+    }
+    return {net,tax,gross,error:''};
+  }
+
   function validateOcrQuality(rec) {
     const checks = [];
     const rawStr = String(rec.rawText || '').trim();
@@ -39,7 +70,7 @@
 
     // 3. MST format
     const mstRx = /^\d{10}(?:-\d{3})?$/;
-    if (isInv && !sellerMst) checks.push({ id: 3, name: 'Định dạng MST', status: 'warn', msg: 'Thiếu MST người bán.' });
+    if (isInv && !sellerMst) checks.push({ id: 3, name: 'Định dạng MST', status: 'fail', msg: 'Thiếu MST người bán.' });
     else if ((sellerMst && !mstRx.test(sellerMst)) || (buyerMst && !mstRx.test(buyerMst))) {
       checks.push({ id: 3, name: 'Định dạng MST', status: 'fail', msg: 'MST phải gồm 10 chữ số hoặc 10-3 chữ số.' });
     } else if ((sellerMst && !_mstOk(sellerMst)) || (buyerMst && !_mstOk(buyerMst))) {
@@ -50,6 +81,12 @@
 
     // 4. Sum line items vs subtotal
     const items = rec.lineItems || [];
+    for(const [i,l] of items.entries()){
+      const expected=Math.round(l.qty*l.unitPrice);
+      if(!(l.qty>0&&l.unitPrice>=0&&Number.isSafeInteger(expected)&&expected===l.amount))
+        checks.push({id:'line'+i,name:'Thành tiền dòng '+(i+1),status:'fail',
+          msg:'Kiểm tra số lượng × đơn giá, chiết khấu và thành tiền trên bản gốc.'});
+    }
     if (items.length && subtotal > 0) {
       const sumItems = items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
       const diff = Math.abs(sumItems - subtotal);
@@ -64,7 +101,10 @@
     }
 
     // 5. VAT math
-    if (subtotal > 0 && vatRate >= 0 && vatAmount >= 0) {
+    if(isInv&&(!getFieldVal(rec,'vatRate').trim()||!getFieldVal(rec,'vatAmount').trim())){
+      checks.push({id:5,name:'Thuế GTGT theo thuế suất',status:rec.docTypeId==='sales_invoice'&&!vatAmount?'info':'fail',
+        msg:'Chưa đủ thuế suất và tiền thuế để đối chiếu. Không tự suy ra 0%.'});
+    } else if (subtotal > 0 && vatRate >= 0 && vatAmount >= 0) {
       const expectedVat = Math.round(subtotal * vatRate / 100);
       const diffVat = Math.abs(expectedVat - vatAmount);
       if (vatRate === 0 && vatAmount === 0) checks.push({ id: 5, name: 'Thuế GTGT theo thuế suất', status: 'pass', msg: 'Thuế suất 0% / không chịu thuế.' });
@@ -79,7 +119,12 @@
     }
 
     // 6. Total = subtotal + VAT
-    if (subtotal > 0 && total > 0) {
+    const balance=scanAmounts(rec);
+    if(isInv && balance.error){
+      checks.push({id:6,name:'Đối chiếu tổng thanh toán',status:'fail',msg:balance.error});
+    } else if(isInv && (balance.net===null || balance.tax===null)){
+      checks.push({id:6,name:'Đối chiếu tổng thanh toán',status:'warn',msg:'Thiếu tiền hàng hoặc tiền thuế. Chưa xác minh cơ cấu tổng thanh toán.'});
+    } else if (subtotal > 0 && total > 0) {
       const expectedTotal = subtotal + vatAmount;
       const diffT = Math.abs(expectedTotal - total);
       checks.push({
@@ -95,7 +140,7 @@
     // 7. Amount in words vs numbers
     if (words && total > 0) {
       const parsedWords = parseVietnameseAmountWords(words);
-      if (parsedWords === null) checks.push({ id: 7, name: 'Số tiền bằng chữ vs bằng số', status: 'warn', msg: 'Chưa tự đọc được câu tiền bằng chữ — vui lòng kiểm tra mắt.' });
+      if (parsedWords === null) checks.push({ id: 7, name: 'Số tiền bằng chữ vs bằng số', status:rec.fields?.amountInWords?.verified?'warn':'fail', msg: 'Chưa tự đọc được câu tiền bằng chữ — vui lòng kiểm tra mắt.' });
       else {
         const diffW = Math.abs(parsedWords - total);
         checks.push({
@@ -135,23 +180,20 @@
     });
 
     // 11. Low-confidence OCR fields
-    const lowFields = Object.entries(rec.fields || {})
-      .filter(([, f]) => f.value && f.userValue === null && !f.verified && f.confidence < 70)
-      .map(([k]) => k);
+    const lowFields = uncertainFields(rec).map(fieldLabel);
     checks.push({
       id: 11,
-      name: 'Trường OCR độ tin cậy thấp (<70%)',
+      name: 'Trường OCR độ tin cậy thấp (<95%)',
       status: lowFields.length ? 'warn' : (hasOcr ? 'pass' : 'info'),
-      msg: lowFields.length ? `Cần kiểm tra lại: ${lowFields.join(', ')}.` : (hasOcr ? 'Tất cả trường đã trích xuất >=70% hoặc đã xác minh.' : 'Chưa chạy OCR nên chưa có điểm tin cậy trường.')
+      msg: lowFields.length ? `Cần kiểm tra lại: ${lowFields.join(', ')}.` : (hasOcr ? 'Tất cả trường đã trích xuất ≥95% hoặc đã xác minh.' : 'Chưa chạy OCR nên chưa có điểm tin cậy trường.')
     });
 
     // 12. Contradictions & NĐ 181/2025 cash threshold
     const contradictions = [];
     if (sellerMst && buyerMst && sellerMst === buyerMst) contradictions.push('MST người bán trùng MST người mua.');
     const _payKindQ = AuditInput.paymentKind(getFieldVal(rec, 'paymentMethod'));
-    if (isInv && _payKindQ === 'cash' && total >= 5000000) {
-      contradictions.push('HĐ >= 5.000.000đ thanh toán tiền mặt (cảnh báo điều kiện khấu trừ GTGT theo NĐ 181/2025/NĐ-CP).');
-    }
+    const cashNote=scanCashWarning(docDate,total);
+    if(rec.docTypeId==='vat_in'&&_payKindQ==='cash'&&cashNote)contradictions.push(cashNote);
     checks.push({
       id: 12,
       name: 'Mâu thuẫn nghiệp vụ',
@@ -274,9 +316,12 @@
     const regime = (accState && accState.regime) || 'TT99_2025';
     const docTypeId = rec.docTypeId || 'other';
     const text = normText(rec.rawText || '');
-    const subtotal = parseNumberVN(getFieldVal(rec, 'subtotal'));
-    const vatAmount = parseNumberVN(getFieldVal(rec, 'vatAmount'));
-    const total = parseNumberVN(getFieldVal(rec, 'total')) || (subtotal + vatAmount);
+    const {net:subtotal,tax:vatAmount,gross:total,error}=scanAmounts(rec);
+    const stop=reason=>({regime,lines:[],debitAccount:'',creditAccount:'',vatAccount:'',
+      expenseItem:'Cần đối chiếu',costCenter:'',party:'',note:reason,description:reason,
+      totalAmount:Number.isSafeInteger(total)?total:null,baseAmount:null,vatAmount:Number.isSafeInteger(vatAmount)?vatAmount:null,
+      requiresManualEntry:true});
+    if(error)return stop(error);
     const _payKindSsa = AuditInput.paymentKind(getFieldVal(rec, 'paymentMethod'));
     const isCash = _payKindSsa === 'cash';
     const isBankPaid = _payKindSsa === 'bank';
@@ -289,7 +334,8 @@
     let costCenter = 'Văn phòng';
     let note = '';
 
-    if (docTypeId === 'vat_in' || docTypeId === 'sales_invoice') {
+    const sale=docTypeId==='vat_out'||docTypeId==='sales_invoice';
+    if (docTypeId === 'vat_in') {
       // AI-03: Bỏ cụm tiêu đề cột mẫu "tên hàng hóa, dịch vụ" để tránh gán nhầm dịch vụ vào TK 156
       const textNoColHdr = text.replace(/ten\s+hang\s+hoa[,;\s/]+dich\s+vu/g, '').replace(/hang\s+hoa[,;\s/]+dich\s+vu/g, '');
       const isServiceDesc = /\b(tu van|dich vu|thue|cuoc|bao tri|sua chua|van chuyen)\b/.test(textNoColHdr);
@@ -315,7 +361,7 @@
       creditAccount = payAcc;
       vatAccount = vatAmount > 0 ? '1331' : '';
       note = `Đề xuất theo chế độ ${regime}; kiểm tra lại mục đích sử dụng trước khi ghi sổ.`;
-    } else if (docTypeId === 'vat_out') {
+    } else if (sale) {
       debitAccount = isCash ? '1111' : (isBankPaid ? '1121' : '131');
       creditAccount = '511';
       vatAccount = vatAmount > 0 ? '3331' : '';
@@ -361,37 +407,13 @@
       debitAccount = '211';
       creditAccount = '331';
       expenseItem = 'Ghi tăng TSCĐ';
+    } else {
+      return stop('Tài liệu đối chiếu hoặc chưa có quy tắc định khoản. Cần xác minh giao dịch gốc trước khi ghi sổ.');
     }
-
-    if (['bank_statement', 'contract', 'other'].includes(docTypeId)) {
-      return {
-        debitAccount: '', creditAccount: '', vatAccount: '', expenseItem: 'Chưa tự đề xuất định khoản',
-        costCenter: '', totalAmount: total, baseAmount: total, vatAmount, lines: [],
-        party: '', description: 'Chứng từ đối chiếu/tham khảo — không tự ghi sổ, cần kế toán xác định giao dịch cụ thể.',
-        note: 'Sao kê/hợp đồng/chứng từ khác chỉ để đối chiếu, không tự tạo bút toán tổng. Hãy tách từng giao dịch rồi ghi sổ.',
-        regime, requiresManualEntry: true
-      };
-    }
-    let baseAmt = total;
-    if (vatAccount && vatAmount > 0) {
-      if (subtotal > 0) {
-        baseAmt = subtotal;
-      } else if (total > vatAmount) {
-        baseAmt = Math.round((total - vatAmount) * 100) / 100;
-        note = (note ? note + ' ' : '') + 'Thiếu tiền hàng chưa thuế — đã tạm suy ra = Tổng tiền − Thuế GTGT, cần kiểm tra lại.';
-      } else {
-        return {
-          regime, debitAccount, creditAccount, vatAccount,
-          baseAmount: 0, vatAmount, totalAmount: total, lines: [],
-          expenseItem, costCenter, party: '',
-          description: 'Thiếu tiền hàng chưa thuế hợp lệ để cân đối bút toán VAT.',
-          note: 'Có thuế GTGT nhưng thiếu tiền hàng chưa thuế (subtotal <= 0 và total <= vatAmount). Vui lòng bổ sung tiền hàng trước khi ghi sổ.',
-          requiresManualEntry: true
-        };
-      }
-    }
+    const baseAmt=vatAccount ? total-vatAmount : total;
+    if(vatAccount && subtotal===null)note+=' Tiền hàng tạm tính bằng tổng trừ thuế. Đối chiếu bản gốc.';
     const lines = [];
-    if (docTypeId === 'vat_out' && vatAccount) {
+    if (sale && vatAccount) {
       lines.push({ side: 'Nợ', account: debitAccount, amount: total });
       lines.push({ side: 'Có', account: creditAccount, amount: baseAmt });
       lines.push({ side: 'Có', account: vatAccount, amount: vatAmount });
@@ -404,6 +426,10 @@
       lines.push({ side: 'Có', account: creditAccount, amount: total });
     }
 
+    const sum=side=>lines.reduce((n,l)=>n+(l.side===side?l.amount:0),0);
+    if(lines.some(l=>!Number.isSafeInteger(l.amount)||l.amount<=0||!l.account) ||
+       sum('Nợ')!==total || sum('Có')!==total)
+      return stop('Nợ và Có phải cùng bằng tổng thanh toán. Chưa tạo bút toán.');
     return {
       regime,
       debitAccount,
@@ -412,7 +438,8 @@
       baseAmount: baseAmt,
       vatAmount,
       totalAmount: total,
-      party: getFieldVal(rec, 'sellerName') || getFieldVal(rec, 'buyerName') || getFieldVal(rec, 'person') || '',
+      party: sale ? getFieldVal(rec,'buyerName') : docTypeId==='vat_in' ? getFieldVal(rec,'sellerName') :
+        getFieldVal(rec,'sellerName') || getFieldVal(rec,'buyerName') || getFieldVal(rec,'person') || '',
       costCenter,
       expenseItem,
       description: `${rec.docTypeName || 'Chứng từ'} #${getFieldVal(rec, 'docNo') || 'chưa rõ'} - ${getFieldVal(rec, 'reason') || expenseItem}`,

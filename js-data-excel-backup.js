@@ -35,13 +35,14 @@
       }
       const wb = XLSX.utils.book_new();
 
+      const reviewed = AuditEvidence.current(APP.findings||[],APP.documents);
       const sumRows = [
         { Chi_Tieu: 'Phiên bản AuditPro', Gia_Tri: 'v9.75' },
         { Chi_Tieu: 'Ngày xuất báo cáo', Gia_Tri: new Date().toLocaleString('vi-VN') },
         { Chi_Tieu: 'Tổng số cuộc kiểm toán', Gia_Tri: (APP.audits || []).length },
         { Chi_Tieu: 'Tổng số phát hiện 5C', Gia_Tri: (APP.findings || []).length },
         { Chi_Tieu: 'Phát hiện Nghiêm trọng/Cao', Gia_Tri: (APP.findings || []).filter((f) => (f.risk === 'Cao' || f.risk === 'Nghiêm trọng' || f.severity === 'Cao' || f.severity === 'Nghiêm trọng')).length },
-        { Chi_Tieu: 'Kiến nghị chưa hoàn thành', Gia_Tri: (APP.findings || []).filter((f) => f.status !== 'Đã đóng' && f.status !== 'Hoàn thành').length },
+        { Chi_Tieu: 'Kiến nghị chưa hoàn thành', Gia_Tri: reviewed.filter((f) => f.status !== 'Đã đóng' && f.status !== 'Hoàn thành').length },
         { Chi_Tieu: 'Tổng số chứng từ đã lưu', Gia_Tri: (APP.documents || []).length },
         { Chi_Tieu: 'Rủi ro trong Risk Register', Gia_Tri: (APP.risk_universe || []).length },
         { Chi_Tieu: 'Bút toán RCM', Gia_Tri: (APP.rcm || []).length },
@@ -56,7 +57,7 @@
       }));
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(auditRows.length ? auditRows : [{ Ghi_Chu: 'Chưa có dữ liệu' }]), 'Cuoc_Kiem_Toan');
 
-      const findingRows = (APP.findings || []).map((f) => ({
+      const findingRows = reviewed.map((f) => ({
         Ma_KT: f.audit_code || f.audit_id || '', Tieu_De: f.title || '',
         Muc_Do: f.risk || f.severity || '', Trang_Thai: f.status || '',
         Tac_Dong_Tai_Chinh: f.financial_impact || 0, Rui_Ro_Con_Lai: f.residual_risk || '',
@@ -115,6 +116,8 @@
       const audit = (APP.audits || []).find((a) => a.id === aid);
       if (!audit) return toast('Không tìm thấy cuộc kiểm toán', 'error');
 
+      const originals = AuditEvidence.scopedFindings(audit,APP.audits,APP.findings||[]);
+      if(!originals)return toast('Trùng mã hồ sơ. Gắn lại phát hiện cũ với đúng cuộc kiểm toán trước khi xuất.', 'error');
       const core = {
         app: 'AuditPro',
         backup_type: 'single_audit',
@@ -123,7 +126,7 @@
         exported_at: new Date().toISOString(),
         data: {
           audits: [audit],
-          findings: (APP.findings || []).filter((f) => f.audit_id === aid || f.audit_code === audit.code),
+          findings: originals,
           documents: (APP.documents || []).filter((d) => d.audit_id === aid),
           reviews: (APP.reviews || []).filter((r) => r.audit_id === aid),
           samples: (APP.samples || []).filter((s) => s.audit_id === aid),

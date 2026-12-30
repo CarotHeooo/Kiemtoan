@@ -153,7 +153,7 @@
         const d = new Date(now.getFullYear(), now.getMonth() - i, 28);
         const iso = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
         months.push(`T${d.getMonth() + 1}/${String(d.getFullYear()).slice(-2)}`);
-        const cnt = APP.findings.filter((f) => f.status !== 'Đã đóng' && f.due_date && f.due_date <= iso).length;
+        const cnt = AuditEvidence.current(APP.findings||[],APP.documents).filter((f) => f.status !== 'Đã đóng' && f.due_date && f.due_date <= iso).length;
         counts.push(cnt);
       }
       if (APP.charts.overdue) APP.charts.overdue.destroy();

@@ -41,6 +41,9 @@
     { id: 'sub_ledger', name: 'Sổ chi tiết tài khoản', voucherType: 'Chứng từ khác', kw: ['sổ chi tiết tài khoản', 'sổ chi tiết', 'tài khoản đối ứng', 'mẫu số s38'] },
     { id: 'general_journal', name: 'Nhật ký chung', voucherType: 'Chứng từ khác', kw: ['sổ nhật ký chung', 'mẫu số s03a', 'đã ghi sổ cái', 'tk nợ', 'tk có'] },
     { id: 'goods_list', name: 'Bảng kê hàng hóa và dịch vụ', voucherType: 'Chứng từ khác', kw: ['bảng kê hàng hóa', 'bảng kê hóa đơn', 'hàng hóa, dịch vụ mua vào', 'hàng hóa, dịch vụ bán ra'] },
+    { id:'request',name:'Đề nghị mua hàng',voucherType:'Khác',kw:['đề nghị mua hàng','phiếu đề nghị mua'] },
+    { id:'quote',name:'Báo giá',voucherType:'Khác',kw:['báo giá','bảng báo giá'] },
+    { id:'tax_return',name:'Tờ khai thuế',voucherType:'Khác',kw:['tờ khai thuế','kỳ tính thuế'] },
     { id: 'other', name: 'Chứng từ kế toán khác', voucherType: 'Chứng từ khác', kw: [] }
   ];
 
@@ -94,6 +97,17 @@
       .trim();
   }
 
+  // Same policy for OCR, XML, grouped reviews and the local checklist.
+  function scanCashLimit(day){
+    if(!AuditInput.isISO(day))return null;
+    return day<'2025-07-01'?AuditInput.taxRules.legacyCashThreshold:AuditInput.taxRules.nonCashVatThreshold;
+  }
+  function scanCashWarning(day,total){
+    const limit=scanCashLimit(day);
+    if(limit===null||!Number.isSafeInteger(total)||total<limit)return '';
+    return 'Thanh toán tiền mặt từ '+fmt(limit)+' · kiểm tra điều kiện khấu trừ GTGT và ngoại lệ theo ngày hóa đơn'+
+      (day>='2025-07-01'?' (NĐ 181/2025/NĐ-CP).':'.');
+  }
   function parseNumberVN(raw) {
     if(raw==null||raw==='')return 0;
     return AuditInput.decimal(raw);
@@ -595,6 +609,7 @@
     store.auditLog.unshift({
       id: uid('log'),
       ts: new Date().toISOString(),
+      actor:global.getCloudSession?.()?.user?.username||'Cục bộ',profileId:currentProfileId(),
       action,
       recordId: recordId || '',
       detail: String(detail || '')
@@ -1232,21 +1247,19 @@
     const lines = String(rawText || '').split(/\r?\n/);
     const txs = [];
     for (const line of lines) {
-      const m3 = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s*$/);
+      // Keep explicit debit/credit zeroes. Otherwise the balance may be parsed as the transaction.
+      const m3=line.match(/^(?:\s*)(\d{1,2}[\/-]\d{1,2}[\/-]\d{4}|\d{4}-\d{2}-\d{2})\s+([A-Z0-9_-]{3,20})?\s*(.{2,160}?)\s+([+-]?[\d.,]+)\s+([+-]?[\d.,]+)\s+([+-]?[\d.,]+)\s*$/);
       if (m3) {
-        const dVal = Math.abs(parseNumberVN(m3[4]));
-        const cVal = Math.abs(parseNumberVN(m3[5]));
-        const bal = parseNumberVN(m3[6]);
-        if (![dVal,cVal,bal].every(Number.isFinite)) continue;
+        const dVal=AuditInput.vnd(m3[4]),cVal=AuditInput.vnd(m3[5]),bal=AuditInput.vnd(m3[6]);
+        const debit=dVal>0&&cVal===0,credit=cVal>0&&dVal===0;
+        const hint=normText(m3[3]);
+        const conflict=debit&&/ghi co/.test(hint)||credit&&/ghi no/.test(hint);
+        const clear=(debit||credit)&&!conflict&&Number.isFinite(bal)&&!!AuditInput.date(m3[1]);
         txs.push({
-          date: m3[1],
-          txCode: (m3[2] || '').trim(),
-          desc: m3[3].trim(),
-          debit: dVal,
-          credit: cVal,
-          balance: bal,
-          direction: dVal > 0 && cVal === 0 ? 'debit' : (cVal > 0 && dVal === 0 ? 'credit' : 'unknown'),
-          needsConfirmation: (dVal > 0 && cVal > 0) || (dVal === 0 && cVal === 0),
+          date:m3[1],txCode:(m3[2]||'').trim(),desc:m3[3].trim(),
+          debit:Number.isFinite(dVal)?dVal:null,credit:Number.isFinite(cVal)?cVal:null,
+          amount:clear?(debit?dVal:cVal):null,balance:Number.isFinite(bal)?bal:null,
+          direction:clear?(debit?'debit':'credit'):'unknown',needsConfirmation:!clear,
           fee: 0
         });
         continue;
@@ -1255,8 +1268,8 @@
       if (m) {
         const rawAmt = String(m[4] || '').trim();
         const absVal = Math.abs(parseNumberVN(rawAmt));
-        const val2 = m[5] ? parseNumberVN(m[5]) : 0;
-        if (![absVal,val2].every(Number.isFinite)) continue;
+        const val2 = m[5] ? parseNumberVN(m[5]) : null;
+        if (!Number.isSafeInteger(absVal)||val2!==null&&!Number.isSafeInteger(val2)) continue;
         const desc = m[3].trim();
         const normDesc = normText(desc);
         let direction = 'unknown';
@@ -1264,6 +1277,7 @@
         else if (rawAmt.startsWith('-')) direction = 'debit';
         else if (/\b(ghi co|cr|nhan tien|chuyen den|thu tien|nop tien|hoan tien|lai tien gui|khach thanh toan)\b/.test(normDesc)) direction = 'credit';
         else if (/\b(ghi no|dr|rut tien|chuyen di|thanh toan|tt|chi tien|tra tien|phi dich vu|phi chuyen|phi thuong nien)\b/.test(normDesc)) direction = 'debit';
+        if(!absVal||!AuditInput.date(m[1])||direction==='credit'&&/ghi no/.test(normDesc)||direction==='debit'&&/ghi co/.test(normDesc))direction='unknown';
         txs.push({
           date: m[1],
           txCode: (m[2] || '').trim(),
@@ -1412,6 +1426,15 @@
       addF('receiver', receiver.value, receiver.confidence);
     }
 
+    for(const [key,pattern] of [
+      ['address',/^(?:địa chỉ|địa chỉ người bán)\s*[:\-]\s*(.+)$/imu],
+      ['bankAccountNo',/^(?:số tài khoản|stk)\s*[:\-]\s*(\d{6,22})\s*$/imu],
+      ['signText',/^(?:ký bởi|người ký|ký điện tử bởi)\s*:\s*(.+)$/imu],
+      ['stampText',/^(?:con dấu|dấu của đơn vị)\s*:\s*(.+)$/imu]
+    ]){
+      const m=text.match(pattern);
+      if(m&&!fields[key]?.value)addF(key,m[1].trim(),75);
+    }
     const lineItems = (docTypeId === 'bank_statement') ? [] : extractLineItems(text);
     const bankTxs = (docTypeId === 'bank_statement') ? extractBankTransactions(text) : [];
 
@@ -1421,7 +1444,7 @@
   function getFieldVal(rec, key) {
     const f = rec && rec.fields && rec.fields[key];
     if (!f) return '';
-    return f.userValue !== null && f.userValue !== undefined ? String(f.userValue) : String(f.value || '');
+    return f.userValue !== null && f.userValue !== undefined ? String(f.userValue) : String(f.value ?? '');
   }
 
 
@@ -1445,6 +1468,37 @@
     return rec;
   }
   // ==================== 12-CHECK DATA QUALITY GATE ====================
+  // Cùng một kiểm tra cho OCR, đề xuất và lần tính lại ngay trước khi ghi sổ.
+  function scanAmounts(rec) {
+    const invoice=['vat_in','vat_out','sales_invoice'].includes(rec.docTypeId);
+    const read=key=>{
+      const field=rec.fields?.[key];
+      const raw=field?.userValue ?? field?.value;
+      if(raw==null || (typeof raw==='string'&&!raw.trim()))return null;
+      return AuditInput.vnd(raw);
+    };
+    const net=read('subtotal'), tax=read('vatAmount'), gross=read('total');
+    const bad=msg=>({error:msg,net,tax,gross});
+    if(rec.docTypeId==='vat_invoice')return bad('Chọn hóa đơn đầu vào hoặc đầu ra trước khi định khoản.');
+    if([gross,net,tax].some(n=>n!==null&&(!Number.isSafeInteger(n)||n<0||n>9e13)))
+      return bad('Kiểm tra tiền hàng, thuế và tổng thanh toán. Cần số nguyên đồng không âm trong giới hạn lưu trữ.');
+    if(!(gross>0))return bad('Thiếu tổng thanh toán hợp lệ. Đối chiếu chứng từ gốc.');
+    if(tax!==null && tax>=gross)return bad('Thuế GTGT phải nhỏ hơn tổng thanh toán.');
+    if(invoice){
+      const rawRate=getFieldVal(rec,'vatRate').trim();
+      if(rawRate!==''&&!/^(0|5|8|10)$/.test(rawRate))
+        return bad('Thuế suất chưa hỗ trợ. Kiểm tra hóa đơn gốc hoặc hạch toán thủ công.');
+      if(rawRate!==''&&tax!==null&&Math.round((net??(gross-tax))*Number(rawRate)/100)!==tax)
+        return bad('Tiền thuế không khớp thuế suất. Kiểm tra tiền hàng và các mức thuế trên hóa đơn.');
+      if(net!==null && (net<=0||net>gross))return bad('Tiền hàng phải dương và không vượt tổng thanh toán.');
+      if(net!==null && tax!==null && net+tax!==gross)
+        return bad('Tiền hàng cộng thuế lệch tổng thanh toán '+fmt(Math.abs(net+tax-gross))+'. Kiểm tra giảm giá và điều chỉnh.');
+      if(tax===null && ((net!==null && net!==gross)||parseNumberVN(getFieldVal(rec,'vatRate'))>0))
+        return bad('Thiếu tiền thuế GTGT. Đối chiếu hóa đơn trước khi ghi sổ.');
+    }
+    return {net,tax,gross,error:''};
+  }
+
   function validateOcrQuality(rec) {
     const checks = [];
     const rawStr = String(rec.rawText || '').trim();
@@ -1485,7 +1539,7 @@
 
     // 3. MST format
     const mstRx = /^\d{10}(?:-\d{3})?$/;
-    if (isInv && !sellerMst) checks.push({ id: 3, name: 'Định dạng MST', status: 'warn', msg: 'Thiếu MST người bán.' });
+    if (isInv && !sellerMst) checks.push({ id: 3, name: 'Định dạng MST', status: 'fail', msg: 'Thiếu MST người bán.' });
     else if ((sellerMst && !mstRx.test(sellerMst)) || (buyerMst && !mstRx.test(buyerMst))) {
       checks.push({ id: 3, name: 'Định dạng MST', status: 'fail', msg: 'MST phải gồm 10 chữ số hoặc 10-3 chữ số.' });
     } else if ((sellerMst && !_mstOk(sellerMst)) || (buyerMst && !_mstOk(buyerMst))) {
@@ -1496,6 +1550,12 @@
 
     // 4. Sum line items vs subtotal
     const items = rec.lineItems || [];
+    for(const [i,l] of items.entries()){
+      const expected=Math.round(l.qty*l.unitPrice);
+      if(!(l.qty>0&&l.unitPrice>=0&&Number.isSafeInteger(expected)&&expected===l.amount))
+        checks.push({id:'line'+i,name:'Thành tiền dòng '+(i+1),status:'fail',
+          msg:'Kiểm tra số lượng × đơn giá, chiết khấu và thành tiền trên bản gốc.'});
+    }
     if (items.length && subtotal > 0) {
       const sumItems = items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
       const diff = Math.abs(sumItems - subtotal);
@@ -1510,7 +1570,10 @@
     }
 
     // 5. VAT math
-    if (subtotal > 0 && vatRate >= 0 && vatAmount >= 0) {
+    if(isInv&&(!getFieldVal(rec,'vatRate').trim()||!getFieldVal(rec,'vatAmount').trim())){
+      checks.push({id:5,name:'Thuế GTGT theo thuế suất',status:rec.docTypeId==='sales_invoice'&&!vatAmount?'info':'fail',
+        msg:'Chưa đủ thuế suất và tiền thuế để đối chiếu. Không tự suy ra 0%.'});
+    } else if (subtotal > 0 && vatRate >= 0 && vatAmount >= 0) {
       const expectedVat = Math.round(subtotal * vatRate / 100);
       const diffVat = Math.abs(expectedVat - vatAmount);
       if (vatRate === 0 && vatAmount === 0) checks.push({ id: 5, name: 'Thuế GTGT theo thuế suất', status: 'pass', msg: 'Thuế suất 0% / không chịu thuế.' });
@@ -1525,7 +1588,12 @@
     }
 
     // 6. Total = subtotal + VAT
-    if (subtotal > 0 && total > 0) {
+    const balance=scanAmounts(rec);
+    if(isInv && balance.error){
+      checks.push({id:6,name:'Đối chiếu tổng thanh toán',status:'fail',msg:balance.error});
+    } else if(isInv && (balance.net===null || balance.tax===null)){
+      checks.push({id:6,name:'Đối chiếu tổng thanh toán',status:'warn',msg:'Thiếu tiền hàng hoặc tiền thuế. Chưa xác minh cơ cấu tổng thanh toán.'});
+    } else if (subtotal > 0 && total > 0) {
       const expectedTotal = subtotal + vatAmount;
       const diffT = Math.abs(expectedTotal - total);
       checks.push({
@@ -1541,7 +1609,7 @@
     // 7. Amount in words vs numbers
     if (words && total > 0) {
       const parsedWords = parseVietnameseAmountWords(words);
-      if (parsedWords === null) checks.push({ id: 7, name: 'Số tiền bằng chữ vs bằng số', status: 'warn', msg: 'Chưa tự đọc được câu tiền bằng chữ — vui lòng kiểm tra mắt.' });
+      if (parsedWords === null) checks.push({ id: 7, name: 'Số tiền bằng chữ vs bằng số', status:rec.fields?.amountInWords?.verified?'warn':'fail', msg: 'Chưa tự đọc được câu tiền bằng chữ — vui lòng kiểm tra mắt.' });
       else {
         const diffW = Math.abs(parsedWords - total);
         checks.push({
@@ -1581,23 +1649,20 @@
     });
 
     // 11. Low-confidence OCR fields
-    const lowFields = Object.entries(rec.fields || {})
-      .filter(([, f]) => f.value && f.userValue === null && !f.verified && f.confidence < 70)
-      .map(([k]) => k);
+    const lowFields = uncertainFields(rec).map(fieldLabel);
     checks.push({
       id: 11,
-      name: 'Trường OCR độ tin cậy thấp (<70%)',
+      name: 'Trường OCR độ tin cậy thấp (<95%)',
       status: lowFields.length ? 'warn' : (hasOcr ? 'pass' : 'info'),
-      msg: lowFields.length ? `Cần kiểm tra lại: ${lowFields.join(', ')}.` : (hasOcr ? 'Tất cả trường đã trích xuất >=70% hoặc đã xác minh.' : 'Chưa chạy OCR nên chưa có điểm tin cậy trường.')
+      msg: lowFields.length ? `Cần kiểm tra lại: ${lowFields.join(', ')}.` : (hasOcr ? 'Tất cả trường đã trích xuất ≥95% hoặc đã xác minh.' : 'Chưa chạy OCR nên chưa có điểm tin cậy trường.')
     });
 
     // 12. Contradictions & NĐ 181/2025 cash threshold
     const contradictions = [];
     if (sellerMst && buyerMst && sellerMst === buyerMst) contradictions.push('MST người bán trùng MST người mua.');
     const _payKindQ = AuditInput.paymentKind(getFieldVal(rec, 'paymentMethod'));
-    if (isInv && _payKindQ === 'cash' && total >= 5000000) {
-      contradictions.push('HĐ >= 5.000.000đ thanh toán tiền mặt (cảnh báo điều kiện khấu trừ GTGT theo NĐ 181/2025/NĐ-CP).');
-    }
+    const cashNote=scanCashWarning(docDate,total);
+    if(rec.docTypeId==='vat_in'&&_payKindQ==='cash'&&cashNote)contradictions.push(cashNote);
     checks.push({
       id: 12,
       name: 'Mâu thuẫn nghiệp vụ',
@@ -1720,9 +1785,12 @@
     const regime = (accState && accState.regime) || 'TT99_2025';
     const docTypeId = rec.docTypeId || 'other';
     const text = normText(rec.rawText || '');
-    const subtotal = parseNumberVN(getFieldVal(rec, 'subtotal'));
-    const vatAmount = parseNumberVN(getFieldVal(rec, 'vatAmount'));
-    const total = parseNumberVN(getFieldVal(rec, 'total')) || (subtotal + vatAmount);
+    const {net:subtotal,tax:vatAmount,gross:total,error}=scanAmounts(rec);
+    const stop=reason=>({regime,lines:[],debitAccount:'',creditAccount:'',vatAccount:'',
+      expenseItem:'Cần đối chiếu',costCenter:'',party:'',note:reason,description:reason,
+      totalAmount:Number.isSafeInteger(total)?total:null,baseAmount:null,vatAmount:Number.isSafeInteger(vatAmount)?vatAmount:null,
+      requiresManualEntry:true});
+    if(error)return stop(error);
     const _payKindSsa = AuditInput.paymentKind(getFieldVal(rec, 'paymentMethod'));
     const isCash = _payKindSsa === 'cash';
     const isBankPaid = _payKindSsa === 'bank';
@@ -1735,7 +1803,8 @@
     let costCenter = 'Văn phòng';
     let note = '';
 
-    if (docTypeId === 'vat_in' || docTypeId === 'sales_invoice') {
+    const sale=docTypeId==='vat_out'||docTypeId==='sales_invoice';
+    if (docTypeId === 'vat_in') {
       // AI-03: Bỏ cụm tiêu đề cột mẫu "tên hàng hóa, dịch vụ" để tránh gán nhầm dịch vụ vào TK 156
       const textNoColHdr = text.replace(/ten\s+hang\s+hoa[,;\s/]+dich\s+vu/g, '').replace(/hang\s+hoa[,;\s/]+dich\s+vu/g, '');
       const isServiceDesc = /\b(tu van|dich vu|thue|cuoc|bao tri|sua chua|van chuyen)\b/.test(textNoColHdr);
@@ -1761,7 +1830,7 @@
       creditAccount = payAcc;
       vatAccount = vatAmount > 0 ? '1331' : '';
       note = `Đề xuất theo chế độ ${regime}; kiểm tra lại mục đích sử dụng trước khi ghi sổ.`;
-    } else if (docTypeId === 'vat_out') {
+    } else if (sale) {
       debitAccount = isCash ? '1111' : (isBankPaid ? '1121' : '131');
       creditAccount = '511';
       vatAccount = vatAmount > 0 ? '3331' : '';
@@ -1807,37 +1876,13 @@
       debitAccount = '211';
       creditAccount = '331';
       expenseItem = 'Ghi tăng TSCĐ';
+    } else {
+      return stop('Tài liệu đối chiếu hoặc chưa có quy tắc định khoản. Cần xác minh giao dịch gốc trước khi ghi sổ.');
     }
-
-    if (['bank_statement', 'contract', 'other'].includes(docTypeId)) {
-      return {
-        debitAccount: '', creditAccount: '', vatAccount: '', expenseItem: 'Chưa tự đề xuất định khoản',
-        costCenter: '', totalAmount: total, baseAmount: total, vatAmount, lines: [],
-        party: '', description: 'Chứng từ đối chiếu/tham khảo — không tự ghi sổ, cần kế toán xác định giao dịch cụ thể.',
-        note: 'Sao kê/hợp đồng/chứng từ khác chỉ để đối chiếu, không tự tạo bút toán tổng. Hãy tách từng giao dịch rồi ghi sổ.',
-        regime, requiresManualEntry: true
-      };
-    }
-    let baseAmt = total;
-    if (vatAccount && vatAmount > 0) {
-      if (subtotal > 0) {
-        baseAmt = subtotal;
-      } else if (total > vatAmount) {
-        baseAmt = Math.round((total - vatAmount) * 100) / 100;
-        note = (note ? note + ' ' : '') + 'Thiếu tiền hàng chưa thuế — đã tạm suy ra = Tổng tiền − Thuế GTGT, cần kiểm tra lại.';
-      } else {
-        return {
-          regime, debitAccount, creditAccount, vatAccount,
-          baseAmount: 0, vatAmount, totalAmount: total, lines: [],
-          expenseItem, costCenter, party: '',
-          description: 'Thiếu tiền hàng chưa thuế hợp lệ để cân đối bút toán VAT.',
-          note: 'Có thuế GTGT nhưng thiếu tiền hàng chưa thuế (subtotal <= 0 và total <= vatAmount). Vui lòng bổ sung tiền hàng trước khi ghi sổ.',
-          requiresManualEntry: true
-        };
-      }
-    }
+    const baseAmt=vatAccount ? total-vatAmount : total;
+    if(vatAccount && subtotal===null)note+=' Tiền hàng tạm tính bằng tổng trừ thuế. Đối chiếu bản gốc.';
     const lines = [];
-    if (docTypeId === 'vat_out' && vatAccount) {
+    if (sale && vatAccount) {
       lines.push({ side: 'Nợ', account: debitAccount, amount: total });
       lines.push({ side: 'Có', account: creditAccount, amount: baseAmt });
       lines.push({ side: 'Có', account: vatAccount, amount: vatAmount });
@@ -1850,6 +1895,10 @@
       lines.push({ side: 'Có', account: creditAccount, amount: total });
     }
 
+    const sum=side=>lines.reduce((n,l)=>n+(l.side===side?l.amount:0),0);
+    if(lines.some(l=>!Number.isSafeInteger(l.amount)||l.amount<=0||!l.account) ||
+       sum('Nợ')!==total || sum('Có')!==total)
+      return stop('Nợ và Có phải cùng bằng tổng thanh toán. Chưa tạo bút toán.');
     return {
       regime,
       debitAccount,
@@ -1858,7 +1907,8 @@
       baseAmount: baseAmt,
       vatAmount,
       totalAmount: total,
-      party: getFieldVal(rec, 'sellerName') || getFieldVal(rec, 'buyerName') || getFieldVal(rec, 'person') || '',
+      party: sale ? getFieldVal(rec,'buyerName') : docTypeId==='vat_in' ? getFieldVal(rec,'sellerName') :
+        getFieldVal(rec,'sellerName') || getFieldVal(rec,'buyerName') || getFieldVal(rec,'person') || '',
       costCenter,
       expenseItem,
       description: `${rec.docTypeName || 'Chứng từ'} #${getFieldVal(rec, 'docNo') || 'chưa rõ'} - ${getFieldVal(rec, 'reason') || expenseItem}`,
@@ -1923,7 +1973,8 @@
   }
 
   function runAnalysisPipeline(rec, rawText, wordBoxes, engineName) {
-    if(rec.batchSource && rec.linkedJournalId)return rec;
+    if(rec.linkedJournalId)return rec;
+    rec.typeCorrected=false;
     const eng = engineName || rec.ocrEngine || 'manual';
     const textStr = String(rawText || '');
     if (eng === 'local-tesseract') rec.localOcrText = textStr;
@@ -2105,6 +2156,7 @@
     if(store&&!store.records.includes(rec)&&draftQueues.get(rec)!==store)return {ok:false,error:'Phiên Smart Scan đã thay đổi. Mở lại hồ sơ.'};
     if (rec.batchSource && opts!==canPostCase) return {ok:false,error:'CẦN XÁC NHẬN · Đối chiếu hồ sơ trước khi ghi sổ.'};
     if (rec.profileId && rec.profileId!==currentProfileId())return {ok:false,error:'Khác công ty.'};
+    if (rec.incomplete)return {ok:false,error:'Bản gốc thiếu hoặc chưa đọc đầy đủ. Bổ sung bản rõ trước khi ghi.'};
     if (uncertainFields(rec).length)return {ok:false,error:'CẦN XÁC NHẬN · Kiểm tra các trường OCR có độ tin cậy thấp.'};
     if (rec.ocrUncertain)return {ok:false,error:'CẦN XÁC NHẬN · OCR thiếu trang, độ tin cậy thấp hoặc các lần đọc khác số. Quét lại bản rõ.'};
     if((rec.hybridDiff||[]).some(d=>!rec.fields?.[d.key]?.verified))
@@ -2122,13 +2174,21 @@
     if (failChecks.length) {
       return { ok: false, error: 'Chưa ghi sổ — còn kiểm tra FAIL: ' + failChecks.map((c) => c.name + ': ' + c.msg).join(' '), errors: failChecks.map((c) => c.msg) };
     }
-    if (rec.needsUserConfirmation) {
+    if (typeUnclear(rec)) {
       return { ok: false, error: 'Chưa ghi sổ — chứng từ còn cần người dùng xác nhận hướng mua/bán hoặc loại chứng từ.' };
     }
     // MEDIUM-01: Luôn tính lại trùng ngay trước khi ghi sổ (không dựa vào rec.duplicates cũ)
     rec.duplicates = detectDuplicates(rec);
     // AI-02 + MEDIUM-02: Chặn trùng cứng; cho phép bỏ qua chỉ khi truyền opts.allowDuplicate kèm lý do bắt buộc & ghi audit log
     const _hardDups = (rec.duplicates || []).filter((d) => d && d.severity !== 'soft');
+    if(_hardDups.some(d=>{
+      const other=store?.records.find(x=>x.id===d.matchId);
+      if(d.reasons?.some(s=>/SHA-256|Trùng mã tra cứu/.test(s)))return true;
+      return other&&caseRole(other)==='invoice'&&caseRole(rec)==='invoice'&&invoiceNumber(rec)&&
+        invoiceNumber(rec)===invoiceNumber(other)&&cf(rec,'sellerMst')&&taxKey(cf(rec,'sellerMst'))===taxKey(cf(other,'sellerMst'))&&
+        cf(rec,'series')&&refKey(cf(rec,'series'))===refKey(cf(other,'series'))&&cf(rec,'docDate').slice(0,4)===cf(other,'docDate').slice(0,4);
+    }))
+      return {ok:false,error:'Tệp, mã tra cứu hoặc hóa đơn đã tồn tại. Kiểm tra bản gốc trước khi ghi sổ.'};
     if (_hardDups.length > 0) {
       const _allowDup = typeof opts === 'object' && opts && opts.allowDuplicate === true;
       const _dupReason = _allowDup ? String(opts.duplicateReason || opts.reason || '').trim() : '';
@@ -2157,6 +2217,8 @@
     if (rec.docTypeId === 'bank_statement' && (!Array.isArray(rec.transactions) || rec.transactions.length === 0)) {
       return { ok: false, error: 'Chưa ghi sổ — sao kê ngân hàng chưa có dòng giao dịch hợp lệ.' };
     }
+    if(rec.suggestion.requiresManualEntry || !rec.suggestion.lines?.length)
+      return {ok:false,error:rec.suggestion.note || 'Cần đối chiếu bút toán trước khi ghi sổ.'};
     const vatRate = parseNumberVN(getFieldVal(rec, 'vatRate')) || 0;
     const docDate = getFieldVal(rec, 'docDate');
     const docNo = getFieldVal(rec, 'docNo');
@@ -2541,11 +2603,14 @@
     }
 
     if(rec.batchSource)fieldOrder.push(['invoiceRef','Số hóa đơn tham chiếu'],['contractRef','Số hợp đồng'],['partnerTax','MST đối tác']);
-    const q = rec.quality || validateOcrQuality(rec);
+    for(const key of Object.keys(rec.fields||{}))
+      if(cf(rec,key)&&!fieldOrder.some(([k])=>k===key))fieldOrder.push([key,fieldLabel(key)]);
+    const q = validateOcrQuality(rec);
     const sug = rec.suggestion || suggestAccountingEntry(rec);
 
     return `
       <div class="ssa-current-file"><b>${esc(rec.title||rec.docTypeName||'Chứng từ')}</b> · ${esc(String(rec.id).slice(-8))}</div>
+      ${rec.pageReview?'<details class="ssa-card" open><summary>Kiểm tra PDF · '+rec.pageReview.pages.length+' trang</summary><p>'+esc(rec.pageReview.message)+'</p>'+rec.pageReview.pages.map(p=>'<p>Trang '+p.page+' · '+esc(p.label)+'</p>').join('')+'</details>':''}
       ${renderStepBar(rec.step || 1)}
       <div class="ssa-toolbar" style="justify-content:space-between">
         <button class="ssa-btn" data-ssa-act="back-home">← Màn hình chính</button>
@@ -2609,11 +2674,12 @@
         <div class="ssa-card">
           <div class="ssa-card-head">
             <h4 class="ssa-card-title">Nhận diện & Dữ liệu OCR</h4>
-            ${!rec.classification || !rec.rawText?.trim() || rec.ocrUncertain || rec.classification.needsUserConfirmation ? '<span class="ssa-badge warn">Cần xác nhận loại CT</span>' : '<span class="ssa-badge ok">Đã nhận diện</span>'}
+            ${!rec.classification || !rec.rawText?.trim() || rec.ocrUncertain || typeUnclear(rec) ? '<span class="ssa-badge warn">Cần xác nhận loại CT</span>' : '<span class="ssa-badge ok">Đã nhận diện</span>'}
           </div>
 
           <div class="ssa-field">
             <label>Loại chứng từ (${DOC_TYPES.length} loại)</label>
+            ${typeUnclear(rec)&&!rec.linkedJournalId?'<button class="ssa-btn" type="button" id="checkScanType">Xác nhận loại đang chọn</button>':''}
             <select id="ssaDocTypeSelect">
               ${DOC_TYPES.map((d) => `<option value="${esc(d.id)}" ${d.id === rec.docTypeId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
             </select>
@@ -2627,14 +2693,15 @@
           <div class="ssa-grid-2">
             ${fieldOrder.map(([k, lbl]) => {
               const f = (rec.fields && rec.fields[k]) || { value: '', confidence: 0, verified: false, userValue: null };
-              const val = f.userValue !== null && f.userValue !== undefined ? f.userValue : (f.value || '');
-              const isLow = f.value && f.userValue === null && !f.verified && f.confidence < 70;
+              const val = f.userValue !== null && f.userValue !== undefined ? f.userValue : (f.value ?? '');
+              const isLow=fieldNeedsReview(rec,k);
               return `
                 <div class="ssa-field ${isLow ? 'low-conf' : ''} ${selectedFieldKey === k ? 'selected' : ''}" data-ssa-fieldbox="${esc(k)}">
                   <label>
                     <span>${esc(lbl)}</span>
-                    <span class="ssa-badge ${isLow ? 'warn' : (f.verified ? 'ok' : '')}">${f.verified ? 'Đã kiểm' : (f.confidence ? f.confidence + '%' : 'Trống')}</span>
+                    <span class="ssa-badge ${isLow ? 'warn' : (f.verified ? 'ok' : '')}">${f.verified ? 'Đã kiểm' : (cf(rec,k)?readScore(f)+'%'+(isLow?' · Cần xác nhận':''):'Trống')}</span>
                   </label>
+                  ${f.bbox&&rec.pages?.[f.bbox.pageIndex]?'<button type="button" class="ssa-btn" data-zoom-source="'+esc(k)+'">Phóng to vùng OCR · trang '+(f.bbox.pageIndex+1)+'</button>':''}
                   <input type="text" data-ssa-field="${esc(k)}" value="${esc(val)}" />
                   ${isLow&&!rec.linkedJournalId?'<button type="button" class="ssa-btn" data-review-field="'+esc(k)+'">Xác nhận theo bản gốc</button>':''}
                 </div>
@@ -2665,7 +2732,7 @@
             <table class="ssa-table">
               <thead><tr><th>Ngày</th><th>Mã GD</th><th>Nội dung</th><th>Phát sinh</th><th>Số dư</th></tr></thead>
               <tbody>
-                ${rec.bankTxs.map((t) => `<tr><td>${esc(t.date)}</td><td>${esc(t.txCode)}</td><td>${esc(t.desc)}</td><td>${fmt(t.debit || t.credit)}</td><td>${fmt(t.balance)}</td></tr>`).join('')}
+                ${rec.bankTxs.map((t) => `<tr><td>${esc(t.date)}</td><td>${esc(t.txCode)}</td><td>${esc(t.desc)}</td><td>${t.needsConfirmation?'Cần xác nhận':(t.direction==='debit'?'Nợ ':'Có ')+fmt(t.amount??(t.debit||t.credit))}</td><td>${t.balance==null?'Chưa rõ':fmt(t.balance)}</td></tr>`).join('')}
               </tbody>
             </table>
           </div>
@@ -2704,6 +2771,7 @@
         </div>
       ` : ''}
 
+      ${reviewPanel(rec)}
       ${caseControls(rec,sug)}
       <!-- AI ACCOUNTING SUGGESTION -->
       <div class="ssa-card" id="ssaSecSuggest">
@@ -2739,7 +2807,7 @@
             const notes = [];
             notes.push(`Số CT: <strong>${esc(docNo)}</strong> • Giá trị: <strong>${fmt(totalAmt)}</strong> • Trang gốc: <strong>${rec.pages.length}</strong>`);
             if (hasDup) notes.push(`Phát hiện <strong>${rec.duplicates.length}</strong> chứng từ nghi trùng — cần đối chiếu trước khi ghi sổ.`);
-            if (totalAmt >= 5000000) notes.push('Thủ tục gợi ý: đối chiếu chứng từ thanh toán không dùng tiền mặt / sao kê ngân hàng.');
+            if (rec.docTypeId==='vat_in' && scanCashWarning(getFieldVal(rec,'docDate'),totalAmt)) notes.push('Thủ tục gợi ý: đối chiếu chứng từ thanh toán không dùng tiền mặt / sao kê ngân hàng.');
             if (q && q.isNonDocument) notes.push('Ảnh hiện tại có dấu hiệu không phải chứng từ gốc — cần bổ sung bản rõ nét.');
             if(rec.batchSource)notes.push('Xem Đối chiếu hồ sơ và kiểm toán để kiểm tra chứng từ liên quan.');
             if (notes.length === 1) notes.push('Chưa phát hiện chênh lệch lớn; kiểm tra khớp kỳ và chữ ký trước khi xác nhận.');
@@ -2804,6 +2872,7 @@
         <input type="file" id="ssaInputMulti" accept="image/*,.heic,.heif,.pdf,.xlsx,.xls,.csv,.tsv,.txt,.json,.xml,.doc,.docx,.odt,.ods,.rtf,.zip" multiple style="display:none" />
 
         ${caseRecords().length&&global.getCloudSession?.()?.user?.id?'<div class="ssa-status"><button class="ssa-btn" type="button" id="syncOriginals">Đồng bộ bản gốc</button> <span id="originalState" role="status">'+esc(archiveMessage||'Khôi phục từ R2 khi kiểm tra hoặc mở tệp.')+'</span></div>':''}
+        ${reportMenu()}
         ${renderCases()}
         ${uiView === 'home' ? renderHome() : ''}
         ${uiView === 'scan' ? renderScanWorkspace() : ''}
@@ -3181,6 +3250,7 @@
     if (!hostEl) return;
 
     bindCaseControls();
+    bindReviewTools();
     const mstInput = document.getElementById('ssaCompanyMst');
     if (mstInput) {
       mstInput.addEventListener('input', () => { saveCompanyMst(mstInput.value); });
@@ -3307,6 +3377,8 @@
                 }
                 chunks.push(pageText);
               }
+              rec.pageReview=reviewPdfPages(chunks);
+              if(rec.pageReview.stop)rec.incomplete=true;
               const _rawPdf = chunks.join('\n');
               const _pdfTrunc = _rawPdf.length > 60000;
               extracted = _rawPdf.slice(0, 60000);
@@ -3591,14 +3663,13 @@
       dtSel.addEventListener('change', () => {
         const rec = ensureActiveRecord();
         const found = DOC_TYPES.find((d) => d.id === dtSel.value);
-        if (found && !rec.linkedJournalId) {
+        if (found && !rec.linkedJournalId&&scanIsCurrent()&&!['readonly','viewer','read_only'].includes(global.getCloudSession?.()?.user?.role)) {
           rec.typeCorrected=true;rec.accountChoice=null;
           rec.docTypeId = found.id;
           rec.docTypeName = found.name;
           rec.quality = validateOcrQuality(rec);
           rec.suggestion = caseSuggestion(rec,suggestAccountingEntry(rec));
-          saveStore();
-          logAudit('change_doc_type', rec.id, found.name);
+          if(!logAudit('change_doc_type',rec.id,found.name)){loadStore();statusMessage='Không lưu được loại chứng từ.';}
           render();
         }
       });
@@ -3609,7 +3680,7 @@
       const verify=inp.parentElement.querySelector('[data-review-field]');
       if(verify)verify.onclick=()=>{
         if(!inp.isConnected||!inp.value.trim())return;
-        if(global.confirm('Đã đối chiếu giá trị “'+inp.value+'” với chứng từ gốc?'))inp.dispatchEvent(new Event('change'));
+        inp.dispatchEvent(new Event('change'));
       };
       inp.addEventListener('focus', () => {
         selectedFieldKey = key;
@@ -3625,16 +3696,15 @@
         const rec = ensureActiveRecord();
         if (!rec.fields[key]) rec.fields[key] = makeField('', 0, null, 'user');
         const oldVal = getFieldVal(rec, key);
-        if(rec.batchSource && rec.linkedJournalId)return;
+        if(rec.linkedJournalId||!scanIsCurrent()||['readonly','viewer','read_only'].includes(global.getCloudSession?.()?.user?.role))return;
         rec.fields[key].userValue = inp.value;
         rec.fields[key].verified = true;
-        rec.fields[key].history.push({ ts: new Date().toISOString(), from: oldVal, to: inp.value });
+        (rec.fields[key].history??=[]).push({actor:global.getCloudSession?.()?.user?.username||'Cục bộ', ts: new Date().toISOString(), from: oldVal, to: inp.value });
         rec.quality = validateOcrQuality(rec);
         rec.duplicates = detectDuplicates(rec, store.records);
         rec.suggestion = caseSuggestion(rec,suggestAccountingEntry(rec));
         rec.updatedAt = new Date().toISOString();
-        saveStore();
-        logAudit('edit_field', rec.id, `${key}: "${oldVal}" -> "${inp.value}"`);
+        if(!logAudit('edit_field',rec.id,key)){loadStore();statusMessage='Chưa lưu được xác nhận. Kiểm tra dung lượng và tải lại.';}
         render();
       });
     });
@@ -3643,7 +3713,7 @@
 
 
   // A dossier is a view of source records. Never sum alternative copies or post the supporting papers twice.
-  const caseRoles = {vat_in:'invoice',vat_out:'invoice',einvoice:'invoice',sales_invoice:'invoice',
+  const caseRoles = {request:'request',quote:'quote',acceptance:'acceptance',handover:'handover',vat_in:'invoice',vat_out:'invoice',einvoice:'invoice',sales_invoice:'invoice',
     stock_in:'stock',stock_out:'stock',payment_order:'payment',payment:'payment',receipt:'payment',
     payment_voucher:'payment',debit_note:'payment',credit_note:'payment',contract:'contract',bank_statement:'bank'};
   const roleNames = {invoice:'Hóa đơn',stock:'Phiếu kho',payment:'Thanh toán',contract:'Hợp đồng',bank:'Sao kê'};
@@ -3660,6 +3730,8 @@
   const evidenceLabel = r => r ? [r.title,cf(r,'docNo'),r.id].filter(Boolean).join(' · ') : 'CẦN XÁC NHẬN';
   const invoiceNumber = r => refKey(cf(r,'docNo'));
   const caseTypes = [
+    [/^(phieu )?de nghi mua/,'request'],[/^(bang )?bao gia/,'quote'],[/^to khai thue/,'tax_return'],
+    [/^bien ban nghiem thu/,'acceptance'],[/^bien ban giao/,'handover'],
     [/^phieu nhap kho/,'stock_in'],[/^phieu xuat kho/,'stock_out'],[/^sao ke|^bank statement/,'bank_statement'],
     [/^uy nhiem chi/,'payment_order'],[/^phieu chi/,'payment'],[/^phieu thu/,'receipt'],[/^hop dong/,'contract'],
     [/^giay bao no/,'debit_note'],[/^giay bao co/,'credit_note'],[/^chung tu thanh toan/,'payment_voucher']
@@ -3730,7 +3802,7 @@
       if(!cf(r,'total'))capture('total',/(?:giá trị hợp đồng|trị giá|tổng giá trị|thành tiền|số tiền giao dịch)\s*[:#]\s*([\d.,]+)/iu);
       if(r.bankTxs?.length===1){
         const tx=r.bankTxs[0];
-        if(!cf(r,'total') && tx.amount)r.fields.total=makeField(String(tx.amount),80);
+        if(!tx.needsConfirmation&&!cf(r,'total') && tx.amount)r.fields.total=makeField(String(tx.amount),80);
         if(!cf(r,'docNo') && tx.txCode)r.fields.docNo=makeField(tx.txCode,80);
       }
     }
@@ -3829,9 +3901,13 @@
       const ref=refNo(r),contract=refKey(cf(r,'contractRef'));
       let matches=(ref?byNo.get(ref):byContract.get(contract))||[];
       if(matches.length>1){
-        const party=taxKey(cf(r,'partnerTax')||cf(r,'sellerMst'));
-        const narrower=matches.filter(({root})=>party && [taxKey(cf(root,'sellerMst')),taxKey(cf(root,'buyerMst'))].includes(party));
-        if(narrower.length===1) matches=narrower;
+        // Never resolve on the company's own MST; only the counterparty can disambiguate.
+        const candidates=matches.filter(({root})=>{
+          const key=['vat_out','sales_invoice'].includes(root.docTypeId)?'buyerMst':'sellerMst';
+          const actual=taxKey(cf(r,'partnerTax')||cf(r,key));
+          return actual&&actual!==taxKey(currentCompanyMst())&&actual===taxKey(cf(root,key));
+        });
+        if(candidates.length===1)matches=candidates;
       }
       // A contract can link an invoice and evidence that only names that contract.
       if(!matches.length && !ref && contract){
@@ -3842,6 +3918,13 @@
       for(const list of String(r.rawText||'').matchAll(/(?:số hóa đơn|hóa đơn số|invoice no\.?)\s*[:#]?\s*(\d{1,8}(?:\s*[,;+&]\s*\d{1,8})+)(?!\d)/giu))
         refs.push(...list[1].match(/\d+/g));
       const multi=new Set(refs).size>1||/(?:số hóa đơn|hóa đơn số)\s*[:#]?\s*\d+\s*[,;+&]\s*\d+/iu.test(r.rawText||'');
+      matches=matches.filter(({root})=>{
+        const selling=['vat_out','sales_invoice'].includes(root.docTypeId);
+        const side=selling?'buyerMst':'sellerMst';
+        const actual=taxKey(cf(r,'partnerTax')||cf(r,side)),expected=taxKey(cf(root,side));
+        const other=refKey(cf(root,'contractRef'));
+        return (!actual||!expected||actual===expected)&&(!contract||!other||contract===other);
+      });
       if(matches.length===1 && caseRole(r)&&!multi)matches[0].docs.push(r);
       else {
         unmatched.push(r);
@@ -3879,8 +3962,7 @@
 
 
   function uncertainFields(r){
-    return Object.entries(r.fields||{}).filter(([k,f])=>f?.bbox?.confidence<60&&!f.verified&&
-      ['docNo','series','docDate','sellerMst','buyerMst','total','vatAmount','vatRate','subtotal'].includes(k)).map(([k])=>k);
+    return Object.keys(r.fields||{}).filter(k=>fieldNeedsReview(r,k));
   }
   function inspectCase(g,groups,account,report,ledgerCurrent,reused){
     const {root:r,docs}=g;
@@ -3900,6 +3982,11 @@
     // Allow split transfers only when each leg has one unique opposite bank evidence.
     const payments=docs.filter(d=>caseRole(d)==='payment');
     const banks=docs.filter(d=>caseRole(d)==='bank');
+    const bankMatch=bankReview(g);
+    if(banks.length>1&&bankMatch){
+      if(bankMatch.delta===null)need(r,'Cộng sao kê',bankMatch.summary);
+      else if(bankMatch.delta!==0)flag(r,'Cộng sao kê',bankMatch.summary,fmt(total),'Đối chiếu phần còn lại với công nợ và các khoản trả trước. Không ghi toàn bộ vào ngân hàng.',Math.abs(bankMatch.delta));
+    }
     const split=payments.length>1&&banks.length===payments.length&&[payments,banks].every(rows=>new Set(rows.map(invoiceNumber)).size===rows.length);
     const settlement=d=>['payment','bank'].includes(caseRole(d));
     if(split){
@@ -3916,7 +4003,7 @@
           if(rows===payments)byAmount.set(n,d);
           else if(!byAmount.delete(n))flag(d,'Sao kê không khớp lần thanh toán',n,'Một chứng từ thanh toán cùng số tiền','Kiểm tra từng giao dịch.',n);
         }
-        if(rows.length)amountCheck(r,rows===payments?'Cộng thanh toán':'Cộng sao kê',Number.isSafeInteger(sum)?sum:null,total);
+        if(rows.length&&(rows===payments||!bankMatch))amountCheck(r,rows===payments?'Cộng thanh toán':'Cộng sao kê',Number.isSafeInteger(sum)?sum:null,total);
       }
       for(const d of byAmount.values())need(d,'Thiếu dòng sao kê','Có sao kê đối ứng cùng số tiền');
     }
@@ -3939,9 +4026,10 @@
       if(invoiceNumber(x)===invoiceNumber(r)&&refKey(cf(x,'series'))===series && cf(x,'docDate').slice(0,4)===date.slice(0,4))
         flag(x,'Nghi trùng hóa đơn',invoiceNumber(x),evidenceLabel(r),'Xác minh bản gốc. Không ghi trùng.',total);
     }
-    const sameDay=[r,...siblings.map(x=>x.root)].filter(x=>cf(x,'docDate')===date && /^(tm|tien mat)$/.test(normText(cf(x,'paymentMethod'))));
+    const sameDay=[r,...siblings.map(x=>x.root)].filter(x=>x.docTypeId==='vat_in'&&
+      (x===r||party&&party===taxKey(cf(x,'sellerMst')))&&cf(x,'docDate')===date&&AuditInput.paymentKind(cf(x,'paymentMethod'))==='cash');
     const sum=sameDay.reduce((s,x)=>s+(caseMoney(x,'total')||0),0);
-    if(!sale && sameDay.includes(r) && sum>=5000000)
+    if(!sale && sameDay.includes(r) && scanCashWarning(date,sum))
       flag(r,'Rủi ro thanh toán tiền mặt',sameDay.map(x=>evidenceLabel(x)+' '+caseMoney(x,'total')).join(', '),'Cộng ngày '+date+' = '+sum,'Kiểm tra điều kiện khấu trừ theo thời điểm. Chưa kết luận gian lận.',vat);
     if(account?.taxCode && taxKey(account.taxCode)!==own)need(r,'Công ty','MST trong hồ sơ kế toán khớp Smart Scan');
     if(account && (date<account.periodStart || date>account.periodEnd || (!r.linkedJournalId && global.AccountingPro.isPeriodLocked(date))))
@@ -3966,7 +4054,8 @@
       if(d.hybridDiff?.some(diff=>!d.fields?.[diff.key]?.verified))need(d,'OCR và AI','Xử lý trường đọc khác nhau');
       if((d.rawText.match(/(?:số hóa đơn|hóa đơn số)\s*[:#]?\s*[0-9]+/giu)||[]).length>1)
         need(d,'Nhiều tham chiếu','Tách riêng từng hóa đơn để kiểm chứng');
-      for(const k of uncertainFields(d))need(d,'Đọc lại '+k,'Xác nhận vùng chữ trên ảnh');
+      if(typeUnclear(d))need(d,'Loại chứng từ','Xác nhận loại trên bản gốc');
+      for(const k of uncertainFields(d))need(d,'Đọc lại '+fieldLabel(k),'Xác nhận vùng chữ trên ảnh');
       if(d.ocrUncertain)need(d,'Chất lượng OCR','Quét lại bản rõ hơn');
       if(d===r)continue;
       if(role==='stock' && (r.lineItems?.length||d.lineItems?.length)){
@@ -3983,19 +4072,20 @@
       if(role==='stock' && d.docTypeId!==(sale?'stock_out':'stock_in'))flag(d,'Chiều kho',d.docTypeName,sale?'Xuất':'Nhập','Kiểm tra mua/bán.');
       if(role==='payment' && (sale?['payment_order','debit_note','payment']:['receipt','credit_note']).includes(d.docTypeId))
         flag(d,'Chiều tiền',d.docTypeName,sale?'Thu':'Chi','Xác nhận chiều thanh toán.');
+      if(['quote','request','acceptance','handover'].includes(role))continue;
       if(role==='contract' ? dt>date : dt!==date)
         flag(d,'Ngày lập',dt,date,'Đối chiếu kỳ và điều khoản. Ngày khác có thể hợp lệ, chưa tự đóng.');
       const basis=role==='stock'?(sale?'Giá bán trước thuế':'Giá trị kho trước thuế'):'Số tiền';
-      if(!(split&&settlement(d))&&(role!=='stock'||!sale||/gia ban/.test(normText(d.rawText))))amountCheck(d,basis,caseMoney(d,'total'),role==='stock'?base:total);
+      if(!(role==='bank'&&banks.length>1)&&!(split&&settlement(d))&&(role!=='stock'||!sale||/gia ban/.test(normText(d.rawText))))amountCheck(d,basis,caseMoney(d,'total'),role==='stock'?base:total);
       if(cf(d,'vatAmount'))amountCheck(d,'Thuế GTGT',caseMoney(d,'vatAmount'),vat);
       if(cf(d,'vatRate')&&caseMoney(d,'vatRate')!==rate)flag(d,'Thuế suất',cf(d,'vatRate'),rate,'Kiểm tra thuế suất.');
       if(role==='bank'){
         const tx=d.bankTxs||[],text=normText(d.rawText);
         const direction=tx.length===1?tx[0].direction:/ghi no/.test(text)&&!/ghi co/.test(text)?'debit':/ghi co/.test(text)&&!/ghi no/.test(text)?'credit':'unknown';
-        if(tx.length>1||direction!==(sale?'credit':'debit'))need(d,'Dòng sao kê',sale?'Một dòng ghi Có':'Một dòng ghi Nợ');
+        if(tx.length>1||tx[0]?.needsConfirmation||direction!==(sale?'credit':'debit'))need(d,'Dòng sao kê',sale?'Một dòng ghi Có':'Một dòng ghi Nợ');
         if(tx.length===1){
-          amountCheck(d,'Dòng ngân hàng',tx[0].amount??(tx[0].debit||tx[0].credit),split?caseMoney(d,'total'):total);
-          const txDate=tx[0].date.split(/[/-]/).reverse().join('-');
+          amountCheck(d,'Dòng ngân hàng',tx[0].amount??(tx[0].debit||tx[0].credit),split||banks.length>1?caseMoney(d,'total'):total);
+          const txDate=AuditInput.date(tx[0].date);
           if(txDate!==date)flag(d,'Ngày giao dịch',txDate,date,'Đối chiếu ngày trên sao kê.');
         }
       }
@@ -4080,7 +4170,7 @@
       const net=report?.movements?.[sale?"vatOut":"vatIn"]??vatLines.reduce((s,x)=>s+(sale?x.perC-x.perD:x.perD-x.perC),0);
       amountCheck(r,'Sổ thuế '+(sale?'3331':'133')+' so với bảng kê',net,sale?tax.vatOut:tax.vatIn);
     }
-    return {root:r,docs,issues,ready,closed:!issues.length,expected,je:j?.code,voucher:v?.id,total};
+    return {root:r,docs,issues,bankMatch,ready,closed:!issues.length,expected,je:j?.code,voucher:v?.id,total};
   }
 
 
@@ -4161,7 +4251,7 @@
       (interactive?'<button type="button" class="ssa-btn" data-original="'+esc(d.id)+'">Tệp gốc</button><button type="button" class="ssa-btn" data-case-telegram="'+esc(d.id)+'">Gửi Telegram</button>':'<small> · SHA-256 '+esc(d.fileHash||'CẦN XÁC NHẬN')+'</small>')+(interactive&&allowDelete?'<button type="button" class="ssa-btn ssa-delete-case" data-delete-case="'+esc(d.id)+'">Xóa</button>':'')+'</li>';
     const risk=i=>i.impact>0||/MST|trùng|Định khoản|Dùng lại|sau đối chiếu/.test(i.field)?'Cao':'Cần kiểm tra';
     const finding=i=>'<li><b>'+risk(i)+' · '+esc(i.field)+'</b> · '+esc(i.source)+'<br>'+esc(i.actual)+' → '+esc(i.expected)+
-      ' · <b>'+(i.impact===null?'Ảnh hưởng CẦN XÁC NHẬN':esc(fmt(i.impact)))+'</b><br>'+esc(i.action)+'</li>';
+      ' · <b>'+(i.impact===null?'Ảnh hưởng CẦN XÁC NHẬN':esc(fmt(i.impact)))+'</b><br>'+esc(i.action)+'<br><small>Nguyên nhân chưa xác minh · Chưa đủ bằng chứng khắc phục.</small></li>';
     return set.cases.map(c=>{
       const h=c.root.caseHistory||[];
       const codes=Array.from(new Set(c.expected.map(l=>l.account)));
@@ -4172,6 +4262,8 @@
       const follow=(interactive&&!c.closed?'<button type="button" class="ssa-btn" data-follow="'+esc(c.root.id)+'">Giao xử lý / ghi nhận bổ sung</button>':'')+
         (tasks.length?'<details><summary>Theo dõi khắc phục ('+tasks.length+')</summary>'+tasks.map(t=>'<p>'+esc([t.at,t.actor,t.assignee,t.due,t.note].join(' · '))+'</p>').join('')+'</details>':'');
       return '<section><h3>Hóa đơn '+esc(cf(c.root,'docNo')||c.root.id)+' · '+(!c.closed&&h.some(x=>x.closed)?'MỞ LẠI · ':'')+esc(c.decision)+'</h3>'+follow+learned+
+        (c.bankMatch?'<p><b>Đối chiếu tiền</b> · '+esc(c.bankMatch.summary)+'</p>':'')+
+        (gapList(c).length?'<p class="ssa-gap"><b>Thiếu trong bộ quét</b> · '+esc(gapList(c).join(', '))+'. Kiểm tra yêu cầu từng giao dịch.</p>':'')+
         '<p><b>Kế toán</b> · '+esc(c.voucher||'Chưa liên kết')+' → '+esc(c.je||'Chưa ghi sổ')+esc(trace)+' · '+esc(cf(c.root,'total')||'—')+' VND</p>'+
         '<p>Đề xuất '+esc(c.expected.map(l=>(l.debit?'Nợ ':'Có ')+l.account+' '+fmt(l.debit||l.credit)).join(' · '))+'</p>'+
         '<ul>'+c.docs.map(d=>line(d)).join('')+'</ul><b>Kiểm toán · '+c.issues.length+' điểm cần xử lý</b><ol>'+c.issues.map(finding).join('')+'</ol>'+
@@ -4223,7 +4315,11 @@
     if(!scanIsCurrent()||!global.AccountingPro?.ledgerIsCurrent?.())throw Error('Dữ liệu thay đổi. Tải lại đúng công ty trước khi đối chiếu.');
     recordCaseHistory(set);
     if(!saveStore()){loadStore();throw Error('Chưa lưu được lịch sử. Kiểm tra dung lượng.');}
-    if(download)exportCases(set);
+    if(download){
+      const pending=pendingReview([...set.groups.flatMap(g=>g.docs),...set.unmatched]);
+      if(!pending)exportCases(set);
+      else statusMessage='Chưa xuất báo cáo. Cần xác nhận '+evidenceLabel(pending);
+    }
     return set;
   }
 
@@ -4454,7 +4550,7 @@
     const undo=hostEl.querySelector('#undoRule');
     if(undo)undo.onclick=()=>{statusMessage=undoRule()?'Đã hoàn tác gợi ý gần nhất.':'CẦN XÁC NHẬN · Chưa hoàn tác.';render();};
     const btn=hostEl.querySelector('#checkCases');
-    if(btn){btn.disabled=manualReviewBusy||caseBusy;btn.onclick=async()=>{if(manualReviewBusy||caseBusy)return;btn.disabled=true;try{if(await runManualReview())statusMessage='Đã đối chiếu lại.';}catch(e){statusMessage=e.message;}finally{render();}};}
+    if(btn){btn.disabled=manualReviewBusy||caseBusy;btn.onclick=async()=>{if(manualReviewBusy||caseBusy)return;btn.disabled=true;try{if(await runManualReview()&&!pendingReview(caseRecords().filter(r=>!r.replacedBy)))statusMessage='Đã đối chiếu lại.';}catch(e){statusMessage=e.message;}finally{render();}};}
     const select=hostEl.querySelector('#caseAccount');
     if(select)select.onchange=()=>{
       const r=ensureActiveRecord();if(r.linkedJournalId)return;
@@ -4497,6 +4593,464 @@
     }
     try{await reviewBatch(true);uiView='home';statusMessage='Đã kiểm tra '+pages.length+' ảnh.';}catch(e){statusMessage=e.message;}
     render();
+  }
+  // A score is a review hint, not a calibrated probability of correctness.
+  const fieldNames={docNo:'Số chứng từ',docDate:'Ngày lập',series:'Ký hiệu',lookupCode:'Mã tra cứu',
+    sellerName:'Người bán',buyerName:'Người mua',sellerMst:'MST bên bán',buyerMst:'MST bên mua',
+    subtotal:'Tiền hàng',vatAmount:'Thuế GTGT',vatRate:'Thuế suất',total:'Tổng tiền',
+    amountInWords:'Tiền bằng chữ',paymentMethod:'Thanh toán',address:'Địa chỉ',bankAccountNo:'Số tài khoản',
+    signText:'Dòng chữ về người ký',stampText:'Dòng chữ về con dấu',contractRef:'Số hợp đồng',
+    invoiceRef:'Hóa đơn tham chiếu',partnerTax:'MST đối tác',bankName:'Ngân hàng',bankOwner:'Chủ tài khoản',
+    person:'Người nộp hoặc nhận',reason:'Nội dung',preparer:'Người lập',approver:'Người duyệt',
+    warehouse:'Kho',receiver:'Người nhận',deliverer:'Người giao'};
+  function fieldLabel(k){return Object.hasOwn(fieldNames,k)?fieldNames[k]:'Thông tin bổ sung';}
+  function readScore(f){
+    const valid=n=>Number.isFinite(n)&&n>=0&&n<=100?Math.floor(n):0;
+    return Math.min(valid(f?.confidence),f?.bbox?.confidence==null?100:valid(f.bbox.confidence));
+  }
+  function fieldNeedsReview(r,k){
+    const f=r.fields?.[k];
+    return !!f&&!f.verified&&((!!cf(r,k)&&readScore(f)<95)||r.hybridDiff?.some(d=>d.key===k)||
+      (f.userValue!=null&&String(f.userValue)!==String(f.value??'')));
+  }
+  function typeUnclear(r){
+    return !r.typeCorrected&&!!(r.needsUserConfirmation||r.classification?.needsUserConfirmation);
+  }
+  function pendingReview(records){
+    return records.find(d=>uncertainFields(d).length||d.ocrUncertain||d.incomplete||typeUnclear(d));
+  }
+  const disciplines=['Kế toán','Thuế GTGT','Thuế TNDN','Thuế TNCN','Kiểm toán','Ngân hàng','Kho và tài sản','Pháp lý'];
+  const checksByRole=[
+    ['Kiểm tra bên Nợ, Có và kỳ ghi sổ','Đối chiếu công nợ với bên mua hoặc bán'],
+    ['Tra cứu hóa đơn và tình trạng bên bán trên nguồn chính thức','Đối chiếu điều kiện thanh toán và ngoại lệ'],
+    ['Kiểm tra mục đích kinh doanh và chứng từ chi','Tách khoản phạt, chi cá nhân và chi không có hồ sơ'],
+    ['Xác định người nhận là cá nhân hay tổ chức','Kiểm tra hợp đồng, thu nhập và chứng từ khấu trừ'],
+    ['So sánh các khoản chi cùng ngày và cùng đối tác','Đối chiếu đơn giá, bên liên quan và phê duyệt'],
+    ['Ghép từng lần trả với dòng sao kê','Kiểm tra chiều tiền và ngày giá trị'],
+    ['Kiểm tra phiếu kho, số lượng và đơn giá','So sánh khấu hao lũy kế với nguyên giá và ngày sử dụng'],
+    ['Đối chiếu thẩm quyền ký và chữ ký gốc','Kiểm tra hợp đồng, giao nhận và điều kiện đóng dấu']
+  ];
+  const supplement={request:'Đề nghị mua',quote:'Báo giá',acceptance:'Biên bản nghiệm thu',handover:'Biên bản giao hàng'};
+  function gapList(c){
+    const sale=['vat_out','sales_invoice'].includes(c.root.docTypeId);
+    const roles=sale?['quote','contract','stock','handover','bank']:['request','quote','contract','stock','acceptance','payment','bank'];
+    return roles.filter(k=>!c.docs.some(d=>caseRole(d)===k)).map(k=>supplement[k]||roleNames[k]);
+  }
+  function quickReview(r,c){
+    const q=validateOcrQuality(r),amount=caseMoney(r,'total'),date=cf(r,'docDate');
+    const cash=r.docTypeId==='vat_in'&&AuditInput.paymentKind(cf(r,'paymentMethod'))==='cash';
+    const same=taxKey(cf(r,'sellerMst'));
+    const cohort=(c?caseGroups().groups.map(g=>g.root):[r]).filter(x=>!x.replacedBy&&caseRole(x)==='invoice'&&same&&taxKey(cf(x,'sellerMst'))===same&&
+      x.docTypeId===r.docTypeId&&cf(x,'docDate')===date&&AuditInput.paymentKind(cf(x,'paymentMethod'))==='cash');
+    const threshold=scanCashLimit(date);
+    const split=cash&&amount>0&&amount<threshold&&cohort.length>1&&cohort.reduce((n,x)=>n+(caseMoney(x,'total')||0),0)>=threshold;
+    const risk=detectDuplicates(r).length?'Có dấu hiệu trùng, đối chiếu bản gốc':split?'Có thể chia nhỏ chi tiền mặt, kiểm tra từng hóa đơn':
+      cash&&threshold!==null&&amount>=threshold?'Tiền mặt từ '+fmt(threshold)+', kiểm tra điều kiện và ngoại lệ':'Chưa kết luận về trùng lặp hoặc bên liên quan';
+    const problems=q.checks.filter(x=>x.status==='fail');
+    const match=c&&bankReview(c);
+    const sign=cf(r,'signText')||cf(r,'stampText');
+    return [
+      problems.length?problems.map(x=>x.msg).join(' '):uncertainFields(r).length?'Chờ đối chiếu bản gốc':r.linkedJournalId?'Có liên kết sổ, cần soát lại':'Chưa ghi sổ',
+      problems.find(x=>x.id===5||x.id===6)?.msg||'Chưa xác minh điều kiện khấu trừ hoặc tình trạng bên bán',
+      /phat vi pham|xu phat/.test(normText(r.rawText))?'Có từ khóa xử phạt, cần kiểm tra bản chất khoản chi':'Chưa đủ căn cứ kết luận chi phí được trừ',
+      r.docTypeId==='payroll'||/thu lao|tien cong/.test(normText(r.rawText))?'Có dấu hiệu chi cho cá nhân':'Chưa xác định nghĩa vụ khấu trừ',
+      risk,match?.summary||'Chưa đủ sao kê để tính chênh lệch',
+      c?.docs.some(d=>caseRole(d)==='stock')?'Có phiếu kho, kiểm tra giá và ngày giao':'Chưa đối chiếu kho hoặc sổ tài sản',
+      (sign?'Có dòng chữ về ký hoặc đóng dấu. ':'')+'Chưa xác thực chữ ký và con dấu'
+    ];
+  }
+  function reviewPanel(r){
+    if(!r.rawText&&!Object.keys(r.fields||{}).length)return '';
+    const c=r.batchSource?caseGroups().groups.find(g=>g.root===r):null;
+    const alerts=quickReview(r,c);
+    return '<details class="ssa-card ssa-review"><summary>Phân tích nhanh · 8 góc kiểm tra</summary><p>'+esc(evidenceLabel(r))+' · '+esc(caseMoney(r,'total')===null?'Chưa rõ số tiền':fmt(caseMoney(r,'total')))+'</p>'+
+      alerts.map((a,i)=>'<p><b>'+disciplines[i]+'</b> · '+esc(a)+'<br>'+checksByRole[i][0]+'.</p>').join('')+
+      '<button type="button" class="ssa-btn" id="ssaConsult">Hỏi 8 chuyên gia AI miễn phí</button><div role="status" id="ssaAnswer"></div></details>';
+  }
+
+  // Only send fixed categorical signals. Model output may select a checklist item, never set ledger values.
+  async function consult(r,out){
+    const pool=global.getAiPool?.();
+    const candidates=(Array.isArray(pool)?pool:[]).filter(x=>x?.provider==='openrouter'&&x.key&&/^[\w./-]+:free$/.test(x.model)).slice(0,3);
+    if(!candidates.length||!global.callSingleProvider){out.textContent='Chưa cấu hình mô hình OpenRouter miễn phí. Đang dùng phân tích tại máy.';return;}
+    if(!global.confirm('Gửi loại hồ sơ, số trường chưa rõ và trạng thái kiểm tra tới OpenRouter miễn phí? Không gửi ảnh, tên, mã số hoặc số tiền.'))return;
+    const before=r.updatedAt,owner=currentProfileId();
+    const context={hoaDon:caseRole(r)==='invoice',choXacNhan:uncertainFields(r).length,
+      kiemTra:validateOcrQuality(r).checks.map(x=>x.status),coDongHang:!!r.lineItems?.length,
+      tienMat:AuditInput.paymentKind(cf(r,'paymentMethod'))==='cash'};
+    out.textContent='Đang đánh giá mức ưu tiên…';
+    const answers=await Promise.all(disciplines.map(async(role,i)=>{
+      for(const item of candidates){
+        if(!out.isConnected||owner!==currentProfileId())break;
+        try{
+          const choice=String(await global.callSingleProvider({provider:item.provider,apiKey:item.key,model:item.model,timeoutMs:12000,
+            system:'Chuyên gia '+role+'. Chọn việc cần làm trước theo dữ liệu, chỉ trả 1 hoặc 2. Nếu chưa đủ dữ kiện trả 0.',
+            userText:JSON.stringify(context)+' 1. '+checksByRole[i][0]+' 2. '+checksByRole[i][1]})).trim();
+          if(choice==='0')return null;
+          if(/^[12]$/.test(choice))return checksByRole[i][Number(choice)-1];
+        }catch(e){if(e.name==='AbortError')break;}
+      }
+      return null;
+    }));
+    if(out.isConnected&&owner===currentProfileId()&&before===r.updatedAt)
+      out.innerHTML=answers.map((a,i)=>'<p>'+disciplines[i]+' · '+(a?'AI đề xuất: '+a:'Tại máy: '+checksByRole[i][0])+'</p>').join('');
+  }
+  const reportTypes=['Kiểm toán Smart Scan','Chứng từ thiếu hoặc sai','Phiếu hạch toán','Nhật ký Smart Scan','Bảng kê mua vào','Bảng kê bán ra'];
+  function reviewRecords(){
+    return (store?.records||[]).filter(r=>!r.replacedBy&&!r.deletedAt&&r.profileId===currentProfileId()&&(r.batchSource||r.rawText||r.linkedJournalId));
+  }
+  // Acknowledgement applies only to the visible snapshot of this record, never to a batch.
+  function reviewSnapshot(r){
+    if(!r||r.linkedJournalId||r.ocrUncertain||r.incomplete||r.deletedAt||r.replacedBy)return null;
+    const conflicts=new Set((r.hybridDiff||[]).map(d=>d.key));
+    const keys=uncertainFields(r).filter(k=>!conflicts.has(k)&&cf(r,k)&&fieldNames[k]&&
+      r.fields[k].userValue==null&&r.fields[k].source!=='learned-label');
+    if(!keys.length)return null;
+    return {id:r.id,profile:r.profileId,stamp:r.updatedAt,hash:r.fileHash,type:r.docTypeId,
+      fields:keys.map(k=>[k,getFieldVal(r,k),readScore(r.fields[k])])};
+  }
+  function confirmationTable(r){
+    const snap=reviewSnapshot(r);
+    if(!snap)return '';
+    return '<details class="ssa-check-list"><summary>Soát chung '+snap.fields.length+' trường · '+esc(r.title||r.id)+'</summary>'+
+      '<p>So với bản gốc. Nếu có giá trị sai, mở chứng từ để sửa từng trường. Không xác nhận thay cho loại chứng từ hoặc trường mâu thuẫn.</p>'+
+      '<dl>'+snap.fields.map(([k,v,n])=>'<dt>'+esc(fieldLabel(k))+' · '+n+'%</dt><dd>'+esc(v)+'</dd>').join('')+
+      '</dl><button type="button" class="ssa-btn" data-check-list="'+esc(r.id)+'">Đã đối chiếu các giá trị trên với bản gốc</button></details>';
+  }
+  function reportMenu(){
+    const rows=reviewRecords();
+    if(!rows.length)return '';
+    const copies=new Set(caseGroups().copies.map(([r])=>r.id));
+    const pending=rows.filter(r=>!copies.has(r.id)&&pendingReview([r]));
+    return '<div class="ssa-card ssa-review"><b>Hồ sơ Smart Scan · '+rows.length+'</b>'+
+      (pending.length?'<details open><summary>Cần xác nhận · '+pending.length+'</summary>'+pending.map(r=>
+        '<button type="button" class="ssa-btn" data-ssa-open="'+esc(r.id)+'">'+esc(r.title||r.id)+' · '+esc(uncertainFields(r).map(fieldLabel).join(', ')||'Kiểm tra bản gốc và loại chứng từ')+'</button>'+confirmationTable(r)).join('')+'</details>':'')+
+      '<div class="ssa-toolbar"><select aria-label="Loại báo cáo" id="ssaReportKind">'+reportTypes.map((t,i)=>'<option value="'+i+'">'+t+'</option>').join('')+
+      '</select>'+['CSV','Excel','PDF'].map(t=>'<button type="button" class="ssa-btn" data-review-export="'+t+'">'+t+'</button>').join('')+'</div>'+
+      '<small>Kiểm toán theo hồ sơ của công ty. Số liệu kế toán chỉ lấy bút toán Smart Scan đã ghi trong kỳ.</small><div id="ssaReportMsg" role="status"></div></div>';
+  }
+  function auditRows(set,rows,kind){
+    const out=[['Nguồn','Vấn đề','Chênh lệch đã tính (đ)','Bằng chứng','Nguyên nhân','Cách xử lý và ảnh hưởng','Kết quả kiểm tra']];
+    for(const c of set.cases){
+      for(const i of c.issues)out.push([i.source,i.field,i.impact??'Chưa rõ',i.actual+' → '+i.expected,
+        'Chưa xác minh',i.action+' Kiểm tra trước khi chốt.',c.decision]);
+      for(const name of gapList(c))if(!c.issues.some(i=>i.field===name))
+        out.push([evidenceLabel(c.root),'Thiếu trong bộ quét: '+name,'Chưa rõ','Chưa ghép được','Chưa rõ có áp dụng','Kiểm tra yêu cầu theo hợp đồng trước khi kết luận','Cần đối chiếu']);
+      if(!kind&&c.closed)out.push([evidenceLabel(c.root),'Đối chiếu sổ',0,c.je,'Không phát hiện lệch trong phạm vi đã soát','Giữ bản gốc','Khớp sổ']);
+    }
+    for(const r of set.unmatched)out.push([evidenceLabel(r),'Chưa ghép','Chưa rõ','Thiếu tham chiếu duy nhất','Chưa xác minh','Kiểm tra đối tác và số hóa đơn','Chưa xác nhận']);
+    for(const [r,a] of set.copies)out.push([evidenceLabel(r),'Trùng tệp','Không cộng',evidenceLabel(a),'Cùng mã băm','Giữ một bản khi tính','Đã loại bản sao']);
+    for(const r of rows){
+      if(!r.batchSource)for(const x of validateOcrQuality(r).checks.filter(x=>['warn','fail'].includes(x.status)))
+        out.push([evidenceLabel(r),x.name,'Chưa rõ',x.msg,'Chưa xác minh','Kiểm tra bản gốc trước khi chốt','Cần đối chiếu']);
+      if(!kind&&caseRole(r)==='invoice'){
+        const c=set.cases.find(x=>x.root===r);
+        if(r.batchSource&&!c)continue;
+        quickReview(r,c).forEach((note,i)=>out.push([evidenceLabel(r),disciplines[i],'Chưa lượng hóa',note,'Chưa xác minh',checksByRole[i][0]+'. Kiểm tra trước khi chốt.','Rà soát sơ bộ']));
+      }
+    }
+    return out;
+  }
+  function postedRows(set,records,kind){
+    const a=global.AccountingPro.getState();
+    const table=kind>=4;
+    const inScope=v=>!v.voided&&v.postDate>=a.periodStart&&v.postDate<=a.periodEnd&&
+      (!table||v.type===(kind===4?'Hóa đơn đầu vào':'Hóa đơn đầu ra'));
+    const active=new Set(a.journalEntries.filter(j=>!j.voided&&!j.reversedById&&(!j.status||j.status==='posted')).map(j=>j.voucherId));
+    const candidates=a.vouchers.filter(v=>inScope(v)&&active.has(v.id));
+    const mismatch=ledgerEvidence(candidates,a.journalEntries,currentProfileId())[0];
+    if(mismatch)throw Error('Chặn xuất · '+mismatch.title+' · '+mismatch.why);
+    const out=[['Nguồn','Mã phiếu','Số chứng từ','Ngày lập','Ngày ghi sổ','Mã bút toán',
+      ...(table?['Đối tác','Tiền hàng','Thuế GTGT','Tổng tiền']:['Tài khoản','Nợ','Có','Diễn giải'])]];
+    const seen=new Set();
+    for(const r of records){
+      if(!r.linkedJournalId){
+        if(r.status==='posted')throw Error('Thiếu liên kết nhật ký '+r.id);
+        continue;
+      }
+      const v=a.vouchers.find(x=>x.id===r.linkedVoucherId&&x.sourceRef==='smartscan:'+r.id&&!x.voided);
+      const j=a.journalEntries.find(x=>x.id===r.linkedJournalId&&x.voucherId===v?.id);
+      if(!v||!j||seen.has(j.id))throw Error('Kiểm tra liên kết hoặc trùng phiếu '+r.id);
+      seen.add(j.id);
+      if(j.voided||j.reversedById||j.status&&j.status!=='posted'||j.date<a.periodStart||j.date>a.periodEnd)continue;
+      if(table&&v.type!==(kind===4?'Hóa đơn đầu vào':'Hóa đơn đầu ra'))continue;
+      if(j.date!==v.postDate||r.status!=='posted')throw Error('Ngày hoặc trạng thái ghi sổ không khớp '+r.id);
+      const total=caseMoney(r,'total');
+      const sum=k=>j.lines.reduce((n,l)=>n+Number(l[k]??0),0);
+      if(validateOcrQuality(r).fails||!total||v.amount!==total||sum('debit')!==total||sum('credit')!==total||
+        v.docNo!==cf(r,'docNo')||v.docDate!==cf(r,'docDate')||
+        (r.batchSource&&!set.cases.some(c=>c.root===r&&c.closed)))
+        throw Error('Chưa đối chiếu được phiếu '+r.id+'. Kiểm tra hồ sơ và sổ.');
+      const base=[evidenceLabel(r),v.id,v.docNo,v.docDate,j.date,j.code];
+      if(table){
+        if(!Number.isSafeInteger(v.amountExVat)||!Number.isSafeInteger(v.vatAmount)||v.amountExVat+v.vatAmount!==total||
+          v.amountExVat!==caseMoney(r,'subtotal')||v.vatAmount!==caseMoney(r,'vatAmount'))throw Error('Thiếu hoặc lệch tiền hàng và thuế '+r.id);
+        out.push([...base,v.party,v.amountExVat,v.vatAmount,total]);
+      }else for(const l of j.lines)out.push([...base,l.account,l.debit||0,l.credit||0,kind===2?v.desc:j.desc]);
+    }
+    return out;
+  }
+  function reviewPdf(rows,title){
+    const canvas=document.createElement('canvas'),pages=[];
+    canvas.width=1240;canvas.height=1754;
+    const ctx=canvas.getContext('2d');
+    let y=0;
+    function finish(){
+      if(pages.length>=80)throw Error('Báo cáo dài. Hãy xuất Excel hoặc CSV.');
+      pages.push({dataUrl:canvas.toDataURL('image/jpeg',0.91),width:canvas.width,height:canvas.height});
+    }
+    function start(){
+      ctx.fillStyle='#f5f8fa';ctx.fillRect(0,0,1240,1754);
+      ctx.fillStyle='#193853';ctx.font='bold 32px sans-serif';
+      ctx.fillText('AuditPro · '+title+' · '+(pages.length+1),54,68);y=130;
+    }
+    start();
+    for(const [i,row] of rows.slice(1).entries()){
+      for(const [k,v] of row.entries()){
+        ctx.font=k?'24px sans-serif':'bold 24px sans-serif';
+        let line='';
+        for(const ch of ((k?'':(i+1)+'. ')+rows[0][k]+': '+String(v??'')+'\n')){
+          if(ch==='\n'||ctx.measureText(line+ch).width>1120){
+            if(y>1680){finish();start();ctx.font='24px sans-serif';}
+            ctx.fillText(line,54,y);y+=34;line='';
+          }
+          if(ch!=='\n')line+=ch;
+        }
+      }
+      y+=26;
+    }
+    finish();return new Blob([buildMultiPagePdf(pages)],{type:'application/pdf'});
+  }
+  function reportFile(rows,format,title){
+    if(format==='PDF')return ['pdf',reviewPdf(rows,title)];
+    if(format==='Excel'){
+      const lib=global.XLSX;
+      if(lib?.utils?.aoa_to_sheet){
+        const book=lib.utils.book_new();
+        lib.utils.book_append_sheet(book,lib.utils.aoa_to_sheet(rows),'Smart Scan');
+        return ['xlsx',new Blob([lib.write(book,{type:'array',bookType:'xlsx'})],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})];
+      }
+      // SpreadsheetML for offline Excel. Values are typed, never formulas.
+      const xml='<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Smart Scan"><Table>'+
+        rows.map(row=>'<Row>'+row.map(v=>'<Cell><Data ss:Type="'+(Number.isFinite(v)?'Number':'String')+'">'+esc(v)+'</Data></Cell>').join('')+'</Row>').join('')+'</Table></Worksheet></Workbook>';
+      return ['xml',new Blob([xml],{type:'application/xml'})];
+    }
+    const cell=v=>{
+      let s=String(v??'');
+      if(typeof v==='string'&&/^\s*[=+@\-]/.test(s))s="'"+s;
+      return '"'+s.replace(/"/g,'""')+'"';
+    };
+    return ['csv',new Blob(['\uFEFF'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'})];
+  }
+  function bindReviewTools(){
+    for(const b of hostEl.querySelectorAll('[data-zoom-source]'))b.onclick=()=>zoomOcrSource(b,ensureActiveRecord());
+    const byId=new Map(reviewRecords().map(r=>[r.id,r]));
+    for(const btn of hostEl.querySelectorAll('[data-check-list]')){
+      const rec=byId.get(btn.dataset.checkList),snapshot=reviewSnapshot(rec);
+      btn.onclick=()=>{
+        const user=global.getCloudSession?.()?.user;
+        if(!snapshot||!btn.isConnected||!btn.closest('details')?.open||!scanIsCurrent()||deferScanSave||
+           ['viewer','readonly','read_only'].includes(user?.role)||currentProfileId()!==snapshot.profile||
+           !store.records.includes(rec)||JSON.stringify(reviewSnapshot(rec))!==JSON.stringify(snapshot)){
+          statusMessage='Không thể xác nhận. Kiểm tra phiên, quyền và dữ liệu mới nhất.';render();return;
+        }
+        const ts=new Date().toISOString();
+        for(const [key,value] of snapshot.fields){
+          const f=rec.fields[key];
+          f.verified=true;
+          (f.history??=[]).push({ts,from:value,to:value,actor:user?.username||'Cục bộ'});
+        }
+        rec.updatedAt=ts;
+        rec.quality=validateOcrQuality(rec);
+        rec.suggestion=caseSuggestion(rec,suggestAccountingEntry(rec));
+        if(!logAudit('review_fields',rec.id,snapshot.fields.map(([k])=>k).join(', '))){
+          loadStore();statusMessage='Chưa lưu được xác nhận. Kiểm tra dung lượng.';
+        }else statusMessage='Đã xác nhận '+snapshot.fields.length+' trường. Chưa ghi sổ.';
+        render();
+      };
+    }
+    const type=hostEl.querySelector('#checkScanType');
+    if(type)type.onclick=()=>hostEl.querySelector('#ssaDocTypeSelect')?.dispatchEvent(new Event('change'));
+    const ai=hostEl.querySelector('#ssaConsult');
+    if(ai)ai.onclick=async()=>{
+      ai.disabled=true;
+      const out=hostEl.querySelector('#ssaAnswer');
+      try{await consult(ensureActiveRecord(),out);}catch(e){out.textContent='AI chưa sẵn sàng. Dùng phân tích tại máy.';}
+      finally{ai.disabled=false;}
+    };
+    const buttons=hostEl.querySelectorAll('[data-review-export]');
+    for(const b of buttons)b.onclick=async()=>{
+      const msg=hostEl.querySelector('#ssaReportMsg'),kind=Number(hostEl.querySelector('#ssaReportKind').value);
+      buttons.forEach(x=>x.disabled=true);
+      try{
+        const set=await reviewBatch(false);
+        const copies=new Set(set.copies.map(([r])=>r.id));
+        const rows=reviewRecords().filter(r=>!copies.has(r.id)||r.linkedJournalId);
+        const pending=pendingReview(kind<2?rows:rows.filter(r=>r.linkedJournalId));
+        if(!b.isConnected)return;
+        if(pending)throw Error('Cần xác nhận '+evidenceLabel(pending)+' trước khi xuất.');
+        const data=kind<2?auditRows(set,rows,kind):postedRows(set,rows,kind);
+        if(data.length<2)throw Error('Không có dòng phù hợp để xuất. Kiểm tra trạng thái ghi sổ và kỳ.');
+        const [ext,blob]=reportFile(data,b.dataset.reviewExport,reportTypes[kind]);
+        const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+        a.download='SmartScan-'+(kind+1)+'-'+todayISO()+'.'+ext;
+        document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+        msg.textContent='Đã tạo '+(data.length-1)+' dòng · '+a.download;
+      }catch(e){msg.textContent=e.message;}
+      finally{buttons.forEach(x=>x.disabled=false);}
+    };
+  }
+  // Source references are scoped to the active company. Missing data never becomes a zero difference.
+  // Compare the approved distribution, not only balanced totals. Row ordering is immaterial.
+  function checkScanAllocation(r,v,j){
+    const issues=[];
+    let exposure=0;
+    const sale=r.docTypeId==='vat_out',invoice=sale||r.docTypeId==='vat_in';
+    const lines=Array.isArray(j.lines)?j.lines:[];
+    const s=r.suggestion;
+    const fail=(label,a,b)=>{
+      if(a===b)return;
+      const valid=Number.isSafeInteger(a)&&Number.isSafeInteger(b);
+      if(valid)exposure=Math.max(exposure,Math.abs(a-b));
+      issues.push(label+(valid?' '+fmt(a)+' khác '+fmt(b):' chưa khớp'));
+    };
+    if(!lines.length||lines.some(l=>!l||!l.account||![l.debit??0,l.credit??0].every(n=>Number.isSafeInteger(n)&&n>=0)||!!l.debit===!!l.credit))
+      return {issues:['Dòng nhật ký không hợp lệ'],exposure};
+    if(invoice){
+      const tax=caseMoney(r,'vatAmount'),base=caseMoney(r,'subtotal');
+      const prefix=sale?'3331':'133';
+      if(v.type!==(sale?'Hóa đơn đầu ra':'Hóa đơn đầu vào'))issues.push('Sai hướng hóa đơn');
+      if(tax!==null)fail('Thuế trên phiếu',v.vatAmount,tax);
+      if(base!==null)fail('Tiền hàng trên phiếu',v.amountExVat,base);
+      if(!Number.isSafeInteger(v.vatAmount)||!Number.isSafeInteger(v.amountExVat)||v.amountExVat+v.vatAmount!==v.amount)
+        issues.push('Thiếu hoặc sai cơ cấu tiền hàng và thuế');
+      const taxes=lines.filter(l=>String(l.account).startsWith(prefix));
+      for(const side of ['debit','credit']){
+        const expected=(side==='credit')===sale?(tax??v.vatAmount):0;
+        fail('TK '+prefix+(side==='debit'?' Nợ':' Có'),taxes.reduce((n,l)=>n+(l[side]??0),0),expected);
+      }
+      if(refKey(v.series)!==refKey(cf(r,'series'))||['sellerMst','buyerMst'].some(k=>taxKey(v[k])!==taxKey(cf(r,k))))
+        issues.push('Ký hiệu hoặc MST khác nguồn');
+    }
+    if(!Array.isArray(s?.lines)||!s.lines.length)issues.push('Thiếu định khoản đối chiếu');
+    else{
+      const signature=rows=>JSON.stringify(rows.sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
+      if(signature(s.lines.map(l=>[l?.account,l?.side,l?.amount]))!==
+         signature(lines.map(l=>[l.account,l.debit?'Nợ':'Có',l.debit||l.credit]))||
+         s.debitAccount!==v.debitAcc||s.creditAccount!==v.creditAcc)issues.push('Định khoản khác bản quét');
+    }
+    return {issues,exposure};
+  }
+  function ledgerEvidence(vouchers,entries,workspace){
+    const linked=vouchers.filter(v=>!v.voided&&typeof v.sourceRef==='string'&&v.sourceRef.startsWith('smartscan:'));
+    if(!linked.length)return [];
+    if(!store)loadStore();
+    const sources=new Map(),journal=new Map(),counts=new Map();
+    if(scanIsCurrent()&&!store.recoveryNotice)for(const r of store.records){
+      if(!r||r.deletedAt||r.replacedBy||r.profileId!==workspace)continue;
+      sources.set(r.id,sources.has(r.id)?null:r);
+    }
+    for(const j of entries){
+      if(!j?.voucherId||j.voided||j.reversedById||j.status&&j.status!=='posted')continue;
+      journal.set(j.voucherId,journal.has(j.voucherId)?null:j);
+    }
+    for(const v of linked)counts.set(v.sourceRef,(counts.get(v.sourceRef)||0)+1);
+    const result=[];
+    for(const v of linked){
+      const id=v.sourceRef.slice(10),r=sources.get(id),j=journal.get(v.id),issues=[];
+      const total=r?caseMoney(r,'total'):null;
+      if(!r||!total)issues.push('Thiếu bản quét duy nhất và số tiền hợp lệ');
+      if(counts.get(v.sourceRef)>1)issues.push('Nhiều phiếu cùng bản quét');
+      if(r&&(r.ocrUncertain||r.incomplete||uncertainFields(r).length||typeUnclear(r)))issues.push('Nguồn còn điểm chưa xác nhận');
+      if(!j||!r||r.linkedVoucherId!==v.id||j.id!==r.linkedJournalId||r.status!=='posted')issues.push('Thiếu liên kết duy nhất từ bản quét tới phiếu và nhật ký');
+      if(r&&(cf(r,'docNo')!==v.docNo||cf(r,'docDate')!==v.docDate))issues.push('Số hoặc ngày chứng từ không khớp');
+      let exposure=0;
+      function compare(label,n){
+        if(!Number.isSafeInteger(n)||n<=0){issues.push('Thiếu số tiền hợp lệ · '+label);return;}
+        if(total&&total!==n){
+          const diff=Math.abs(total-n);
+          exposure=Math.max(exposure,diff);
+          issues.push(label+' '+fmt(n)+' so với bản quét '+fmt(total)+' · lệch '+fmt(diff));
+        }
+      }
+      compare('Phiếu',v.amount);
+      if(j){
+        for(const side of ['debit','credit']){
+          const lines=Array.isArray(j.lines)?j.lines:[];
+          compare(side==='debit'?'Nợ':'Có',lines.reduce((sum,l)=>sum+(l?.[side]??0),0));
+        }
+        if(r){
+          const allocation=checkScanAllocation(r,v,j);
+          issues.push(...allocation.issues);
+          exposure=Math.max(exposure,allocation.exposure);
+        }
+        if(j.date!==v.postDate)issues.push('Ngày nhật ký khác ngày hạch toán');
+      }
+      if(issues.length)result.push({code:'SCAN_LEDGER',sev:exposure?'P0':'P1',title:'Đối chiếu Smart Scan · '+v.docNo,
+        amount:0,exposure,date:v.docDate,voucherId:v.id,journal:j?.code,party:v.party,
+        refs:[j?.code,v.id,v.sourceRef].filter(Boolean),why:issues.join(' · '),action:'Đối chiếu bản quét '+id+' với phiếu '+v.id+' và từng dòng nhật ký. Không tự sửa sổ.'});
+    }
+    return result;
+  }
+
+  function reviewPdfPages(chunks){
+    const labels=new Set(),seen=new Set(),pages=[];
+    let repeated=false,missing=false,ambiguous=false;
+    chunks.forEach((raw,i)=>{
+      const text=normText(raw);
+      const ids=[...new Set([...text.matchAll(/\b(?:so hoa don|hoa don so|invoice (?:no\.?|number))\s*[:#-]?\s*(\d{1,8})\b/g)].map(m=>m[1]))];
+      const mark=text.match(/\b(?:trang|page)\s*(\d+)\s*(?:\/|tren|of)\s*(\d+)\b/);
+      if(!text||mark&&(+mark[1]!==i+1||+mark[2]!==chunks.length))missing=true;
+      if(text&&seen.has(text))repeated=true;
+      if(ids.length>1)ambiguous=true;
+      seen.add(text);ids.forEach(n=>labels.add(n));
+      pages.push({page:i+1,label:ids.length?'Hóa đơn '+ids.join(', '):'Chưa xác định số hóa đơn'});
+    });
+    const warnings=[];
+    if(missing)warnings.push('Thiếu nội dung hoặc số trang không liên tục');
+    if(repeated)warnings.push('Có trang trùng nội dung');
+    if(labels.size>1||ambiguous)warnings.push('Nhiều số hóa đơn, cần tách và xác nhận từng giao dịch');
+    return {pages,stop:!!warnings.length,message:warnings.join(' · ')||'Đã kiểm tra số trang và tham chiếu đọc được. Đối chiếu bản gốc trước khi duyệt.'};
+  }
+
+  async function zoomOcrSource(button,r){
+    const key=button.dataset.zoomSource,b=r.fields[key]?.bbox,owner=currentProfileId();
+    const page=r.pages[b?.pageIndex];
+    if(!page)return;
+    try{
+      if(!page.processedDataUrl)await hydrateRecordImages(r);
+      const img=new Image();img.src=page.processedDataUrl;
+      await img.decode();
+      if(!button.isConnected||owner!==currentProfileId()||r.fields[key]?.bbox!==b)return;
+      const x=Math.max(0,b.x0-75),y=Math.max(0,b.y0-38);
+      const w=Math.min(img.width,b.x1+75)-x,h=Math.min(img.height,b.y1+38)-y;
+      if(!(w>0&&h>0&&b.x1>b.x0&&b.y1>b.y0&&b.x1<=img.width&&b.y1<=img.height))throw Error();
+      const dlg=document.createElement('dialog'),crop=document.createElement('canvas'),close=document.createElement('button');
+      dlg.className='ssa-card';dlg.style.width='min(92vw,580px)';dlg.style.margin='auto';
+      crop.width=w;crop.height=h;crop.style.width='100%';
+      const ctx=crop.getContext('2d');ctx.drawImage(img,x,y,w,h,0,0,w,h);
+      ctx.strokeStyle='#2877b1';ctx.lineWidth=2;ctx.strokeRect(b.x0-x-2,b.y0-y-2,b.x1-b.x0+4,b.y1-b.y0+4);
+      dlg.textContent=fieldLabel(key)+' · Trang '+(b.pageIndex+1)+' · Ảnh đã xử lý · '+readScore(r.fields[key])+'%';
+      close.type='button';close.textContent='Đóng';close.className='ssa-btn';close.onclick=()=>dlg.close();
+      dlg.append(crop,close);dlg.onclose=()=>dlg.remove();document.body.appendChild(dlg);dlg.showModal();
+    }catch(e){button.textContent='Không có vùng ảnh. Đối chiếu bản gốc.';}
+  }
+
+  function bankReview(c){
+    if(!global.AuditEvidence)return null;
+    const r=c.root,sale=['vat_out','sales_invoice'].includes(r.docTypeId);
+    const banks=c.docs.filter(d=>caseRole(d)==='bank');
+    if(!banks.length)return null;
+    const legs=banks.map(d=>{
+      const tx=d.bankTxs||[],n=caseMoney(d,'total'),line=tx[0];
+      const wrong=tx.length>1||line&&(line.needsConfirmation||line.direction!==(sale?'credit':'debit')||line.amount!==n);
+      return {id:d.id,ref:line?.txCode||cf(d,'docNo'),amount:n,unclear:!!wrong};
+    });
+    const result=global.AuditEvidence.settlements([{id:r.id,ref:invoiceNumber(r),amount:caseMoney(r,'total')}],legs);
+    const party=taxKey(cf(r,sale?'buyerMst':'sellerMst'));
+    const unverified=banks.some(d=>!party||taxKey(cf(d,'partnerTax')||cf(d,sale?'buyerMst':'sellerMst'))!==party||
+      !d.bankTxs?.length||!refNo(d)||refNo(d)!==invoiceNumber(r)||pendingReview([d])||!d.fileHash||verifiedSources.get(d.id)!==d.fileHash);
+    return {...result,summary:result.summary+' · '+(unverified?'Tạm tính từ tài liệu, chưa xác nhận thanh toán':'Chỉ đối chiếu số học')+' · '+banks.map(evidenceLabel).join(', ')};
   }
   /* ==================== v9.30: PARSER HÓA ĐƠN ĐIỆN TỬ XML CHUẨN TCT ==================== */
   function _xmlTag(src, tag) {
@@ -4680,9 +5234,9 @@
     if (_has8PctXml && docDate && String(docDate) >= '2027-01-01') {
       warnings.push('CẢNH BÁO GIAO THỜI · Thuế suất GTGT 8% · NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     }
-    if (invoiceDirection!=='sale' && !uncertain && _isCashXml && total >= 5000000) {
-      warnings.push(`Thanh toán tiền mặt (${total.toLocaleString('vi-VN')}đ) >= 5.000.000đ — rủi ro không đủ điều kiện khấu trừ GTGT (NĐ 181/2025).`);
-    }
+    const cashNote=scanCashWarning(docDate,total);
+    if(invoiceDirection!=='sale'&&!uncertain&&_isCashXml&&cashNote)warnings.push(cashNote);
+
     if (subTotal > 0 && vatAmount >= 0 && subTotal + vatAmount !== total) {
       warnings.push(`Lệch cộng tổng: Tiền hàng (${subTotal}) + Thuế (${vatAmount}) ≠ Tổng thanh toán (${total}).`);
     }
@@ -4726,7 +5280,7 @@
     SCHEMA_VERSION,
     DOC_TYPES,
     WORKFLOW_STEPS,
-    readCases, reviewBatch, confirmCase, ledgerChanged,
+    reviewPdfPages, ledgerEvidence, readCases, reviewBatch, confirmCase, ledgerChanged,
     resetAccountView(){
       verifiedSources.clear();
       activeRecordId=selectedFieldKey=null;

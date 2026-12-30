@@ -101,7 +101,9 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
 
       toast('Đang đóng gói hồ sơ kiểm toán (.zip)...', 'info');
       const safeCode = String(audit.code || 'KT').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const findings = (APP.findings || []).filter((f) => f.audit_id === aid || f.audit_code === audit.code);
+      const originals = AuditEvidence.scopedFindings(audit,APP.audits,APP.findings||[]);
+      if(!originals)return toast('Trùng mã hồ sơ. Gắn lại phát hiện cũ với đúng cuộc kiểm toán trước khi xuất.', 'error');
+      const findings = AuditEvidence.current(originals,APP.documents);
       const docs = (APP.documents || []).filter((d) => d.audit_id === aid);
       const rcmItems = (APP.rcm || []).filter((x) => x.audit_id === aid);
       const reviews = (APP.reviews || []).filter((r) => r.audit_id === aid);
@@ -119,7 +121,7 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       ];
 
       // 1. JSON data
-      const dataObj = { audits: [audit], findings, documents: docs, rcm: rcmItems, reviews, samples, procedures };
+      const dataObj = { audits: [audit], findings:originals, documents: docs, rcm: rcmItems, reviews, samples, procedures };
       const jsonChecksum = await computeSha256Hex(JSON.stringify(dataObj));
       const jsonStr = JSON.stringify({
         app: 'AuditPro', backup_type: 'dossier_zip', version: '6.0',
@@ -216,7 +218,7 @@ ${docs.length ? `<table><tr><th>Mã</th><th>Loại</th><th>Số CT</th><th>Ngày
     function computeSlaBuckets() {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
-      const open = (APP.findings || []).filter((f) => f.status !== 'Đã đóng' && f.status !== 'Đã khắc phục' && f.status !== 'Hoàn thành');
+      const open = AuditEvidence.current(APP.findings||[],APP.documents).filter((f) => f.status !== 'Đã đóng' && f.status !== 'Đã khắc phục' && f.status !== 'Hoàn thành');
       const overdue = [], dueSoon = [], onTrack = [], noDue = [];
       open.forEach((f) => {
         const _dm = String(f.due_date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);

@@ -126,11 +126,14 @@
     }
 
     if(rec.batchSource)fieldOrder.push(['invoiceRef','Số hóa đơn tham chiếu'],['contractRef','Số hợp đồng'],['partnerTax','MST đối tác']);
-    const q = rec.quality || validateOcrQuality(rec);
+    for(const key of Object.keys(rec.fields||{}))
+      if(cf(rec,key)&&!fieldOrder.some(([k])=>k===key))fieldOrder.push([key,fieldLabel(key)]);
+    const q = validateOcrQuality(rec);
     const sug = rec.suggestion || suggestAccountingEntry(rec);
 
     return `
       <div class="ssa-current-file"><b>${esc(rec.title||rec.docTypeName||'Chứng từ')}</b> · ${esc(String(rec.id).slice(-8))}</div>
+      ${rec.pageReview?'<details class="ssa-card" open><summary>Kiểm tra PDF · '+rec.pageReview.pages.length+' trang</summary><p>'+esc(rec.pageReview.message)+'</p>'+rec.pageReview.pages.map(p=>'<p>Trang '+p.page+' · '+esc(p.label)+'</p>').join('')+'</details>':''}
       ${renderStepBar(rec.step || 1)}
       <div class="ssa-toolbar" style="justify-content:space-between">
         <button class="ssa-btn" data-ssa-act="back-home">← Màn hình chính</button>
@@ -194,11 +197,12 @@
         <div class="ssa-card">
           <div class="ssa-card-head">
             <h4 class="ssa-card-title">Nhận diện & Dữ liệu OCR</h4>
-            ${!rec.classification || !rec.rawText?.trim() || rec.ocrUncertain || rec.classification.needsUserConfirmation ? '<span class="ssa-badge warn">Cần xác nhận loại CT</span>' : '<span class="ssa-badge ok">Đã nhận diện</span>'}
+            ${!rec.classification || !rec.rawText?.trim() || rec.ocrUncertain || typeUnclear(rec) ? '<span class="ssa-badge warn">Cần xác nhận loại CT</span>' : '<span class="ssa-badge ok">Đã nhận diện</span>'}
           </div>
 
           <div class="ssa-field">
             <label>Loại chứng từ (${DOC_TYPES.length} loại)</label>
+            ${typeUnclear(rec)&&!rec.linkedJournalId?'<button class="ssa-btn" type="button" id="checkScanType">Xác nhận loại đang chọn</button>':''}
             <select id="ssaDocTypeSelect">
               ${DOC_TYPES.map((d) => `<option value="${esc(d.id)}" ${d.id === rec.docTypeId ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}
             </select>
@@ -212,14 +216,15 @@
           <div class="ssa-grid-2">
             ${fieldOrder.map(([k, lbl]) => {
               const f = (rec.fields && rec.fields[k]) || { value: '', confidence: 0, verified: false, userValue: null };
-              const val = f.userValue !== null && f.userValue !== undefined ? f.userValue : (f.value || '');
-              const isLow = f.value && f.userValue === null && !f.verified && f.confidence < 70;
+              const val = f.userValue !== null && f.userValue !== undefined ? f.userValue : (f.value ?? '');
+              const isLow=fieldNeedsReview(rec,k);
               return `
                 <div class="ssa-field ${isLow ? 'low-conf' : ''} ${selectedFieldKey === k ? 'selected' : ''}" data-ssa-fieldbox="${esc(k)}">
                   <label>
                     <span>${esc(lbl)}</span>
-                    <span class="ssa-badge ${isLow ? 'warn' : (f.verified ? 'ok' : '')}">${f.verified ? 'Đã kiểm' : (f.confidence ? f.confidence + '%' : 'Trống')}</span>
+                    <span class="ssa-badge ${isLow ? 'warn' : (f.verified ? 'ok' : '')}">${f.verified ? 'Đã kiểm' : (cf(rec,k)?readScore(f)+'%'+(isLow?' · Cần xác nhận':''):'Trống')}</span>
                   </label>
+                  ${f.bbox&&rec.pages?.[f.bbox.pageIndex]?'<button type="button" class="ssa-btn" data-zoom-source="'+esc(k)+'">Phóng to vùng OCR · trang '+(f.bbox.pageIndex+1)+'</button>':''}
                   <input type="text" data-ssa-field="${esc(k)}" value="${esc(val)}" />
                   ${isLow&&!rec.linkedJournalId?'<button type="button" class="ssa-btn" data-review-field="'+esc(k)+'">Xác nhận theo bản gốc</button>':''}
                 </div>
@@ -250,7 +255,7 @@
             <table class="ssa-table">
               <thead><tr><th>Ngày</th><th>Mã GD</th><th>Nội dung</th><th>Phát sinh</th><th>Số dư</th></tr></thead>
               <tbody>
-                ${rec.bankTxs.map((t) => `<tr><td>${esc(t.date)}</td><td>${esc(t.txCode)}</td><td>${esc(t.desc)}</td><td>${fmt(t.debit || t.credit)}</td><td>${fmt(t.balance)}</td></tr>`).join('')}
+                ${rec.bankTxs.map((t) => `<tr><td>${esc(t.date)}</td><td>${esc(t.txCode)}</td><td>${esc(t.desc)}</td><td>${t.needsConfirmation?'Cần xác nhận':(t.direction==='debit'?'Nợ ':'Có ')+fmt(t.amount??(t.debit||t.credit))}</td><td>${t.balance==null?'Chưa rõ':fmt(t.balance)}</td></tr>`).join('')}
               </tbody>
             </table>
           </div>
@@ -289,6 +294,7 @@
         </div>
       ` : ''}
 
+      ${reviewPanel(rec)}
       ${caseControls(rec,sug)}
       <!-- AI ACCOUNTING SUGGESTION -->
       <div class="ssa-card" id="ssaSecSuggest">
@@ -324,7 +330,7 @@
             const notes = [];
             notes.push(`Số CT: <strong>${esc(docNo)}</strong> • Giá trị: <strong>${fmt(totalAmt)}</strong> • Trang gốc: <strong>${rec.pages.length}</strong>`);
             if (hasDup) notes.push(`Phát hiện <strong>${rec.duplicates.length}</strong> chứng từ nghi trùng — cần đối chiếu trước khi ghi sổ.`);
-            if (totalAmt >= 5000000) notes.push('Thủ tục gợi ý: đối chiếu chứng từ thanh toán không dùng tiền mặt / sao kê ngân hàng.');
+            if (rec.docTypeId==='vat_in' && scanCashWarning(getFieldVal(rec,'docDate'),totalAmt)) notes.push('Thủ tục gợi ý: đối chiếu chứng từ thanh toán không dùng tiền mặt / sao kê ngân hàng.');
             if (q && q.isNonDocument) notes.push('Ảnh hiện tại có dấu hiệu không phải chứng từ gốc — cần bổ sung bản rõ nét.');
             if(rec.batchSource)notes.push('Xem Đối chiếu hồ sơ và kiểm toán để kiểm tra chứng từ liên quan.');
             if (notes.length === 1) notes.push('Chưa phát hiện chênh lệch lớn; kiểm tra khớp kỳ và chữ ký trước khi xác nhận.');
@@ -389,6 +395,7 @@
         <input type="file" id="ssaInputMulti" accept="image/*,.heic,.heif,.pdf,.xlsx,.xls,.csv,.tsv,.txt,.json,.xml,.doc,.docx,.odt,.ods,.rtf,.zip" multiple style="display:none" />
 
         ${caseRecords().length&&global.getCloudSession?.()?.user?.id?'<div class="ssa-status"><button class="ssa-btn" type="button" id="syncOriginals">Đồng bộ bản gốc</button> <span id="originalState" role="status">'+esc(archiveMessage||'Khôi phục từ R2 khi kiểm tra hoặc mở tệp.')+'</span></div>':''}
+        ${reportMenu()}
         ${renderCases()}
         ${uiView === 'home' ? renderHome() : ''}
         ${uiView === 'scan' ? renderScanWorkspace() : ''}
@@ -766,6 +773,7 @@
     if (!hostEl) return;
 
     bindCaseControls();
+    bindReviewTools();
     const mstInput = document.getElementById('ssaCompanyMst');
     if (mstInput) {
       mstInput.addEventListener('input', () => { saveCompanyMst(mstInput.value); });
@@ -892,6 +900,8 @@
                 }
                 chunks.push(pageText);
               }
+              rec.pageReview=reviewPdfPages(chunks);
+              if(rec.pageReview.stop)rec.incomplete=true;
               const _rawPdf = chunks.join('\n');
               const _pdfTrunc = _rawPdf.length > 60000;
               extracted = _rawPdf.slice(0, 60000);
@@ -1176,14 +1186,13 @@
       dtSel.addEventListener('change', () => {
         const rec = ensureActiveRecord();
         const found = DOC_TYPES.find((d) => d.id === dtSel.value);
-        if (found && !rec.linkedJournalId) {
+        if (found && !rec.linkedJournalId&&scanIsCurrent()&&!['readonly','viewer','read_only'].includes(global.getCloudSession?.()?.user?.role)) {
           rec.typeCorrected=true;rec.accountChoice=null;
           rec.docTypeId = found.id;
           rec.docTypeName = found.name;
           rec.quality = validateOcrQuality(rec);
           rec.suggestion = caseSuggestion(rec,suggestAccountingEntry(rec));
-          saveStore();
-          logAudit('change_doc_type', rec.id, found.name);
+          if(!logAudit('change_doc_type',rec.id,found.name)){loadStore();statusMessage='Không lưu được loại chứng từ.';}
           render();
         }
       });
@@ -1194,7 +1203,7 @@
       const verify=inp.parentElement.querySelector('[data-review-field]');
       if(verify)verify.onclick=()=>{
         if(!inp.isConnected||!inp.value.trim())return;
-        if(global.confirm('Đã đối chiếu giá trị “'+inp.value+'” với chứng từ gốc?'))inp.dispatchEvent(new Event('change'));
+        inp.dispatchEvent(new Event('change'));
       };
       inp.addEventListener('focus', () => {
         selectedFieldKey = key;
@@ -1210,16 +1219,15 @@
         const rec = ensureActiveRecord();
         if (!rec.fields[key]) rec.fields[key] = makeField('', 0, null, 'user');
         const oldVal = getFieldVal(rec, key);
-        if(rec.batchSource && rec.linkedJournalId)return;
+        if(rec.linkedJournalId||!scanIsCurrent()||['readonly','viewer','read_only'].includes(global.getCloudSession?.()?.user?.role))return;
         rec.fields[key].userValue = inp.value;
         rec.fields[key].verified = true;
-        rec.fields[key].history.push({ ts: new Date().toISOString(), from: oldVal, to: inp.value });
+        (rec.fields[key].history??=[]).push({actor:global.getCloudSession?.()?.user?.username||'Cục bộ', ts: new Date().toISOString(), from: oldVal, to: inp.value });
         rec.quality = validateOcrQuality(rec);
         rec.duplicates = detectDuplicates(rec, store.records);
         rec.suggestion = caseSuggestion(rec,suggestAccountingEntry(rec));
         rec.updatedAt = new Date().toISOString();
-        saveStore();
-        logAudit('edit_field', rec.id, `${key}: "${oldVal}" -> "${inp.value}"`);
+        if(!logAudit('edit_field',rec.id,key)){loadStore();statusMessage='Chưa lưu được xác nhận. Kiểm tra dung lượng và tải lại.';}
         render();
       });
     });

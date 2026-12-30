@@ -101,7 +101,8 @@ const ctx = {
   toast: () => {}, fmtMoney: (n) => `${n}đ`, fmtDate: (d) => d, esc: (s) => String(s || ''),
 };
 vm.createContext(ctx);
-vm.runInContext(helpers, withInput(ctx));
+vm.runInContext(fs.readFileSync(path.join(dir,'js-auditing-evidence.js'),'utf8'),withInput(ctx));
+vm.runInContext(helpers, ctx);
 
 await runTest('T1', 'Cú pháp JS hợp lệ & sw.js có CACHE_NAME hợp lệ', () => {
   new vm.Script(mainScript, { filename: 'index.html' });
@@ -833,6 +834,12 @@ await runTest('T33', 'AI gợi ý hạch toán theo chế độ (TT99 vs TT133) 
   assert.equal(rec.suggestion.regime, 'TT99_2025');
   assert.equal(rec.suggestion.vatAccount, '1331');
   assert.equal(rec.suggestion.totalAmount, 2200000);
+  const unverified = ssa.confirmAndPostToAccounting(rec);
+  assert.equal(unverified.ok,false);
+  assert.match(unverified.error,/XÁC NHẬN/);
+  assert.equal(ap.getState().vouchers.length,0);
+  rec.typeCorrected=true;
+  for(const f of Object.values(rec.fields))f.verified=true;
   const posted = ssa.confirmAndPostToAccounting(rec);
   assert.equal(posted.ok, true);
   assert.equal(posted.journalOk, true, 'Ghi sổ thất bại: ' + (posted.journalError || ''));
@@ -847,6 +854,12 @@ await runTest('T34', 'Hồi quy QA: chặn ghi sổ trùng 2 lần (QA-BUG-03) &
   ap.getState().regime = 'TT99_2025';
   const rec = ssa.newScanRecord('InvDup');
   ssa.runAnalysisPipeline(rec, 'HÓA ĐƠN GIÁ TRỊ GIA TĂNG\nSố hóa đơn: 777\nNgày 15/12/2026\nMST: 0312345678\nCộng tiền hàng: 1.000.000\nThuế suất GTGT: 10%\nTiền thuế GTGT: 100.000\nTổng thanh toán: 1.100.000', [], 'manual');
+  const unverified = ssa.confirmAndPostToAccounting(rec);
+  assert.equal(unverified.ok,false);
+  assert.match(unverified.error,/XÁC NHẬN/);
+  assert.equal(ap.getState().vouchers.length,0);
+  rec.typeCorrected=true;
+  for(const f of Object.values(rec.fields))f.verified=true;
   const first = ssa.confirmAndPostToAccounting(rec);
   assert.equal(first.ok, true);
   assert.equal(first.journalOk, true);
@@ -1244,6 +1257,12 @@ await runTest('T57', 'P1 Smart Scan: voucher giữ đúng TK Nợ/Có, dịch v�
   const rec = ssa.newScanRecord('Svc');
   ssa.runAnalysisPipeline(rec, 'HÓA ĐƠN GIÁ TRỊ GIA TĂNG\nSố hóa đơn: 999\nNgày 15/06/2026\nNgười bán: Cong ty dich vu\nMST: 0312345678\nCộng tiền hàng: 50.000.000\nThuế suất GTGT: 10%\nTiền thuế GTGT: 5.000.000\nTổng thanh toán: 55.000.000\nHình thức thanh toán: Chuyển khoản', [], 'manual');
   assert.equal(rec.suggestion.debitAccount, '6427');
+  const unverified = ssa.confirmAndPostToAccounting(rec);
+  assert.equal(unverified.ok,false);
+  assert.match(unverified.error,/XÁC NHẬN/);
+  assert.equal(ap.getState().vouchers.length,0);
+  rec.typeCorrected=true;
+  for(const f of Object.values(rec.fields))f.verified=true;
   const posted = ssa.confirmAndPostToAccounting(rec);
   assert.equal(posted.journalOk, true, posted.journalError || '');
   const v = ap.getState().vouchers.find((x) => x.docNo === '999');

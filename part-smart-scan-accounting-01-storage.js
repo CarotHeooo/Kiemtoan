@@ -494,6 +494,7 @@
     store.auditLog.unshift({
       id: uid('log'),
       ts: new Date().toISOString(),
+      actor:global.getCloudSession?.()?.user?.username||'Cục bộ',profileId:currentProfileId(),
       action,
       recordId: recordId || '',
       detail: String(detail || '')

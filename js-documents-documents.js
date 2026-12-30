@@ -133,34 +133,15 @@
     function runLocalCrossCheck() {
       const docs = getSelectedCrossCheckDocs();
       if (docs.length < 2) return toast('Chọn tối thiểu 2 chứng từ để đối chiếu', 'warn');
-      const issues = [];
-      const vendors = new Set(docs.map((d) => (d.vendor || '').trim().toLowerCase()));
-      const msts = new Set(docs.map((d) => (d.tax_code || '').trim()).filter(Boolean));
-      const totals = new Set(docs.map((d) => Number(d.total) || 0));
-
-      if (vendors.size > 1) issues.push('Tên nhà cung cấp không khớp giữa các chứng từ đã chọn.');
-      if (msts.size > 1) issues.push(`Phát hiện nhiều mã số thuế khác nhau: ${Array.from(msts).join(', ')}.`);
-      if (totals.size > 1) issues.push(`Số tiền chênh lệch giữa các chứng từ: ${docs.map((d) => d.doc_number + ': ' + fmtMoney(d.total)).join(' | ')}.`);
-
-      const pc = docs.filter((d) => d.doc_type === 'Phiếu chi');
-      const hd = docs.filter((d) => d.doc_type === 'Hóa đơn');
-      if (pc.length && hd.length) {
-        pc.forEach((p) => {
-          hd.forEach((h) => {
-            if (p.doc_date && h.doc_date && p.doc_date < h.doc_date) {
-              issues.push(`Phiếu chi ${p.doc_number} (${fmtDate(p.doc_date)}) lập TRƯỚC ngày hóa đơn ${h.doc_number} (${fmtDate(h.doc_date)}).`);
-            }
-          });
-        });
-      }
-
+      const {issues,results}=AuditEvidence.inspect(docs);
       const out = document.getElementById('crossCheckResult');
       out.classList.remove('hidden');
       out.innerHTML = `
         <div class="card-title">Kết quả đối chiếu (${docs.length} chứng từ)</div>
+        ${results.map(t=>'<p>'+esc(t)+'</p>').join('')}
         ${issues.length
           ? `<div class="alert alert-danger"><ul style="margin:0; padding-left:18px;">${issues.map((i) => `<li>${esc(i)}</li>`).join('')}</ul></div>`
-          : `<div class="alert alert-success">Các trường chính (nhà cung cấp, MST, số tiền, trình tự ngày) đều khớp nhau.</div>`
+          : `<div class="alert alert-success">Chưa thấy mâu thuẫn trong các trường đã kiểm tra. Cần đối chiếu chứng từ gốc và cách phân bổ.</div>`
         }
       `;
     }

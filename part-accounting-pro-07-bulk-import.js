@@ -217,7 +217,7 @@
       }
       const summary=entries.length+' bút toán · Nợ '+fmt(fromMinor(debit))+' · Có '+fmt(fromMinor(credit))+' · '+exceptions.length+' cảnh báo GL';
       if(global.confirm(file.name+'\n'+summary+'\nChỉ quét dữ liệu trong tệp, không đối chiếu với sổ. Xuất CSV?'))
-        downloadFindings({exceptions,recipientGaps,sequenceGaps:journalSequenceGaps(entries)},summary,file.name);
+        downloadFindings({entries,exceptions,recipientGaps,sequenceGaps:journalSequenceGaps(entries)},summary,file.name);
     }catch(err){
       console.warn('GL review',err.name);notify('Không thể đọc hoặc xuất kết quả quét GL. Sổ được giữ nguyên.','error');
     }finally{input.disabled=false;}
@@ -234,7 +234,19 @@
       if (/^[\s]*[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t.trim())) t = "'" + t;
       return '"' + t.replace(/"/g, '""') + '"';
     };
-    const header = ['MucDo', 'LoaiSaiSot', 'MaChungTu', 'Ngay', 'DoiTac', 'SoTien', 'SoCoRuiRo', 'LyDoViSaoCoLoi', 'HuongXuLy', 'TrangThai', 'MaLienQuan','NguonSo','MucXacMinh','CanCuThamKhao'];
+    const header = ['MucDo', 'LoaiSaiSot', 'MaChungTu', 'Ngay', 'DoiTac', 'SoTien', 'SoCoRuiRo', 'LyDoViSaoCoLoi', 'HuongXuLy', 'TrangThai', 'MaLienQuan','NguonSo','MucXacMinh','CanCuThamKhao','CanBoSung','DinhKhoanGoc','TepNguon','MaQuyTac'];
+    const byCode=new Map();
+    if(p.exceptions.some(e=>e.journal)){
+      for(const j of p.entries||state.journalEntries){
+        if(j.code)byCode.set(j.code,byCode.has(j.code)?null:j);
+      }
+    }
+    function journalText(code){
+      if(!code||!byCode.has(code))return '';
+      const j=byCode.get(code);
+      if(!j)return 'Trùng mã bút toán, chưa xác định nguồn';
+      return (j.lines||[]).map(l=>l.account+' Nợ '+(l.debit||0)+' Có '+(l.credit||0)).join(' | ');
+    }
     const rows = [header];
     if(summary)rows.push(['INFO','GL_FILE','','','','',0,summary,'Chỉ quét dữ liệu trong tệp. Chưa đối chiếu với sổ.','Không ghi sổ','',fileName]);
     if (p.flaggedItems && p.flaggedItems.length) {
@@ -244,7 +256,7 @@
       });
     }
     p.exceptions.forEach((e) => {
-      rows.push([e.sev, e.journal?e.code:e.misstatementLabel, e.journal||e.code,e.date||'',e.party||'', e.exposure??e.amount??0,1,e.why,e.action,e.misstatementLabel,(e.refs||[]).slice(1).join(' / '),e.basis.source,e.basis.confidence,e.basis.law]);
+      rows.push([e.sev, e.journal?e.code:e.misstatementLabel, e.journal||e.code,e.date||'',e.party||'', e.exposure??e.amount??0,1,e.why,e.action,e.misstatementLabel,(e.refs||[]).slice(1).join(' / '),e.basis.source,e.basis.confidence,e.basis.law,e.missingProof||'',journalText(e.journal),fileName||'',e.code]);
     });
     for(const gap of p.sequenceGaps){
       rows.push(['INFO','SEQUENCE_GAP',gap.before,'','','',0,

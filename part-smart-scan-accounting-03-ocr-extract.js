@@ -109,21 +109,19 @@
     const lines = String(rawText || '').split(/\r?\n/);
     const txs = [];
     for (const line of lines) {
-      const m3 = line.match(/(\d{2}[\/-]\d{2}[\/-]\d{2,4})\s+([A-Z0-9_-]{3,20})?\s*(.{4,60}?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s+([+-]?\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{1,2})?)\s*$/);
+      // Keep explicit debit/credit zeroes. Otherwise the balance may be parsed as the transaction.
+      const m3=line.match(/^(?:\s*)(\d{1,2}[\/-]\d{1,2}[\/-]\d{4}|\d{4}-\d{2}-\d{2})\s+([A-Z0-9_-]{3,20})?\s*(.{2,160}?)\s+([+-]?[\d.,]+)\s+([+-]?[\d.,]+)\s+([+-]?[\d.,]+)\s*$/);
       if (m3) {
-        const dVal = Math.abs(parseNumberVN(m3[4]));
-        const cVal = Math.abs(parseNumberVN(m3[5]));
-        const bal = parseNumberVN(m3[6]);
-        if (![dVal,cVal,bal].every(Number.isFinite)) continue;
+        const dVal=AuditInput.vnd(m3[4]),cVal=AuditInput.vnd(m3[5]),bal=AuditInput.vnd(m3[6]);
+        const debit=dVal>0&&cVal===0,credit=cVal>0&&dVal===0;
+        const hint=normText(m3[3]);
+        const conflict=debit&&/ghi co/.test(hint)||credit&&/ghi no/.test(hint);
+        const clear=(debit||credit)&&!conflict&&Number.isFinite(bal)&&!!AuditInput.date(m3[1]);
         txs.push({
-          date: m3[1],
-          txCode: (m3[2] || '').trim(),
-          desc: m3[3].trim(),
-          debit: dVal,
-          credit: cVal,
-          balance: bal,
-          direction: dVal > 0 && cVal === 0 ? 'debit' : (cVal > 0 && dVal === 0 ? 'credit' : 'unknown'),
-          needsConfirmation: (dVal > 0 && cVal > 0) || (dVal === 0 && cVal === 0),
+          date:m3[1],txCode:(m3[2]||'').trim(),desc:m3[3].trim(),
+          debit:Number.isFinite(dVal)?dVal:null,credit:Number.isFinite(cVal)?cVal:null,
+          amount:clear?(debit?dVal:cVal):null,balance:Number.isFinite(bal)?bal:null,
+          direction:clear?(debit?'debit':'credit'):'unknown',needsConfirmation:!clear,
           fee: 0
         });
         continue;
@@ -132,8 +130,8 @@
       if (m) {
         const rawAmt = String(m[4] || '').trim();
         const absVal = Math.abs(parseNumberVN(rawAmt));
-        const val2 = m[5] ? parseNumberVN(m[5]) : 0;
-        if (![absVal,val2].every(Number.isFinite)) continue;
+        const val2 = m[5] ? parseNumberVN(m[5]) : null;
+        if (!Number.isSafeInteger(absVal)||val2!==null&&!Number.isSafeInteger(val2)) continue;
         const desc = m[3].trim();
         const normDesc = normText(desc);
         let direction = 'unknown';
@@ -141,6 +139,7 @@
         else if (rawAmt.startsWith('-')) direction = 'debit';
         else if (/\b(ghi co|cr|nhan tien|chuyen den|thu tien|nop tien|hoan tien|lai tien gui|khach thanh toan)\b/.test(normDesc)) direction = 'credit';
         else if (/\b(ghi no|dr|rut tien|chuyen di|thanh toan|tt|chi tien|tra tien|phi dich vu|phi chuyen|phi thuong nien)\b/.test(normDesc)) direction = 'debit';
+        if(!absVal||!AuditInput.date(m[1])||direction==='credit'&&/ghi no/.test(normDesc)||direction==='debit'&&/ghi co/.test(normDesc))direction='unknown';
         txs.push({
           date: m[1],
           txCode: (m[2] || '').trim(),
@@ -289,6 +288,15 @@
       addF('receiver', receiver.value, receiver.confidence);
     }
 
+    for(const [key,pattern] of [
+      ['address',/^(?:địa chỉ|địa chỉ người bán)\s*[:\-]\s*(.+)$/imu],
+      ['bankAccountNo',/^(?:số tài khoản|stk)\s*[:\-]\s*(\d{6,22})\s*$/imu],
+      ['signText',/^(?:ký bởi|người ký|ký điện tử bởi)\s*:\s*(.+)$/imu],
+      ['stampText',/^(?:con dấu|dấu của đơn vị)\s*:\s*(.+)$/imu]
+    ]){
+      const m=text.match(pattern);
+      if(m&&!fields[key]?.value)addF(key,m[1].trim(),75);
+    }
     const lineItems = (docTypeId === 'bank_statement') ? [] : extractLineItems(text);
     const bankTxs = (docTypeId === 'bank_statement') ? extractBankTransactions(text) : [];
 
@@ -298,7 +306,7 @@
   function getFieldVal(rec, key) {
     const f = rec && rec.fields && rec.fields[key];
     if (!f) return '';
-    return f.userValue !== null && f.userValue !== undefined ? String(f.userValue) : String(f.value || '');
+    return f.userValue !== null && f.userValue !== undefined ? String(f.userValue) : String(f.value ?? '');
   }
 
 
