@@ -134,7 +134,8 @@
       const name=_xmlTag(b,'THHDVu'),unit=_xmlTag(b,'DVTinh');
       const qty=decimal(b,'SLuong'),unitPrice=decimal(b,'DGia'),amount=decimal(b,'ThTien');
       const rate=_xmlTag(b,'TSuat');
-      if(repeated(b,['SLuong','DGia','ThTien','TSuat','THHDVu','DVTinh','TChat','STCKhau'])||!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||amount!==Math.round(qty*unitPrice)||
+      const _expXmlAmt=AuditInput.roundedProduct(Number(qty),Number(unitPrice),1);
+      if(repeated(b,['SLuong','DGia','ThTien','TSuat','THHDVu','DVTinh','TChat','STCKhau'])||!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||!Number.isSafeInteger(_expXmlAmt)||amount!==_expXmlAmt||
          rate&&rate!==vatRateRaw||Number(_xmlTag(b,'STCKhau'))||!['','1'].includes(_xmlTag(b,'TChat')))unsafeInvoice=true;
       const lineRate=rateNumber(rate);
       if(rate && (!Number.isFinite(lineRate)||lineRate>100)) unsafeInvoice=true;

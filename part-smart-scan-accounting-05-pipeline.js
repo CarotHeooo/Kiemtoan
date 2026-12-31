@@ -46,7 +46,14 @@
       const lv = localFields && localFields[k] ? String(localFields[k].value ?? '').trim() : '';
       const av = aiFields && aiFields[k] ? String(aiFields[k].value ?? '').trim() : '';
       const key=v=>{
-        if(['subtotal','vatAmount','total'].includes(k)&&/^\d{1,3}(?:[., ]\d{3})+$/.test(v))return v.replace(/\D/g,'');
+        if(['subtotal','vatAmount','total'].includes(k)){
+          const n=AuditInput.vnd(v);
+          if(Number.isSafeInteger(n)&&n>=0)return String(n);
+          if(/^\d{1,3}(?:[., ]\d{3})+$/.test(v))return v.replace(/\D/g,'');
+        }
+        if(k==='docNo'&&v)return AuditInput.invoiceKey(v)||v;
+        if(k==='vatRate'&&v)return normVatRateText(v).toUpperCase();
+        if(k==='series'&&v)return v.toUpperCase().replace(/\s+/g,'');
         if(['sellerMst','buyerMst'].includes(k))return v.replace(/[\s-]+/g,'');
         if(k==='docDate'&&/^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}$/.test(v)){
           const m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);

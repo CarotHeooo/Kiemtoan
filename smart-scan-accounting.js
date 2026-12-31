@@ -2068,7 +2068,14 @@
       const lv = localFields && localFields[k] ? String(localFields[k].value ?? '').trim() : '';
       const av = aiFields && aiFields[k] ? String(aiFields[k].value ?? '').trim() : '';
       const key=v=>{
-        if(['subtotal','vatAmount','total'].includes(k)&&/^\d{1,3}(?:[., ]\d{3})+$/.test(v))return v.replace(/\D/g,'');
+        if(['subtotal','vatAmount','total'].includes(k)){
+          const n=AuditInput.vnd(v);
+          if(Number.isSafeInteger(n)&&n>=0)return String(n);
+          if(/^\d{1,3}(?:[., ]\d{3})+$/.test(v))return v.replace(/\D/g,'');
+        }
+        if(k==='docNo'&&v)return AuditInput.invoiceKey(v)||v;
+        if(k==='vatRate'&&v)return normVatRateText(v).toUpperCase();
+        if(k==='series'&&v)return v.toUpperCase().replace(/\s+/g,'');
         if(['sellerMst','buyerMst'].includes(k))return v.replace(/[\s-]+/g,'');
         if(k==='docDate'&&/^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}$/.test(v)){
           const m=v.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/);
@@ -5404,7 +5411,8 @@
       const name=_xmlTag(b,'THHDVu'),unit=_xmlTag(b,'DVTinh');
       const qty=decimal(b,'SLuong'),unitPrice=decimal(b,'DGia'),amount=decimal(b,'ThTien');
       const rate=_xmlTag(b,'TSuat');
-      if(repeated(b,['SLuong','DGia','ThTien','TSuat','THHDVu','DVTinh','TChat','STCKhau'])||!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||amount!==Math.round(qty*unitPrice)||
+      const _expXmlAmt=AuditInput.roundedProduct(Number(qty),Number(unitPrice),1);
+      if(repeated(b,['SLuong','DGia','ThTien','TSuat','THHDVu','DVTinh','TChat','STCKhau'])||!name||!(qty>0)||unitPrice===null||!Number.isSafeInteger(amount)||!Number.isSafeInteger(_expXmlAmt)||amount!==_expXmlAmt||
          rate&&rate!==vatRateRaw||Number(_xmlTag(b,'STCKhau'))||!['','1'].includes(_xmlTag(b,'TChat')))unsafeInvoice=true;
       const lineRate=rateNumber(rate);
       if(rate && (!Number.isFinite(lineRate)||lineRate>100)) unsafeInvoice=true;
