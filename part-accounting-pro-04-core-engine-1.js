@@ -12,27 +12,16 @@
   // Ledger contract: integer hundredths internally. Conversion only at public boundaries.
   const ledgerMoney = value => fromMinor(toMinor(value)) || 0;
   const ledgerLines = entry => Array.isArray(entry?.lines)?entry.lines.filter(Boolean):[];
-  const isWipCostAcc = code => /^(621|622|623|627)/.test(code);
-  function isClosingEntry(j){
-    const lines=ledgerLines(j);
-    if(lines.some(l=>String(l.account).trim().startsWith('911')))return true;
-    // Older builds marked 154 → 632 as closing. This is a cost of sale.
-    return j.isClosing===true && !(lines.some(l=>/^154/.test(l.account))&&lines.some(l=>/^632/.test(l.account)));
-  }
+  const {isWipCostAcc,isClosingEntry}=AuditInput;
   function periodResult(){
-    let income=0,expense=0,tax=0,hasClosingInPeriod=false;
+    const totals={income:0,expense:0,tax:0};
+    let hasClosingInPeriod=false;
     for(const j of state.journalEntries){
       if(!isPostedJE(j)||!isValidIsoDate(j.date)||j.date<state.periodStart||j.date>state.periodEnd)continue;
       if(isClosingEntry(j)){hasClosingInPeriod=true;continue;}
-      for(const l of ledgerLines(j)){
-        const code=String(l.account).trim(),net=toMinor(l.debit)-toMinor(l.credit);
-        if(/^[57]/.test(code))income-=net;
-        if(/^[68]/.test(code)&&!isWipCostAcc(code))expense+=net;
-        if(/^821/.test(code))tax+=net;
-      }
+      for(const l of ledgerLines(j))AuditInput.addResultLine(totals,l.account,toMinor(l.debit)-toMinor(l.credit));
     }
-    return {revenue:fromMinor(income),expenses:fromMinor(expense),netProfit:fromMinor(income-expense),
-      profitBeforeTax:fromMinor(income-expense+tax),incomeTaxExpense:fromMinor(tax),hasClosingInPeriod};
+    return {...AuditInput.financialResult(totals),hasClosingInPeriod};
   }
 
   function computeAccountBalances(opts) {
@@ -492,14 +481,7 @@
     return {...jr,voucher:vr.voucher};
   }
 
-  function voucherParty(v) {
-    return String(v.sellerMst || v.taxCode || v.party || v.partner || '').normalize('NFC').toLowerCase().replace(/[\s.\-]/g,'');
-  }
-  function voucherIdentity(v) {
-    const party = voucherParty(v);
-    const series = String(v.series || v.docSerial || '').toLowerCase().replace(/[\s-]/g,'').replace(/^[12](?=[a-z]\d{2}[a-z])/,'');
-    return JSON.stringify([v.type,party,series,AuditInput.invoiceKey(v.docNo || v.code),String(v.docDate).slice(0,4)]);
-  }
+  const {voucherIdentity,vatCategory,vatDataError}=AuditInput;
   function addVoucher(v) {
     if (!state) loadState();
     v = v || {};
@@ -584,7 +566,7 @@
       if (_vatReason) warnings.push(msg + ` (Lý do ngoại lệ: ${_vatReason})`);
       else errors.push(msg + ' (AP-23: nhập vatMismatchReason nếu có chiết khấu/phí hợp lệ.)');
     }
-    if (_amountExVat !== undefined && _vatAmount !== undefined && vatR >= 0 && Math.abs(Math.round((_amountExVat * vatR) / 100) - _vatAmount) > 0) {
+    if (_amountExVat !== undefined && _vatAmount !== undefined && vatR >= 0 && Math.abs(AuditInput.vatVnd(_amountExVat,vatR) - _vatAmount) > 0) {
       const msg2 = 'Tiền VAT không khớp tiền chưa VAT × thuế suất — kiểm tra thuế suất/giá trị chịu thuế.';
       if (_vatReason) warnings.push(msg2 + ` (Lý do ngoại lệ: ${_vatReason})`);
       else errors.push(msg2 + ' (AP-23: nhập vatMismatchReason nếu có ngoại lệ.)');
@@ -762,7 +744,7 @@
     if(!o.metaOnly&&next.vatRate===8&&next.docDate>='2027-01-01'&&(next.docDate!==v.docDate||next.vatRate!==v.vatRate)&&p.confirmExpired8Pct!==true)
       errors.push('CẦN XÁC NHẬN · Thuế suất GTGT 8% · NQ 204/2025/QH15 và Điều 1, khoản 1 Điều 2 NĐ 174/2025/NĐ-CP giảm 2% đến hết 31/12/2026; từ 01/01/2027 các nhóm này quay lại 10% theo Luật Thuế GTGT 2024. Kiểm tra ngày giao dịch, điều chỉnh và văn bản mới trước khi xác định thuế suất.');
     if(!o.metaOnly&&next.amountExVat!=null&&next.vatAmount!=null&&next.vatRate!=null&&
-      Math.round(next.amountExVat*next.vatRate/100)!==next.vatAmount&&!String(p.vatMismatchReason||'').trim())
+      AuditInput.vatVnd(Number(next.amountExVat),Number(next.vatRate))!==Number(next.vatAmount)&&!String(p.vatMismatchReason||'').trim())
       errors.push('Tiền thuế không khớp. Đối chiếu từng dòng và căn cứ điều chỉnh.');
     if (!o.metaOnly && next.vatAmount !== undefined && next.amount !== undefined && next.vatAmount > next.amount) {
       errors.push('Tiền thuế GTGT không được lớn hơn tổng số tiền chứng từ.');
@@ -979,28 +961,11 @@
           val += tq * tu;
           fifoLayers.push({ qty: tq, unit: tu });
         } else if (t.dir === 'OUT') {
-          if (activeMethod === 'FIFO') {
-            let need = tq, costOut = 0;
-            while (need > 0 && firstLayer < fifoLayers.length) {
-              const layer = fifoLayers[firstLayer];
-              const take = Math.min(layer.qty, need);
-              layer.qty -= take;
-              if (!layer.qty) firstLayer++;
-              need -= take;
-              costOut += take * layer.unit;
-            }
-            if (need > 0) costOut += need * (qty > 0 ? val / qty : 0);
-            qty -= tq;
-            val -= costOut;
-          } else if (activeMethod === 'SPECIFIC') {
-            if(price==null||!String(price).trim()||!Number.isFinite(Number(price))){invalidTxns++;return;}
-            qty -= tq;
-            val -= tq * tu;
-          } else {
-            const avg = qty > 0 ? val / qty : 0;
-            qty -= tq;
-            val -= tq * avg;
-          }
+          if(activeMethod==='SPECIFIC'&&(price==null||!String(price).trim()||!Number.isFinite(Number(price)))){invalidTxns++;return;}
+          const issue=AuditInput.stockIssue(activeMethod,fifoLayers,firstLayer,qty,val,tq,tu);
+          firstLayer=issue.first;
+          val=issue.remaining;
+          qty-=tq;
         }
         // Only cancel floating point dust from subtraction, never a small receipt.
         if (t.dir==='OUT' && Math.abs(qty) <= 8*Number.EPSILON*tq) qty = 0;

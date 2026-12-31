@@ -1,19 +1,14 @@
 
     function calcMaterialityLevels(omAmount, pmPct = 0.75, cttPct = 0.05) {
-      const om = Number(omAmount) || 0;
-      if (om <= 0) return null;
-      const pPct = Math.min(0.95, Math.max(0.1, Number(pmPct) || 0.75));
-      const cPct = Math.min(0.25, Math.max(0.01, Number(cttPct) || 0.05));
-      const pm = Math.round(om * pPct);
-      const ctt = Math.round(pm * cPct);
-      return { om: Math.round(om), pm, ctt, pmPct: pPct, cttPct: cPct };
+      return AuditInput.materialityLevels(omAmount,pmPct,cttPct);
     }
 
     function getAuditMateriality(auditId) {
       if (!auditId) return null;
       const a = (APP.audits || []).find((x) => x && x.id === auditId);
       if (!a || !(Number(a.materiality_om) > 0)) return null;
-      return calcMaterialityLevels(a.materiality_om, a.materiality_pm_pct || 0.75, a.materiality_ctt_pct || 0.05);
+      const basis=a.materiality_ctt_basis??(a.materiality_ctt!=null||a.materiality_ctt_pct!=null?'PM':'OM');
+      return AuditInput.materialityLevels(a.materiality_om,a.materiality_pm_pct??.75,a.materiality_ctt_pct??.05,basis);
     }
 
     function projectMisstatement(sampleError, sampleValue, popValue, method = 'random', pm = null) {
@@ -26,26 +21,26 @@
       const pVal = Number(popValue) || 0;
       if (method === 'top_value') {
         return {
-          known_error: Math.round(err),
-          projected_error: Math.round(err),
+          known_error: Math.sign(err)*Math.round(Math.abs(err)),
+          projected_error: Math.sign(err)*Math.round(Math.abs(err)),
           extrapolated: false,
-          exceeds_pm: pm > 0 ? Math.abs(err) >= pm : null,
+          exceeds_pm: pm > 0 ? Math.round(Math.abs(err)) >= pm : null,
           note: 'Chọn phần tử then chốt (key items) — KHÔNG ngoại suy ra toàn tổng thể.'
         };
       }
       if (!valid(sampleValue)||!valid(popValue)||sVal <= 0 || pVal <= 0 || sVal > pVal) {
         return {
-          known_error: Math.round(err),
+          known_error: Math.sign(err)*Math.round(Math.abs(err)),
           projected_error: null,
           extrapolated: false,
           exceeds_pm: null,
           note: 'Giá trị mẫu và tổng thể phải dương, mẫu không vượt tổng thể.'
         };
       }
-      const proj = Math.sign(err)*Math.round((Math.abs(err) / sVal) * pVal);
+      const proj = AuditInput.projectError(err,sVal,pVal);
       if(!Number.isSafeInteger(proj))return {known_error:err,projected_error:null,extrapolated:false,exceeds_pm:null,note:'Kết quả vượt giới hạn chính xác.'};
       return {
-        known_error: Math.round(err),
+        known_error: Math.sign(err)*Math.round(Math.abs(err)),
         projected_error: proj,
         extrapolated: true,
         exceeds_pm: pm > 0 ? Math.abs(proj) >= pm : null,
@@ -276,12 +271,14 @@
           if (day === 0 || day === 6) weekendCount++;
         }
         if (tot >= 10000000 && tot % 1000000 === 0) roundCount++;
-        const pm = String(d.payment_method || '').trim().toLowerCase();
-        const kind=pm.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[đĐ]/g,'d').replace(/\s+/g,' ');
-        if (/^(tm|tien mat|cash|111\d*)$/.test(kind)) cashTotal += tot;
-        else if (/^(ck|chuyen khoan|khong dung tien mat|ngan hang|bank|112\d*)$/.test(kind)) nonCashTotal += tot;
+        const kind=AuditInput.paymentKind(d.payment_method);
+        if(kind==='cash')cashTotal+=tot;
+        else if(kind==='bank'||kind==='noncash')nonCashTotal+=tot;
         if (sub > 0 && d.vat!=null && String(d.vat).trim() && Number.isFinite(vat)) {
-          const rate = [0,5,8,10].find(r=>Math.abs(Math.round(sub*r/100)-vat)<=1);
+          const rawRate=d.vat_rate??d.vatRate;
+          const rate=rawRate==null||String(rawRate).trim()===''?AuditInput.inferVatRate(sub,vat):
+            /^\d+(?:[.,]\d+)?%?$/.test(String(rawRate).trim())?Number(String(rawRate).trim().replace('%','').replace(',','.')):null;
+          if(rate===null||AuditInput.vatVnd(sub,rate)!==vat){vatBuckets['Khác']++;return;}
           if (rate === 0) vatBuckets['0%']++;
           else if (rate === 5) vatBuckets['5%']++;
           else if (rate === 8) vatBuckets['8%']++;
@@ -291,7 +288,7 @@
       });
 
       const topVendors = Array.from(vendorMap.entries())
-        .map(([vendor, amount]) => ({ vendor:vendorNames.get(vendor), amount: Math.round(amount), share_pct: totalSpend > 0 ? Number(((amount / totalSpend) * 100).toFixed(1)) : 0 }))
+        .map(([vendor, amount]) => ({ vendor:vendorNames.get(vendor), amount: Math.round(amount), share_pct: AuditInput.sharePercent(amount,totalSpend) }))
         .sort((a, b) => b.amount - a.amount)
         .slice(0, 5);
       const monthlyTrend = Array.from(monthMap.entries())
@@ -306,7 +303,7 @@
         max_spend: totals.length ? Math.max(...totals) : 0,
         cash_total: Math.round(cashTotal),
         non_cash_total: Math.round(nonCashTotal),
-        cash_ratio_pct: totalSpend > 0 ? Number(((cashTotal / totalSpend) * 100).toFixed(1)) : 0,
+        cash_ratio_pct: AuditInput.sharePercent(cashTotal,totalSpend),
         vat_rate_buckets: vatBuckets,
         top_vendors: topVendors,
         monthly_trend: monthlyTrend,

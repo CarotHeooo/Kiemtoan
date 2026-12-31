@@ -130,18 +130,22 @@
     }
   }
 
+  function invoiceAmounts(o){
+    const amount=Number(o.amount),vatRate=Number(o.vatRate),rawDiscount=Number(o.discount??0);
+    if(![o.amount,o.vatRate,o.discount??0].every(x=>typeof x==='number'||typeof x==='string'&&/^\d+(?:\.\d+)?$/.test(x.trim()))||
+        ![amount,rawDiscount].every(x=>Number.isSafeInteger(x)&&x>=0)||!Number.isFinite(vatRate)||vatRate<0||vatRate>100||
+        (o.isGross!==undefined&&typeof o.isGross!=='boolean'))throw new RangeError('Kiểm tra tiền hàng, chiết khấu, thuế suất và giá gồm thuế.');
+    const gross=o.isGross!==false;
+    const netBeforeDisc=gross?amount-AuditInput.vatVnd(amount,vatRate,true):amount;
+    const discount=Math.min(netBeforeDisc,rawDiscount),netAfterDisc=netBeforeDisc-discount;
+    const vatAmt=gross&&!discount?amount-netBeforeDisc:AuditInput.vatVnd(netAfterDisc,vatRate);
+    if(!Number.isSafeInteger(netAfterDisc+vatAmt))throw new RangeError('Tổng hóa đơn vượt giới hạn.');
+    return {vatRate,netBeforeDisc,discount,discountCapped:rawDiscount>netBeforeDisc,netAfterDisc,vatAmt};
+  }
+
   function buildSaleJournalLines(opts) {
     const o = opts || {};
-    const grossOrNet = Math.max(0, Number(o.amount) || 0);
-    const vatRate = Math.max(0, Number(o.vatRate) || 0);
-    const rawDiscount = Math.max(0, Number(o.discount) || 0);
-    const isGross = o.isGross !== false;
-    const netBeforeDisc = (isGross && vatRate > 0) ? Math.round((grossOrNet * 100) / (100 + vatRate)) : Math.round(grossOrNet);
-    const discount = Math.min(netBeforeDisc, rawDiscount);
-    const discountCapped = rawDiscount > netBeforeDisc;
-    const netAfterDisc = Math.max(0, netBeforeDisc - discount);
-    const vatAmt = isGross && !discount ? Math.round(grossOrNet)-netBeforeDisc
-      : Math.round((netAfterDisc * vatRate) / 100);
+    const {vatRate,netBeforeDisc,discount,discountCapped,netAfterDisc,vatAmt}=invoiceAmounts(o);
     const totalReceivable = netAfterDisc + vatAmt;
     const paidNow = Math.max(0, Math.min(totalReceivable, Number(o.paidNow) || 0));
     const creditLeft = totalReceivable - paidNow;
@@ -163,16 +167,7 @@
 
   function buildPurchaseJournalLines(opts) {
     const o = opts || {};
-    const grossOrNet = Math.max(0, Number(o.amount) || 0);
-    const vatRate = Math.max(0, Number(o.vatRate) || 0);
-    const rawDiscount = Math.max(0, Number(o.discount) || 0);
-    const isGross = o.isGross !== false;
-    const netBeforeDisc = (isGross && vatRate > 0) ? Math.round((grossOrNet * 100) / (100 + vatRate)) : Math.round(grossOrNet);
-    const discount = Math.min(netBeforeDisc, rawDiscount);
-    const discountCapped = rawDiscount > netBeforeDisc;
-    const netAfterDisc = Math.max(0, netBeforeDisc - discount);
-    const vatAmt = isGross && !discount ? Math.round(grossOrNet)-netBeforeDisc
-      : Math.round((netAfterDisc * vatRate) / 100);
+    const {vatRate,netBeforeDisc,discount,discountCapped,netAfterDisc,vatAmt}=invoiceAmounts(o);
     const totalPayable = netAfterDisc + vatAmt;
     const paidNow = Math.max(0, Math.min(totalPayable, Number(o.paidNow) || 0));
     const creditLeft = totalPayable - paidNow;

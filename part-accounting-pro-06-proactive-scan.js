@@ -98,7 +98,7 @@
         review('VAT_RATE_REVIEW','Thuế suất cần kiểm tra',m.vat??total,'Thuế suất '+m.rate+'% ngoài nhóm sàng lọc 0/5/8/10%'+(m.vat==null?' · chưa có tiền thuế':' · VAT '+fmt(m.vat)),'Kiểm tra loại hàng, phương pháp thuế, thời điểm và hóa đơn gốc.');
       if(m.vat!=null){
         const postedTax=dr(/^133/)+cr(/^3331/);
-        const calculated=m.base!=null&&m.rate!=null?Math.round(m.base*m.rate/100):null;
+        const calculated=m.base!=null&&m.rate!=null?AuditInput.vatVnd(m.base,m.rate):null;
         const diffTax=Math.max(calculated==null?0:Math.abs(calculated-m.vat),postedTax>0?Math.abs(postedTax-m.vat):0);
         if(diffTax>1)
           review('VAT_RECON','Đối chiếu VAT',diffTax,'VAT tệp '+fmt(m.vat)+(calculated==null?'':' · '+fmt(m.base)+' × '+m.rate+'% = '+fmt(calculated))+(postedTax?' · TK 133/3331 '+fmt(postedTax):''),'So từng hóa đơn, mức thuế, phân bổ và làm tròn. Không suy ra tiền trước thuế từ tổng Nợ.');
@@ -310,7 +310,7 @@
       const j = linked[0];
       const total = side => ledgerLines(j).reduce((n,l) => n + toMinor(l[side] || 0), 0);
       const _vGross = (v.vatIncluded === false || v.amountIncludesVat === false)
-        ? (Number(v.amount) || 0) + (Number.isFinite(Number(v.vatAmount)) && v.vatAmount !== '' && v.vatAmount != null ? Number(v.vatAmount) : Math.round((Number(v.amount) || 0) * (Number(v.vatRate) || 0) / 100))
+        ? (Number(v.amount) || 0) + (Number.isFinite(Number(v.vatAmount)) && v.vatAmount !== '' && v.vatAmount != null ? Number(v.vatAmount) : AuditInput.vatVnd(Number(v.amount),Number(v.vatRate??0)))
         : Number(v.amount);
       return j.date !== (v.postDate || v.docDate) || total('debit') !== toMinor(_vGross) || total('credit') !== toMinor(_vGross);
     });

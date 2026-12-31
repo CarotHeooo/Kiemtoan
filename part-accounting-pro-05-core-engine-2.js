@@ -23,28 +23,12 @@
     let monthly=computeMonthlyDepreciation(a);
     if(a.startDate?.slice(0,7)===ym){
       const days=Number(lastDayOfMonth(ym).slice(-2));
-      monthly=Math.round(monthly*(days-Number(a.startDate.slice(-2))+1)/days);
+      monthly=AuditInput.roundedProduct(monthly,days-Number(a.startDate.slice(-2))+1,days);
     }
-    return remain-monthly<=1 ? remain : Math.min(remain,monthly);
+    return Math.min(remain,monthly);
   }
   function computeMonthlyDepreciation(asset) {
-    const cost = Number(asset && asset.cost) || 0;
-    const months = Number(asset && asset.lifeMonths);
-    if (!(cost > 0) || !Number.isFinite(months) || months < 1) return 0;
-    const salvage = Math.min(cost, Math.max(0, Number(asset.salvage) || 0));
-    const n = Math.floor(months);
-    const totalDep = Math.round(cost - salvage);
-    const base = Math.floor(totalDep / n);
-    const accumRaw = asset && (asset.accumulated !== undefined ? asset.accumulated : asset.accumDep);
-    if (accumRaw !== undefined && accumRaw !== null && accumRaw !== '' && Number.isFinite(Number(accumRaw))) {
-      const remain = Math.max(0, totalDep - Math.round(Number(accumRaw)));
-      if (remain === 0) return 0;
-      const doneMonths = Number(asset && asset.depMonths);
-      if (Number.isFinite(doneMonths) && doneMonths >= n - 1) return remain;
-      if (remain <= base + n) return remain;
-      return base;
-    }
-    return Math.round(totalDep / n);
+    return AuditInput.monthlyDepreciation(asset);
   }
 
   function computePayroll(gross, dependents, bonus, deduction, periodDate, opts) {
@@ -121,204 +105,20 @@
     const _isPre2026Pit = effDate < '2026-01-01';
     const _cfgPersonal = dedAmt(p.personalDeduction, 'Giảm trừ bản thân');
     const _cfgDependent = dedAmt(p.dependentDeduction, 'Giảm trừ người phụ thuộc');
-    const _personalDed = (_isPre2026Pit && _cfgPersonal === 15500000) ? 11000000 : _cfgPersonal;
-    const _dependentDed = (_isPre2026Pit && _cfgDependent === 6200000) ? 4400000 : _cfgDependent;
+    const _personalDed = (_isPre2026Pit && _cfgPersonal === AuditInput.pitDefault.personal) ? 11000000 : _cfgPersonal;
+    const _dependentDed = (_isPre2026Pit && _cfgDependent === AuditInput.pitDefault.dependent) ? 4400000 : _cfgDependent;
     if (_isPre2026Pit) warnings.push('Kỳ lương trước 2026: áp dụng giảm trừ 11tr/4,4tr (NQ 954/2020) và biểu TNCN 7 bậc cũ.');
-    const taxable = Math.max(0, totalIncome - empIns - _personalDed - dep * _dependentDed);
-    // Biểu thuế TNCN lũy tiến: trước 2026 dùng 7 bậc (TT 111/2013); từ kỳ tính thuế 2026 dùng 5 bậc (Luật TNCN 109/2025/QH15)
-    const brackets = _isPre2026Pit
-      ? [
-          [5000000, 0.05], [5000000, 0.10], [8000000, 0.15], [14000000, 0.20],
-          [20000000, 0.25], [28000000, 0.30], [Infinity, 0.35]
-        ]
-      : [
-          [10000000, 0.05], [20000000, 0.10], [30000000, 0.20],
-          [40000000, 0.30], [Infinity, 0.35]
-        ];
-    let rem = taxable, pit = 0;
-    for (const [span, rate] of brackets) {
-      if (rem <= 0) break;
-      const chunk = Math.min(rem, span);
-      pit += chunk * rate;
-      rem -= chunk;
-    }
-    pit = Math.round(pit);
+    const calculation=AuditInput.monthlyPit(totalIncome,empIns,dep,effDate,_personalDed,_dependentDed);
+    if(calculation.error)throw new RangeError(calculation.error);
+    const {taxable,tax:pit}=calculation;
     const net = Math.round(totalIncome - empIns - pit - d);
     if (net < 0) warnings.push('Thực lĩnh âm (' + fmt(net) + ') — khoản trừ vượt thu nhập, kiểm tra lại trước khi chi lương.');
     return { bonus: b, allowance: allow, insurableAllowance: insAllow, insBase, baseBB, baseTN, appliedCapBhxhBhyt: capBB, totalIncome, empIns, orgIns, empInsBreakdown, orgInsBreakdown, taxable, pit, net, deduction: d, warnings };
   }
 
-  // Kết chuyển thuế GTGT còn được khấu trừ qua các kỳ trước kỳ đang mở (theo tháng; kỳ dài hơn 45 ngày thì theo quý).
-  function computeVatCarryForward() {
-    let credit = Math.max(0, Math.round(Number(state.openingVatCredit) || 0));
-    const start = state.periodStart;
-    if (!start || !isValidIsoDate(start)) return credit;
-    const quarterly = state.periodEnd && (Date.parse(state.periodEnd) - Date.parse(start)) > 45 * 86400000;
-    // Apply exactly the same eligibility, adjustments and duplicate rules to past periods.
-    const periods = new Map();
-    for (const v of state.vouchers) {
-      if (!v || v.voided || !isValidIsoDate(v.docDate) || v.docDate >= start) continue;
-      const month = Number(v.docDate.slice(5, 7));
-      const key = v.docDate.slice(0, 5) + (quarterly ? Math.ceil(month / 3) : v.docDate.slice(5, 7));
-      if (!periods.has(key)) periods.set(key, []);
-      periods.get(key).push(v);
-    }
-    for (const key of [...periods.keys()].sort()) {
-      credit = summarizeVat(periods.get(key), credit).vatCredit;
-    }
-    return credit;
-  }
-
   function computeTaxSummary() {
     if (!state) loadState();
-    return summarizeVat(state.vouchers, computeVatCarryForward(), state.periodStart, state.periodEnd);
-  }
-
-  function vatPaymentKind(method) {
-    return AuditInput.paymentKind(method);
-  }
-
-  // Canonical stored values only. Localized numbers are parsed at import.
-  function vatCategory(v) {
-    const code=String(v.vatCode||'').trim().toUpperCase();
-    const rate=typeof v.vatRate==='string'?v.vatRate.trim().toUpperCase():'';
-    return ['KCT','KKKNT'].includes(code)?code:['KCT','KKKNT'].includes(rate)?rate:'';
-  }
-  function vatDataError(v) {
-    const present=x=>x!=null && x!=='';
-    const numeric=x=>typeof x==='number'||(typeof x==='string' && /^\d+(?:\.\d+)?$/.test(x.trim()));
-    const money=x=>numeric(x)&&Number.isSafeInteger(Number(x))&&Number(x)>=0&&Number(x)<=9e13;
-    if (!money(v.amount)||Number(v.amount)===0) return 'Số tiền phải là số nguyên đồng dương trong giới hạn lưu trữ.';
-    if ([v.vatAmount,v.amountExVat].some(x=>present(x)&&!money(x))) return 'Tiền hàng và VAT phải là số nguyên đồng không âm.';
-    const category=vatCategory(v);
-    const coded=category&&typeof v.vatRate==='string'&&v.vatRate.trim().toUpperCase()===category;
-    if (present(v.vatRate)&&!coded&&(!numeric(v.vatRate)||Number(v.vatRate)<0||Number(v.vatRate)>100)) return 'Thuế suất không hợp lệ.';
-    const rate=coded?0:Number(v.vatRate||0);
-    if(category&&rate!==0||rate===0&&Number(v.vatAmount)>0)return 'Mã miễn kê khai, 0% hoặc thiếu thuế suất không khớp tiền thuế.';
-    const flags=[v.vatIncluded,v.amountIncludesVat].filter(x=>x!=null);
-    if (flags.some(x=>typeof x!=='boolean')||new Set(flags).size>1) return 'Cần xác nhận giá đã gồm hay chưa gồm VAT.';
-    const amt=Number(v.amount), net=Number(v.amountExVat), tax=Number(v.vatAmount);
-    if (present(v.vatAmount)&&tax>amt) return 'Thuế GTGT vượt số tiền chứng từ.';
-    if (present(v.amountExVat)) {
-      const excluded=flags[0]===false;
-      const expected=excluded?net:net+(present(v.vatAmount)?tax:Math.round(net*rate/100));
-      const reason=typeof v.vatMismatchReason==='string' && v.vatMismatchReason.trim();
-      if (!reason && (excluded||present(v.vatAmount)||present(v.vatRate)) && expected!==amt)
-        return 'Tiền chưa VAT và thuế không khớp số tiền chứng từ.';
-      if (!reason && net>amt) return 'Tiền hàng vượt tổng chứng từ.';
-    }
-    return '';
-  }
-
-  function summarizeVat(vouchers, openingVatCredit, start, end, schedule) {
-    let vatIn = 0, vatOut = 0, invalidCount = 0, ignoredTypeCount = 0, outOfPeriodCount = 0;
-    // BUG-TAX-01 (v9.73): khử trùng hóa đơn theo (loại + đối tác + số HĐ) khi tính
-    // bảng kê chính thức; bản trùng bị TẠM LOẠI khỏi VAT và liệt kê riêng.
-    const _seenInv = new Set();
-    const duplicateVouchers = [];
-    const expired8PctVouchers = [];
-    const transition8PctVouchers = [];
-    const unusualRateVouchers = [];
-    let duplicateVatIn = 0, duplicateVatOut = 0, nonDeductibleCashVatIn = 0, pendingPaymentVatIn = 0;
-    const nonDeductibleCashVouchers = [], pendingPaymentVouchers = [];
-    const byRate = { 'KCT':0, 'KKKNT':0, '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
-    const vatInByRate = { 'KCT':0, 'KKKNT':0, '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
-    const vatOutByRate = { 'KCT':0, 'KKKNT':0, '0%': 0, '5%': 0, '8%': 0, '10%': 0, 'Khác': 0 };
-    const invalidVouchers = [];
-    const cashByDay = new Map();
-    const inputs = [];
-    vouchers.filter((v) => v && !v.voided).forEach((v) => {
-      const category=vatCategory(v), r=category?0:Number(v.vatRate||0);
-      const amt = Number(v.amount);
-      const dateOk=isValidIsoDate(v.docDate);
-      if (dateOk && ((start && v.docDate < start) || (end && v.docDate > end))) { outOfPeriodCount++; return; }
-      const error=dateOk?vatDataError(v):'Ngày chứng từ không hợp lệ.';
-      if (error) {
-        invalidCount++;
-        invalidVouchers.push({id:v.id,code:v.docNo||v.code||v.id||'Thiếu mã',error});
-        return;
-      }
-      const isSaleAdj = (v.type === 'Hàng bán bị trả lại' || v.type === 'Giảm giá hàng bán');
-      const isBuyAdj = (v.type === 'Hàng mua trả lại' || v.type === 'Hàng mua bị trả lại' || v.type === 'Giảm giá hàng mua');
-      if (v.type !== 'Hóa đơn đầu vào' && v.type !== 'Hóa đơn đầu ra' && !isSaleAdj && !isBuyAdj) { if (r > 0) ignoredTypeCount += 1; return; }
-      const key = category || ([0,5,8,10].includes(r) ? `${r}%` : 'Khác');
-      if (r === 8 && v.docDate >= '2027-01-01') { expired8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
-      if (r === 8 && ((typeof AuditInput!=='undefined'&&AuditInput.isVat8Transition)?AuditInput.isVat8Transition(v.docDate):(v.docDate >= '2026-12-25' && v.docDate <= '2026-12-31'))) { transition8PctVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate }); }
-      if (r !== 0 && r !== 5 && r !== 8 && r !== 10) { unusualRateVouchers.push({ id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, vatRate: r }); }
-      const hasExVat = v.amountExVat !== undefined && v.amountExVat !== null && v.amountExVat !== '' && Number.isFinite(Number(v.amountExVat));
-      const hasVatAmt = v.vatAmount !== undefined && v.vatAmount !== null && v.vatAmount !== '' && Number.isFinite(Number(v.vatAmount)) && Number(v.vatAmount) >= 0;
-      const vatAmt = hasVatAmt
-        ? Math.round(Number(v.vatAmount))
-        : hasExVat
-          ? Math.round((Number(v.amountExVat) * r) / 100)
-          : (v.vatIncluded === false || v.amountIncludesVat === false)
-            ? Math.round((amt * r) / 100)
-            : Math.round((amt * r) / (100 + r));
-      if(vatAmt>amt){invalidCount++;return;}
-      const _invParty = voucherParty(v);
-      const _invKey = AuditInput.invoiceKey(v.docNo || v.code) ? voucherIdentity(v) : '';
-      const isAdjustment=isBuyAdj||isSaleAdj;
-      const sign=isAdjustment?-1:1;
-      const net=hasExVat?Math.round(Number(v.amountExVat)):(v.vatIncluded===false||v.amountIncludesVat===false)?amt:amt-vatAmt;
-      const row=schedule&&{v,out:isSaleAdj||v.type==='Hóa đơn đầu ra',rate:category||r,net:sign*net,gross:sign*((v.vatIncluded===false||v.amountIncludesVat===false)?amt+vatAmt:amt),original:sign*vatAmt,
-        included:sign*vatAmt,note:'',status:isAdjustment?'Đã trừ điều chỉnh':'Đã tính vào tổng VAT'};
-      if(row)schedule.push(row);
-      if (_invKey && _seenInv.has(_invKey)) {
-        if(row)Object.assign(row,{included:0,status:'NGHI TRÙNG — ĐÃ TẠM LOẠI khỏi tổng VAT'});
-        duplicateVouchers.push({ id: v.id, code: v.docNo || v.code || '', type: v.type, docDate: v.docDate, amount: Math.round(amt), vatAmt });
-        if (isBuyAdj||v.type === 'Hóa đơn đầu vào') duplicateVatIn += vatAmt; else duplicateVatOut += vatAmt;
-        return;
-      }
-      if (_invKey && (v.type!=='Hóa đơn đầu vào'||key!=='Khác')) _seenInv.add(_invKey);
-      if (isSaleAdj) {
-        vatOut -= vatAmt;
-        byRate[key] -= vatAmt;
-        vatOutByRate[key] -= vatAmt;
-        return;
-      }
-      if (isBuyAdj) {
-        vatIn -= vatAmt;
-        byRate[key] -= vatAmt;
-        vatInByRate[key] -= vatAmt;
-        return;
-      }
-      if (v.type === 'Hóa đơn đầu vào') {
-        // BUG-NV-002: Không cộng thuế suất bất hợp lệ (ngoài 0/5/8/10%) vào thuế GTGT đầu vào khấu trừ
-        if (r !== 0 && r !== 5 && r !== 8 && r !== 10) {
-          if(row)Object.assign(row,{included:0,status:'CẦN XÁC NHẬN · Thuế suất chưa được tính'});
-          return;
-        }
-        const pmRaw = String(v.paymentMethod || v.payMethod || v.paymentType || '').trim();
-        const kind = vatPaymentKind(pmRaw);
-        const isBank = kind==='bank'||kind==='noncash', isCash = kind==='cash';
-        const day = isCash && _invParty ? _invParty + '|' + v.docDate : '';
-        const gross = (v.vatIncluded === false || v.amountIncludesVat === false) ? amt + vatAmt : amt;
-        if (day) cashByDay.set(day, (cashByDay.get(day) || 0) + gross);
-        inputs.push({ v, day, gross, amt, vatAmt, key, isCash, isBank, pmRaw, row });
-      }
-      if (v.type === 'Hóa đơn đầu ra') { vatOut += vatAmt; byRate[key] += vatAmt; vatOutByRate[key] += vatAmt; }
-    });
-    // Aggregate only unique cash invoices with a known supplier on the same day.
-    for (const { v, day, gross, amt, vatAmt, key, isCash, isBank, pmRaw, row } of inputs) {
-      const limit=AuditInput.vatCashLimit(v.docDate);
-      if (vatAmt>0 && !isBank && (gross >= limit || (day && cashByDay.get(day) >= limit))) {
-        if(row)Object.assign(row,{included:0,
-          status:isCash?'Đã loại khỏi VAT khấu trừ':'Chờ xác nhận thanh toán, chưa tính khấu trừ',
-          note:(day&&gross<limit?'Gộp tiền mặt cùng ngày và nhà cung cấp':'Tiền mặt/chưa rõ thanh toán')+' ≥ '+fmt(limit)+(v.docDate>=AuditInput.taxRules.nonCashVatStart?' (NĐ 181/2025)':'')});
-        const detail = { id: v.id, code: v.docNo || v.code || '', docDate: v.docDate, amount: gross, vatAmt, vatRate:Number(v.vatRate), paymentMethod: pmRaw, payLabel:pmRaw || "Chưa ghi hình thức TT" };
-        if (isCash) {
-          nonDeductibleCashVatIn += vatAmt;
-          nonDeductibleCashVouchers.push(detail);
-        } else {
-          pendingPaymentVatIn += vatAmt;
-          pendingPaymentVouchers.push(detail);
-        }
-        continue;
-      }
-      vatIn += vatAmt; byRate[key] += vatAmt; vatInByRate[key] += vatAmt;
-    }
-    const balance = vatOut - vatIn - openingVatCredit;
-    return { openingVatCredit, vatIn, vatOut, vatPayable: balance > 0 ? balance : 0, vatCredit: balance < 0 ? -balance : 0, byRate, vatInByRate, vatOutByRate, invalidCount, invalidVouchers, ignoredTypeCount, outOfPeriodCount, duplicateCount: duplicateVouchers.length, duplicateVouchers, duplicateVatIn, duplicateVatOut, expired8PctVouchers, transition8PctVouchers, unusualRateVouchers, nonDeductibleCashVatIn, nonDeductibleCashCount: nonDeductibleCashVouchers.length, nonDeductibleCashVouchers, pendingPaymentVatIn, pendingPaymentCount: pendingPaymentVouchers.length, pendingPaymentVouchers };
+    return AuditInput.taxSummary(state);
   }
 
   function computeTaxCompliance() {
@@ -334,36 +134,10 @@
     const rev = Math.max(0, fs.revenue);
     const profitBeforeTax = fs.profitBeforeTax;
     const policy=state.taxPolicy?.byYear?.[state.periodStart.slice(0,4)]??state.taxPolicy??{};
-    const rawPrevRev=policy.prevYearRevenue;
     const _periodYear=Number(state.periodStart.slice(0,4));
-    const yearOK=policy.prevRevenueYear===undefined||policy.prevRevenueYear===_periodYear-1;
-    const hasPrevRev=yearOK&&(typeof rawPrevRev==='number'||typeof rawPrevRev==='string'&&/^\d+$/.test(rawPrevRev))&&
-      Number.isSafeInteger(Number(rawPrevRev))&&Number(rawPrevRev)>=0;
-    const prevRev=hasPrevRev?Number(rawPrevRev):null;
-    const _isCitExempt2026 = hasPrevRev && prevRev <= 1000000000 && _periodYear >= 2026;
-    const defaultRate = hasPrevRev && _periodYear>=2025
-      ? (_isCitExempt2026 ? 0 : (prevRev <= 3000000000 ? 15 : (prevRev <= 50000000000 ? 17 : 20)))
-      : 20;
-    const rawRate=policy.citRatePct;
-    const manual=policy.citRateOverride===true&&(typeof rawRate==='number'||typeof rawRate==='string')&&
-      /^\d+(?:\.\d{1,2})?$/.test(String(rawRate))&&Number(rawRate)>0&&Number(rawRate)<=50;
-    const citRatePct=manual?Number(rawRate):defaultRate;
-    const citTierLabel=manual?citRatePct+'% theo cấu hình thủ công':
-      !hasPrevRev?'20% tạm tính, chưa có doanh thu hợp lệ của năm trước':
-      citRatePct+'% ước tính theo doanh thu năm '+(_periodYear-1)+', cần xác minh điều kiện áp dụng';
-    // Profit in hundredths of VND × basis points. Round once to whole VND.
-    const citBeforeReduction=profitBeforeTax>0?Number((BigInt(toMinor(profitBeforeTax))*BigInt(Math.round(citRatePct*100))+500000n)/1000000n):0;
-    const citReductionEligibleYear = (_periodYear === 2026 || _periodYear === 2027);
     const wholeYear=state.periodStart===_periodYear+"-01-01"&&state.periodEnd===_periodYear+"-12-31";
-    const isCit30Eligible = Boolean(wholeYear && citReductionEligibleYear && rev > 0 && rev <= 10000000000 && citBeforeReduction > 0 && citRatePct > 0);
-    const citReduction30 = isCit30Eligible ? Math.round(citBeforeReduction * 0.30) : 0;
-    const citAfterReduction = citBeforeReduction - citReduction30;
-    const estimatedCit = citAfterReduction;
-    const citLegalBasis = isCit30Eligible
-      ? 'Nghị định 398/2026/NĐ-CP (Điều 3, hiệu lực 29/10/2026) — giảm 30% thuế TNDN cho DT ≤ 10 tỷ đồng, kỳ 2026–2027'
-      : (_isCitExempt2026 && citRatePct === 0
-        ? 'Nghị định 141/2026/NĐ-CP (hiệu lực 01/01/2026) — miễn thuế TNDN (0%) cho DT năm trước ≤ 1 tỷ đồng'
-        : 'Luật Thuế TNDN 67/2025/QH15');
+    const {rawPrevRev,hasPrevRev,prevRev,_isCitExempt2026,manual,citRatePct,citTierLabel,citBeforeReduction,citReductionEligibleYear,isCit30Eligible,citReduction30,citAfterReduction,estimatedCit,citLegalBasis}=
+      AuditInput.corporateTax(profitBeforeTax,rev,_periodYear,policy,wholeYear);
     const risks = [];
     if(hasPrevRev&&policy.prevRevenueYear===undefined)risks.push({sev:'warn',code:'CIT_YEAR_UNKNOWN',
       msg:'Cấu hình cũ chưa gắn năm. Xác nhận lại doanh thu năm '+(_periodYear-1)+' trước khi dùng kết quả.'});
@@ -456,7 +230,7 @@
   function buildVatScheduleRows(kind) {
     if (!state) loadState();
     const schedule=[];
-    summarizeVat(state.vouchers,0,state.periodStart,state.periodEnd,schedule);
+    AuditInput.summarizeVat(state.vouchers,0,state.periodStart,state.periodEnd,schedule);
     const rows=[['Loại CT','Ký hiệu','Số CT','Ngày CT','MST người bán','MST người mua','Diễn giải','Đối tượng','Hình thức TT','Tiền gồm VAT','Thuế suất (%)','Tiền chưa VAT','Thuế GTGT tính vào tổng','Cảnh báo thanh toán','Trạng thái kê khai','Thuế GTGT trên chứng từ']];
     for(const row of schedule){
       if(row.out!==(kind==='OUT'))continue;
@@ -651,31 +425,8 @@
     };
   }
 
-function beUnitsExact(f,p,v) {
-  // Compare in integer decimal units to avoid a spurious extra unit at an exact boundary.
-  const parts=[f,p,v].map(n=>Number(n).toString().split('e')).map(([str,e])=>{
-    const [whole,frac='']=str.split('.');
-    return {n:BigInt(whole+frac),scale:frac.length-Number(e||0)};
-  });
-  const scale=Math.max(...parts.map(x=>x.scale));
-  const [cost,price,variable]=parts.map(x=>x.n*10n**BigInt(scale-x.scale));
-  return Number((cost+price-variable-1n)/(price-variable));
-}
-  function computeBreakEven(fixedCost, unitPrice, unitVarCost) {
-    if([fixedCost,unitPrice,unitVarCost].some(x=>x==null||!String(x).trim()||!Number.isFinite(Number(x))))
-      return {ok:false,note:'Cần nhập đủ ba số hợp lệ. Nhập 0 nếu không phát sinh chi phí.'};
-    if ([fixedCost, unitPrice, unitVarCost].some((x) => (Number(x) || 0) < 0)) {
-      return { ok: false, note: 'Định phí, giá bán và biến phí không được âm — kiểm tra lại số nhập.' };
-    }
-    const fc = Math.max(0, Number(fixedCost) || 0);
-    const p = Math.max(0, Number(unitPrice) || 0);
-    const vc = Math.max(0, Number(unitVarCost) || 0);
-    const cm = p - vc;
-    if (cm <= 0) return { ok: false, note: 'Giá bán phải lớn hơn biến phí đơn vị để đạt điểm hòa vốn.' };
-    const qty = beUnitsExact(fc,p,vc);
-    const rev = Math.round(qty * p);
-    const cmRatio = Number(((cm / p) * 100).toFixed(1));
-    return { ok: true, cm, cmRatio, bepQty: qty, bepRevenue: rev };
+  function computeBreakEven(fixedCost,unitPrice,unitVarCost) {
+    return AuditInput.breakEven(fixedCost,unitPrice,unitVarCost);
   }
 
   function crossCheckSubledgers() {

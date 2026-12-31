@@ -117,10 +117,10 @@
     if (!Number.isFinite(base) || base <= 0) problems.push('Thiếu cơ sở tính trọng yếu hoặc giá trị bằng 0. Chọn cơ sở khác.');
     if (overallPct != null && !(Number(overallPct)>0 && Number(overallPct)<=20)) problems.push('Tỷ lệ tổng thể phải lớn hơn 0 và tối đa 20%.');
     if (pmPct != null && !(Number(pmPct)>=30 && Number(pmPct)<=90)) problems.push('Tỷ lệ thực hiện phải từ 30% đến 90%.');
-    const overall = Math.round(base * (pct / 100));
-    const performance = Math.round(overall * (pmRatio / 100));
-    const trivial = Math.round(overall * 0.05);
-    if (!problems.length && (!Number.isSafeInteger(overall) || performance < 1)) problems.push('Mức trọng yếu ngoài phạm vi tính theo đồng.');
+    const overall=AuditInput.roundedProduct(base,pct,100);
+    const levels=AuditInput.materialityLevels(overall,pmRatio/100);
+    const performance=levels?.pm,trivial=levels?.ctt;
+    if(!problems.length&&!levels)problems.push('Mức trọng yếu ngoài phạm vi tính theo đồng.');
     if (problems.length) return { valid:false, benchmark:bm, baseLabel, base, pct:null, pmRatio:null, overall:null, performance:null, trivial:null, warning:problems.join(' ') };
     return { valid:true, benchmark: bm, baseLabel, base, pct, pmRatio, overall, performance, trivial, warning };
   }

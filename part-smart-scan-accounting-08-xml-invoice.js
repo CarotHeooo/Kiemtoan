@@ -143,10 +143,10 @@
     const tags=[...raw.matchAll(/<(?:[\w-]+:)?TSuat\b[^>]*>([^<]*)</gi)].map(m=>m[1].trim());
     if(tags.some(t=>t!==vatRateRaw))unsafeInvoice=true;
     if(items.length!==itemCount || items.length&&items.reduce((n,x)=>n+x.amount,0)!==subTotal)unsafeInvoice=true;
-    if(taxBreakdown.length && (taxBreakdown.some(x=>x.rate===null||x.taxAmount!==Math.round(x.taxableAmount*x.rate/100))||
+    if(taxBreakdown.length && (taxBreakdown.some(x=>x.rate===null||x.taxAmount!==AuditInput.vatVnd(x.taxableAmount,x.rate))||
       taxBreakdown.reduce((n,x)=>n+x.taxableAmount,0)!==subTotal||taxBreakdown.reduce((n,x)=>n+x.taxAmount,0)!==vatAmount))unsafeInvoice=true;
     if(subTotal+vatAmount!==total||!Number.isSafeInteger(total)||total<=0||
-       ![0,5,8,10].includes(vatRate)||Math.round(subTotal*vatRate/100)!==vatAmount)unsafeInvoice=true;
+       ![0,5,8,10].includes(vatRate)||AuditInput.vatVnd(subTotal,vatRate)!==vatAmount)unsafeInvoice=true;
     for(const tag of ['TgTCThue','TgTThue','TgTTTBSo','SHDon','NLap']){
       const pattern=new RegExp('<(?:[\\w-]+:)?'+tag+'(?:\\s|>)','gi');
       if((raw.match(pattern)||[]).length!==1)unsafeInvoice=true;

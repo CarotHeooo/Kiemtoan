@@ -1051,3 +1051,147 @@ test('GTGT · ngưỡng theo ngày, gộp sau khử trùng, chuyển kỳ và b�
   assert.equal(a.buildVatScheduleRows('IN').slice(1).reduce((n,row)=>n+row[12],0),0);
   assert.equal(a.computeTaxCompliance().vatAtRisk,600000);
 });
+
+test('Smart Scan · ghép theo số chuẩn, giữ nguyên bản gốc và giải thích khi chưa ghép',()=>{
+  const mem=new Map(),ctx={console,localStorage:{getItem:k=>mem.get(k)??null,setItem:(k,v)=>mem.set(k,v),removeItem:k=>mem.delete(k)},setTimeout,clearTimeout,crypto:globalThis.crypto};
+  ctx.window=ctx;vm.createContext(ctx);
+  vm.runInContext(source+'\n'+readFileSync(new URL('./smart-scan-accounting.js',import.meta.url),'utf8'),ctx);
+  const S=ctx.SmartScanAccounting,A=ctx.AccountingPro;
+  A.setActivePeriod('2026-12');
+  const store=S.getStore(),seller='0100109106',buyer='0300588569';
+  store.settings.mstByProfile.default=buyer;
+  const make=(id,docTypeId,data,rawText='')=>({...S.newScanRecord(id),id,docTypeId,batchSource:true,rawText,
+    fields:Object.fromEntries(Object.entries({docDate:'2026-12-05',total:'1100000',...data}).map(([k,value])=>[k,{value,confidence:99}]))});
+  const bill=(id,no,series='C26TAA')=>make(id,'vat_in',{docNo:no,sellerMst:seller,buyerMst:buyer,series});
+  const pay=(data,body)=>make('P','payment_order',{docNo:'UNC1',partnerTax:seller,...data},body);
+  const read=(...items)=>{store.records=items;return S.readCases()};
+  const root=bill('A','0000123'),payment=pay({invoiceRef:'123'});
+  let set=read(root,payment);
+  assert.equal(set.groups[0].docs.length,2);
+  assert.equal(root.fields.docNo.value,'0000123');
+  assert.equal(payment.fields.invoiceRef.value,'123');
+  assert.ok(set.groups[0].docs.includes(payment));
+  assert.equal(root.linkedJournalId||'', '');
+  set=read(root,bill('B','123','C26TBB'),payment);
+  assert.equal(set.unmatched.length,1);
+  assert.match(set.reasons.get('P'),/nhiều hóa đơn/i);
+  set=read(root,pay({invoiceRef:'0000123',partnerTax:'0101234567'}));
+  assert.equal(set.unmatched.length,1);assert.match(set.reasons.get('P'),/MST/);
+  set=read(root,pay({}));
+  assert.equal(set.unmatched.length,1);assert.equal(set.options.get('P').length,1);
+  assert.match(set.options.get('P')[0],/MST.*tiền/i);
+  set=read(root,bill('B','124'),pay({invoiceRef:'123',total:'2200000'},'Thanh toán HĐ số 123 và 000124'));
+  assert.equal(set.unmatched.length,1);
+  assert.match(set.allocations.get('P'),/Khớp tổng/);
+  set=read(root,pay({invoiceRef:'123',total:'2200000'},'Thanh toán HĐ số 123 và 000124'));
+  assert.match(set.allocations.get('P'),/124/);
+  set=read(root,bill('C','123'));
+  assert.ok(set.cases.every(c=>c.issues.some(i=>i.field==='Nghi trùng hóa đơn')));
+  const other=bill('D','123','C26TBB');
+  assert.equal(S.detectDuplicates(root,[other])[0].severity,'soft');
+  assert.equal(S.detectDuplicates(root,[bill('C','123','1C26TAA')])[0].severity,'hard');
+  const second=bill('B','124');
+  const multi=pay({invoiceRef:'123',total:'2200000'},'Hoá đơn số 123, 124');
+  const single={...payment,id:'Q'};
+  for(const batch of [[root,second,single,multi],[multi,single,second,root]]){
+    set=read(...batch);
+    assert.match(set.allocations.get('P'),/đã có giao dịch/);
+    assert.doesNotMatch(set.allocations.get('P'),/Dự kiến/);
+  }
+  set=read(root,pay({invoiceRef:'000000123'}));
+  assert.equal(set.unmatched.length,1);
+  assert.equal(set.options.size,0);
+  set=read(root,pay({invoiceRef:'123'},'Số hóa đơn: 124'));
+  assert.match(set.reasons.get('P'),/khác nội dung/);
+  set=read(root,pay({docDate:'2026-11-01'}));
+  assert.equal(set.options.size,0);
+  const cash=(id,no)=>{const r=bill(id,no);r.fields.paymentMethod={value:'Tiền mặt'};r.fields.total={value:'3000000'};return r};
+  const warned=items=>read(...items).cases.some(c=>c.issues.some(i=>i.field==='Rủi ro thanh toán tiền mặt'));
+  assert.equal(warned([cash('A','123'),cash('B','000123')]),false);
+  assert.equal(warned([cash('A','123'),cash('B','124')]),true);
+  const legs=['P1','P2','B1','B2'].map(id=>make(id,id[0]==='P'?'payment_order':'bank_statement',
+    {docNo:id,invoiceRef:'123',partnerTax:seller,total:'550000'}));
+  const checkLegs=()=>read(root,...legs).cases[0].issues.map(i=>i.field);
+  let fields=checkLegs();
+  assert.ok(fields.includes('Trùng số tiền từng phần'));
+  assert.ok(!fields.includes('Sao kê không khớp lần thanh toán'));
+  legs[3].fields.total.value='450000';
+  fields=checkLegs();
+  assert.ok(fields.includes('Sao kê không khớp lần thanh toán'));
+  assert.ok(fields.includes('Thiếu dòng sao kê'));
+  assert.equal(A.getState().journalEntries.length,0);
+});
+
+test('12.81 · sổ, mua bán, máy tính, lương và dự phóng dùng cùng phép tính',()=>{
+  const a=fresh(),ctx={};
+  vm.runInNewContext(inputSource+readFileSync(new URL('./expert-library.js',import.meta.url),'utf8'),ctx);
+  const lib=ctx.AuditProLibrary;
+  for(const [amount,vatRate,isGross,tax] of [[1100000,10,true,100000],[5500,.7,false,39],[1004,60,true,377]]){
+    const opts={amount,vatRate,isGross};
+    for(const j of [a.buildSaleJournalLines(opts),a.buildPurchaseJournalLines(opts)]){
+      assert.equal(j.vatAmt,tax);
+      assert.equal(j.lines.reduce((s,l)=>s+l.debit-l.credit,0),0);
+    }
+    if(isGross)assert.equal(lib.calcVat(amount,vatRate).vat,tax);
+    a.getState().vouchers=[{type:'Hóa đơn đầu ra',amount,vatRate,vatIncluded:isGross,docDate:'2026-12-15'}];
+    assert.equal(a.computeTaxSummary().vatOut,tax);
+  }
+  assert.throws(()=>a.buildPurchaseJournalLines({amount:500,vatRate:''}));
+  for(const [income,tax] of [[15500000,0],[25500000,500000],[45500000,2500000],
+    [75500000,8500000],[115500000,20500000],[116500000,20850000]]){
+    const p=a.computePayroll(0,0,income,0,'2026-12-01');
+    assert.equal(p.pit,tax);
+    assert.equal(lib.calcPit2026(income,0,0).tax,tax);
+  }
+  assert.equal(a.computePayroll(0,0,16000000,0,'2025-12-01').pit,250000);
+  assert.equal(a.projectMisstatement(-7,10,45).signedProjected,-32);
+  assert.equal(a.projectMisstatement(1e12,1,1e12).ok,false);
+});
+
+test('12.83 · cùng chính sách TNDN và cùng kết quả theo kỳ',()=>{
+  const a=fresh(),ctx={};
+  vm.runInNewContext(inputSource+readFileSync(new URL('./expert-library.js',import.meta.url),'utf8'),ctx);
+  for(const [year,rev,expected] of [[2024,2e9,20],[2025,2e9,15],[2026,1e9,0],[2026,1e9+1,15],[2026,3e9+1,17],[2026,5e10+1,20]]){
+    ok(a.setActivePeriod(year+'-12'));
+    a.getState().taxPolicy={prevYearRevenue:rev};
+    assert.equal(a.computeTaxCompliance().cit.citRatePct,expected);
+    assert.equal(ctx.AuditProLibrary.citRate(rev,year),expected);
+  }
+  const input=vm.runInNewContext(inputSource+'\nAuditInput');
+  for(const whole of [true,false])assert.equal(input.corporateTax(1e9,1e10,2026,{prevYearRevenue:2e9},whole).estimatedCit,whole?105000000:150000000);
+});
+
+test('12.83 · khấu hao và TK 242 không mất phần dư',()=>{
+  const a=fresh(),ctx={};
+  vm.runInNewContext(inputSource+readFileSync(new URL('./expert-library.js',import.meta.url),'utf8'),ctx);
+  const asset={cost:1050000,salvage:50000,lifeMonths:36,accumulated:0};
+  const quote=ctx.AuditProLibrary.calcDepreciation(asset.cost,asset.salvage,3);
+  const plan=a.allocatePrepaid242(1000000,36,'2026-12');
+  assert.equal(quote.monthly,27777);assert.equal(quote.last,27805);
+  for(const row of plan.rows){
+    const charge=a.computeMonthlyDepreciation(asset);
+    assert.equal(charge,row.amount);
+    asset.accumulated+=charge;
+  }
+  assert.equal(asset.accumulated,1000000);
+  assert.equal(a.computeMonthlyDepreciation(asset),0);
+  assert.equal(plan.rows.at(-1).remain,0);
+  for(const x of [100.5,'',true,'1e3'])assert.equal(a.allocatePrepaid242(x,3,'2026-12').ok,false);
+});
+
+test('12.83 · giá vốn mô phỏng khớp nhập xuất thực tế',()=>{
+  const input=vm.runInNewContext(inputSource+'\nAuditInput');
+  for(const [method,cost] of [['FIFO',1240000],['AVG',1320000]]){
+    const a=fresh(),s=a.getState();s.invMethod=method;
+    s.inventoryItems=[{id:'I',code:'I',openQty:0,openVal:0}];
+    const layers=[[10,100000],[10,120000]];
+    for(const [qty,unitCost] of layers)ok(a.recordInventoryTxn({date:'2026-12-01',itemCode:'I',kind:'IN',qty,unitCost}));
+    const q=input.stockQuote(layers,12,method);
+    assert.equal(q.cost,cost);
+    ok(a.recordInventoryTxn({date:'2026-12-02',itemCode:'I',kind:'OUT',qty:12}));
+    const r=a.computeInventorySummary()[0];
+    assert.equal(r.qty,8);assert.equal(r.value,q.remainValue);assert.equal(r.value+cost,2200000);
+    assert.ok(input.stockQuote(layers,21,method).error);
+    assert.equal(input.stockQuote([[.1,10],[.2,10]],.3,method).remainLayers.length,0);
+  }
+});

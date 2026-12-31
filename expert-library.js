@@ -286,35 +286,22 @@ var PROCEDURES = [
 function calcVat(amountIncl, ratePercent) {
   if(!validCalc(amountIncl)||!Number.isSafeInteger(Number(amountIncl))||!validCalc(ratePercent))
     return {error:'Kiểm tra số tiền nguyên VND và thuế suất.'};
-  var a = Number(amountIncl) || 0; if (a < 0 || !(Number(ratePercent) >= 0 && Number(ratePercent) <= 100)) return { error: 'Số tiền và thuế suất GTGT (0-100%) không hợp lệ' }; var r = (Number(ratePercent) || 0) / 100;
-  var net = r === 0 ? a : (a * 100) / (100 + Number(ratePercent));
-  return { net: Math.round(net), vat: a - Math.round(net), gross: a, rate: Number(ratePercent) || 0 };
+  var a = Number(amountIncl) || 0; if (a < 0 || !(Number(ratePercent) >= 0 && Number(ratePercent) <= 100)) return { error: 'Số tiền và thuế suất GTGT (0-100%) không hợp lệ' };  const rate=Number(ratePercent),vat=AuditInput.vatVnd(a,rate,true);
+  return {net:a-vat,vat,gross:a,rate};
 }
-function citRate(prevYearRevenue, taxYear) {
-  var rev = Number(prevYearRevenue) || 0;
-  var yr = taxYear === undefined || taxYear === null || taxYear === '' ? 2026 : Number(taxYear);
-  if (prevYearRevenue !== undefined && prevYearRevenue !== null && prevYearRevenue !== '' && rev >= 0 && rev <= 1000000000 && yr >= 2026) return 0;
-  if (rev > 0 && rev <= 3000000000) return 15;
-  if (rev > 3000000000 && rev <= 50000000000) return 17;
-  return 20;
+function citRate(prevYearRevenue,taxYear){
+  return calcCit(0,prevYearRevenue,taxYear).rate;
 }
-function calcCit(taxableIncome, prevYearRevenue, taxYear, currentYearRevenue) {
-  var yr = (taxYear === undefined || taxYear === null || taxYear === '') ? 2026 : Number(taxYear);
-  var hasCur = currentYearRevenue !== undefined && currentYearRevenue !== null && currentYearRevenue !== '';
-  var curRev = hasCur ? Number(currentYearRevenue) : null;
-  if(![taxableIncome,prevYearRevenue,currentYearRevenue].every((x,i)=>i>0&&(x==null||x==='')||/^\d+$/.test(String(x))&&Number.isSafeInteger(+x))||!Number.isInteger(yr))return {error:'Kiểm tra số tiền nguyên không âm và năm tính thuế.'};
-  var rate = citRate(prevYearRevenue, yr);
-  var before = Math.round(Math.max(0, Number(taxableIncome) || 0) * rate / 100);
-  var hasRevFor30 = hasCur && String(currentYearRevenue).trim()!=='';
-  var elig30 = (yr === 2026 || yr === 2027) && hasRevFor30 && Number.isFinite(curRev) && curRev > 0 && curRev <= 10000000000 && rate > 0 && before > 0;
-  var red30 = elig30 ? Math.round(before * 0.30) : 0;
-  var after = before - red30;
-  return {
-    rate: rate, taxBeforeReduction: before, reduction30: red30, tax: after, isNd398Eligible: elig30,
-    basis: elig30
-      ? 'Nghị định 398/2026/NĐ-CP (Điều 3, hiệu lực 29/10/2026) — giảm 30% TNDN kỳ 2026–2027 cho DT ≤ 10 tỷ đồng; Luật TNDN 67/2025/QH15'
-      : 'Luật TNDN 67/2025/QH15 Điều 10 (kèm NĐ 141/2026 miễn 0% nếu DT năm trước ≤ 1 tỷ)'
-  };
+function calcCit(taxableIncome,prevYearRevenue,taxYear,currentYearRevenue){
+  const missing=x=>x==null||x==='';
+  const year=missing(taxYear)?2026:Number(taxYear);
+  if(![taxableIncome,prevYearRevenue,currentYearRevenue].every((x,i)=>i>0&&missing(x)||
+     ['string','number'].includes(typeof x)&&/^\d+$/.test(String(x))&&Number.isSafeInteger(Number(x)))||
+     !Number.isInteger(year)||year<1000||year>9999)return {error:'Kiểm tra số tiền nguyên không âm và năm tính thuế.'};
+  const t=AuditInput.corporateTax(Number(taxableIncome),missing(currentYearRevenue)?null:Number(currentYearRevenue),
+    year,{prevYearRevenue},!missing(currentYearRevenue));
+  return {rate:t.citRatePct,taxBeforeReduction:t.citBeforeReduction,reduction30:t.citReduction30,
+    tax:t.citAfterReduction,isNd398Eligible:t.isCit30Eligible,basis:t.citLegalBasis};
 }
 function validCalc(x){
   return (typeof x==='number'||typeof x==='string'&&/^[+-]?\d+(?:\.\d+)?$/.test(x.trim()))&&Number.isFinite(Number(x));
@@ -323,58 +310,23 @@ function calcPit2026(monthlyIncome, dependents, insurance) {
   if(![monthlyIncome,dependents,insurance].every(validCalc))return {error:'Kiểm tra dữ liệu số và các trường bắt buộc.'};
 
   if ((Number(monthlyIncome)||0) < 0 || (Number(insurance)||0) < 0 || !Number.isInteger(Number(dependents)||0) || (Number(dependents)||0) < 0) return { error: 'Thu nhập, bảo hiểm và số người phụ thuộc (số nguyên >= 0) không hợp lệ' };
-  var taxable = Math.max(0, (Number(monthlyIncome) || 0) - (Number(insurance) || 0) - 15500000 - 6200000 * (Number(dependents) || 0));
-  var brackets = [[10000000, 0.05], [30000000, 0.10], [60000000, 0.20], [100000000, 0.30], [Infinity, 0.35]];
-  var tax = 0; var prev = 0;
-  for (var i = 0; i < brackets.length; i++) {
-    var cap = brackets[i][0]; var rate = brackets[i][1];
-    if (taxable > prev) tax += (Math.min(taxable, cap) - prev) * rate;
-    prev = cap;
-  }
-  return { taxable: taxable, tax: Math.round(tax), basis: 'Luật TNCN 109/2025/QH15, biểu 5 bậc, giảm trừ 15,5 triệu và 6,2 triệu/người phụ thuộc, áp dụng kỳ tính thuế 2026' };
+  const result=AuditInput.monthlyPit(Number(monthlyIncome),Number(insurance),Number(dependents),'2026-01-01');
+  return { ...result, basis: 'Luật TNCN 109/2025/QH15, biểu 5 bậc, giảm trừ 15,5 triệu và 6,2 triệu/người phụ thuộc, áp dụng kỳ tính thuế 2026' };
 }
-function beUnitsExact(f,p,v) {
-  // Compare in integer decimal units to avoid a spurious extra unit at an exact boundary.
-  const parts=[f,p,v].map(n=>Number(n).toString().split('e')).map(([str,e])=>{
-    const [whole,frac='']=str.split('.');
-    return {n:BigInt(whole+frac),scale:frac.length-Number(e||0)};
-  });
-  const scale=Math.max(...parts.map(x=>x.scale));
-  const [cost,price,variable]=parts.map(x=>x.n*10n**BigInt(scale-x.scale));
-  return Number((cost+price-variable-1n)/(price-variable));
+function calcBreakEven(fixedCost,price,variableCost) {
+  const r=AuditInput.breakEven(fixedCost,price,variableCost);
+  return r.ok?{units:r.bepQty,revenue:r.bepRevenue,marginPerUnit:r.cm}:{error:r.note};
 }
-function calcBreakEven(fixedCost, price, variableCost) {
-  if(![fixedCost,price,variableCost].every(validCalc))return {error:'Kiểm tra dữ liệu số và các trường bắt buộc.'};
-
-  if ((Number(fixedCost)||0) < 0 || (Number(price)||0) < 0 || (Number(variableCost)||0) < 0) return { error: 'Định phí, giá bán, biến phí không được âm' };
-  var margin = (Number(price) || 0) - (Number(variableCost) || 0);
-  if (margin <= 0) return { error: 'Giá bán phải lớn hơn biến phí đơn vị' };
-  var units = beUnitsExact(fixedCost,price,variableCost);
-  return { units: units, revenue: units * (Number(price) || 0), marginPerUnit: margin };
-}
-function calcFifo(layers, outQty) {
-  if(![outQty].every(validCalc)||!Array.isArray(layers)||layers.some(l=>!Array.isArray(l)||l.length!==2||!validCalc(l[0])||!validCalc(l[1])))return {error:'Kiểm tra dữ liệu số và các trường bắt buộc.'};
-
-  var remain = Number(outQty) || 0; if (remain < 0 || !Array.isArray(layers) || layers.some(function(l){return (Number(l[0])||0)<0||(Number(l[1])||0)<0;})) return { error: 'Số lượng xuất và lớp tồn kho không được âm' }; var cost = 0; var left = [];
-  var totalQty = layers.reduce(function (s, l) { return s + (Number(l[0]) || 0); }, 0);
-  const tolerance = Number.EPSILON*Math.max(remain,totalQty)*Math.max(1,layers.length);
-  if (remain > totalQty+tolerance) return { error: 'Số lượng xuất vượt tồn kho' };
-  layers.forEach(function (l) {
-    var q = Number(l[0]) || 0; var p = Number(l[1]) || 0;
-    var take = Math.min(q, remain);
-    cost += take * p; remain -= take;
-    if (q - take > Number.EPSILON*q*Math.max(1,layers.length)) left.push([q - take, p]);
-  });
-  var remainValue = left.reduce(function (s, l) { return s + l[0] * l[1]; }, 0);
-  return { cost: cost, remainLayers: left, remainValue: remainValue };
+function calcFifo(layers,outQty) {
+  return AuditInput.stockQuote(layers,outQty,'FIFO');
 }
 function calcMateriality(revenue, profitBeforeTax, totalAssets) {
   if(![revenue,profitBeforeTax,totalAssets].every(validCalc)||revenue<0||totalAssets<0)return {error:'Kiểm tra dữ liệu số và các trường bắt buộc.'};
 
   return {
-    byRevenue: [Math.round((Number(revenue) || 0) * 0.005), Math.round((Number(revenue) || 0) * 0.01)],
-    byProfit: [Math.round(Math.abs(Number(profitBeforeTax) || 0) * 0.05), Math.round(Math.abs(Number(profitBeforeTax) || 0) * 0.10)],
-    byAssets: [Math.round((Number(totalAssets) || 0) * 0.005), Math.round((Number(totalAssets) || 0) * 0.01)],
+    byRevenue: [AuditInput.roundedProduct(Number(revenue),0.005), AuditInput.roundedProduct(Number(revenue),0.01)],
+    byProfit: [AuditInput.roundedProduct(Math.abs(Number(profitBeforeTax)),0.05), AuditInput.roundedProduct(Math.abs(Number(profitBeforeTax)),0.10)],
+    byAssets: [AuditInput.roundedProduct(Number(totalAssets),0.005), AuditInput.roundedProduct(Number(totalAssets),0.01)],
     note: 'Khoảng tham chiếu thực hành kiểm toán, kiểm toán viên phải chọn tiêu chí theo bản chất doanh nghiệp và ghi rõ lý do'
   };
 }
@@ -383,8 +335,11 @@ function calcDepreciation(cost, salvage, years) {
 
   var y = Number(years) || 0;
   if (y <= 0) return { error: 'Thời gian khấu hao phải lớn hơn 0' }; if (!((Number(cost)||0)>0) || (Number(salvage)||0)<0 || (Number(salvage)||0)>(Number(cost)||0)) return { error: 'Nguyên giá phải > 0 và giá trị thanh lý từ 0 đến nguyên giá' };
-  var annual = ((Number(cost) || 0) - (Number(salvage) || 0)) / y;
-  return { annual: Math.round(annual), monthly: Math.round(annual / 12) };
+  const months=Math.round(y*12),amount=Number(cost)-Number(salvage);
+  const plan=AuditInput.allocationPlan(amount,months);
+  if(!plan||Math.abs(y*12-months)>1e-8||![cost,salvage].every(x=>Number.isSafeInteger(Number(x))))
+    return {error:'Kiểm tra số tiền nguyên đồng và thời gian sử dụng theo tháng.'};
+  return {annual:months<=12?amount:plan.monthly*12,monthly:plan.monthly,last:plan.last,months};
 }
 function calcLatePayment(taxAmount, days) {
   if(![taxAmount,days].every(validCalc))return {error:'Kiểm tra dữ liệu số và các trường bắt buộc.'};
@@ -431,11 +386,12 @@ function buildLibraryUI() {
 
     '<div class="lib-panel" data-libpanel="calc" style="display:none">' +
     '<div class="lib-calc"><b>Tách thuế GTGT</b><div class="lib-row"><input id="cVatAmt" inputmode="numeric" placeholder="Tổng tiền gồm GTGT"><input id="cVatRate" inputmode="numeric" placeholder="Thuế suất % (10)"></div><button id="cVatBtn">Tính</button><div id="cVatOut" class="lib-out"></div></div>' +
-    '<div class="lib-calc"><b>Thuế TNDN tạm tính</b><div class="lib-row"><input id="cCitTaxable" inputmode="numeric" placeholder="Thu nhập tính thuế"><input id="cCitRev" inputmode="numeric" placeholder="Doanh thu năm trước liền kề"></div><div class="lib-row"><input id="cCitCurrent" inputmode="numeric" placeholder="Doanh thu cả năm tính thuế"><select id="cCitYear" aria-label="Năm tính thuế"><option>2026</option><option>2027</option></select></div><button id="cCitBtn">Tính</button><div id="cCitOut" class="lib-out"></div></div>' +
+    '<div class="lib-calc"><b>Thuế TNDN tạm tính</b><div class="lib-row"><input id="cCitTaxable" inputmode="numeric" placeholder="Thu nhập tính thuế"><input id="cCitRev" inputmode="numeric" placeholder="Doanh thu năm trước liền kề"></div><div class="lib-row"><input id="cCitCurrent" inputmode="numeric" placeholder="Doanh thu cả năm tính thuế"><select id="cCitYear" aria-label="Năm tính thuế"><option>2024</option><option>2025</option><option selected>2026</option><option>2027</option></select></div><button id="cCitBtn">Tính</button><div id="cCitOut" class="lib-out"></div></div>' +
     '<div class="lib-calc"><b>Thuế TNCN lương 2026 (5 bậc)</b><div class="lib-row"><input id="cPitIncome" inputmode="numeric" placeholder="Thu nhập tháng"><input id="cPitDep" inputmode="numeric" placeholder="Số người phụ thuộc"><input id="cPitIns" inputmode="numeric" placeholder="BHXH/BHYT/BHTN"></div><button id="cPitBtn">Tính</button><div id="cPitOut" class="lib-out"></div></div>' +
     '<div class="lib-calc"><b>Điểm hòa vốn</b><div class="lib-row"><input id="cBeFixed" inputmode="numeric" placeholder="Định phí"><input id="cBePrice" inputmode="numeric" placeholder="Giá bán"><input id="cBeVar" inputmode="numeric" placeholder="Biến phí/đơn vị"></div><button id="cBeBtn">Tính</button><div id="cBeOut" class="lib-out"></div></div>' +
-    '<div class="lib-calc"><b>Xuất kho FIFO</b><div class="lib-row"><input id="cFifoLayers" placeholder="Lớp tồn: 100x50000, 50x60000"><input id="cFifoOut" inputmode="numeric" placeholder="Số lượng xuất"></div><button id="cFifoBtn">Tính</button><div id="cFifoOutBox" class="lib-out"></div></div>' +
+    '<div class="lib-calc"><b>Giá vốn xuất kho</b><select id="cStockMethod" aria-label="Phương pháp giá vốn"><option value="FIFO">Nhập trước, xuất trước</option><option value="AVG">Bình quân sau nhập</option></select><div class="lib-row"><input id="cFifoLayers" placeholder="Lớp tồn: 100x50000, 50x60000"><input id="cFifoOut" inputmode="numeric" placeholder="Số lượng xuất"></div><button id="cFifoBtn">Tính</button><div id="cFifoOutBox" class="lib-out"></div></div>' +
     '<div class="lib-calc"><b>Mức trọng yếu tham chiếu</b><div class="lib-row"><input id="cMatRev" inputmode="numeric" placeholder="Doanh thu"><input id="cMatProfit" inputmode="numeric" placeholder="Lợi nhuận trước thuế"><input id="cMatAssets" inputmode="numeric" placeholder="Tổng tài sản"></div><button id="cMatBtn">Tính</button><div id="cMatOut" class="lib-out"></div></div>' +
+    '<div class="lib-calc"><b>Phân bổ chi phí trả trước (TK 242)</b><div class="lib-row"><input id="c242Total" inputmode="numeric" placeholder="Tổng tiền (đ)"><input id="c242Months" inputmode="numeric" placeholder="Số tháng"><input id="c242Start" type="month" aria-label="Kỳ bắt đầu" placeholder="YYYY-MM"></div><button id="c242Btn">Tính</button><div id="c242Out" class="lib-out" aria-live="polite"></div></div>' +
     '<div class="lib-calc"><b>Khấu hao đường thẳng + Tiền chậm nộp thuế</b><div class="lib-row"><input id="cDepCost" inputmode="numeric" placeholder="Nguyên giá"><input id="cDepYears" inputmode="numeric" placeholder="Số năm"><input id="cLateTax" inputmode="numeric" placeholder="Tiền thuế chậm nộp"><input id="cLateDays" inputmode="numeric" placeholder="Số ngày chậm"></div><button id="cDepBtn">Tính</button><div id="cDepOut" class="lib-out"></div></div>' +
     '</div>' +
 
@@ -576,10 +532,11 @@ function buildLibraryUI() {
     document.getElementById('cBeOut').textContent = r.error || ('Hòa vốn: ' + r.units.toLocaleString('vi-VN') + ' đơn vị • Doanh thu hòa vốn: ' + fmt(r.revenue));
   };
   document.getElementById('cFifoBtn').onclick = function () {
-    var layers = document.getElementById('cFifoLayers').value.split(',').map(function (s) {
+    const rawLayers=document.getElementById('cFifoLayers').value;
+    var layers = rawLayers.split(rawLayers.includes(';')?';':',').map(function (s) {
       var p = s.trim().split(/[xX*]/); return p.length===2?[parseMoney(p[0]), parseMoney(p[1])]:null;
     });
-    var r = calcFifo(layers, val('cFifoOut'));
+    var r = AuditInput.stockQuote(layers,val('cFifoOut'),document.getElementById('cStockMethod').value);
     document.getElementById('cFifoOutBox').textContent = r.error || ('Giá vốn xuất: ' + fmt(r.cost) + ' • Tồn còn: ' + r.remainLayers.map(function (l) { return l[0] + ' x ' + fmt(l[1]); }).join(', ') + ' = ' + fmt(r.remainValue));
   };
   document.getElementById('cMatBtn').onclick = function () {
@@ -587,10 +544,24 @@ function buildLibraryUI() {
     if(r.error)return document.getElementById('cMatOut').textContent=r.error;
     document.getElementById('cMatOut').textContent = 'Theo doanh thu: ' + fmt(r.byRevenue[0]) + ' – ' + fmt(r.byRevenue[1]) + ' • Theo lợi nhuận: ' + fmt(r.byProfit[0]) + ' – ' + fmt(r.byProfit[1]) + ' • Theo tài sản: ' + fmt(r.byAssets[0]) + ' – ' + fmt(r.byAssets[1]) + '. ' + r.note;
   };
+  document.getElementById('c242Btn').onclick=function(){
+    const result=AuditInput.prepaid242(integerVnd('c242Total'),document.getElementById('c242Months').value.trim(),
+      document.getElementById('c242Start').value);
+    const out=document.getElementById('c242Out');
+    if(!result.ok){out.textContent=result.error;return;}
+    const last=result.rows[result.rows.length-1];
+    out.textContent=(result.months>1?result.rows[0].ym+' · '+(result.months-1)+' tháng × '+fmt(result.monthly)+' • ':'')+
+      'Tháng cuối '+last.ym+' · '+fmt(last.amount)+' • Tổng '+fmt(result.total);
+  };
   document.getElementById('cDepBtn').onclick = function () {
     var d = calcDepreciation(val('cDepCost'), 0, val('cDepYears'));
+    const late=['cLateTax','cLateDays'].some(id=>document.getElementById(id).value.trim());
+    const dep=['cDepCost','cDepYears'].some(id=>document.getElementById(id).value.trim());
     var l = calcLatePayment(val('cLateTax'), val('cLateDays'));
-    document.getElementById('cDepOut').textContent = (d.error || ('Khấu hao: ' + fmt(d.annual) + '/năm, ' + fmt(d.monthly) + '/tháng')) + ' • Chậm nộp: ' + (l.error || (fmt(l.amount) + ' (' + l.ratePerDay + ')'));
+    const output=[];
+    if(dep)output.push(d.error||('Khấu hao '+fmt(d.annual)+' trong '+Math.min(12,d.months)+' tháng đầu • '+fmt(d.monthly)+'/tháng • Tháng cuối '+fmt(d.last)));
+    if(late)output.push(l.error||('Chậm nộp '+fmt(l.amount)+' ('+l.ratePerDay+')'));
+    document.getElementById('cDepOut').textContent=output.join(' • ')||'Nhập dữ liệu khấu hao hoặc tiền chậm nộp.';
   };
   return true;
 }

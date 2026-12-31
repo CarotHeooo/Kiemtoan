@@ -147,6 +147,6 @@
     const result=global.AuditEvidence.settlements([{id:r.id,ref:invoiceNumber(r),amount:caseMoney(r,'total')}],legs);
     const party=taxKey(cf(r,sale?'buyerMst':'sellerMst'));
     const unverified=banks.some(d=>!party||taxKey(cf(d,'partnerTax')||cf(d,sale?'buyerMst':'sellerMst'))!==party||
-      !d.bankTxs?.length||!refNo(d)||refNo(d)!==invoiceNumber(r)||pendingReview([d])||!d.fileHash||verifiedSources.get(d.id)!==d.fileHash);
+      !d.bankTxs?.length||!refNo(d)||linkKey(d)!==billKey(r)||pendingReview([d])||!d.fileHash||verifiedSources.get(d.id)!==d.fileHash);
     return {...result,summary:result.summary+' · '+(unverified?'Tạm tính từ tài liệu, chưa xác nhận thanh toán':'Chỉ đối chiếu số học')+' · '+banks.map(evidenceLabel).join(', ')};
   }

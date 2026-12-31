@@ -47,7 +47,7 @@
     const cohort=(c?caseGroups().groups.map(g=>g.root):[r]).filter(x=>!x.replacedBy&&caseRole(x)==='invoice'&&same&&taxKey(cf(x,'sellerMst'))===same&&
       x.docTypeId===r.docTypeId&&cf(x,'docDate')===date&&AuditInput.paymentKind(cf(x,'paymentMethod'))==='cash');
     const threshold=scanCashLimit(date);
-    const split=cash&&amount>0&&amount<threshold&&cohort.length>1&&cohort.reduce((n,x)=>n+(caseMoney(x,'total')||0),0)>=threshold;
+    const split=cash&&threshold!=null&&amount>0&&amount<threshold&&cohort.length>1&&cashCohort(cohort)>=threshold;
     const risk=detectDuplicates(r).length?'Có dấu hiệu trùng, đối chiếu bản gốc':split?'Có thể chia nhỏ chi tiền mặt, kiểm tra từng hóa đơn':
       cash&&threshold!==null&&amount>=threshold?'Tiền mặt từ '+fmt(threshold)+', kiểm tra điều kiện và ngoại lệ':'Chưa kết luận về trùng lặp hoặc bên liên quan';
     const problems=q.checks.filter(x=>x.status==='fail');
@@ -142,7 +142,7 @@
         out.push([evidenceLabel(c.root),'Thiếu trong bộ quét: '+name,'Chưa rõ','Chưa ghép được','Chưa rõ có áp dụng','Kiểm tra yêu cầu theo hợp đồng trước khi kết luận','Cần đối chiếu']);
       if(!kind&&c.closed)out.push([evidenceLabel(c.root),'Đối chiếu sổ',0,c.je,'Không phát hiện lệch trong phạm vi đã soát','Giữ bản gốc','Khớp sổ']);
     }
-    for(const r of set.unmatched)out.push([evidenceLabel(r),'Chưa ghép','Chưa rõ','Thiếu tham chiếu duy nhất','Chưa xác minh','Kiểm tra đối tác và số hóa đơn','Chưa xác nhận']);
+    for(const r of set.unmatched)out.push([evidenceLabel(r),'Chưa ghép','Chưa rõ',set.reasons.get(r.id),'Chưa xác minh',set.allocations.get(r.id)||set.options.get(r.id)?.join(' / ')||'Kiểm tra đối tác và số hóa đơn','Chưa xác nhận']);
     for(const [r,a] of set.copies)out.push([evidenceLabel(r),'Trùng tệp','Không cộng',evidenceLabel(a),'Cùng mã băm','Giữ một bản khi tính','Đã loại bản sao']);
     for(const r of rows){
       if(!r.batchSource)for(const x of validateOcrQuality(r).checks.filter(x=>['warn','fail'].includes(x.status)))

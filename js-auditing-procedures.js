@@ -3,15 +3,16 @@
       const a = APP.audits.find((x) => x.id === auditId);
       if (!a || a.locked) return toast('Hồ sơ đã khóa, không thể sửa mức trọng yếu.', 'error');
       const raw = String(document.getElementById('detMatOm').value || '').trim();
-      const om = raw !== '' && Number(raw) > 0 ? Math.round(Number(raw)) : null;
-      a.materiality_om = om;
-      a.materiality_pm_pct = 0.75;
-      a.materiality_ctt_pct = 0.05;
-      const m = om ? calcMaterialityLevels(om, 0.75, 0.05) : null;
-      a.materiality_pm = m ? m.pm : null;
-      a.materiality_ctt = m ? m.ctt : null;
-      await dbPut('audits', a);
-      await addLog('Cập nhật trọng yếu', m ? `${a.code}: OM ${fmtMoney(m.om)}, PM ${fmtMoney(m.pm)}, CTT ${fmtMoney(m.ctt)}` : `${a.code}: Chưa đặt`);
+      const old=getAuditMateriality(auditId);
+      const m=raw?calcMaterialityLevels(raw, a.materiality_pm_pct??.75, a.materiality_ctt_pct??.05):null;
+      if(raw&&!m)return toast('Kiểm tra OM và tỷ lệ trọng yếu. Đã giữ nguyên dữ liệu.','error');
+      if(!raw&&a.materiality_om&&!confirm('Xóa mức trọng yếu đã lưu?'))return;
+      if(m&&old?.basis==='PM'&&!confirm('Hồ sơ cũ tính CTT theo PM ('+fmtMoney(old.ctt)+'). Chuyển sang OM ('+fmtMoney(m.ctt)+')?'))return;
+      const next={...a,materiality_om:m?.om??null,materiality_pm_pct:m?.pmPct??.75,
+        materiality_ctt_pct:m?.cttPct??.05,materiality_ctt_basis:'OM',
+        materiality_pm:m?.pm??null,materiality_ctt:m?.ctt??null};
+      try{await dbPut('audits',next);}catch{ return toast('Không lưu được mức trọng yếu. Kiểm tra bộ nhớ và thử lại.','error'); }
+      await addLog('Cập nhật trọng yếu', m ? `${a.code}: OM ${fmtMoney(m.om)}, PM ${fmtMoney(m.pm)}, CTT theo OM ${fmtMoney(m.ctt)}` : `${a.code}: Chưa đặt`);
       openAuditDetail(auditId);
       toast('Đã cập nhật mức trọng yếu', 'success');
     }

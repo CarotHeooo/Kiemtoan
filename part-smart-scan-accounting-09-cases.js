@@ -17,6 +17,33 @@
   const refNo = r => refKey(cf(r,'invoiceRef'));
   const evidenceLabel = r => r ? [r.title,cf(r,'docNo'),r.id].filter(Boolean).join(' · ') : 'CẦN XÁC NHẬN';
   const invoiceNumber = r => refKey(cf(r,'docNo'));
+  // Keep the source text on screen and in exported evidence. Only compare canonical keys.
+  const numericRef = raw => /^\d{1,8}$/.test(raw)&&/[1-9]/.test(raw)?AuditInput.invoiceKey(raw):'';
+  const billKey = r => numericRef(cf(r,'docNo'));
+  const linkKey = r => numericRef(cf(r,'invoiceRef'));
+  const seriesKey = raw => refKey(raw).replace(/^[12](?=[CK]\d{2}[A-Z]{3}$)/,'');
+  const billSeries = r => seriesKey(cf(r,'series'));
+  const partyField = r => ['vat_out','sales_invoice'].includes(r.docTypeId)?'buyerMst':'sellerMst';
+  function paymentRefs(r){
+    const text=String(r.rawText||'').normalize('NFC').replace(/hoá/giu,'hóa');
+    const refs=[];
+    // Do not parse "HĐ" alone (it can mean hợp đồng) or consume the next line.
+    const pattern=/(?:số hóa đơn|hóa đơn số|hđ số|số hđơn|hóa đơn tham chiếu|tham chiếu hóa đơn|invoice no\.?)[ \t]*[:#]?[ \t]*(\d{1,8}(?![\p{L}\d\/-])(?:[ \t]*(?:[,;+&]|và|and)[ \t]*\d{1,8}(?![\p{L}\d\/-]))*)/giu;
+    for(const m of text.matchAll(pattern)) refs.push(...m[1].match(/\d+/g));
+    return refs;
+  }
+  function cashCohort(rows){
+    const sums=new Map();
+    for(const x of rows){
+      const id=billKey(x),series=billSeries(x),n=caseMoney(x,'total');
+      if(!id||!series||!n||!taxKey(cf(x,'sellerMst')))continue;
+      const key=JSON.stringify([taxKey(cf(x,'sellerMst')),series,id,cf(x,'docDate')]);
+      if(!sums.has(key))sums.set(key,n);
+      else if(sums.get(key)!==n)sums.set(key,null);
+    }
+    const total=Array.from(sums.values()).reduce((a,b)=>a+(b||0),0);
+    return Number.isSafeInteger(total)?total:null;
+  }
   const caseTypes = [
     [/^(phieu )?de nghi mua/,'request'],[/^(bang )?bao gia/,'quote'],[/^to khai thue/,'tax_return'],
     [/^bien ban nghiem thu/,'acceptance'],[/^bien ban giao/,'handover'],
@@ -80,12 +107,15 @@
     }
     function capture(key,re){
       const m=body.match(re);
-      if(m && !r.fields[key]?.userValue)r.fields[key]=makeField(m[1],85,null,'ocr');
+      if(m && !r.fields[key]?.verified && r.fields[key]?.userValue==null)r.fields[key]=makeField(m[1],85,null,'ocr');
     }
     capture('contractRef',/(?:số hợp đồng|hợp đồng số|mã hợp đồng)\s*[:#]?\s*([\w./-]+)/iu);
     capture('partnerTax',/(?:mst đối tác|mst nhà cung cấp|mst khách hàng)\s*[:#]?\s*([\d.-]+)/iu);
     if(caseRole(r)!=='invoice'){
-      capture('invoiceRef',/(?:số hóa đơn|hóa đơn số|số hđơn|hóa đơn tham chiếu|tham chiếu hóa đơn|invoice no\.?)\s*[:#]?\s*([\w./-]+)/iu);
+      const refs=paymentRefs(r);
+      if(refs.length&&!r.fields.invoiceRef?.verified&&r.fields.invoiceRef?.userValue==null)
+        r.fields.invoiceRef=makeField(refs[0],85,null,'ocr');
+      else if(!refs.length)capture('invoiceRef',/(?:số hóa đơn|hóa đơn số|số hđơn|hóa đơn tham chiếu|tham chiếu hóa đơn|invoice no\.?)\s*[:#]?\s*([\w./-]+)/iu);
       capture('docNo',/(?:^|\n)\s*(?:số phiếu|số chứng từ|số hợp đồng|mã giao dịch|số sao kê|số)\s*[:#]\s*([\w./-]+)/iu);
       if(!cf(r,'total'))capture('total',/(?:giá trị hợp đồng|trị giá|tổng giá trị|thành tiền|số tiền giao dịch)\s*[:#]\s*([\d.,]+)/iu);
       if(r.bankTxs?.length===1){
@@ -100,7 +130,7 @@
     const source=rule&&store.records.find(x=>x.id===rule.source&&x.profileId===currentProfileId());
     const ledger=source&&global.AccountingPro?.getState();
     const proof=ledger?.journalEntries?.find(x=>x.id===source.linkedJournalId&&x.voucherId===source.linkedVoucherId&&!x.voided&&!x.reversedById&&x.status==='posted');
-    const trustedSource=source&&!source.replacedBy&&!source.incomplete&&!source.ocrUncertain&&
+    const trustedSource=source&&!source.deletedAt&&!source.replacedBy&&!source.incomplete&&!source.ocrUncertain&&
       !(source.fields&&Object.values(source.fields).some(f=>f?.history?.some(edit=>rule?.at&&edit.ts>rule.at)));
     const learned=trustedSource&&!rule.suspended&&proof&&ledger.vouchers.some(v=>v.id===source.linkedVoucherId&&v.sourceRef==='smartscan:'+source.id&&!v.voided)?rule:null;
     // Only reuse label positions, never a value from an earlier invoice.
@@ -118,7 +148,8 @@
     if(learned && learned.type===r.docTypeId && !r.accountChoice){
       const items=x=>(x.lineItems||[]).map(i=>normText(i.name)).filter(Boolean).sort().join('|');
       const sameTerms=['vatRate','currency','paymentMethod'].every(k=>normText(cf(source,k))===normText(cf(r,k)));
-      if(sameTerms&&items(source)===items(r)&&proof.lines.some(l=>l.account===learned.account)){
+      const signature=items(r);
+      if(sameTerms&&signature&&items(source)===signature&&proof.lines.some(l=>l.account===learned.account)){
         r.accountChoice=learned.account;r.learned=true;
         r.accountPrediction={source:learned.source,at:learned.at,value:learned.account};
       }
@@ -165,7 +196,7 @@
   }
   function caseGroups(){
     const all=caseRecords(),primary=[],copies=[],unmatched=[],replaced=[];
-    const hashes=new Map(),options=new Map(),allocations=new Map();
+    const hashes=new Map(),options=new Map(),allocations=new Map(),reasons=new Map();
     const index=(rows,get)=>{
       const map=new Map();
       for(const x of rows){
@@ -182,11 +213,14 @@
       primary.push(r);
     }
     const groups=primary.filter(r=>caseRole(r)==='invoice').map(root=>({root,docs:[root]}));
-    const byNo=index(groups,g=>invoiceNumber(g.root));
+    const byNo=index(groups,g=>billKey(g.root));
     const byContract=index(groups,g=>refKey(cf(g.root,'contractRef')));
-    const anchorsByContract=index(primary.filter(x=>refNo(x)),x=>refKey(cf(x,'contractRef')));
+    const pending=[],claims=new Map();
+    const references=new Map(primary.map(x=>[x,paymentRefs(x).map(numericRef)]));
+    const anchorsByContract=index(primary.filter(x=>linkKey(x)&&references.get(x).length<2&&
+      (!references.get(x).length||references.get(x)[0]===linkKey(x))),x=>refKey(cf(x,'contractRef')));
     for(const r of primary.filter(x=>caseRole(x)!=='invoice')){
-      const ref=refNo(r),contract=refKey(cf(r,'contractRef'));
+      const ref=linkKey(r),contract=refKey(cf(r,'contractRef'));
       let matches=(ref?byNo.get(ref):byContract.get(contract))||[];
       if(matches.length>1){
         // Never resolve on the company's own MST; only the counterparty can disambiguate.
@@ -199,53 +233,84 @@
       }
       // A contract can link an invoice and evidence that only names that contract.
       if(!matches.length && !ref && contract){
-        const anchors=new Set((anchorsByContract.get(contract)||[]).map(refNo));
+        const anchors=new Set((anchorsByContract.get(contract)||[]).map(linkKey));
         if(anchors.size===1)matches=byNo.get([...anchors][0])||[];
       }
-      const refs=Array.from(String(r.rawText||'').matchAll(/(?:số hóa đơn|hóa đơn số|tham chiếu hóa đơn|invoice no\.?)\s*[:#]?\s*(\d{1,8})(?!\d)/giu),m=>m[1]);
-      for(const list of String(r.rawText||'').matchAll(/(?:số hóa đơn|hóa đơn số|invoice no\.?)\s*[:#]?\s*(\d{1,8}(?:\s*[,;+&]\s*\d{1,8})+)(?!\d)/giu))
-        refs.push(...list[1].match(/\d+/g));
-      const multi=new Set(refs).size>1||/(?:số hóa đơn|hóa đơn số)\s*[:#]?\s*\d+\s*[,;+&]\s*\d+/iu.test(r.rawText||'');
+      const refs=references.get(r);
+      const multi=refs.length>1;
+      const invalid=refNo(r)&&!ref;
+      const conflict=invalid||(!multi&&refs.length===1&&ref!==refs[0]&&!r.fields?.invoiceRef?.verified);
+      const initial=matches.length;
+      let taxMismatch=false,contractMismatch=false;
       matches=matches.filter(({root})=>{
         const selling=['vat_out','sales_invoice'].includes(root.docTypeId);
         const side=selling?'buyerMst':'sellerMst';
         const actual=taxKey(cf(r,'partnerTax')||cf(r,side)),expected=taxKey(cf(root,side));
         const other=refKey(cf(root,'contractRef'));
-        return (!actual||!expected||actual===expected)&&(!contract||!other||contract===other);
+        if(actual&&expected&&actual!==expected){taxMismatch=true;return false;}
+        if(contract&&other&&contract!==other){contractMismatch=true;return false;}
+        return true;
       });
-      if(matches.length===1 && caseRole(r)&&!multi)matches[0].docs.push(r);
+      if(matches.length===1 && caseRole(r)&&!multi&&!conflict)matches[0].docs.push(r);
       else {
         unmatched.push(r);
+        const reason=!caseRole(r)?'Chưa xác định loại chứng từ. Kiểm tra loại trên bản gốc.':
+          multi?'Một chứng từ nhắc nhiều số hóa đơn. Kiểm tra từng khoản phân bổ.':
+          invalid?'Số hóa đơn tham chiếu không hợp lệ. Kiểm tra bản gốc.':
+          conflict?'Số tham chiếu khác nội dung gốc. Xác minh số hóa đơn.':
+          matches.length>1?'Có nhiều hóa đơn phù hợp. Bổ sung MST đối tác hoặc số hợp đồng.':
+          initial&&taxMismatch?'MST đối tác khác hóa đơn. Kiểm tra bên nhận và bên chuyển.':
+          initial&&contractMismatch?'Số hợp đồng khác hóa đơn. Đối chiếu hợp đồng gốc.':
+          ref?'Chưa tìm thấy hóa đơn '+cf(r,'invoiceRef')+' trong hồ sơ đang mở.':
+          contract?'Chưa xác định được hóa đơn từ hợp đồng. Bổ sung số hóa đơn.':
+          'Thiếu số hóa đơn và số hợp đồng. Kiểm tra nội dung thanh toán hoặc chứng từ gốc.';
+        reasons.set(r.id,reason);
+        if(conflict)continue;
         if(!['bank','payment'].includes(caseRole(r)))continue;
-        const partner=taxKey(cf(r,'partnerTax')||cf(r,'sellerMst'));
-        const amount=caseMoney(r,'total'),day=cf(r,'docDate');
-        const choices=groups.filter(({root:x})=>{
-          const party=taxKey(cf(x,x.docTypeId==='vat_out'?'buyerMst':'sellerMst'));
-          if(!partner||partner!==party||!amount||!global.AccountingPro?.isValidIsoDate?.(day)||
-             !global.AccountingPro.isValidIsoDate(cf(x,'docDate'))||cf(x,'docDate')>day)return false;
-          if(contract&&cf(x,'contractRef')&&contract!==refKey(cf(x,'contractRef')))return false;
-          if(multi)return refs.includes(invoiceNumber(x));
-          if(ref&&ref!==invoiceNumber(x))return false;
-          return caseMoney(x,'total')===amount;
-        });
-        if(multi && choices.length){
-          const unique=[...new Set(refs)];
-          const missing=unique.filter(n=>choices.filter(g=>invoiceNumber(g.root)===n).length!==1);
-          const sum=choices.reduce((s,g)=>s+caseMoney(g.root,'total'),0);
-          const complete=!missing.length&&Number.isSafeInteger(sum)&&choices.every(g=>caseMoney(g.root,'total')>0);
-          const conflicts=choices.some(g=>g.docs.some(d=>caseRole(d)===caseRole(r)))||
-            new Set(choices.map(g=>g.root.docTypeId)).size!==1;
-          const suggested=complete&&sum===amount&&!conflicts
-            ? ' · Dự kiến '+choices.map(g=>'HĐ '+invoiceNumber(g.root)+' = '+fmt(caseMoney(g.root,'total'))).join(' + ')
-            : conflicts?' · CẦN XÁC NHẬN · Khác loại hóa đơn hoặc đã có giao dịch cùng loại':'';
-          allocations.set(r.id,complete
-            ? 'Tổng hóa đơn '+fmt(sum)+' · Giao dịch '+fmt(amount)+' · '+(sum>amount?'Còn thiếu '+fmt(sum-amount):sum<amount?'Vượt '+fmt(amount-sum):'Khớp tổng, cần duyệt phân bổ từng hóa đơn')+suggested
-            : 'Thiếu hoặc trùng tham chiếu '+missing.join(', ')+' · CẦN XÁC NHẬN');
+        pending.push({r,contract,ref,multi,refs});
+        if(multi)for(const n of new Set(refs)){
+          const k=caseRole(r)+'/'+n;
+          claims.set(k,(claims.get(k)||0)+1);
         }
-        if(choices.length)options.set(r.id,choices.map(({root:x})=>[cf(x,'series'),invoiceNumber(x),cf(x,'docDate'),fmt(caseMoney(x,'total')),x.id].join(' · ')));
       }
     }
-    return {groups,copies,unmatched,replaced,options,allocations};
+    // Resolve direct links first so file order cannot change a suggested allocation.
+    for(const {r,contract,ref,multi,refs} of pending){
+      const own=taxKey(currentCompanyMst());
+      const amount=caseMoney(r,'total'),day=cf(r,'docDate');
+      const choices=groups.filter(({root:x})=>{
+        if(!billKey(x)||!caseMoney(x,'total'))return false;
+        const party=taxKey(cf(x,partyField(x)));
+        const partner=taxKey(cf(r,'partnerTax')||cf(r,partyField(x)));
+        if(!/^\d{10}(?:\d{3})?$/.test(partner)||partner===own)return false;
+        if(!partner||partner!==party||!amount||!global.AccountingPro?.isValidIsoDate?.(day)||
+           !global.AccountingPro.isValidIsoDate(cf(x,'docDate'))||cf(x,'docDate')>day)return false;
+        if(contract&&cf(x,'contractRef')&&contract!==refKey(cf(x,'contractRef')))return false;
+        if(multi)return refs.includes(billKey(x));
+        if(ref&&ref!==billKey(x))return false;
+        return caseMoney(x,'total')===amount;
+      });
+      if(multi){
+        const unique=[...new Set(refs)];
+        const missing=unique.filter(n=>choices.filter(g=>billKey(g.root)===n).length!==1);
+        const sum=choices.reduce((s,g)=>s+caseMoney(g.root,'total'),0);
+        const complete=unique.length===refs.length&&!missing.length&&Number.isSafeInteger(sum)&&choices.every(g=>caseMoney(g.root,'total')>0);
+        const conflicts=unique.some(n=>claims.get(caseRole(r)+'/'+n)>1)||choices.some(g=>g.docs.some(d=>caseRole(d)===caseRole(r)))||
+          new Set(choices.map(g=>g.root.docTypeId)).size!==1;
+        const suggested=complete&&sum===amount&&!conflicts
+          ? ' · Dự kiến '+choices.map(g=>'HĐ '+invoiceNumber(g.root)+' = '+fmt(caseMoney(g.root,'total'))).join(' + ')
+          : conflicts?' · CẦN XÁC NHẬN · Khác loại hóa đơn hoặc đã có giao dịch cùng loại':'';
+        allocations.set(r.id,complete
+          ? 'Tổng hóa đơn '+fmt(sum)+' · Giao dịch '+fmt(amount)+' · '+(sum>amount?'Còn thiếu '+fmt(sum-amount):sum<amount?'Vượt '+fmt(amount-sum):'Khớp tổng, cần duyệt phân bổ từng hóa đơn')+suggested
+          : 'Thiếu hoặc trùng tham chiếu '+(missing.length?missing:unique).join(', ')+' · CẦN XÁC NHẬN');
+      }
+      if(choices.length)options.set(r.id,choices.map(({root:x})=>{
+        const days=(Date.parse(day)-Date.parse(cf(x,'docDate')))/86400000;
+        const basis=multi?'Khớp MST và số tham chiếu':'Khớp MST và số tiền';
+        return [basis,days?'Sau '+days+' ngày':'Cùng ngày',cf(x,'series'),'HĐ '+cf(x,'docNo'),cf(x,'docDate'),fmt(caseMoney(x,'total')),x.id].join(' · ');
+      }));
+    }
+    return {groups,copies,unmatched,replaced,options,allocations,reasons};
   }
 
 
@@ -257,7 +322,7 @@
     const issues=[],sale=r.docTypeId==='vat_out',own=taxKey(currentCompanyMst());
     const party=taxKey(cf(r,sale?'buyerMst':'sellerMst'));
     const total=caseMoney(r,'total'),base=caseMoney(r,'subtotal'),vat=caseMoney(r,'vatAmount'),rate=caseMoney(r,'vatRate');
-    const date=cf(r,'docDate'),series=refKey(cf(r,'series'));
+    const date=cf(r,'docDate'),series=billSeries(r);
     function flag(d,k,actual,expected,action,impact=null){
       issues.push({key:d.id+'|'+k,source:evidenceLabel(d),field:k,actual:String(actual??'CẦN XÁC NHẬN'),
         expected:String(expected??'CẦN XÁC NHẬN'),action,impact});
@@ -284,16 +349,20 @@
         let sum=0;
         for(const d of rows){
           const n=caseMoney(d,'total');
-          if(!n||!refNo(d)||refNo(d)!==invoiceNumber(r))need(d,'Thanh toán từng phần','Có số tiền dương và số hóa đơn trực tiếp');
+          if(!n||!refNo(d)||linkKey(d)!==billKey(r))need(d,'Thanh toán từng phần','Có số tiền dương và số hóa đơn trực tiếp');
           else sum+=n;
           if(seen.has(n))need(d,'Trùng số tiền từng phần','Kiểm tra mã giao dịch để phân biệt các khoản bằng nhau');
           seen.add(n);
-          if(rows===payments)byAmount.set(n,d);
-          else if(!byAmount.delete(n))flag(d,'Sao kê không khớp lần thanh toán',n,'Một chứng từ thanh toán cùng số tiền','Kiểm tra từng giao dịch.',n);
+          // Equal instalments remain ambiguous, but each consumes only one opposite line.
+          if(!n)continue;
+          if(rows===payments){
+            if(!byAmount.has(n))byAmount.set(n,[]);
+            byAmount.get(n).push(d);
+          }else if(!byAmount.get(n)?.pop())flag(d,'Sao kê không khớp lần thanh toán',n,'Một chứng từ thanh toán cùng số tiền','Kiểm tra từng giao dịch.',n);
         }
         if(rows.length&&(rows===payments||!bankMatch))amountCheck(r,rows===payments?'Cộng thanh toán':'Cộng sao kê',Number.isSafeInteger(sum)?sum:null,total);
       }
-      for(const d of byAmount.values())need(d,'Thiếu dòng sao kê','Có sao kê đối ứng cùng số tiền');
+      for(const legs of byAmount.values())for(const d of legs)need(d,'Thiếu dòng sao kê','Có sao kê đối ứng cùng số tiền');
     }
     for(const role of Object.keys(roleNames)){
       const rows=docs.filter(d=>caseRole(d)===role);
@@ -305,20 +374,20 @@
       need(r,'Hướng mua/bán','MST công ty khớp đúng bên');
     if(!/^\d{10}(\d{3})?$/.test(party)||party===own||!cf(r,sale?'buyerName':'sellerName'))need(r,'Đối tác','Tên và MST đối tác riêng biệt');
     if(!total||!base||vat===null||rate===null||![0,5,8,10].includes(rate))need(r,'VAT','Đủ tiền hàng, thuế suất và tiền thuế');
-    if(vat!==null && base!==null && rate!==null)amountCheck(r,'Tiền thuế',vat,Math.round(base*rate/100));
+    if(vat!==null && base!==null && rate!==null)amountCheck(r,'Tiền thuế',vat,AuditInput.vatVnd(base,rate));
     if(base!==null&&vat!==null)amountCheck(r,'Tổng sau thuế',total,base+vat);
     if(!/^(chuyen khoan|ck|bank transfer)$/.test(normText(cf(r,'paymentMethod'))))
       need(r,'Hình thức thanh toán','Chuyển khoản xác định, có sao kê đối ứng');
     const siblings=groups.filter(({root:x})=>x!==r);
     for(const {root:x} of siblings){
-      if(invoiceNumber(x)===invoiceNumber(r)&&refKey(cf(x,'series'))===series && cf(x,'docDate').slice(0,4)===date.slice(0,4))
+      if(billKey(r)&&billKey(x)===billKey(r)&&billSeries(x)===series && cf(x,'docDate').slice(0,4)===date.slice(0,4))
         flag(x,'Nghi trùng hóa đơn',invoiceNumber(x),evidenceLabel(r),'Xác minh bản gốc. Không ghi trùng.',total);
     }
     const sameDay=[r,...siblings.map(x=>x.root)].filter(x=>x.docTypeId==='vat_in'&&
       (x===r||party&&party===taxKey(cf(x,'sellerMst')))&&cf(x,'docDate')===date&&AuditInput.paymentKind(cf(x,'paymentMethod'))==='cash');
-    const sum=sameDay.reduce((s,x)=>s+(caseMoney(x,'total')||0),0);
-    if(!sale && sameDay.includes(r) && scanCashWarning(date,sum))
-      flag(r,'Rủi ro thanh toán tiền mặt',sameDay.map(x=>evidenceLabel(x)+' '+caseMoney(x,'total')).join(', '),'Cộng ngày '+date+' = '+sum,'Kiểm tra điều kiện khấu trừ theo thời điểm. Chưa kết luận gian lận.',vat);
+    const sum=cashCohort(sameDay);
+    if(!sale && sameDay.includes(r) && (scanCashWarning(date,total)||scanCashWarning(date,sum)))
+      flag(r,'Rủi ro thanh toán tiền mặt',sameDay.map(x=>evidenceLabel(x)+' '+caseMoney(x,'total')).join(', '),'Tiền mặt đối chiếu ngày '+date+' · '+fmt(Math.max(sum||0,total||0))+' (loại bản trùng)','Kiểm tra điều kiện khấu trừ theo thời điểm. Chưa kết luận gian lận.',vat);
     if(account?.taxCode && taxKey(account.taxCode)!==own)need(r,'Công ty','MST trong hồ sơ kế toán khớp Smart Scan');
     if(account && (date<account.periodStart || date>account.periodEnd || (!r.linkedJournalId && global.AccountingPro.isPeriodLocked(date))))
       need(r,'Kỳ kế toán','Mở đúng kỳ của hóa đơn');
@@ -386,7 +455,7 @@
     if((sale?suggestion.debitAccount:suggestion.creditAccount)!=='1121')need(r,'Tài khoản tiền','1121 khớp sao kê');
     const vouchers=(account?.vouchers||[]).filter(v=>!v.voided);
     const v=vouchers.find(v=>v.sourceRef==='smartscan:'+r.id);
-    const other=vouchers.find(x=>x!==v&&refKey(x.docNo)===invoiceNumber(r)&&taxKey(x.sellerMst)===taxKey(cf(r,'sellerMst'))&&refKey(x.series)===series&&String(x.docDate).slice(0,4)===date.slice(0,4));
+    const other=vouchers.find(x=>x!==v&&AuditInput.invoiceKey(x.docNo)===billKey(r)&&taxKey(x.sellerMst)===taxKey(cf(r,'sellerMst'))&&seriesKey(x.series)===series&&String(x.docDate).slice(0,4)===date.slice(0,4));
     if(other)flag(r,'Trùng kho chứng từ',other.id,invoiceNumber(r),'Đối chiếu chứng từ đã có, không ghi lại.',total);
     // A single 1121 posting on invoice date cannot represent a later settlement.
     for(const issue of issues)if(issue.field==='Ngày lập'&&docs.some(d=>settlement(d)&&issue.key===d.id+'|Ngày lập'))
@@ -532,10 +601,21 @@
       r.updatedAt=history.at(-1).at;
     }
   }
+  function matchBasis(root,d){
+    if(!root||d===root)return '';
+    const basis=[linkKey(d)?'Khớp số hóa đơn':'Liên kết qua hợp đồng'];
+    const party=partyField(root),tax=taxKey(cf(d,'partnerTax')||cf(d,party));
+    if(tax&&tax===taxKey(cf(root,party)))basis.push('khớp MST đối tác');
+    else basis.push('chưa đối chiếu đủ MST');
+    const amount=caseMoney(d,'total'),total=caseMoney(root,'total');
+    if(amount&&total&&['bank','payment'].includes(caseRole(d)))
+      basis.push(amount===total?'khớp tổng tiền':'lệch '+fmt(Math.abs(total-amount))+' so với hóa đơn, kiểm tra trả từng phần');
+    return '<br><small>'+esc(basis.join(' · '))+'</small> ';
+  }
   function caseHtml(set,interactive){
     const button=(id,label)=>interactive?'<button type="button" class="ssa-btn" data-ssa-open="'+esc(id)+'">'+esc(label)+'</button>':'';
     const details=d=>[['Số HĐ',caseRole(d)==='invoice'?cf(d,'docNo'):refNo(d)],['HĐKT',cf(d,'contractRef')],['MST',cf(d,'partnerTax')||[cf(d,'sellerMst'),cf(d,'buyerMst')].filter(Boolean).join(' / ')],['Tiền hàng',cf(d,'subtotal')],['VAT',cf(d,'vatAmount')]].filter(x=>x[1]).map(x=>esc(x.join(' '))).join(' · ');
-    const line=(d,allowDelete=false)=>'<li><b>'+esc(d.docTypeName)+'</b> '+esc(evidenceLabel(d))+' · '+esc(cf(d,'docDate')||'CẦN XÁC NHẬN')+' · '+esc(cf(d,'total')||'CẦN XÁC NHẬN')+' VND · '+details(d)+' '+button(d.id,'Mở')+
+    const line=(d,allowDelete=false,root)=>'<li><b>'+esc(d.docTypeName)+'</b> '+esc(evidenceLabel(d))+' · '+esc(cf(d,'docDate')||'CẦN XÁC NHẬN')+' · '+esc(cf(d,'total')||'CẦN XÁC NHẬN')+' VND · '+details(d)+matchBasis(root,d)+' '+button(d.id,'Mở')+
       (interactive?'<button type="button" class="ssa-btn" data-original="'+esc(d.id)+'">Tệp gốc</button><button type="button" class="ssa-btn" data-case-telegram="'+esc(d.id)+'">Gửi Telegram</button>':'<small> · SHA-256 '+esc(d.fileHash||'CẦN XÁC NHẬN')+'</small>')+(interactive&&allowDelete?'<button type="button" class="ssa-btn ssa-delete-case" data-delete-case="'+esc(d.id)+'">Xóa</button>':'')+'</li>';
     const risk=i=>i.impact>0||/MST|trùng|Định khoản|Dùng lại|sau đối chiếu/.test(i.field)?'Cao':'Cần kiểm tra';
     const finding=i=>'<li><b>'+risk(i)+' · '+esc(i.field)+'</b> · '+esc(i.source)+'<br>'+esc(i.actual)+' → '+esc(i.expected)+
@@ -554,12 +634,12 @@
         (gapList(c).length?'<p class="ssa-gap"><b>Thiếu trong bộ quét</b> · '+esc(gapList(c).join(', '))+'. Kiểm tra yêu cầu từng giao dịch.</p>':'')+
         '<p><b>Kế toán</b> · '+esc(c.voucher||'Chưa liên kết')+' → '+esc(c.je||'Chưa ghi sổ')+esc(trace)+' · '+esc(cf(c.root,'total')||'—')+' VND</p>'+
         '<p>Đề xuất '+esc(c.expected.map(l=>(l.debit?'Nợ ':'Có ')+l.account+' '+fmt(l.debit||l.credit)).join(' · '))+'</p>'+
-        '<ul>'+c.docs.map(d=>line(d)).join('')+'</ul><b>Kiểm toán · '+c.issues.length+' điểm cần xử lý</b><ol>'+c.issues.map(finding).join('')+'</ol>'+
+        '<ul>'+c.docs.map(d=>line(d,false,c.root)).join('')+'</ul><b>Kiểm toán · '+c.issues.length+' điểm cần xử lý</b><ol>'+c.issues.map(finding).join('')+'</ol>'+
         (h.length?'<details><summary>Lịch sử đối chiếu ('+h.length+')</summary>'+h.map(x=>'<p>'+esc(x.at)+' · '+esc(x.actor||'—')+' · '+esc(x.state)+' · '+esc(x.ids.join(', '))+'</p><ul>'+x.issues.map(finding).join('')+'</ul>').join('')+'</details>':'')+'</section>';
     }).join('')+
     (set.unmatched.length?'<h4>CẦN XÁC NHẬN · Chưa ghép được</h4><ul>'+set.unmatched.map(d=>{
       const choices=set.options.get(d.id);
-      return line(d,true)+(set.allocations.has(d.id)?'<li><b>'+esc(set.allocations.get(d.id))+'</b></li>':'')+(choices?'<li><b>CẦN XÁC NHẬN · Đối chiếu tham chiếu và phân bổ trước khi ghép</b><ul>'+choices.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></li>':'');
+      return line(d,true)+'<li><strong>'+esc(set.reasons.get(d.id))+'</strong></li>'+(set.allocations.has(d.id)?'<li><b>'+esc(set.allocations.get(d.id))+'</b></li>':'')+(choices?'<li><b>CẦN XÁC NHẬN · Đối chiếu tham chiếu và phân bổ trước khi ghép</b><ul>'+choices.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></li>':'');
     }).join('')+'</ul>':'')+
     set.copies.map(([d,x])=>'<p><b>Trùng tệp, chỉ tính một lần</b> · '+esc(evidenceLabel(d))+' = '+esc(evidenceLabel(x))+'</p>').join('')+
     set.replaced.map(d=>'<p>Đã thay thế · '+esc(evidenceLabel(d))+' → '+esc(d.replacedBy)+' '+button(d.id,'Xem')+'</p>').join('');

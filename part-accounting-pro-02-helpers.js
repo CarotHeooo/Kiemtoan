@@ -88,8 +88,8 @@
     if (pp && !(Number(pp.insCapBhxhBhyt) > 0)) pp.insCapBhxhBhyt = 50600000;
     if (pp && !(Number(pp.insCapBhtn) > 0)) pp.insCapBhtn = 106200000;
     if (pp && Number(pp.personalDeduction) === 11000000 && Number(pp.dependentDeduction) === 4400000) {
-      pp.personalDeduction = 15500000;
-      pp.dependentDeduction = 6200000;
+      pp.personalDeduction = AuditInput.pitDefault.personal;
+      pp.dependentDeduction = AuditInput.pitDefault.dependent;
       pp.effectiveDate = '2026-01-01';
       pp.note = 'Đã tự cập nhật giảm trừ gia cảnh 2026: 15,5tr bản thân, 6,2tr/người phụ thuộc (NQ 110/2025/UBTVQH15).';
     }

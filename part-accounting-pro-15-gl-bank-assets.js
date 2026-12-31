@@ -377,15 +377,10 @@
   }
 
   function projectMisstatement(sampleError, sampleValue, populationValue) {
-    if([sampleError,sampleValue,populationValue].some(x=>x==null||!String(x).trim()||!Number.isFinite(Number(x)))||
-       Number(sampleValue)<=0||Number(populationValue)<=0||Number(sampleValue)>Number(populationValue))
-      return {ok:false,error:'Cần sai sót hợp lệ và giá trị mẫu dương không vượt tổng thể.',projected:0};
-    const rawSe = Number(sampleError);
-    const se = Math.abs(rawSe);
-    const sv = Math.abs(Number(sampleValue) || 0);
-    const pv = Math.abs(Number(populationValue) || 0);
-    if (!(sv > 0) || !(pv > 0)) return { ok: false, projected: 0, error: 'Giá trị mẫu và tổng thể phải > 0.' };
-    const absProj = Math.round((se / sv) * pv);
+    const projected=AuditInput.projectError(sampleError,sampleValue,populationValue);
+    if(projected===null)return {ok:false,error:'Kiểm tra sai sót, giá trị mẫu và tổng thể trong giới hạn chính xác.',projected:0};
+    const rawSe=Number(sampleError),se=Math.abs(rawSe),sv=Number(sampleValue),pv=Number(populationValue);
+    const absProj=Math.abs(projected);
     return { ok: true, projected: absProj, signedProjected: rawSe < 0 ? -absProj : absProj, sampleError: se, signedSampleError: rawSe, sampleValue: sv, populationValue: pv };
   }
 
@@ -523,7 +518,7 @@
     const vatRate = Math.max(0, Math.min(100, Number(o.vatRate) || 0));
     const vatAmount = (o.vatAmount !== undefined && o.vatAmount !== null && o.vatAmount !== '')
       ? Math.max(0, Math.round(Number(o.vatAmount) || 0))
-      : (vatRate > 0 ? Math.round((proceeds * vatRate) / 100) : 0);
+      : (vatRate > 0 ? AuditInput.vatVnd(proceeds,vatRate) : 0);
     if(vatAmount>proceeds)return {ok:false,error:'Thuế vượt tiền bán thanh lý.'};
     if(o.cashAccount&&!/^(111|112)\d*$/.test(String(o.cashAccount)))return {ok:false,error:'Chọn tài khoản thu chi 111 hoặc 112.'};
     const totalReceipt = proceeds + vatAmount;
@@ -548,7 +543,7 @@
     }
     if((a.startDate&&_dispDt<a.startDate)||(a.lastDepMonth&&_dispDt.slice(0,7)<a.lastDepMonth))
       return {ok:false,error:'Ngày thanh lý trước kỳ sử dụng hoặc kỳ khấu hao đã ghi.'};
-    if(o.vatRate!=null&&o.vatRate!==''&&vatAmount!==Math.round(proceeds*vatRate/100))
+    if(o.vatRate!=null&&o.vatRate!==''&&vatAmount!==AuditInput.vatVnd(proceeds,vatRate))
       return {ok:false,error:'Thuế GTGT không khớp tiền thanh lý và thuế suất.'};
     const data={asset:a,cost,accum,nbv,proceeds,disposalCost,gainLoss,lines};
     if(o.post===false)return {ok:true,...data,preview:true,journal:null};
@@ -561,26 +556,9 @@
     return {ok:true,...data,journal:jr.entry};
   }
 
-  function allocatePrepaid242(amount, months, startYm) {
-    const total = Math.round(Number(amount) || 0);
-    const n = Number(months);
-    const ym = String(startYm || (state && state.periodLabel) || todayISO().slice(0, 7));
-    if (!isSafeMoneyAmount(total)||!(total > 0)||!Number.isSafeInteger(n)||n<1||!isValidIsoDate(ym+'-01')||n>(10000-Number(ym.slice(0,4)))*12-Number(ym.slice(5))+1) return { ok: false, error: 'Cần số tiền > 0, số tháng >= 1 và kỳ bắt đầu YYYY-MM.', rows: [] };
-    const base = Math.floor(total / n);
-    const rows = [];
-    let allocated = 0;
-    const y0 = Number(ym.slice(0, 4)), m0 = Number(ym.slice(5, 7));
-    for (let i = 0; i < n; i++) {
-      const amt = i === n - 1 ? total - allocated : base;
-      allocated += amt;
-      const idx = (m0 - 1) + i;
-      const y = y0 + Math.floor(idx / 12);
-      const m = (idx % 12) + 1;
-      rows.push({ ym: y + '-' + String(m).padStart(2, '0'), amount: amt, remain: total - allocated });
-    }
-    return { ok: true, total, months: n, monthly: base, rows };
+  function allocatePrepaid242(amount,months,startYm) {
+    return AuditInput.prepaid242(amount,months,startYm??state?.periodLabel??todayISO().slice(0,7));
   }
-
 
   function openAccountingGuideModal() {
     let ov = document.getElementById('apGuideOverlay');

@@ -19,7 +19,7 @@
       const rawRate=normVatRateText(getFieldVal(rec,'vatRate'));
       if(rawRate!==''&&!/^(0|5|8|10)$/.test(rawRate))
         return bad('Thuế suất chưa hỗ trợ. Kiểm tra hóa đơn gốc hoặc hạch toán thủ công.');
-      if(rawRate!==''&&tax!==null&&Math.round((net??(gross-tax))*Number(rawRate)/100)!==tax)
+      if(rawRate!==''&&tax!==null&&AuditInput.vatVnd(net??(gross-tax),Number(rawRate))!==tax)
         return bad('Tiền thuế không khớp thuế suất. Kiểm tra tiền hàng và các mức thuế trên hóa đơn.');
       if(net!==null && (net<=0||net>gross))return bad('Tiền hàng phải dương và không vượt tổng thanh toán.');
       if(net!==null && tax!==null && net+tax!==gross)
@@ -105,9 +105,9 @@
       checks.push({id:5,name:'Thuế GTGT theo thuế suất',status:rec.docTypeId==='sales_invoice'&&!vatAmount?'info':'fail',
         msg:'Chưa đủ thuế suất và tiền thuế để đối chiếu. Không tự suy ra 0%.'});
     } else if (subtotal > 0 && vatRate >= 0 && vatAmount >= 0) {
-      const expectedVat = Math.round(subtotal * vatRate / 100);
+      const expectedVat = AuditInput.vatVnd(subtotal,vatRate);
       const diffVat = Math.abs(expectedVat - vatAmount);
-      if (vatRate === 0 && vatAmount === 0) checks.push({ id: 5, name: 'Thuế GTGT theo thuế suất', status: 'pass', msg: 'Thuế suất 0% / không chịu thuế.' });
+      if (vatRate === 0 && vatAmount === 0) checks.push({ id: 5, name: 'Thuế GTGT theo thuế suất', status: 'pass', msg: 'Số thuế bằng 0. Đối chiếu mã 0%, KCT hoặc KKKNT trên hóa đơn.' });
       else checks.push({
         id: 5,
         name: 'Thuế GTGT theo thuế suất',
@@ -279,7 +279,7 @@
     // 17. Per-line multi-rate VAT reconciliation (when line items carry vatRate)
     const _ratedItems = items.filter((it) => it && it.amount > 0 && it.vatRate !== undefined && it.vatRate !== null && String(it.vatRate).trim() !== '');
     if (isInv && _ratedItems.length && vatAmount >= 0 && _ratedItems.length === items.length) {
-      const _sumLineVat = _ratedItems.reduce((s, it) => s + Math.round(Number(it.amount) * Number(it.vatRate) / 100), 0);
+      const _sumLineVat = _ratedItems.reduce((s, it) => s + AuditInput.vatVnd(Number(it.amount),Number(it.vatRate)), 0);
       const _diffLineVat = Math.abs(_sumLineVat - vatAmount);
       if (_diffLineVat > 0) {
         checks.push({
@@ -326,7 +326,10 @@
       if (candidate.fileHash && r.fileHash && candidate.fileHash === r.fileHash) reasons.push('Trùng SHA-256 tệp (file giống hệt)');
       if (candidate.dHash && r.dHash && hammingDistanceHex(candidate.dHash, r.dHash) <= 10) reasons.push(`Trùng perceptual dHash (khoảng cách ${hammingDistanceHex(candidate.dHash, r.dHash)})`);
       const rSellerMst = getFieldVal(r, 'sellerMst');
-      if (docNo && AuditInput.invoiceKey(docNo) === AuditInput.invoiceKey(getFieldVal(r, 'docNo')) && taxKey(sellerMst) && taxKey(rSellerMst) && taxKey(sellerMst) === taxKey(rSellerMst)) reasons.push(`Trùng số chứng từ/HĐ "${docNo}"`);
+      const a=billSeries(candidate),b=billSeries(r);
+      const distinctSeries=caseRole(candidate)==='invoice'&&caseRole(r)==='invoice'&&
+        [a,b].every(k=>/^[CK]\d{2}[A-Z]{3}$/.test(k))&&a!==b;
+      if (!distinctSeries && docNo && AuditInput.invoiceKey(docNo) === AuditInput.invoiceKey(getFieldVal(r, 'docNo')) && taxKey(sellerMst) && taxKey(rSellerMst) && taxKey(sellerMst) === taxKey(rSellerMst)) reasons.push(`Trùng số chứng từ/HĐ "${docNo}"`);
       if (lookupCode && lookupCode === getFieldVal(r, 'lookupCode')) reasons.push(`Trùng mã tra cứu "${lookupCode}"`);
       if (total > 0 && total === parseNumberVN(getFieldVal(r, 'total')) && docDate && docDate === getFieldVal(r, 'docDate')) reasons.push(`Cùng số tiền (${fmt(total)}) và ngày (${docDate})`);
       const sim = jaccardSimilarity(candidate.rawText, r.rawText);
@@ -335,7 +338,7 @@
         const rDocNo = getFieldVal(r, 'docNo');
         const isDifferentDocNo = Boolean(docNo && rDocNo && AuditInput.invoiceKey(docNo) !== AuditInput.invoiceKey(rDocNo));
         const hasStrongKey = reasons.some((x) => /SHA-256|dHash|Trùng số chứng từ|mã tra cứu/i.test(x));
-        const severity = hasStrongKey ? 'hard' : (isDifferentDocNo ? 'soft' : 'hard');
+        const severity = hasStrongKey ? 'hard' : (isDifferentDocNo || distinctSeries ? 'soft' : 'hard');
         alerts.push({ matchId: r.id, matchDocNo: rDocNo || r.title, severity, reasons });
       }
     }

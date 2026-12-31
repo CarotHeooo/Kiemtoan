@@ -474,7 +474,7 @@ await runTest('T17', 'renderProjectionUI() nối projectMisstatement() (random &
     getAuditMateriality: (id) => (id === 'aud_1' ? { pm: 100000000 } : null)
   };
   vm.createContext(sbx);
-  vm.runInContext(projFn + '\n' + uiFn, sbx);
+  vm.runInContext(projFn + '\n' + uiFn, withInput(sbx));
 
   getEl('smpAuditId').value = 'aud_1';
   getEl('smpPopValue').value = '1000000000';
@@ -2483,7 +2483,11 @@ await runTest('T152', 'v9.67: BCTC-01 — Loại 621/622/627 khỏi chi phí KQK
   }
   const acc = fs.readFileSync('accounting-pro.js', 'utf8');
   assert.ok(acc.includes('const leafTb = tb;'), 'BCTC cộng đủ dòng tb (BUG-FS-01 không rollup cha/con)');
-  assert.ok(acc.includes('isWipCostAcc(code)'), 'KQKD phải loại 621/622/627');
+  const totals={income:0,expense:0,tax:0};
+  for(const code of ['621','622','623','627'])inputRules.addResultLine(totals,code,120000);
+  assert.equal(totals.expense,0,'KQKD phải loại 621/622/623/627');
+  inputRules.addResultLine(totals,'632',120000);
+  assert.equal(totals.expense,120000,'KQKD phải nhận giá vốn 632');
   return 'BCTC-01 leaf-only + WIP exclusion OK';
 });
 

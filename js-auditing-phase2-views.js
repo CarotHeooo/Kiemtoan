@@ -263,7 +263,7 @@
             <span>Mức trọng yếu (OM / PM / CTT)</span>
             ${(() => { const m = getAuditMateriality(a.id); return m ? `<span class="badge badge-navy">OM ${fmtMoney(m.om)}</span>` : `<span class="badge badge-thap">Chưa đặt</span>`; })()}
           </div>
-          ${(() => { const m = getAuditMateriality(a.id); return m ? `<div class="text-xs text-muted">PM (${Math.round((m.pmPct || 0.75) * 100)}% OM): <strong>${fmtMoney(m.pm)}</strong> • CTT (${Math.round((m.cttPct || 0.05) * 100)}% PM): <strong>${fmtMoney(m.ctt)}</strong></div>` : `<div class="text-xs text-muted">Chưa đặt OM → app tạm dùng ngưỡng mặc định 1.000đ / 10.000đ / 0,5%.</div>`; })()}
+          ${(() => { const m = getAuditMateriality(a.id); return m ? `<div class="text-xs text-muted">PM (${Math.round((m.pmPct || 0.75) * 100)}% OM): <strong>${fmtMoney(m.pm)}</strong> • CTT (${Math.round((m.cttPct || 0.05) * 100)}% ${m.basis}): <strong>${fmtMoney(m.ctt)}</strong></div>` : `<div class="text-xs text-muted">Chưa đặt OM → app tạm dùng ngưỡng mặc định 1.000đ / 10.000đ / 0,5%.</div>`; })()}
           ${!a.locked ? `
           <div class="flex-gap mt-2">
             <input type="number" id="detMatOm" inputmode="numeric" value="${Number(a.materiality_om) > 0 ? a.materiality_om : ''}" placeholder="Nhập OM (VNĐ)" style="flex:1; min-height:38px;" />

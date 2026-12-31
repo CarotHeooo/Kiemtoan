@@ -65,7 +65,7 @@
       !diffs.length && /^\d{1,8}$/.test(values[0]) && values.every(Boolean) && AuditInput.isISO(date) &&
       [seller,buyer].every(x=>/^\d{10}(?:\d{3})?$/.test(taxKey(x))) && taxKey(seller)!==taxKey(buyer) &&
       [b,t,sum].every(Number.isSafeInteger) && b>0 && t>=0 && b+t===sum &&
-      /^(0|5|8|10)$/.test(normVatRateText(rate)) && Math.round(b*Number(normVatRateText(rate))/100)===t &&
+      /^(0|5|8|10)$/.test(normVatRateText(rate)) && AuditInput.vatVnd(b,Number(normVatRateText(rate)))===t &&
       keys.every(([k],i)=>values[i]===String(localFields[k]?.value??'').trim());
     return {diffs, consensus};
   }
@@ -238,7 +238,7 @@
       const net=money('subtotal'),tax=money('vatAmount'),total=money('total');
       const invoice=/hóa đơn|hoá đơn|hoa don|invoice|gtgt/iu.test(first.text);
       const rate=money('vatRate');
-      if(!invoice||net>0&&tax!==null&&total>0&&net+tax===total&&[0,5,8,10].includes(rate)&&Math.round(net*rate/100)===tax)return mapBoxes(first);
+      if(!invoice||net>0&&tax!==null&&total>0&&net+tax===total&&[0,5,8,10].includes(rate)&&AuditInput.vatVnd(net,rate)===tax)return mapBoxes(first);
     }
     if(!pg.originalDataUrl||primary===pg.originalDataUrl||!global.Tesseract)return mapBoxes(first);
     const second=await runLocalTesseract(pg.originalDataUrl);
@@ -294,7 +294,7 @@
       if(d.reasons?.some(s=>/SHA-256|Trùng mã tra cứu/.test(s)))return true;
       return other&&caseRole(other)==='invoice'&&caseRole(rec)==='invoice'&&invoiceNumber(rec)&&
         AuditInput.invoiceKey(invoiceNumber(rec))===AuditInput.invoiceKey(invoiceNumber(other))&&cf(rec,'sellerMst')&&taxKey(cf(rec,'sellerMst'))===taxKey(cf(other,'sellerMst'))&&
-        cf(rec,'series')&&refKey(cf(rec,'series'))===refKey(cf(other,'series'))&&cf(rec,'docDate').slice(0,4)===cf(other,'docDate').slice(0,4);
+        cf(rec,'series')&&billSeries(rec)===billSeries(other)&&cf(rec,'docDate').slice(0,4)===cf(other,'docDate').slice(0,4);
     }))
       return {ok:false,error:'Tệp, mã tra cứu hoặc hóa đơn đã tồn tại. Kiểm tra bản gốc trước khi ghi sổ.'};
     if (_hardDups.length > 0) {

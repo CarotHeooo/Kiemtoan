@@ -240,8 +240,8 @@
       const invoice=type.startsWith('Hóa đơn');
       let rate=d.vat_rate??d.vatRate;
       if(invoice&&rate==null&&/^\d+$/.test(String(d.vat))&&Number(d.subtotal)>0)
-        rate=[0,5,8,10].find(k=>Math.round(Number(d.subtotal)*k/100)===Number(d.vat));
-      if(invoice&&(!/^\d+(\.\d+)?$/.test(String(rate))||d.vat!=null&&d.subtotal!=null&&Math.round(Number(d.subtotal)*Number(rate)/100)!==Number(d.vat))){invalid++;continue;}
+        rate=AuditInput.inferVatRate(Number(d.subtotal),Number(d.vat));
+      if(invoice&&(!/^\d+(\.\d+)?$/.test(String(rate))||d.vat!=null&&d.subtotal!=null&&AuditInput.vatVnd(Number(d.subtotal),Number(rate))!==Number(d.vat))){invalid++;continue;}
       const res=addVoucher({type,docNo:d.doc_number,docDate:d.doc_date,party:d.vendor,amount:Number(d.total),
         vatRate:invoice?Number(rate):0,vatIncluded:true,vatAmount:invoice?d.vat:undefined,amountExVat:invoice?d.subtotal:undefined,
         series:d.series||'',sourceRef:'audit:'+id,rejectDuplicate:true,desc:'Liên kết từ AuditPro ('+id+')',enteredBy:'Bridge AuditPro'});
