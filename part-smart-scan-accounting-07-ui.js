@@ -219,7 +219,7 @@
               const val = f.userValue !== null && f.userValue !== undefined ? f.userValue : (f.value ?? '');
               const isLow=fieldNeedsReview(rec,k);
               return `
-                <div class="ssa-field ${isLow ? 'low-conf' : ''} ${selectedFieldKey === k ? 'selected' : ''}" data-ssa-fieldbox="${esc(k)}">
+                <div class="ssa-field ${isLow ? 'low-conf' : ''} ${selectedFieldKey === k ? 'selected' : ''}" data-ssa-fieldbox="${esc(k)}"${getFieldKeysNeedingFix(rec, q).some((x) => x.key === k) ? ' style="border:1.5px solid #f59e0b;border-radius:10px;padding:6px;background:rgba(245,158,11,0.08);"' : ''}>
                   <label>
                     <span>${esc(lbl)}</span>
                     <span class="ssa-badge ${isLow ? 'warn' : (f.verified ? 'ok' : '')}">${f.verified ? 'Đã kiểm' : (cf(rec,k)?readScore(f)+'%'+(isLow?' · Cần xác nhận':''):'Trống')}</span>
@@ -268,6 +268,16 @@
           <h4 class="ssa-card-title">Kiểm tra chất lượng dữ liệu (${q.checks.length} tiêu chí)</h4>
           <span class="ssa-badge ${q.fails ? 'danger' : (q.warns ? 'warn' : (q.infos ? 'info' : 'ok'))}">Điểm CL: ${esc(q.score)}/100 (${esc(q.fails)} lỗi · ${esc(q.warns)} lưu ý${q.infos ? ` · ${esc(q.infos)} chưa DL` : ''})</span>
         </div>
+        ${(() => {
+          const fixKeys = getFieldKeysNeedingFix(rec, q);
+          if (!fixKeys.length) return '';
+          return `<div style="margin:8px 0;padding:10px;border-radius:10px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.45);">
+            <div style="font-size:13px;font-weight:700;color:#fcd34d;margin-bottom:6px;">Cần kiểm tra nhanh ${fixKeys.length} ô (chạm để nhảy tới đúng ô):</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${fixKeys.map((fk) => `<button type="button" class="ssa-btn" data-ssa-fixfield="${esc(fk.key)}" style="min-height:40px;padding:0 12px;border-color:#f59e0b;color:#fef3c7;background:rgba(245,158,11,0.2);">✎ ${esc(fk.label)}</button>`).join('')}
+            </div>
+          </div>`;
+        })()}
         <div class="ssa-check-list">
           ${q.checks.map((c) => `
             <div class="ssa-check-item ${esc(c.status)}">
@@ -342,7 +352,8 @@
       </div>
         <div class="ssa-toolbar" style="margin-top:10px">
           <button class="ssa-btn primary" data-ssa-act="confirm-post" ${rec.status === 'posted' ? 'disabled' : ''}>${rec.status === 'posted' ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>Đã ghi sổ' : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:4px;flex-shrink:0;" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5" fill="rgba(147,197,253,0.14)" stroke="#93c5fd"/><path d="m8.5 12.2 2.4 2.4 4.8-5"/></svg>6. Xác nhận, lưu kho & ghi sổ'}</button>
-          <span class="ssa-muted">${rec.status === 'posted' ? 'Đã ghi sổ liên kết Sổ cái.' : (rec.status === 'confirmed' ? 'Đã lưu kho chứng từ.' : '')}</span>
+          ${rec.status === 'posted' ? '' : '<button type="button" class="ssa-btn" data-ssa-act="save-pending" style="min-height:44px;">💾 Lưu chờ soát (chưa ghi sổ)</button>'}
+          <span class="ssa-muted">${rec.status === 'posted' ? 'Đã ghi sổ liên kết Sổ cái.' : (rec.status === 'confirmed' ? 'Đã lưu kho chứng từ.' : (rec.status === 'pending' ? 'Đang lưu ở mục Chờ soát (chưa ghi sổ).' : ''))}</span>
         </div>
         ${rec.status === 'posted' ? `
           <div class="ssa-toolbar" style="margin-top:8px">
@@ -715,6 +726,108 @@
     btnDone.onclick = () => closeCamera(true);
   }
 
+  const _SSA_LAST_ENGINE_KEY = 'auditpro_ssa_last_engine';
+  function saveLastScanEngine(mode) {
+    try { if (global.localStorage) global.localStorage.setItem(_SSA_LAST_ENGINE_KEY, String(mode || '')); } catch (_) {}
+  }
+  function getFieldKeysNeedingFix(rec, q) {
+    const out = [];
+    const seen = new Set();
+    const push = (k, label) => { if (k && !seen.has(k)) { seen.add(k); out.push({ key: k, label }); } };
+    const labels = {
+      docNo: 'Số chứng từ', docDate: 'Ngày chứng từ', sellerMst: 'MST bán', buyerMst: 'MST mua',
+      subtotal: 'Tiền hàng', vatRate: 'Thuế suất', vatAmount: 'Tiền thuế', total: 'Tổng tiền', amountInWords: 'Bằng chữ'
+    };
+    const isInv = ['vat_in', 'vat_out', 'sales_invoice'].includes(rec?.docTypeId);
+    const checks = Array.isArray(q?.checks) ? q.checks : [];
+    for (const c of checks) {
+      if (c.status !== 'fail') continue;
+      if (c.id === 1) push('docNo', labels.docNo);
+      else if (c.id === 2) push('docDate', labels.docDate);
+      else if (c.id === 3) {
+        const _sM = getFieldVal(rec, 'sellerMst'), _bM = getFieldVal(rec, 'buyerMst');
+        const _mstFmt = /^\d{10}(?:-\d{3})?$/;
+        if (!_sM || !_mstFmt.test(_sM)) push('sellerMst', labels.sellerMst);
+        if (_bM && !_mstFmt.test(_bM)) push('buyerMst', labels.buyerMst);
+      }
+      else if (c.id === 4) push('subtotal', labels.subtotal);
+      else if (c.id === 5) {
+        if (!getFieldVal(rec, 'vatRate')) push('vatRate', labels.vatRate);
+        if (!getFieldVal(rec, 'vatAmount')) push('vatAmount', labels.vatAmount);
+        if (getFieldVal(rec, 'vatRate') && getFieldVal(rec, 'vatAmount')) push('vatAmount', labels.vatAmount);
+      }
+      else if (c.id === 6 || c.id === 7) push('total', labels.total);
+    }
+    if (Array.isArray(rec?.hybridDiff)) {
+      for (const d of rec.hybridDiff) {
+        if (!(rec.fields && rec.fields[d.key] && rec.fields[d.key].verified) && labels[d.key]) {
+          push(d.key, labels[d.key]);
+        }
+      }
+    }
+    if (isInv && !getFieldVal(rec, 'total')) push('total', labels.total);
+    return out;
+  }
+  function focusScanField(fieldKey) {
+    if (!hostEl || !fieldKey) return false;
+    selectedFieldKey = fieldKey;
+    const box = hostEl.querySelector(`[data-ssa-fieldbox="${fieldKey}"]`);
+    const inp = hostEl.querySelector(`[data-ssa-field="${fieldKey}"]`);
+    hostEl.querySelectorAll('[data-ssa-fieldbox]').forEach((el) => {
+      el.style.outline = '';
+      el.style.outlineOffset = '';
+    });
+    if (box) {
+      box.style.outline = '2px solid #f59e0b';
+      box.style.outlineOffset = '2px';
+      if (typeof box.scrollIntoView === 'function') {
+        box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+    if (inp && !inp.disabled && typeof inp.focus === 'function') {
+      try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
+      return true;
+    }
+    return Boolean(box);
+  }
+  function isTransientAiError(err) {
+    const msg = String((err && (err.message || err.code || err)) || '').toLowerCase();
+    return /\b429\b|\b502\b|\b503\b|\b504\b|rate.?limit|quota|timeout|timed out|abort|network|failed to fetch|busy|overloaded|too many requests|het han muc/.test(msg);
+  }
+  async function runSmartLocalOcr(rec, fallbackPrefix) {
+    if (!rec || !rec.pages || !rec.pages.length) return false;
+    saveLastScanEngine('local-tesseract');
+    statusMessage = fallbackPrefix
+      ? `${fallbackPrefix} Đang đọc ${rec.pages.length} trang trên máy...`
+      : `Đang chạy OCR cục bộ ${rec.pages.length} trang trên thiết bị (vie+eng)...`;
+    render();
+    const texts = []; const boxes = []; let uncertain = false; let lastErr = ''; let lowConfHint = ''; let confSum = 0; let confCnt = 0;
+    for (let pi = 0; pi < rec.pages.length; pi++) {
+      const pg = rec.pages[pi];
+      if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', e && e.message ? e.message : e); } }
+      const r1 = await readScanPage(pg, pi);
+      if (!r1.ok || !r1.text?.trim() || r1.confidence < 60 || r1.conflict) uncertain = true;
+      if (r1.ok && r1.text) {
+        texts.push(`[Trang ${pi + 1}]\n` + r1.text);
+        boxes.push(...(r1.wordBoxes || []));
+        if (typeof r1.confidence === 'number' && r1.confidence > 0) { confSum += r1.confidence; confCnt++; }
+        if (r1.rotateHint) lowConfHint = r1.rotateHint;
+      } else if (r1.error) lastErr = r1.error;
+    }
+    if (rec.pages.length) rec.ocrUncertain = uncertain;
+    if (texts.length) {
+      runAnalysisPipeline(rec, texts.join('\n\n'), boxes, 'local-tesseract');
+      const avgC = confCnt ? Math.round(confSum / confCnt) : 0;
+      const head = fallbackPrefix ? `${fallbackPrefix} ` : '';
+      statusMessage = `${head}OCR cục bộ xong ${texts.length}/${rec.pages.length} trang${avgC ? ` (tin cậy ~${avgC}%)` : ''}: ${rec.docTypeName} · Điểm CL ${rec.quality.score}/100.${lowConfHint ? ' ' + lowConfHint : ''}`;
+      render();
+      return true;
+    }
+    statusMessage = (fallbackPrefix ? `${fallbackPrefix} ` : '') + (lastErr || 'OCR không đọc được trang nào.');
+    render();
+    return false;
+  }
+
   let _smartAiBusy = false;
   async function runSmartAiVision() {
     if (_smartAiBusy) return;
@@ -729,8 +842,7 @@
     const rec = ensureActiveRecord();
     if (!rec.pages || !rec.pages.length) return;
     if (typeof window.callAI !== 'function') {
-      statusMessage = 'Chưa nạp module AI Cloud — đang dùng OCR cục bộ.';
-      render();
+      await runSmartLocalOcr(rec, 'AI chưa sẵn sàng — đã tự chuyển sang đọc nhanh tại máy.');
       return;
     }
     const imgs = [];
@@ -763,9 +875,15 @@
         runAnalysisPipeline(rec, text, [], 'ai-vision');
         statusMessage = `AI Vision hoàn tất (${imgs.length} trang): ${rec.docTypeName} · Điểm CL ${rec.quality.score}/100.`;
       } else {
-        statusMessage = 'AI Vision trả về rỗng — thử chụp lại rõ hơn hoặc dùng OCR cục bộ.';
+        await runSmartLocalOcr(rec, 'AI trả về rỗng — đã tự chuyển sang đọc nhanh tại máy.');
+        return;
       }
+      saveLastScanEngine('ai-vision');
     } catch (e) {
+      if (isTransientAiError(e)) {
+        await runSmartLocalOcr(rec, 'AI đang bận — đã tự chuyển sang đọc nhanh tại máy.');
+        return;
+      }
       statusMessage = `AI Vision lỗi: ${e && e.message ? e.message : 'không gọi được AI'}. Bạn có thể bấm "OCR cục bộ".`;
     }
     render();
@@ -1041,33 +1159,26 @@
           runAnalysisPipeline(rec, txt, [], 'manual');
           statusMessage = `Đã phân tích: ${rec.docTypeName} · Điểm CL ${rec.quality.score}/100.`;
           render();
+        } else if (act === 'save-pending') {
+          const rec = ensureActiveRecord();
+          if (rec.status === 'posted') {
+            statusMessage = 'Chứng từ đã ghi sổ — không thể chuyển về Chờ soát.';
+            render();
+            return;
+          }
+          rec.status = 'pending';
+          rec.updatedAt = new Date().toISOString();
+          if (!saveStore()) {
+            statusMessage = 'Chưa lưu được vào bộ nhớ cục bộ (có thể đầy dung lượng) — hãy xuất sao lưu JSON.';
+            render();
+            return;
+          }
+          logAudit('save_pending', rec.id, 'Lưu tạm chờ soát (chưa ghi sổ cái)');
+          statusMessage = 'Đã lưu tạm ở mục Chờ soát (chưa ghi vào Sổ cái).';
+          render();
         } else if (act === 'run-local-ocr') {
           const rec = ensureActiveRecord();
-          if (!rec.pages.length) return;
-          statusMessage = `Đang chạy OCR cục bộ ${rec.pages.length} trang trên thiết bị (vie+eng)...`;
-          render();
-          const texts = []; const boxes = []; let uncertain=false; let lastErr = ''; let lowConfHint = ''; let confSum = 0; let confCnt = 0;
-          for (let pi = 0; pi < rec.pages.length; pi++) {
-            const pg = rec.pages[pi];
-            if (!pg.processedDataUrl && pg.blobStored) { try { await hydrateRecordImages(rec); } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('[AuditPro:part-smart-scan-accounting-07-ui]', e && e.message ? e.message : e); } }
-            const r1 = await readScanPage(pg,pi);
-            if(!r1.ok||!r1.text?.trim()||r1.confidence<60||r1.conflict)uncertain=true;
-            if (r1.ok && r1.text) {
-              texts.push(`[Trang ${pi + 1}]\n` + r1.text);
-              boxes.push(...(r1.wordBoxes || []));
-              if (typeof r1.confidence === 'number' && r1.confidence > 0) { confSum += r1.confidence; confCnt++; }
-              if (r1.rotateHint) lowConfHint = r1.rotateHint;
-            } else if (r1.error) lastErr = r1.error;
-          }
-          if(rec.pages.length)rec.ocrUncertain=uncertain;
-          if (texts.length) {
-            runAnalysisPipeline(rec, texts.join('\n\n'), boxes, 'local-tesseract');
-            const avgC = confCnt ? Math.round(confSum / confCnt) : 0;
-            statusMessage = `OCR cục bộ xong ${texts.length}/${rec.pages.length} trang${avgC ? ` (tin cậy ~${avgC}%)` : ''}: ${rec.docTypeName} · Điểm CL ${rec.quality.score}/100.${lowConfHint ? ' ' + lowConfHint : ''}`;
-          } else {
-            statusMessage = lastErr || 'OCR không đọc được trang nào.';
-          }
-          render();
+          await runSmartLocalOcr(rec, '');
         } else if (act === 'apply-crop') {
           await reprocessActivePage(null, 0);
         } else if (act === 'rotate-90') {
@@ -1199,6 +1310,12 @@
         }
       });
     }
+
+    hostEl.querySelectorAll('[data-ssa-fixfield]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        focusScanField(btn.dataset.ssaFixfield);
+      });
+    });
 
     hostEl.querySelectorAll('[data-ssa-field]').forEach((inp) => {
       const key = inp.dataset.ssaField;
