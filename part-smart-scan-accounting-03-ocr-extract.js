@@ -48,12 +48,16 @@
       }
     }
     let result = total + group + current;
-    if (tokens[tokens.length - 1] === 'ruoi' || (tokens[tokens.length - 2] === 'ruoi' && tokens[tokens.length - 1] === 'dong')) {
-      // "một triệu rưỡi" = 1.500.000; "năm trăm rưỡi" = 550
-      const scaleTok = [...tokens].reverse().find((w) => Object.prototype.hasOwnProperty.call(scales, w));
+    const coreTokens = [...tokens];
+    while (coreTokens.length && (coreTokens[coreTokens.length - 1] === 'dong' || coreTokens[coreTokens.length - 1] === 'chan' || coreTokens[coreTokens.length - 1] === 'vnd')) {
+      coreTokens.pop();
+    }
+    if (coreTokens[coreTokens.length - 1] === 'ruoi') {
+      // "một triệu rưỡi (đồng chẵn)" = 1.500.000; "năm trăm rưỡi" = 550
+      const scaleTok = [...coreTokens].reverse().find((w) => Object.prototype.hasOwnProperty.call(scales, w));
       result += scaleTok ? scales[scaleTok] / 2 : 50;
     }
-    if (matchedAny && result === 0 && tokens.includes('khong')) return 0;
+    if (matchedAny && result === 0 && /^khong(?:\s+(?:dong|vnd))?(?:\s+chan)?$/.test(t)) return 0;
     return matchedAny && result > 0 ? result : null;
   }
 
