@@ -23,8 +23,8 @@ if(full)run(node,['script/build.mjs','--check'],api);
 run(node,['quality/inventory.mjs',...(full?['--full']:[])]);
 run(node,['verify.mjs',...args]);
 const env={...process.env,AUDIT_FULL:full?'1':'0'};
-for(const [file,min] of [['accounting.test.mjs',261],['director.test.mjs',34],['static.test.mjs',4],
-    ['quality/contracts.test.mjs',full?9:6]])runSuite(file,min,root,env);
-if(full)runSuite('test/api.test.mjs',120,api,env);
+for(const [file,min] of [['accounting.test.mjs',266],['director.test.mjs',34],['static.test.mjs',4],
+    ['quality/contracts.test.mjs',full?13:10]])runSuite(file,min,root,env);
+if(full)runSuite('test/api.test.mjs',121,api,env);
 run(process.env.PYTHON||'python3',['quality/browser.py']);
 console.log(full?'PASS full local':'PASS frontend only. API and 13 cross-repository checks excluded.');
