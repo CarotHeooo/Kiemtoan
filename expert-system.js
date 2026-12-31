@@ -336,14 +336,16 @@ function analyzeLocal(question){
    samePayments.set(key,refs);
   }
   var isInput=/đầu vào|dau vao|mua/i.test(String(v.type||''));
-  if(isInput && !duplicate && amt>=5000000 && (!v.paymentMethod || /tm\s*\/\s*ck/i.test(v.paymentMethod)))add('trung','CẦN XÁC NHẬN hình thức thanh toán',(v.docNo||v.id)+' · '+fmt(amt)+' · Kiểm tra sao kê, chưa kết luận trả tiền mặt.');
+  var _docDay=String(v.docDate||'').slice(0,10);
+  var _vatThr=(typeof AuditInput!=='undefined'&&AuditInput.vatCashLimit)?AuditInput.vatCashLimit(_docDay):null;
+  if(isInput && !duplicate && _vatThr!==null && amt>=_vatThr && (!v.paymentMethod || /tm\s*\/\s*ck/i.test(v.paymentMethod)))add('trung','CẦN XÁC NHẬN hình thức thanh toán',(v.docNo||v.id)+' · '+fmt(amt)+' · Kiểm tra sao kê, chưa kết luận trả tiền mặt.');
   if(isInput&&!duplicate&&isCashPay(v.paymentMethod)){
-   if(amt>=5000000){
-    add('cao','Hóa đơn đầu vào >=5tr trả tiền mặt',(v.docNo||v.code||v.id)+' · '+v.docDate+' '+fmt(amt)+' — rủi ro khấu trừ GTGT/chi phí TNDN, cần kiểm tra chứng từ thanh toán không dùng tiền mặt.');
+   if(_vatThr!==null && amt>=_vatThr){
+    add('cao','Hóa đơn đầu vào >='+(Math.round(_vatThr/1000000))+'tr trả tiền mặt',(v.docNo||v.code||v.id)+' · '+v.docDate+' '+fmt(amt)+' — rủi ro khấu trừ GTGT/chi phí TNDN, cần kiểm tra chứng từ thanh toán không dùng tiền mặt.');
    }
    if(v.docDate&&party){
     var gKey=party+'|'+v.docDate;
-    if(!cashByDayPartner[gKey])cashByDayPartner[gKey]={partner:v.party||v.partner||party,date:v.docDate,total:0,codes:[]};
+    if(!cashByDayPartner[gKey])cashByDayPartner[gKey]={partner:v.party||v.partner||party,date:v.docDate,limit:_vatThr,total:0,codes:[]};
     cashByDayPartner[gKey].total+=amt;
     cashByDayPartner[gKey].codes.push((v.code||v.docNo||v.id||'HĐ')+' ('+fmt(amt)+')');
    }
@@ -357,8 +359,8 @@ function analyzeLocal(question){
  }
  Object.keys(cashByDayPartner).forEach(function(gk){
   var g=cashByDayPartner[gk];
-  if(g.codes.length>=2&&g.total>=5000000){
-   add('cao','Cần kiểm tra nhiều hóa đơn tiền mặt cùng nhà cung cấp/ngày',g.partner+' ngày '+g.date+': tổng '+fmt(g.total)+' qua '+g.codes.length+' HĐ ['+g.codes.join(', ')+'] — rủi ro không được khấu trừ GTGT/chi phí TNDN theo quy định thanh toán không dùng tiền mặt.');
+  if(g.codes.length>=2&&g.limit!==null&&g.total>=g.limit){
+   add('cao','Cần kiểm tra nhiều hóa đơn tiền mặt cùng nhà cung cấp/ngày',g.partner+' ngày '+g.date+': tổng '+fmt(g.total)+' (ngưỡng '+fmt(g.limit)+') qua '+g.codes.length+' HĐ ['+g.codes.join(', ')+'] — rủi ro không được khấu trừ GTGT/chi phí TNDN theo quy định thanh toán không dùng tiền mặt.');
   }
  });
  jes.forEach(function(e){

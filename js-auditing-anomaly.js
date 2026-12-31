@@ -188,18 +188,23 @@ async function runAiCrossCheck() {
         }
       });
 
-      // 6. Rủi ro thuế GTGT (NĐ 181/2025): thanh toán tiền mặt >= 5 triệu (gồm VAT)
-      const cashVatThr = 5000000;
+      // 6. Rủi ro thuế GTGT theo ngày hóa đơn (AuditInput.vatCashLimit: 20tr trước 01/07/2025 theo TT 219/2013; 5tr từ 01/07/2025 theo NĐ 181/2025)
       docs.forEach((d) => {
+        const day = String(d.doc_date || '').slice(0, 10);
+        const cashVatThr = (typeof AuditInput !== 'undefined' && AuditInput.vatCashLimit)
+          ? AuditInput.vatCashLimit(day)
+          : null;
+        if (cashVatThr === null) return;
         const isCashPm = (typeof AuditInput !== 'undefined' && AuditInput.paymentKind)
           ? AuditInput.paymentKind(d.payment_method) === 'cash'
           : (/^(?:thanh toan )?(?:tm|tien mat|cash|111\d*)$/.test(String(d.payment_method || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').replace(/\s+/g, ' ')));
         const tot = Number(d.total) || 0;
         if (isCashPm && tot >= cashVatThr) {
+          const ruleRef = day < '2025-07-01' ? 'TT 219/2013' : 'NĐ 181/2025';
           findings.push({
             level: 'Cao',
             type: 'Rủi ro khấu trừ thuế GTGT',
-            desc: `${d.doc_number} (${d.vendor}) thanh toán Tiền mặt ${fmtMoney(tot)} (≥ 5.000.000đ gồm VAT — kiểm tra điều kiện thanh toán không dùng tiền mặt theo NĐ 181/2025).`
+            desc: `${d.doc_number} (${d.vendor}) thanh toán Tiền mặt ${fmtMoney(tot)} (≥ ${fmtMoney(cashVatThr)} gồm VAT — kiểm tra điều kiện thanh toán không dùng tiền mặt theo ${ruleRef}).`
           });
         }
       });
