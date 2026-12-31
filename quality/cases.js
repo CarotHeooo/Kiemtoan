@@ -82,9 +82,33 @@ T('Không tính hàng hóa bị chú thích XML',0,()=>xml('<!-- <HHDVu></HHDVu>
 T('Tiền chứa chữ 1abc0000 không được ghép thành 10.000',0,()=>xml('','CK','An','1abc0000').subTotal)
 T('Thuế suất 8,5% không phải 85%',8.5,()=>xml('','CK','An','10000','8,5%').vatRate)
 T('Hai hình thức thanh toán CK và TM phải đánh dấu mâu thuẫn',true,()=>xml('<HTTToan>TM</HTTToan>').unsafeInvoice)
-T('TM hoặc CK chưa rõ không gợi ý Có 1111','331',()=>xml('','Tiền mặt hoặc chuyển khoản').suggestedEntry.credit)
+// Xác định chiều theo MST trước khi kiểm tra tài khoản thanh toán.
+function xmlForCompany(mst,pay){
+  const state=a.getState(),had=Object.hasOwn(state,'companyTaxCode'),previous=state.companyTaxCode
+  try{
+    state.companyTaxCode=mst
+    return xml('',pay)
+  }finally{
+    if(had)state.companyTaxCode=previous
+    else delete state.companyTaxCode
+  }
+}
+T('TM hoặc CK chưa rõ chỉ gợi ý Có 331 khi đã xác định bên mua',true,()=>{
+  const pay='Tiền mặt hoặc chuyển khoản'
+  const purchase=xmlForCompany('0123456788',pay),entry=purchase.suggestedEntry
+  if(purchase.invoiceDirection!=='purchase'||entry.credit!=='331'||entry.debit!==''||entry.vatDebit!=='1331')return false
+  for(const mst of ['','0123456787']){
+    const r=xmlForCompany(mst,pay)
+    if(r.invoiceDirection!=='unknown'||r.suggestedEntry.debit!==''||r.suggestedEntry.credit!==''||
+       r.suggestedEntry.vatDebit||r.suggestedEntry.vatCredit)return false
+  }
+  return true
+})
 T('Không tự xác nhận hóa đơn thiếu số',true,()=>xml('','CK','An','10000','10%','').unsafeInvoice)
-T('Bên bán là công ty đang mở, không gợi ý hạch toán chi phí',false,()=>{a.getState().companyTaxCode='0123456789';const r=xml();return r.invoiceDirection==='sale'&&r.suggestedEntry.debit==='6421'})
+T('Bên bán là công ty đang mở, chuyển khoản ghi Nợ 1121 và Có 511, 3331',true,()=>{
+  const r=xmlForCompany('0123456789','CK'),entry=r.suggestedEntry
+  return r.invoiceDirection==='sale'&&entry.debit==='1121'&&entry.credit==='511'&&entry.vatCredit==='3331'&&!entry.vatDebit
+})
 group='Nối tệp và kiểm tra chéo AI'
 const cs=(text,name='a.csv',type='text/csv')=>new File([text],name,{type})
 const basecsv=head+'A,2026-12-01,X,100,N'
