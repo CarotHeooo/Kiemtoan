@@ -325,12 +325,14 @@
         <div class="ssa-muted" style="line-height:1.5;">
           ${(() => {
             const docNo = getFieldVal(rec, 'docNo') || 'Chưa có số CT';
-            const totalAmt = Number(String(getFieldVal(rec, 'total') || '0').replace(/[^\d.-]/g, '')) || 0;
+            const totalRaw = getFieldVal(rec, 'total');
+            const totalAmt = totalRaw ? parseNumberVN(totalRaw) : NaN;
+            const totalValid = Number.isSafeInteger(totalAmt) && totalAmt >= 0;
             const hasDup = Array.isArray(rec.duplicates) && rec.duplicates.length > 0;
             const notes = [];
-            notes.push(`Số CT: <strong>${esc(docNo)}</strong> • Giá trị: <strong>${fmt(totalAmt)}</strong> • Trang gốc: <strong>${rec.pages.length}</strong>`);
+            notes.push(`Số CT: <strong>${esc(docNo)}</strong> • Giá trị: <strong>${totalValid ? fmt(totalAmt) : 'Chưa xác định'}</strong> • Trang gốc: <strong>${rec.pages.length}</strong>`);
             if (hasDup) notes.push(`Phát hiện <strong>${rec.duplicates.length}</strong> chứng từ nghi trùng — cần đối chiếu trước khi ghi sổ.`);
-            if (rec.docTypeId==='vat_in' && scanCashWarning(getFieldVal(rec,'docDate'),totalAmt)) notes.push('Thủ tục gợi ý: đối chiếu chứng từ thanh toán không dùng tiền mặt / sao kê ngân hàng.');
+            if (rec.docTypeId==='vat_in' && totalValid && scanCashWarning(getFieldVal(rec,'docDate'),totalAmt)) notes.push('Thủ tục gợi ý: đối chiếu chứng từ thanh toán không dùng tiền mặt / sao kê ngân hàng.');
             if (q && q.isNonDocument) notes.push('Ảnh hiện tại có dấu hiệu không phải chứng từ gốc — cần bổ sung bản rõ nét.');
             if(rec.batchSource)notes.push('Xem Đối chiếu hồ sơ và kiểm toán để kiểm tra chứng từ liên quan.');
             if (notes.length === 1) notes.push('Chưa phát hiện chênh lệch lớn; kiểm tra khớp kỳ và chữ ký trước khi xác nhận.');

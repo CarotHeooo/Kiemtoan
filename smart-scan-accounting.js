@@ -1570,20 +1570,30 @@
     // 4. Sum line items vs subtotal
     const items = rec.lineItems || [];
     for(const [i,l] of items.entries()){
-      const expected=Math.round(l.qty*l.unitPrice);
-      if(!(l.qty>0&&l.unitPrice>=0&&Number.isSafeInteger(expected)&&expected===l.amount))
+      const expected=AuditInput.roundedProduct(Number(l.qty),Number(l.unitPrice),1);
+      if(!(Number(l.qty)>0&&Number(l.unitPrice)>=0&&Number.isSafeInteger(expected)&&Number.isSafeInteger(l.amount)&&expected===l.amount))
         checks.push({id:'line'+i,name:'Thành tiền dòng '+(i+1),status:'fail',
           msg:'Kiểm tra số lượng × đơn giá, chiết khấu và thành tiền trên bản gốc.'});
     }
     if (items.length && subtotal > 0) {
-      const sumItems = items.reduce((s, it) => s + (Number(it.amount) || 0), 0);
-      const diff = Math.abs(sumItems - subtotal);
-      checks.push({
-        id: 4,
-        name: 'Tổng các dòng hàng vs tiền hàng',
-        status: diff === 0 ? 'pass' : 'fail',
-        msg: diff === 0 ? `Khớp (${fmt(sumItems)}).` : `Lệch ${fmt(diff)}: tổng dòng ${fmt(sumItems)} ≠ tiền hàng ${fmt(subtotal)}.`
-      });
+      const badItemIdx = items.findIndex((it) => !it || it.amount === '' || it.amount == null || !Number.isSafeInteger(Number(it.amount)) || Number(it.amount) < 0);
+      if (badItemIdx >= 0) {
+        checks.push({
+          id: 4,
+          name: 'Tổng các dòng hàng vs tiền hàng',
+          status: 'fail',
+          msg: `Dòng ${badItemIdx + 1} thiếu hoặc sai định dạng thành tiền — không tự coi bằng 0.`
+        });
+      } else {
+        const sumItems = items.reduce((s, it) => s + Number(it.amount), 0);
+        const diff = Math.abs(sumItems - subtotal);
+        checks.push({
+          id: 4,
+          name: 'Tổng các dòng hàng vs tiền hàng',
+          status: diff === 0 ? 'pass' : 'fail',
+          msg: diff === 0 ? `Khớp (${fmt(sumItems)}).` : `Lệch ${fmt(diff)}: tổng dòng ${fmt(sumItems)} ≠ tiền hàng ${fmt(subtotal)}.`
+        });
+      }
     } else {
       checks.push({ id: 4, name: 'Tổng các dòng hàng vs tiền hàng', status: 'info', msg: hasOcr ? 'Chưa trích xuất bảng chi tiết.' : 'Chưa có dữ liệu OCR để đối chiếu.' });
     }
@@ -1732,7 +1742,8 @@
       }
       if(rec.xmlData?.unsafeInvoice)issues.push('cấu trúc hoặc số liệu XML');
       for(const [i,x] of items.entries()){
-        if(!(x.qty>0&&x.unitPrice>=0&&Number.isSafeInteger(x.amount))||Math.round(x.qty*x.unitPrice)!==x.amount)
+        const _expLine=AuditInput.roundedProduct(Number(x.qty),Number(x.unitPrice),1);
+        if(!(Number(x.qty)>0&&Number(x.unitPrice)>=0&&Number.isSafeInteger(x.amount)&&Number.isSafeInteger(_expLine))||_expLine!==x.amount)
           issues.push('dòng '+(i+1)+' · '+x.name+' · '+x.qty+' × '+x.unitPrice+' ≠ '+x.amount);
       }
       if(issues.length)checks.push({id:15,name:'Xác minh dữ liệu hóa đơn',status:'fail',msg:'CẦN XÁC NHẬN · '+issues.join(' · ')});
@@ -1767,15 +1778,39 @@
     // 17. Per-line multi-rate VAT reconciliation (when line items carry vatRate)
     const _ratedItems = items.filter((it) => it && it.amount > 0 && it.vatRate !== undefined && it.vatRate !== null && String(it.vatRate).trim() !== '');
     if (isInv && _ratedItems.length && vatAmount >= 0 && _ratedItems.length === items.length) {
-      const _sumLineVat = _ratedItems.reduce((s, it) => s + AuditInput.vatVnd(Number(it.amount),Number(it.vatRate)), 0);
-      const _diffLineVat = Math.abs(_sumLineVat - vatAmount);
-      if (_diffLineVat > 0) {
+      let _badRateMsg = '';
+      let _sumLineVat = 0;
+      for (const [idx, it] of _ratedItems.entries()) {
+        const _rNorm = normVatRateText(it.vatRate).toUpperCase();
+        if (_rNorm === 'KCT' || _rNorm === 'KKKNT') continue;
+        if (!/^(0|5|8|10)$/.test(_rNorm)) {
+          _badRateMsg = `Dòng ${idx + 1} có thuế suất "${String(it.vatRate).trim()}" chưa hợp lệ hoặc chưa hỗ trợ.`;
+          break;
+        }
+        const _lineVat = AuditInput.vatVnd(Number(it.amount), Number(_rNorm));
+        if (!Number.isSafeInteger(_lineVat)) {
+          _badRateMsg = `Không tính được tiền thuế dòng ${idx + 1} — kiểm tra số tiền và thuế suất.`;
+          break;
+        }
+        _sumLineVat += _lineVat;
+      }
+      if (_badRateMsg) {
         checks.push({
           id: 17,
           name: 'Đối chiếu thuế GTGT từng dòng hàng',
           status: 'fail',
-          msg: `Lệch ${fmt(_diffLineVat)}: tổng thuế theo dòng (${fmt(_sumLineVat)}) ≠ tiền thuế trên hóa đơn (${fmt(vatAmount)}).`
+          msg: _badRateMsg
         });
+      } else {
+        const _diffLineVat = Math.abs(_sumLineVat - vatAmount);
+        if (_diffLineVat > 0) {
+          checks.push({
+            id: 17,
+            name: 'Đối chiếu thuế GTGT từng dòng hàng',
+            status: 'fail',
+            msg: `Lệch ${fmt(_diffLineVat)}: tổng thuế theo dòng (${fmt(_sumLineVat)}) ≠ tiền thuế trên hóa đơn (${fmt(vatAmount)}).`
+          });
+        }
       }
     }
 
@@ -2897,12 +2932,14 @@
         <div class="ssa-muted" style="line-height:1.5;">
           ${(() => {
             const docNo = getFieldVal(rec, 'docNo') || 'Chưa có số CT';
-            const totalAmt = Number(String(getFieldVal(rec, 'total') || '0').replace(/[^\d.-]/g, '')) || 0;
+            const totalRaw = getFieldVal(rec, 'total');
+            const totalAmt = totalRaw ? parseNumberVN(totalRaw) : NaN;
+            const totalValid = Number.isSafeInteger(totalAmt) && totalAmt >= 0;
             const hasDup = Array.isArray(rec.duplicates) && rec.duplicates.length > 0;
             const notes = [];
-            notes.push(`Số CT: <strong>${esc(docNo)}</strong> • Giá trị: <strong>${fmt(totalAmt)}</strong> • Trang gốc: <strong>${rec.pages.length}</strong>`);
+            notes.push(`Số CT: <strong>${esc(docNo)}</strong> • Giá trị: <strong>${totalValid ? fmt(totalAmt) : 'Chưa xác định'}</strong> • Trang gốc: <strong>${rec.pages.length}</strong>`);
             if (hasDup) notes.push(`Phát hiện <strong>${rec.duplicates.length}</strong> chứng từ nghi trùng — cần đối chiếu trước khi ghi sổ.`);
-            if (rec.docTypeId==='vat_in' && scanCashWarning(getFieldVal(rec,'docDate'),totalAmt)) notes.push('Thủ tục gợi ý: đối chiếu chứng từ thanh toán không dùng tiền mặt / sao kê ngân hàng.');
+            if (rec.docTypeId==='vat_in' && totalValid && scanCashWarning(getFieldVal(rec,'docDate'),totalAmt)) notes.push('Thủ tục gợi ý: đối chiếu chứng từ thanh toán không dùng tiền mặt / sao kê ngân hàng.');
             if (q && q.isNonDocument) notes.push('Ảnh hiện tại có dấu hiệu không phải chứng từ gốc — cần bổ sung bản rõ nét.');
             if(rec.batchSource)notes.push('Xem Đối chiếu hồ sơ và kiểm toán để kiểm tra chứng từ liên quan.');
             if (notes.length === 1) notes.push('Chưa phát hiện chênh lệch lớn; kiểm tra khớp kỳ và chữ ký trước khi xác nhận.');
