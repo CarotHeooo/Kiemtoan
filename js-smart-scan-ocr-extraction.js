@@ -415,7 +415,14 @@ CHỈ trả về duy nhất JSON hợp lệ theo schema:
       if (!_dn || !_dd) return toast('Thiếu số hoặc ngày chứng từ — không lưu bản chưa rõ.', 'warn');
       if (_tot < 0) return toast('Tổng tiền không được âm.', 'warn');
       const _mst = document.getElementById('fTaxCode').value.trim();
-      if ((APP.documents||[]).some((d)=>d.audit_id===targetAuditId && String(d.doc_number).trim().toLowerCase()===_dn.toLowerCase() && d.doc_date===_dd && Math.abs((Number(d.total)||0)-_tot)<1 && !(d.tax_code && _mst && d.tax_code!==_mst))) return toast('Chứng từ này đã lưu rồi — chặn lưu trùng.', 'warn');
+      const _dnKey = (typeof AuditInput !== 'undefined' && AuditInput.invoiceKey) ? (AuditInput.invoiceKey(_dn) || _dn.toLowerCase()) : _dn.toLowerCase();
+      const _mstKey = _mst.replace(/\D/g, '');
+      if ((APP.documents||[]).some((d)=>{
+        const _dNo = String(d.doc_number || '').trim();
+        const _dNoKey = (typeof AuditInput !== 'undefined' && AuditInput.invoiceKey) ? (AuditInput.invoiceKey(_dNo) || _dNo.toLowerCase()) : _dNo.toLowerCase();
+        const _dMstKey = String(d.tax_code || '').replace(/\D/g, '');
+        return d.audit_id===targetAuditId && _dNoKey===_dnKey && d.doc_date===_dd && Math.abs((Number(d.total)||0)-_tot)<1 && !(_dMstKey && _mstKey && _dMstKey!==_mstKey);
+      })) return toast('Chứng từ này đã lưu rồi — chặn lưu trùng.', 'warn');
       const payEl = document.getElementById('fPayMethod');
       const doc = {
         ...evidence,

@@ -4248,7 +4248,7 @@
     if(caseRole(r)==='invoice' && (r.quality?.checks||[]).some(x=>x.status==='fail'))
       for(const x of r.quality.checks.filter(x=>x.status==='fail'))flag(r,x.name,x.msg,'Kiểm tra đạt','Đối chiếu bản gốc.');
     for(const [i,line] of (r.lineItems||[]).entries()){
-      amountCheck(r,'Thành tiền dòng '+(i+1)+' '+line.name,line.amount,Math.round(line.qty*line.unitPrice));
+      amountCheck(r,'Thành tiền dòng '+(i+1)+' '+line.name,line.amount,AuditInput.roundedProduct(Number(line.qty),Number(line.unitPrice),1));
     }
     if(r.lineItems?.length)amountCheck(r,'Cộng dòng hàng',r.lineItems.reduce((n,x)=>n+x.amount,0),base);
     for(const item of docs){
