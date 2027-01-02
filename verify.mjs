@@ -1795,7 +1795,8 @@ await runTest('T103', 'v9.67: Chat AI Kế toán truy vấn dữ liệu thật (
   assert.ok(accJs.includes('accAiChatInput') && accJs.includes('callSingleProvider'), 'Thiếu UI chat hoặc kết nối live LLM');
   const AP = makeAccFullYear();
   AP.resetState('tt99');
-  AP.postJournalEntry({
+  assert.equal(AP.setActivePeriod('2026-12').ok, true);
+  const posted = AP.postJournalEntry({
     date: '2026-12-10',
     desc: 'Thu tiền bán hàng công ty ABC',
     lines: [
@@ -1803,6 +1804,7 @@ await runTest('T103', 'v9.67: Chat AI Kế toán truy vấn dữ liệu thật (
       { account: '511', debit: 0, credit: 50000000 }
     ]
   });
+  assert.equal(posted.ok, true, JSON.stringify(posted.errors));
   const rTk = AP.queryAiLocal('TK 1111');
   assert.ok(rTk.text.includes('50.000.000'), 'Query TK 1111 phải trả đúng 50.000.000: ' + rTk.text);
   const rBs = AP.queryAiLocal('Lãi lỗ và BCTC');
@@ -1937,11 +1939,12 @@ await runTest('T109', 'v9.67: Tính Mức trọng yếu kiểm toán (OM / PM / 
 
 await runTest('T110', 'v9.67: Đa hồ sơ / Đa công ty cô lập dữ liệu hoàn toàn giữa các công ty', () => {
   const AP = makeAccFullYear();
-  AP.postJournalEntry({ date: '2026-12-10', desc: 'DT Công ty mặc định', lines: [{ account: '1111', debit: 20000000, credit: 0 }, { account: '511', debit: 0, credit: 20000000 }] });
+  assert.equal(AP.postJournalEntry({ date: '2026-12-10', desc: 'DT Công ty mặc định', lines: [{ account: '1111', debit: 20000000, credit: 0 }, { account: '511', debit: 0, credit: 20000000 }] }).ok, true);
   const created = AP.createWorkspace('Công ty TNHH Thử Nghiệm');
   assert.equal(created.ok, true);
+  assert.equal(AP.setActivePeriod('2026-12').ok, true);
   assert.equal(AP.computeFinancialStatements().revenue, 0, 'Công ty mới phải bắt đầu trống (0đ)');
-  AP.postJournalEntry({ date: '2026-12-10', desc: 'DT Công ty mới', lines: [{ account: '1111', debit: 7000000, credit: 0 }, { account: '511', debit: 0, credit: 7000000 }] });
+  assert.equal(AP.postJournalEntry({ date: '2026-12-10', desc: 'DT Công ty mới', lines: [{ account: '1111', debit: 7000000, credit: 0 }, { account: '511', debit: 0, credit: 7000000 }] }).ok, true);
   assert.equal(AP.computeFinancialStatements().revenue, 7000000);
   AP.switchWorkspace('default');
   assert.equal(AP.computeFinancialStatements().revenue, 20000000, 'Quay lại mặc định phải giữ nguyên 20tr');
@@ -2189,8 +2192,8 @@ await runTest('T129', 'v9.67: Khép kín Tồn kho (IN/OUT), Khấu hao TSCĐ, L
   const pay = AP.postPayrollEntry('2026-12-31', 20000000, 1, 0, 0);
   assert.equal(pay.ok, true);
   st.arApItems.push({ id: 'ap_t1', kind: 'AR', party: 'KH A', amount: 10000000, paid: 0, dueDate: '2026-12-30' });
-  assert.equal(AP.updateArApPayment('ap_t1', 4000000).ok, true);
-  assert.equal(AP.updateArApPayment('ap_t1', 15000000).ok, false, 'Không cho trả vượt số nợ');
+  assert.equal(AP.updateArApPayment('ap_t1', 4000000, '111', '2026-12-31').ok, true);
+  assert.equal(AP.updateArApPayment('ap_t1', 15000000, '111', '2026-12-31').ok, false, 'Không cho trả vượt số nợ');
   assert.equal(AP.deleteArApItem('ap_t1').ok, false, 'Đã thanh toán thì không xóa công nợ');
   return 'Closed-loop Inventory + FA depreciation + Payroll + AR/AP payment/delete OK';
 });
@@ -2332,22 +2335,25 @@ await runTest('T139', 'v9.67: Lỗi #1 — Đổi kỳ giữ nguyên số dư l�
 
 await runTest('T140', 'v9.67: Lỗi #2 — Khôi phục sao lưu tự động ở công ty phụ không đè bằng công ty mặc định', () => {
   const AP = makeAccFullYear();
-  AP.postJournalEntry({
+  const postedDefault = AP.postJournalEntry({
     date: '2026-12-01',
     desc: 'Bút toán công ty mặc định',
     lines: [{ account: '1111', debit: 5000000, credit: 0 }, { account: '411', debit: 0, credit: 5000000 }]
   });
+  assert.equal(postedDefault.ok, true, JSON.stringify(postedDefault.errors));
   AP.createAutoBackup('Backup default');
   const wsRes = AP.createWorkspace('Công ty Phụ B');
   assert.equal(wsRes.ok, true);
+  assert.equal(AP.setActivePeriod('2026-12').ok, true);
   assert.equal(AP.listAutoBackups().length, 0, 'Công ty phụ mới tạo chưa được thấy backup của công ty mặc định');
   const badRestore = AP.restoreAutoBackup(0);
   assert.equal(badRestore.ok, false, 'Khôi phục ở công ty phụ khi chưa có backup riêng phải bị chặn');
-  AP.postJournalEntry({
+  const postedSub = AP.postJournalEntry({
     date: '2026-12-02',
     desc: 'Bút toán riêng công ty phụ',
     lines: [{ account: '1111', debit: 2000000, credit: 0 }, { account: '411', debit: 0, credit: 2000000 }]
   });
+  assert.equal(postedSub.ok, true, JSON.stringify(postedSub.errors));
   AP.createAutoBackup('Backup phụ');
   assert.equal(AP.listAutoBackups().length, 1);
   assert.equal(AP.listAutoBackups()[0].workspaceId, wsRes.workspace.id);
@@ -3301,11 +3307,33 @@ await runTest('T222','Cloud · khác giờ ghi nhưng nội dung giống nhau kh
  ctx.__dbMap.get('documents')[0].amount=11;
  assert.equal((await ctx.cloudSyncPush()).upserted,1);
 });
+await runTest('T223','GL · chuyển năm 2026 → 2027 giữ số đầu kỳ, tách doanh thu và chặn ngày sai kỳ',()=>{
+ const AP=makeAccFullYear();
+ assert.equal(AP.setActivePeriod('2026-12').ok,true);
+ const entry=(date,amount,desc)=>({date,desc,lines:[{account:'1111',debit:amount,credit:0},{account:'511',debit:0,credit:amount}]});
+ assert.equal(AP.postJournalEntry(entry('2026-12-31',10000000,'Doanh thu cuối 2026')).ok,true);
+ assert.equal(AP.setActivePeriod('2027-01').ok,true);
+ const before=AP.getState().journalEntries.length;
+ assert.equal(AP.postJournalEntry(entry('2026-12-31',1000000,'Sai kỳ')).ok,false);
+ assert.equal(AP.getState().journalEntries.length,before);
+ assert.equal(AP.postJournalEntry(entry('2027-01-01',7000000,'Doanh thu đầu 2027')).ok,true);
+ const jan=AP.computeFinancialStatements();
+ assert.equal(jan.cash111,17000000);
+ assert.equal(jan.revenue,7000000);
+ assert.equal(jan.balancedBS,true);
+ const cash=jan.tb.find(r=>r.code==='1111');
+ assert.equal(cash.openD,10000000);
+ assert.equal(cash.perD,7000000);
+ assert.equal(cash.closeD,17000000);
+ assert.equal(AP.setActivePeriod('2026-12').ok,true);
+ assert.equal(AP.computeFinancialStatements().revenue,10000000);
+ assert.equal(AP.computeFinancialStatements().cash111,10000000);
+});
 const passed = results.filter((r) => r.ok).length;
 console.log(`\nSUMMARY: ${passed}/${results.length} PASS`);
 console.log('SKIPPED:',skipped);
 assert.equal(skipped,frontendOnly?crossRepo.size:0);
-for(let i=1;i<=222;i++)assert.ok(seenTestIds.has('T'+i),'Thiếu ca kiểm thử T'+i);
+for(let i=1;i<=223;i++)assert.ok(seenTestIds.has('T'+i),'Thiếu ca kiểm thử T'+i);
 assert.equal(crossRepo.size,13,'Kiểm tra lại danh sách ca liên kho');
 if (passed !== results.length) process.exit(1);
 
